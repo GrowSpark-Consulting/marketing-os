@@ -1,0 +1,47 @@
+# Local development services. Run from the repo root:
+#   pnpm infra:up     (start and wait until healthy)
+#   pnpm infra:check  (confirm CREATE EXTENSION vector works)
+#   pnpm infra:down
+# Host ports come from the root .env (POSTGRES_PORT, REDIS_PORT), defaulting to 5434 and 6380
+# so they avoid a native PostgreSQL (5432), another local Postgres container (5433) and
+# Memurai/Redis (6379) on Windows.
+# Ports are bound to 127.0.0.1 only. Credentials are for local development only.
+name: marketing-os
+
+services:
+  postgres:
+    # PostgreSQL 17 with pgvector: same major version as Supabase (D4, D8).
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: marketing_os
+      POSTGRES_PASSWORD: marketing_os
+      POSTGRES_DB: marketing_os
+    ports:
+      - '127.0.0.1:${POSTGRES_PORT:-5434}:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U marketing_os -d marketing_os']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4
+    # BullMQ requires the noeviction policy (Week 1 plan, day 5).
+    command: ['redis-server', '--maxmemory-policy', 'noeviction']
+    ports:
+      - '127.0.0.1:${REDIS_PORT:-6380}:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  redis-data:

@@ -1,0 +1,75 @@
+/**
+ * API entry point: validate config, connect probes, listen, shut down gracefully.
+ * Run with `pnpm dev` (repo root) or `pnpm --filter @marketing-os/api start` after a build.
+ */
+import { ConfigError, createLogger, loadConfig, type Config } from '@marketing-os/core';
+import { createDatabaseProbe } from '@marketing-os/db';
+import { createApp } from './app.js';
+import { createRedisProbe } from './infra/redis.js';
+import { initSentry } from './infra/sentry.js';
+import { createShutdown } from './shutdown.js';
+
+const SHUTDOWN_TIMEOUT_MS = 10_000;
+
+function readConfig(): Config {
+  try {
+    return loadConfig();
+  } catch (error) {
+    if (error instanceof ConfigError) {
+      // The logger needs config, so report config problems on stderr and refuse to start.
+      process.stderr.write(`${error.message}\n`);
+      process.exit(1);
+    }
+    throw error;
+  }
+}
+
+const config = readConfig();
+const logger = createLogger({
+  level: config.logLevel,
+  base: { service: 'api', env: config.appEnv },
+});
+const errorReporter = initSentry({ dsn: config.sentryDsn, environment: config.appEnv });
+
+const database = createDatabaseProbe(config.databaseUrl);
+const redis = createRedisProbe(config.redisUrl, logger);
+
+const app = createApp({
+  config,
+  logger,
+  errorReporter,
+  readiness: { database: () => database.check(), redis: () => redis.check() },
+});
+
+const server = app.listen(config.apiPort, (error) => {
+  if (error) {
+    logger.fatal({ err: error }, 'API failed to start');
+    process.exit(1);
+  }
+  logger.info(
+    { port: config.apiPort, sentry: errorReporter.enabled },
+    `API listening on http://localhost:${config.apiPort}`,
+  );
+});
+
+const shutdown = createShutdown({
+  server,
+  closers: [() => database.close(), () => redis.close(), () => errorReporter.close()],
+  logger,
+  timeoutMs: SHUTDOWN_TIMEOUT_MS,
+  exit: (code) => process.exit(code),
+});
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => void shutdown(signal, 0));
+}
+process.on('unhandledRejection', (reason) => {
+  logger.fatal({ err: reason }, 'unhandled promise rejection');
+  errorReporter.captureException(reason, {});
+  void shutdown('unhandledRejection', 1);
+});
+process.on('uncaughtException', (error) => {
+  logger.fatal({ err: error }, 'uncaught exception');
+  errorReporter.captureException(error, {});
+  void errorReporter.close(2000).finally(() => process.exit(1));
+});

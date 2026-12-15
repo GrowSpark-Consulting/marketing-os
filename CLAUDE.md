@@ -1,0 +1,92 @@
+# Marketing OS: rules for every change
+
+Source of truth: `docs/V1-Project-Plan.pdf`, the current week's `docs/Week-N-Backend-Plan.pdf`
+(`docs/Week-1-Backend-Plan.pdf` … `docs/Week-4-Backend-Plan.pdf`) and `docs/DEV-A-EXECUTION-PLAN.md`
+(section 0: how Dev A and Dev B split the repo). Recorded decisions in `docs/decisions/` override the
+PDFs where they differ. If a task conflicts with them, stop and ask.
+
+Precedence when sources disagree: (1) V1 Project Plan and the decisions in `docs/decisions/`,
+(2) the Week Backend Plan, (3) this file, (4) chat. A chat decision only counts once it is written down.
+
+## SaaS-ready (V1 plan 9.3, 9.4)
+
+1. One codebase. No client-specific code, branches or forks. Client differences are business settings or feature flags.
+2. Every business-owned table has business_id (UUID, NOT NULL, foreign key, first column in its indexes). Global tables (users, platform settings) are listed in docs/global-tables.md; nothing else is global.
+3. Never query business-owned data with the raw Prisma client. Use the tenant-scoped client from the request or job context (ctx.db). CI fails if the raw client is imported outside packages/db.
+4. A request for another business's data returns 404 with no data. Never 403, never a hint that it exists.
+5. IDs are UUID v7. Never expose sequential IDs.
+6. Business settings, secrets, connected accounts, domains and templates live in the database, never in environment files. Environment files hold only platform config (database URL, Redis URL, master encryption key, the OpenAI API key, our own platform app secrets).
+7. Plans, limits, feature flags and AI model names are data, not code.
+8. Every job payload carries businessId; the worker sets the business context before running. From day 8, every scheduled job is also recorded in scheduled_tasks, so it shows in Module 6 Scheduled Tasks.
+
+## Security
+
+9. Connected-account tokens (Meta, Google, LinkedIn) are stored only through the vault (AES-256-GCM envelope encryption). Never returned by any API, never logged, never sent to Sentry. The OpenAI key follows the same rules and is read from the environment only inside packages/ai.
+10. Validate every input with Zod. Shape every response with a schema so no extra field leaks.
+11. Check roles in the API with the permission map. The UI hiding a button is not security.
+12. Changing a connected account, or deleting a business, needs the Owner role and a recent re-login.
+13. Webhooks: verify the signature and store the event ID so a repeat is ignored.
+14. Rate-limit by IP and by user. No secrets in the repository; only .env.example.
+
+## Data
+
+15. Timestamps are timestamptz in UTC. Each business has a timezone (default Asia/Kolkata) used for display and scheduling.
+16. Money is an integer in minor units plus an ISO currency code (150000 + INR = Rs 1,500.00). Never floats.
+17. Migrations: prisma migrate only. Never edit an applied migration, never run db push against staging or production. Destructive changes happen in two releases (add new, then remove old).
+18. The activity log is append-only. Every user, AI and system write is logged with the actor, and AI actions with a reason.
+19. Soft delete for undo; a hard-delete path exists for "delete my data".
+
+## AI
+
+20. Every AI call goes through packages/ai: our platform key from the environment, model from settings, the business's AI allowance and per-user rate-limit check, usage record in credits. Each AI task has a cost tier (light, medium, heavy) in settings; a heavy task runs only after the user has seen its cost estimate. Modules never import the OpenAI SDK directly.
+21. AI never acts directly. Every action goes through the action gateway (permissions, autonomy level, spend limits, consent, approvals).
+
+## Code quality
+
+22. TypeScript strict. No any without a comment explaining why.
+23. Every endpoint has tests: success, invalid input, wrong role, and another business's data.
+24. Small pull requests, conventional commit messages. **Merge to `main` only through a pull request with green CI.** Never push directly to `main` and never force-push it. (GitHub branch protection is not available on our plan, so this rule is enforced by us, not by GitHub.)
+25. One error format: { error: { code, message, details?, requestId } }. Error codes are listed under API conventions below.
+26. When unsure about schema, security or scope: stop and ask. Do not guess.
+
+## Role permissions (D2)
+
+| Action                                                  | Owner             | Admin | Editor | Viewer |
+| ------------------------------------------------------- | ----------------- | ----- | ------ | ------ |
+| See everything in the business                          | ✓                 | ✓     | ✓      | ✓      |
+| Create and edit drafts (ads, pages, posts, messages)    | ✓                 | ✓     | ✓      |        |
+| Approve items in the Approvals inbox (V1 plan 9.7)      | ✓                 | ✓     |        |        |
+| Invite and remove members, change roles below Owner     | ✓                 | ✓     |        |        |
+| Business settings, limits and autonomy level            | ✓                 | ✓     |        |        |
+| Connected accounts, delete business, transfer ownership | ✓ (with re-login) |       |        |        |
+
+## Repository and ownership
+
+pnpm workspace monorepo. Ownership follows `docs/DEV-A-EXECUTION-PLAN.md` section 0:
+
+- `apps/api`, `apps/worker`, `packages/core`, `packages/db`, `packages/vault`, `packages/ai`, `packages/queue`: Dev A.
+- `packages/contracts/src/shared/`: Dev A (B reviews). `packages/contracts/src/modules/<module>/`: Dev B (A reviews).
+- `packages/db/prisma/schema/a-*.prisma`: Dev A. `b-*.prisma`: Dev B. Never edit the other developer's schema files or migrations.
+- `apps/web`, `apps/sites`: Dev B. Do not edit them from Dev A's tasks.
+- `infra/`, root config and CI: both review.
+
+## API conventions (frontend builds against these)
+
+- Base path `/api/v1`. User routes under `/api/v1/me`; business routes under `/api/v1/businesses/{businessId}/…` (D5).
+- Auth: `Authorization: Bearer <Clerk session token>` (D1).
+- JSON is camelCase; the database is snake_case via Prisma `@map` / `@@map`.
+- Dates are ISO 8601 strings in UTC. Money is `{ "amountMinor": 150000, "currency": "INR" }`.
+- Lists use cursor pagination (`?cursor=…&limit=`, default 20, max 100) and return `{ data, nextCursor }`. A single item is the object itself. No `success` wrapper.
+- Error codes: `VALIDATION_ERROR`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `RATE_LIMITED`, `INTERNAL`, `SERVICE_UNAVAILABLE`, `AI_ALLOWANCE_REACHED`, `AI_CONFIRM_REQUIRED`.
+  `SERVICE_UNAVAILABLE` (503) means a dependency is temporarily down (database, Redis, OpenAI, Meta): retry later (D9). `INTERNAL` (500) is for bugs.
+- Every response carries `X-Request-Id`; the same ID is in logs and Sentry.
+- `Idempotency-Key` header is accepted on create and send requests.
+
+## Working in this repo
+
+- Node 24 LTS (`.nvmrc`), pnpm 11, TypeScript strict. Run `pnpm check` (lint, format check, type-check, tests) before every commit.
+- Development is on Windows: every script must work in PowerShell, cmd and Git Bash. Use Node-based tools, not shell-specific commands (`rm -rf`, `cp`, `export X=…`).
+- Local PostgreSQL and Redis run in Docker from `infra/docker-compose.yml` on host ports 5434 and 6380.
+- Use the current official docs for the installed version of each tool; do not guess APIs from memory.
+- pnpm installs only versions at least one day old (`minimumReleaseAge`). Never add `minimumReleaseAgeExclude`
+  entries or approve dependency build scripts (`allowBuilds`) without a reason in the pull request.

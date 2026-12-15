@@ -1,1 +1,55 @@
 # marketing-os
+
+Marketing OS monorepo: Express 5 API, background worker (from day 5), shared packages and the
+Next.js web app (`apps/web`, Developer B). Rules for every change are in [CLAUDE.md](CLAUDE.md);
+decisions are in [docs/decisions/](docs/decisions/README.md).
+
+## Local setup (Windows, macOS or Linux)
+
+Requirements: Node.js 24 LTS, pnpm 11, Docker Desktop (running).
+
+```sh
+node -v                # must be 24
+pnpm install
+cp .env.example .env   # PowerShell: Copy-Item .env.example .env
+pnpm infra:up          # PostgreSQL 17 + pgvector on 5434, Redis 7 on 6380
+pnpm infra:check       # confirms CREATE EXTENSION vector works
+pnpm dev               # API on http://localhost:4000
+```
+
+Check it:
+
+- `GET http://localhost:4000/api/v1/health` → `200 {"status":"ok"}`
+- `GET http://localhost:4000/api/v1/ready` → `200` when PostgreSQL and Redis are reachable, `503` otherwise
+
+## Tests
+
+`pnpm test` runs unit tests and integration tests. The integration tests use the real PostgreSQL and
+Redis, so **Docker must be running** (`pnpm infra:up`); they read `DATABASE_URL` and `REDIS_URL` from
+`.env`. CI runs the same tests against service containers. The real-signal shutdown test is skipped
+on Windows (see `docs/week-1-summary.md`).
+
+## Everyday commands
+
+| Command           | What it does                                        |
+| ----------------- | --------------------------------------------------- |
+| `pnpm dev`        | API in watch mode (reloads on changes in packages/) |
+| `pnpm check`      | Lint, format check, type-check and tests            |
+| `pnpm test`       | Tests in every package                              |
+| `pnpm build`      | Compile every package to `dist/`                    |
+| `pnpm format`     | Format with Prettier                                |
+| `pnpm infra:down` | Stop the Docker services (data is kept in volumes)  |
+
+## Layout
+
+```
+apps/api            Express 5 REST API (Dev A)
+apps/web            Next.js app (Dev B)
+packages/contracts  Zod schemas: src/shared (Dev A), src/modules (Dev B)
+packages/core       Config, logger, errors
+packages/db         Database access; Prisma from day 2
+infra/              docker-compose.yml for local PostgreSQL and Redis
+docs/               Plans, decisions, global tables
+```
+
+API conventions (base path, auth header, error and list formats) are in [CLAUDE.md](CLAUDE.md#api-conventions-frontend-builds-against-these).

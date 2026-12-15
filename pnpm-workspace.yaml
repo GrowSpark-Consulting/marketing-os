@@ -1,0 +1,17 @@
+packages:
+  - 'apps/*'
+  - 'packages/*'
+
+# pnpm 11 reads settings from this file, not from .npmrc.
+
+# Refuse to install when Node does not satisfy "engines" (Node 24 LTS, see docs/decisions/D4-versions.md).
+engineStrict: true
+
+# Supply-chain safety: pnpm 11 only installs versions published at least 1 day (1440 minutes) ago.
+# Do not add minimumReleaseAgeExclude entries; pin an older version instead.
+minimumReleaseAge: 1440
+
+# pnpm 11 blocks dependency build scripts unless they are approved here (package: true/false).
+allowBuilds:
+  # tsx and Vite: the install script only checks that the platform binary is installed.
+  esbuild: true

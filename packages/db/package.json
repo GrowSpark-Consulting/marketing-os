@@ -1,0 +1,28 @@
+{
+  "name": "@marketing-os/db",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Database access: Prisma schema, tenant-scoped client (day 2), health probe",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@marketing-os/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "pg": "~8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "~8.23.1"
+  }
+}
