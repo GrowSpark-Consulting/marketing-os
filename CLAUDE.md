@@ -11,8 +11,11 @@ Precedence when sources disagree: (1) V1 Project Plan and the decisions in `docs
 ## SaaS-ready (V1 plan 9.3, 9.4)
 
 1. One codebase. No client-specific code, branches or forks. Client differences are business settings or feature flags.
-2. Every business-owned table has business_id (UUID, NOT NULL, foreign key, first column in its indexes). Global tables (users, platform settings) are listed in docs/global-tables.md; nothing else is global.
-3. Never query business-owned data with the raw Prisma client. Use the tenant-scoped client from the request or job context (ctx.db). CI fails if the raw client is imported outside packages/db.
+2. Every business-owned table has business_id (UUID, NOT NULL, foreign key, first column in its indexes). Global tables (users, platform settings) are listed in docs/global-tables.md; nothing else is global. Every relation states its `onDelete` explicitly, chosen per table (D11). The schema guard test enforces this.
+3. Never query business-owned data with the raw Prisma client. Use the tenant-scoped client from the request or job context (`getContext().db`). CI fails if Prisma, `pg` or the generated client is imported outside packages/db, or raw SQL is called there (ESLint + guard test).
+   - On create, pass `businessId: ctx.requireBusinessId()` (Prisma's types require it; the client checks it).
+   - No `connect` / `connectOrCreate` / `set` through the tenant client; never write the `business` relation.
+   - Raw SQL on business tables only inside packages/db, through `queryRawForBusiness` (binds the business ID, selects `business_id`).
 4. A request for another business's data returns 404 with no data. Never 403, never a hint that it exists.
 5. IDs are UUID v7. Never expose sequential IDs.
 6. Business settings, secrets, connected accounts, domains and templates live in the database, never in environment files. Environment files hold only platform config (database URL, Redis URL, master encryption key, the OpenAI API key, our own platform app secrets).
@@ -87,6 +90,7 @@ pnpm workspace monorepo. Ownership follows `docs/DEV-A-EXECUTION-PLAN.md` sectio
 - Node 24 LTS (`.nvmrc`), pnpm 11, TypeScript strict. Run `pnpm check` (lint, format check, type-check, tests) before every commit.
 - Development is on Windows: every script must work in PowerShell, cmd and Git Bash. Use Node-based tools, not shell-specific commands (`rm -rf`, `cp`, `export X=…`).
 - Local PostgreSQL and Redis run in Docker from `infra/docker-compose.yml` on host ports 5434 and 6380.
+- Schema change: edit your own `a-*.prisma` / `b-*.prisma`, then `pnpm db:migrate --name <change>` (local only). CI applies all migrations to an empty database and fails on drift. `DATABASE_URL` is the app's (pooled) connection, `DIRECT_URL` the Prisma CLI's (D8).
 - Use the current official docs for the installed version of each tool; do not guess APIs from memory.
 - pnpm installs only versions at least one day old (`minimumReleaseAge`). Never add `minimumReleaseAgeExclude`
   entries or approve dependency build scripts (`allowBuilds`) without a reason in the pull request.

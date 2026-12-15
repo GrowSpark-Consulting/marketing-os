@@ -22,7 +22,8 @@
     "db:migrate": "tsx scripts/local-only.ts migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:status": "prisma migrate status",
-    "db:reset": "tsx scripts/local-only.ts migrate reset"
+    "db:reset": "tsx scripts/local-only.ts migrate reset",
+    "db:seed": "tsx scripts/local-only.ts db seed"
   },
   "dependencies": {
     "@prisma/adapter-pg": "~7.10.1",

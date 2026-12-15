@@ -19,6 +19,7 @@
     "db:deploy": "pnpm --filter @marketing-os/db run db:deploy",
     "db:status": "pnpm --filter @marketing-os/db run db:status",
     "db:reset": "pnpm --filter @marketing-os/db run db:reset",
+    "db:seed": "pnpm --filter @marketing-os/db run db:seed",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

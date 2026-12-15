@@ -1,6 +1,6 @@
 /**
  * Runs a Prisma CLI command only against a local database.
- * Used by `db:migrate` (prisma migrate dev) and `db:reset` (prisma migrate reset), which must never
+ * Used by `db:migrate` (prisma migrate dev), `db:reset` (prisma migrate reset) and `db:seed`, which must never
  * touch staging or production (CLAUDE.md rule 17; staging and production use `db:deploy` only).
  *
  * Usage: tsx scripts/local-only.ts <prisma arguments…>

@@ -15,6 +15,7 @@ cp .env.example .env   # PowerShell: Copy-Item .env.example .env
 pnpm infra:up          # PostgreSQL 17 + pgvector on 5434, Redis 7 on 6380
 pnpm infra:check       # confirms CREATE EXTENSION vector works
 pnpm db:migrate        # applies Prisma migrations to the local database
+pnpm db:seed           # creates Business A and Business B (test businesses)
 pnpm dev               # API on http://localhost:4000
 ```
 
@@ -44,6 +45,7 @@ on Windows (see `docs/week-1-summary.md`).
 | `pnpm db:deploy`   | Apply pending migrations (CI, staging, production)                    |
 | `pnpm db:generate` | Regenerate the Prisma Client (also runs on install)                   |
 | `pnpm db:reset`    | Drop and recreate the local database (refuses anything but localhost) |
+| `pnpm db:seed`     | Create Business A and Business B (local only)                         |
 | `pnpm db:status`   | Show which migrations are applied                                     |
 
 ## Layout
