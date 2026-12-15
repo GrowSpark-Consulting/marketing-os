@@ -6,6 +6,7 @@
     "module": "nodenext",
     "moduleResolution": "nodenext",
     "types": ["node"],
+    "customConditions": ["@marketing-os/source"],
 
     "strict": true,
     "noUncheckedIndexedAccess": true,

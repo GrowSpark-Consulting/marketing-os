@@ -12,4 +12,6 @@ engineStrict: true
 minimumReleaseAge: 1440
 
 # pnpm 11 blocks dependency build scripts unless they are approved here (package: true/false).
-allowBuilds: {}
+allowBuilds:
+  # tsx and Vite: the install script only checks that the platform binary is installed.
+  esbuild: true

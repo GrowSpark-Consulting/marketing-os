@@ -1,0 +1,27 @@
+{
+  "name": "@marketing-os/core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Config, logger, errors, request context and permissions",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@marketing-os/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@marketing-os/contracts": "workspace:*",
+    "pino": "~10.4.0",
+    "zod": "~4.6.7"
+  }
+}

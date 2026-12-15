@@ -10,6 +10,10 @@
     "pnpm": ">=11"
   },
   "scripts": {
+    "dev": "pnpm --filter @marketing-os/api dev",
+    "infra:up": "docker compose --project-directory . -f infra/docker-compose.yml up -d --wait",
+    "infra:down": "docker compose --project-directory . -f infra/docker-compose.yml down",
+    "infra:check": "docker compose --project-directory . -f infra/docker-compose.yml exec -T postgres psql -U marketing_os -d marketing_os -v ON_ERROR_STOP=1 -c \"CREATE EXTENSION IF NOT EXISTS vector; SELECT extversion AS pgvector_version FROM pg_extension WHERE extname = 'vector';\"",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -25,7 +29,10 @@
     "eslint-config-prettier": "^10.2.0",
     "globals": "^17.15.0",
     "prettier": "^3.10.3",
+    "tsx": "~4.23.16",
     "typescript": "~6.0.3",
-    "typescript-eslint": "~8.75.0"
+    "typescript-eslint": "~8.75.0",
+    "vite": "~8.4.3",
+    "vitest": "~5.1.2"
   }
 }

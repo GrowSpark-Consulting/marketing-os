@@ -85,7 +85,7 @@ pnpm workspace monorepo. Ownership follows `docs/DEV-A-EXECUTION-PLAN.md` sectio
 
 - Node 24 LTS (`.nvmrc`), pnpm 11, TypeScript strict. Run `pnpm check` (lint, format check, type-check, tests) before every commit.
 - Development is on Windows: every script must work in PowerShell, cmd and Git Bash. Use Node-based tools, not shell-specific commands (`rm -rf`, `cp`, `export X=…`).
-- Local PostgreSQL and Redis run in Docker from `infra/docker-compose.yml` on host ports 5433 and 6380.
+- Local PostgreSQL and Redis run in Docker from `infra/docker-compose.yml` on host ports 5434 and 6380.
 - Use the current official docs for the installed version of each tool; do not guess APIs from memory.
 - pnpm installs only versions at least one day old (`minimumReleaseAge`). Never add `minimumReleaseAgeExclude`
   entries or approve dependency build scripts (`allowBuilds`) without a reason in the pull request.
