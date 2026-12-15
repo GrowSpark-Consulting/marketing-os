@@ -3,7 +3,7 @@
  * Run with `pnpm dev` (repo root) or `pnpm --filter @marketing-os/api start` after a build.
  */
 import { ConfigError, createLogger, loadConfig, type Config } from '@marketing-os/core';
-import { createDatabaseProbe } from '@marketing-os/db';
+import { createDatabase, createDatabaseProbe } from '@marketing-os/db';
 import { createApp } from './app.js';
 import { createRedisProbe } from './infra/redis.js';
 import { initSentry } from './infra/sentry.js';
@@ -31,14 +31,16 @@ const logger = createLogger({
 });
 const errorReporter = initSentry({ dsn: config.sentryDsn, environment: config.appEnv });
 
-const database = createDatabaseProbe(config.databaseUrl);
+const database = createDatabase({ connectionString: config.databaseUrl });
+const databaseProbe = createDatabaseProbe(config.databaseUrl);
 const redis = createRedisProbe(config.redisUrl, logger);
 
 const app = createApp({
   config,
   logger,
   errorReporter,
-  readiness: { database: () => database.check(), redis: () => redis.check() },
+  readiness: { database: () => databaseProbe.check(), redis: () => redis.check() },
+  database,
 });
 
 const server = app.listen(config.apiPort, (error) => {
@@ -54,7 +56,12 @@ const server = app.listen(config.apiPort, (error) => {
 
 const shutdown = createShutdown({
   server,
-  closers: [() => database.close(), () => redis.close(), () => errorReporter.close()],
+  closers: [
+    () => database.close(),
+    () => databaseProbe.close(),
+    () => redis.close(),
+    () => errorReporter.close(),
+  ],
   logger,
   timeoutMs: SHUTDOWN_TIMEOUT_MS,
   exit: (code) => process.exit(code),

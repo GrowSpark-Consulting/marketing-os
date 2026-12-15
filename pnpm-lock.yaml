@@ -99,6 +99,9 @@ importers:
       '@marketing-os/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@marketing-os/db':
+        specifier: workspace:*
+        version: link:../db
       pino:
         specifier: ~10.4.0
         version: 10.4.0

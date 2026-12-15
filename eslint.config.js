@@ -5,6 +5,7 @@ import eslintConfigPrettier from 'eslint-config-prettier/flat';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
+import { databaseGuardRules } from './eslint/database-guard.js';
 
 export default defineConfig([
   globalIgnores([
@@ -43,6 +44,13 @@ export default defineConfig([
       eqeqeq: ['error', 'always'],
       'no-console': 'error',
     },
+  },
+
+  // Import guard (CLAUDE.md rule 3): only packages/db may use Prisma, node-postgres or raw SQL.
+  {
+    files: ['**/*.{js,mjs,cjs,ts,mts,cts}'],
+    ignores: ['packages/db/**'],
+    rules: databaseGuardRules,
   },
 
   // Plain JS config files are not part of any tsconfig, so lint them without type information.

@@ -6,6 +6,12 @@
  */
 import { createPrismaClient } from './client.js';
 
+export { createDatabase, type Database, type DatabaseOptions } from './database.js';
+export { TenantIsolationError, type TenantClient } from './tenant.js';
+// Model types and enums only: never the PrismaClient class or the generated client module.
+export type { Business, BusinessSetting, FeatureFlag } from './generated/prisma/client.js';
+export { AutonomyLevel, BusinessStatus } from './generated/prisma/enums.js';
+
 export interface DatabaseProbe {
   /** Resolves when `SELECT 1` succeeds within the timeout; rejects otherwise. */
   check(): Promise<void>;
