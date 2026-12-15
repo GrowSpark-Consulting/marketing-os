@@ -1,0 +1,90 @@
+# CI for every pull request and every push to main (Week 1 plan, day 1).
+# Merging to main requires this workflow to be green (CLAUDE.md rule 24; branch protection is not
+# available on our GitHub plan, see docs/decisions/D3-repository.md).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, type-check, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        # Same image as infra/docker-compose.yml: PostgreSQL 17 + pgvector (D4, D8).
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: marketing_os
+          POSTGRES_PASSWORD: marketing_os
+          POSTGRES_DB: marketing_os
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U marketing_os -d marketing_os"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        # Redis 7 defaults to maxmemory-policy noeviction, which BullMQ requires (a test checks it).
+        image: redis:7.4
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      NODE_ENV: test
+      APP_ENV: local
+      CORS_ORIGINS: http://localhost:3000
+      DATABASE_URL: postgresql://marketing_os:marketing_os@localhost:5432/marketing_os
+      REDIS_URL: redis://localhost:6379
+      LOG_LEVEL: warn
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # pnpm version comes from "packageManager" in package.json.
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js (version from .nvmrc)
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm run lint
+
+      - name: Format check
+        run: pnpm run format:check
+
+      - name: Type-check
+        run: pnpm run typecheck
+
+      - name: Test (with PostgreSQL and Redis service containers)
+        run: pnpm run test
+
+      - name: Build
+        run: pnpm run build

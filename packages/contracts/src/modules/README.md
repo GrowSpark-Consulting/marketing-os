@@ -9,4 +9,4 @@ task registry, vault, events, Meta) live in `../shared/` and are owned by Develo
 
 Every contract uses the one API format in `../shared/api.ts`: errors are
 `{ error: { code, message, details?, requestId } }`, lists are `{ data, nextCursor }`, and a single
-item is the object itself.
+item is the object itself. Error codes are `ERROR_CODES` in `../shared/api.ts`.

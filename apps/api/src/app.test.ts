@@ -58,7 +58,7 @@ describe('GET /api/v1/ready', () => {
   it('returns 503 in the error format when a dependency is down', async () => {
     const res = await request(setup({ database: ok, redis: down }).app).get('/api/v1/ready');
     expect(res.status).toBe(503);
-    const error = expectErrorFormat(res.body, 'INTERNAL', res.headers['x-request-id']);
+    const error = expectErrorFormat(res.body, 'SERVICE_UNAVAILABLE', res.headers['x-request-id']);
     expect(error.details).toEqual({ checks: { database: 'ok', redis: 'error' } });
   });
 
@@ -67,7 +67,7 @@ describe('GET /api/v1/ready', () => {
     const { app } = setup({ database: hang, redis: ok });
     const res = await request(app).get('/api/v1/ready').timeout(10_000);
     expect(res.status).toBe(503);
-    const error = expectErrorFormat(res.body, 'INTERNAL', res.headers['x-request-id']);
+    const error = expectErrorFormat(res.body, 'SERVICE_UNAVAILABLE', res.headers['x-request-id']);
     expect(error.details).toEqual({ checks: { database: 'error', redis: 'ok' } });
   }, 10_000);
 });

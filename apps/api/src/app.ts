@@ -7,7 +7,8 @@ import type { Config, Logger } from '@marketing-os/core';
 import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
-import { errorHandler, notFoundHandler } from './middleware/errors.js';
+import type { ErrorReporter } from './infra/sentry.js';
+import { createErrorHandler, notFoundHandler } from './middleware/errors.js';
 import { requestLogger } from './middleware/request-logger.js';
 import { healthRouter, type ReadinessDependencies } from './routes/health.js';
 
@@ -17,6 +18,8 @@ export interface AppDependencies {
   config: Pick<Config, 'corsOrigins'>;
   logger: Logger;
   readiness: ReadinessDependencies;
+  /** Sentry reporter; omitted in tests and when SENTRY_DSN is not set. */
+  errorReporter?: ErrorReporter;
 }
 
 export function createApp(deps: AppDependencies): Express {
@@ -44,7 +47,7 @@ export function createApp(deps: AppDependencies): Express {
   app.use('/api/v1', v1);
 
   app.use(notFoundHandler);
-  app.use(errorHandler);
+  app.use(createErrorHandler(deps.errorReporter));
 
   return app;
 }

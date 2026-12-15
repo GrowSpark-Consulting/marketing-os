@@ -67,8 +67,21 @@ export class RateLimitedError extends AppError {
 }
 
 export class InternalError extends AppError {
-  constructor(message = 'Something went wrong.', options?: AppErrorOptions, status = 500) {
-    super('INTERNAL', status, message, options);
+  constructor(message = 'Something went wrong.', options?: AppErrorOptions) {
+    super('INTERNAL', 500, message, options);
+  }
+}
+
+/**
+ * A dependency is temporarily unavailable (database, Redis, OpenAI, Meta, …): 503. The client may
+ * retry later. Use INTERNAL for bugs, not for outages (D9).
+ */
+export class ServiceUnavailableError extends AppError {
+  constructor(
+    message = 'A required service is temporarily unavailable. Try again shortly.',
+    options?: AppErrorOptions,
+  ) {
+    super('SERVICE_UNAVAILABLE', 503, message, options);
   }
 }
 

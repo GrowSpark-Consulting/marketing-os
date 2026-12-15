@@ -22,6 +22,13 @@ Check it:
 - `GET http://localhost:4000/api/v1/health` → `200 {"status":"ok"}`
 - `GET http://localhost:4000/api/v1/ready` → `200` when PostgreSQL and Redis are reachable, `503` otherwise
 
+## Tests
+
+`pnpm test` runs unit tests and integration tests. The integration tests use the real PostgreSQL and
+Redis, so **Docker must be running** (`pnpm infra:up`); they read `DATABASE_URL` and `REDIS_URL` from
+`.env`. CI runs the same tests against service containers. The real-signal shutdown test is skipped
+on Windows (see `docs/week-1-summary.md`).
+
 ## Everyday commands
 
 | Command           | What it does                                        |

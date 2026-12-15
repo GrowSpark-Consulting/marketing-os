@@ -1,7 +1,7 @@
 /**
  * GET /api/v1/health: the process is up. No dependency checks, so a database blip never makes
  *                     Render restart a healthy API.
- * GET /api/v1/ready:  PostgreSQL and Redis are reachable. 503 (standard error body, code INTERNAL)
+ * GET /api/v1/ready:  PostgreSQL and Redis are reachable. 503 (standard error body, code SERVICE_UNAVAILABLE)
  *                     with `details.checks` when either is not.
  */
 import {
@@ -10,7 +10,7 @@ import {
   type DependencyStatus,
   type ReadinessChecks,
 } from '@marketing-os/contracts';
-import { InternalError } from '@marketing-os/core';
+import { ServiceUnavailableError } from '@marketing-os/core';
 import { Router } from 'express';
 
 export type ReadinessCheck = () => Promise<void>;
@@ -66,7 +66,7 @@ export function healthRouter(options: HealthRouterOptions): Router {
 
     const allOk = Object.values(checks).every((status) => status === 'ok');
     if (!allOk) {
-      throw new InternalError('The service is not ready.', { details: { checks } }, 503);
+      throw new ServiceUnavailableError('The service is not ready.', { details: { checks } });
     }
     res.json(readyResponseSchema.parse({ status: 'ok', checks: checks satisfies ReadinessChecks }));
   });

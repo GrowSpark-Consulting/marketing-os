@@ -46,7 +46,7 @@ Precedence when sources disagree: (1) V1 Project Plan and the decisions in `docs
 22. TypeScript strict. No any without a comment explaining why.
 23. Every endpoint has tests: success, invalid input, wrong role, and another business's data.
 24. Small pull requests, conventional commit messages. **Merge to `main` only through a pull request with green CI.** Never push directly to `main` and never force-push it. (GitHub branch protection is not available on our plan, so this rule is enforced by us, not by GitHub.)
-25. One error format: { error: { code, message, details?, requestId } }.
+25. One error format: { error: { code, message, details?, requestId } }. Error codes are listed under API conventions below.
 26. When unsure about schema, security or scope: stop and ask. Do not guess.
 
 ## Role permissions (D2)
@@ -77,7 +77,8 @@ pnpm workspace monorepo. Ownership follows `docs/DEV-A-EXECUTION-PLAN.md` sectio
 - JSON is camelCase; the database is snake_case via Prisma `@map` / `@@map`.
 - Dates are ISO 8601 strings in UTC. Money is `{ "amountMinor": 150000, "currency": "INR" }`.
 - Lists use cursor pagination (`?cursor=…&limit=`, default 20, max 100) and return `{ data, nextCursor }`. A single item is the object itself. No `success` wrapper.
-- Error codes: `VALIDATION_ERROR`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `RATE_LIMITED`, `INTERNAL`, `AI_ALLOWANCE_REACHED`, `AI_CONFIRM_REQUIRED`.
+- Error codes: `VALIDATION_ERROR`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `RATE_LIMITED`, `INTERNAL`, `SERVICE_UNAVAILABLE`, `AI_ALLOWANCE_REACHED`, `AI_CONFIRM_REQUIRED`.
+  `SERVICE_UNAVAILABLE` (503) means a dependency is temporarily down (database, Redis, OpenAI, Meta): retry later (D9). `INTERNAL` (500) is for bugs.
 - Every response carries `X-Request-Id`; the same ID is in logs and Sentry.
 - `Idempotency-Key` header is accepted on create and send requests.
 

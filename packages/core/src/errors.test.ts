@@ -7,6 +7,7 @@ import {
   InternalError,
   NotFoundError,
   RateLimitedError,
+  ServiceUnavailableError,
   UnauthenticatedError,
   ValidationError,
   toErrorBody,
@@ -21,6 +22,7 @@ describe('error classes', () => {
     [new ConflictError(), 'CONFLICT', 409],
     [new RateLimitedError(), 'RATE_LIMITED', 429],
     [new InternalError(), 'INTERNAL', 500],
+    [new ServiceUnavailableError(), 'SERVICE_UNAVAILABLE', 503],
   ] as const)('%s has code %s and status %i', (error, code, status) => {
     expect(error).toBeInstanceOf(AppError);
     expect(error.code).toBe(code);

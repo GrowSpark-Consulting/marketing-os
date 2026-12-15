@@ -11,6 +11,7 @@ import {
 } from '@marketing-os/core';
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 import { ZodError } from 'zod';
+import { noopErrorReporter, type ErrorReporter } from '../infra/sentry.js';
 import { requestIdOf } from './request-logger.js';
 
 /** Must be registered after every route. */
@@ -66,17 +67,23 @@ export function toAppError(error: unknown): AppError {
   return new InternalError('Something went wrong.', { cause: error });
 }
 
-export const errorHandler: ErrorRequestHandler = (error, req, res, next) => {
-  if (res.headersSent) {
-    next(error);
-    return;
-  }
-  const appError = toAppError(error);
-  if (!(error instanceof AppError) && appError.status >= 500) {
-    // Unexpected error: log it (secrets redacted) but never send it to the client.
-    // Expected AppErrors are already in pino-http's "request completed/errored" line.
-    req.log.error({ err: error }, 'request failed');
-  }
-  const { status, body } = toErrorBody(appError, requestIdOf(req));
-  res.status(status).json(body);
-};
+export function createErrorHandler(
+  reporter: ErrorReporter = noopErrorReporter,
+): ErrorRequestHandler {
+  return (error, req, res, next) => {
+    if (res.headersSent) {
+      next(error);
+      return;
+    }
+    const appError = toAppError(error);
+    const requestId = requestIdOf(req);
+    if (!(error instanceof AppError) && appError.status >= 500) {
+      // Unexpected error: log and report it (secrets redacted) but never send it to the client.
+      // Expected AppErrors are already in pino-http's "request completed/errored" line.
+      req.log.error({ err: error }, 'request failed');
+      reporter.captureException(error, { requestId });
+    }
+    const { status, body } = toErrorBody(appError, requestId);
+    res.status(status).json(body);
+  };
+}
