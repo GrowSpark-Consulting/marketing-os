@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+pnpm-lock.yaml
+*.pdf
+# Dev B owns formatting rules for the Next.js app.
+apps/web/
+apps/sites/
+# Source planning documents: kept exactly as written by their authors.
+docs/DEV-A-EXECUTION-PLAN.md
+docs/DEV-B-EXECUTION-PLAN.md

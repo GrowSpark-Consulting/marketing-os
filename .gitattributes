@@ -1,0 +1,8 @@
+# Store text files with LF in the repository and check them out with LF on every OS,
+# so Prettier, ESLint and CI agree on Windows and Linux.
+* text=auto eol=lf
+
+*.pdf binary
+*.png binary
+*.jpg binary
+*.ico binary
