@@ -15,3 +15,9 @@ minimumReleaseAge: 1440
 allowBuilds:
   # tsx and Vite: the install script only checks that the platform binary is installed.
   esbuild: true
+  # Prisma 7 (day 2): the postinstall downloads Prisma's schema engine binary, which
+  # `prisma migrate` needs. Without it the CLI cannot create or apply migrations.
+  '@prisma/engines': true
+  # Prisma CLI preinstall only prints a warning on unsupported Node versions; engineStrict above
+  # already refuses anything but Node 24, so the script is not needed.
+  prisma: false

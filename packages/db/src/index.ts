@@ -1,11 +1,10 @@
 /**
  * @marketing-os/db: the only package allowed to talk to PostgreSQL directly (CLAUDE.md rule 3).
  *
- * Day 1: a readiness probe built on node-postgres. Day 2 adds Prisma (multi-file schema in
- * prisma/schema/), the tenant-scoped client `forBusiness(businessId)` and the import guard, and
- * moves this probe onto the Prisma client.
+ * Prisma 7 with a multi-file schema in prisma/schema/ (a-*.prisma: Developer A, b-*.prisma:
+ * Developer B). The raw Prisma client stays inside this package.
  */
-import { Pool } from 'pg';
+import { createPrismaClient } from './client.js';
 
 export interface DatabaseProbe {
   /** Resolves when `SELECT 1` succeeds within the timeout; rejects otherwise. */
@@ -18,28 +17,29 @@ export interface DatabaseProbeOptions {
   timeoutMs?: number;
 }
 
+/**
+ * Readiness probe for /api/v1/ready. It has its own one-connection Prisma client so that a busy
+ * application pool cannot hide a database outage, and a hanging database cannot block the probe
+ * beyond the timeout.
+ */
 export function createDatabaseProbe(
   connectionString: string,
   options: DatabaseProbeOptions = {},
 ): DatabaseProbe {
   const timeoutMs = options.timeoutMs ?? 2000;
-  const pool = new Pool({
+  const prisma = createPrismaClient({
     connectionString,
-    max: 1,
-    connectionTimeoutMillis: timeoutMs,
-    query_timeout: timeoutMs,
-    idleTimeoutMillis: 30_000,
-    allowExitOnIdle: true,
+    poolMax: 1,
+    connectionTimeoutMs: timeoutMs,
+    queryTimeoutMs: timeoutMs,
   });
-  // An idle client can error when the server restarts; the next check reconnects.
-  pool.on('error', () => undefined);
 
   return {
     async check() {
-      await pool.query('SELECT 1');
+      await prisma.$queryRaw`SELECT 1`;
     },
     async close() {
-      await pool.end();
+      await prisma.$disconnect();
     },
   };
 }

@@ -14,13 +14,19 @@
     "infra:up": "docker compose --project-directory . -f infra/docker-compose.yml up -d --wait",
     "infra:down": "docker compose --project-directory . -f infra/docker-compose.yml down",
     "infra:check": "docker compose --project-directory . -f infra/docker-compose.yml exec -T postgres psql -U marketing_os -d marketing_os -v ON_ERROR_STOP=1 -c \"CREATE EXTENSION IF NOT EXISTS vector; SELECT extversion AS pgvector_version FROM pg_extension WHERE extname = 'vector';\"",
+    "db:generate": "pnpm --filter @marketing-os/db run db:generate",
+    "db:migrate": "pnpm --filter @marketing-os/db run db:migrate",
+    "db:deploy": "pnpm --filter @marketing-os/db run db:deploy",
+    "db:status": "pnpm --filter @marketing-os/db run db:status",
+    "db:reset": "pnpm --filter @marketing-os/db run db:reset",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "pnpm -r --if-present run typecheck",
     "test": "pnpm -r --if-present run test",
     "build": "pnpm -r --if-present run build",
-    "check": "pnpm run lint && pnpm run format:check && pnpm run typecheck && pnpm run test"
+    "check": "pnpm run lint && pnpm run format:check && pnpm run typecheck && pnpm run test",
+    "postinstall": "pnpm --filter @marketing-os/db run db:generate"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

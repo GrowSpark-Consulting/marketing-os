@@ -14,6 +14,7 @@ pnpm install
 cp .env.example .env   # PowerShell: Copy-Item .env.example .env
 pnpm infra:up          # PostgreSQL 17 + pgvector on 5434, Redis 7 on 6380
 pnpm infra:check       # confirms CREATE EXTENSION vector works
+pnpm db:migrate        # applies Prisma migrations to the local database
 pnpm dev               # API on http://localhost:4000
 ```
 
@@ -31,14 +32,19 @@ on Windows (see `docs/week-1-summary.md`).
 
 ## Everyday commands
 
-| Command           | What it does                                        |
-| ----------------- | --------------------------------------------------- |
-| `pnpm dev`        | API in watch mode (reloads on changes in packages/) |
-| `pnpm check`      | Lint, format check, type-check and tests            |
-| `pnpm test`       | Tests in every package                              |
-| `pnpm build`      | Compile every package to `dist/`                    |
-| `pnpm format`     | Format with Prettier                                |
-| `pnpm infra:down` | Stop the Docker services (data is kept in volumes)  |
+| Command            | What it does                                                          |
+| ------------------ | --------------------------------------------------------------------- |
+| `pnpm dev`         | API in watch mode (reloads on changes in packages/)                   |
+| `pnpm check`       | Lint, format check, type-check and tests                              |
+| `pnpm test`        | Tests in every package                                                |
+| `pnpm build`       | Compile every package to `dist/`                                      |
+| `pnpm format`      | Format with Prettier                                                  |
+| `pnpm infra:down`  | Stop the Docker services (data is kept in volumes)                    |
+| `pnpm db:migrate`  | Create and apply migrations (local only: `prisma migrate dev`)        |
+| `pnpm db:deploy`   | Apply pending migrations (CI, staging, production)                    |
+| `pnpm db:generate` | Regenerate the Prisma Client (also runs on install)                   |
+| `pnpm db:reset`    | Drop and recreate the local database (refuses anything but localhost) |
+| `pnpm db:status`   | Show which migrations are applied                                     |
 
 ## Layout
 
@@ -47,7 +53,7 @@ apps/api            Express 5 REST API (Dev A)
 apps/web            Next.js app (Dev B)
 packages/contracts  Zod schemas: src/shared (Dev A), src/modules (Dev B)
 packages/core       Config, logger, errors
-packages/db         Database access; Prisma from day 2
+packages/db         Prisma schema (a-*.prisma: Dev A, b-*.prisma: Dev B), migrations, tenant client
 infra/              docker-compose.yml for local PostgreSQL and Redis
 docs/               Plans, decisions, global tables
 ```
