@@ -4,15 +4,32 @@ export { Card, CardHeader, type CardHeaderProps, type CardProps } from './card';
 export { Chip, ChipGroup, type ChipGroupProps, type ChipProps } from './chip';
 export { EmptyState, type EmptyStateProps } from './empty-state';
 export {
+  ActivityIcon,
+  ApprovalsIcon,
+  CalendarIcon,
+  ChartIcon,
+  ChatIcon,
   CheckIcon,
   ChevronDownIcon,
+  ContactsIcon,
   DismissIcon,
+  DocumentIcon,
   ErrorIcon,
+  GlobeIcon,
+  ImageIcon,
   InboxIcon,
   InfoIcon,
+  LightbulbIcon,
+  LinkIcon,
+  MailIcon,
+  MegaphoneIcon,
   MenuIcon,
+  OverviewIcon,
   PeopleIcon,
+  SettingsIcon,
+  SparkleIcon,
   SuccessIcon,
+  TasksIcon,
   WarningIcon,
 } from './icons';
 export { Modal, type ModalProps, type ModalSize } from './modal';

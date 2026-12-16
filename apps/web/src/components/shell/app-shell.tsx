@@ -35,7 +35,7 @@ export function AppShell({ nav, topBarEnd, children }: AppShellProps) {
         {nav && (
           <nav
             aria-label="Main"
-            className="hidden w-60 shrink-0 bg-surface-subtle px-2 py-4 lg:block"
+            className="sticky top-12 hidden h-[calc(100dvh-3rem)] w-64 shrink-0 overflow-y-auto bg-surface-subtle [scrollbar-width:thin] px-2 py-4 lg:block"
           >
             {nav}
           </nav>
