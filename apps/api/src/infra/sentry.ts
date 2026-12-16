@@ -10,7 +10,7 @@
  * Sentry is initialised in-process (no `--import` instrument file), so automatic instrumentation
  * is not used; errors are captured explicitly.
  */
-import { redactSecrets } from '@marketing-os/core';
+import { redactSecrets, scrubSecretValues } from '@marketing-os/core';
 import * as Sentry from '@sentry/node';
 import type { Event, ExhaustiveDataCollection, NodeOptions } from '@sentry/node';
 
@@ -46,13 +46,28 @@ function redactRecord<T>(value: T): T {
   return redactSecrets(value as Record<string, unknown>) as T;
 }
 
-/** Second layer: removes request data and user details and redacts secret-looking keys. */
+/**
+ * Second layer: removes request data and user details, redacts secret-looking keys, and scrubs
+ * token-shaped text (scrubSecretValues, D13) from error messages, the event message, breadcrumbs
+ * and the URL, so a provider error that quotes a token never reaches Sentry.
+ */
 export function scrubEvent<T extends Event>(event: T): T {
   if (event.request) {
     delete event.request.cookies;
     delete event.request.data;
     delete event.request.query_string;
     if (event.request.headers) event.request.headers = redactRecord(event.request.headers);
+    if (event.request.url !== undefined) event.request.url = scrubSecretValues(event.request.url);
+  }
+  if (event.message !== undefined) event.message = scrubSecretValues(event.message);
+  if (event.logentry) {
+    if (event.logentry.message !== undefined) {
+      event.logentry.message = scrubSecretValues(event.logentry.message);
+    }
+    if (event.logentry.params) event.logentry.params = redactRecord(event.logentry.params);
+  }
+  for (const exception of event.exception?.values ?? []) {
+    if (exception.value !== undefined) exception.value = scrubSecretValues(exception.value);
   }
   if (event.user) {
     event.user = event.user.id === undefined ? {} : { id: event.user.id };
@@ -61,9 +76,11 @@ export function scrubEvent<T extends Event>(event: T): T {
   if (event.contexts) event.contexts = redactRecord(event.contexts);
   if (event.tags) event.tags = redactRecord(event.tags);
   if (event.breadcrumbs) {
-    event.breadcrumbs = event.breadcrumbs.map((crumb) =>
-      crumb.data ? { ...crumb, data: redactRecord(crumb.data) } : crumb,
-    );
+    event.breadcrumbs = event.breadcrumbs.map((crumb) => ({
+      ...crumb,
+      ...(crumb.message === undefined ? {} : { message: scrubSecretValues(crumb.message) }),
+      ...(crumb.data ? { data: redactRecord(crumb.data) } : {}),
+    }));
   }
   return event;
 }

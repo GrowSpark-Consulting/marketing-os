@@ -75,4 +75,21 @@ describe('scrubEvent', () => {
     expect(scrubbed.user).toEqual({ id: 'u1' });
     expect(scrubbed.extra).toEqual({ openai: { apiKey: REDACTED }, businessId: 'b1' });
   });
+
+  it('scrubs token-shaped text from exception messages, the message, breadcrumbs and the URL (D13)', () => {
+    const event: Event = {
+      message: `failed with ${META_TOKEN}`,
+      exception: {
+        values: [{ type: 'Error', value: `Meta API error: invalid token ${META_TOKEN}` }],
+      },
+      breadcrumbs: [{ message: `called graph with ${META_TOKEN}` }],
+      request: { url: `https://api.example.com/api/v1/x?access_token=${META_TOKEN}` },
+      extra: { note: `token ${META_TOKEN}` },
+    };
+    const scrubbed = scrubEvent(event);
+    expect(JSON.stringify(scrubbed)).not.toContain(META_TOKEN);
+    expect(scrubbed.exception?.values?.[0]?.value).toBe(
+      `Meta API error: invalid token ${REDACTED}`,
+    );
+  });
 });

@@ -1,7 +1,7 @@
 # Week 1 summary
 
 Living document for Week 1 (Week 1 Backend Plan). Day 7 finishes it; Week 2 starts from the open
-items at the bottom. Last updated: **16 Dec 2026, end of Day 3** (Developer A).
+items at the bottom. Last updated: **16 Dec 2026, Day 4 (vault)** (Developer A).
 
 ## Day 1: done
 
@@ -190,6 +190,69 @@ B's role limits what B can do, and B cannot see any business they do not belong 
   Redis rate-limit store, serializable-transaction retry against PostgreSQL.
 - Manual, optional, never in CI: `pnpm auth:clerk-check --user-id <Clerk user ID>`.
 
+## Day 4: vault done; AI credits still open
+
+Goal (Week 1 plan, day 4, with the 14 Dec changes): the vault that stores Meta, Google, LinkedIn and
+WhatsApp tokens from week 2; our OpenAI key in the environment; AI credits and allowance. Clients add
+no AI key, so there are **no AI-key settings, endpoints, key tests or health checks**. This session
+built the vault part (decision **D13**); the AI part is listed under open items.
+
+| Day 4 task                                                                                    | Status                                                                                                                                       | Where                                                      |
+| --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Master keys `VAULT_MASTER_KEYS` (versioned) and `VAULT_ACTIVE_KEY_VERSION`, environment only  | Done: validated by the Zod config (exact 32 bytes, canonical base64, versions); the API refuses to start without them; never printed         | `packages/core/src/vault-keys.ts`, `config.ts`             |
+| `packages/vault`, Node crypto only: data key per secret, AES-256-GCM, 12-byte IV, wrapped key | Done; AAD = business ID + secret ID + kind (the wrap also binds the key version); 16-byte tags enforced                                      | `packages/vault/src/envelope.ts`, D13                      |
+| Local key helper                                                                              | Done: `pnpm vault:keygen` (adds v1 if missing; `--new-version` for rotation); never prints or overwrites a key                               | `packages/vault/scripts/keygen.ts`                         |
+| Rotation script                                                                               | Done: `pnpm vault:rotate` re-wraps data keys only, conditional updates, restartable; old versions decrypt until it finishes                  | `packages/vault/src/rotation.ts`, `scripts/rotate.ts`      |
+| `secrets` table with Prisma omit                                                              | Done, migration `day4_secrets`; global omit on the four encrypted columns; database CHECKs on key material                                   | `prisma/schema/a-vault.prisma`, `src/client.ts`            |
+| Only packages/vault reads the encrypted columns                                               | Done: sealed in the tenant client (any path), `@marketing-os/db/vault-store` importable by packages/vault only (ESLint + import guard)       | `src/tenant.ts`, `src/vault-store.ts`, `eslint/`           |
+| Vault functions for later modules                                                             | Done: `put`, `get`, `rotate`, `revoke` (crypto-shredding), `markStatus`, `describe`, `list`; no HTTP endpoints                               | `packages/vault/src/vault.ts`                              |
+| Owner + recent sign-in for connected-account changes (rule 12)                                | Done: `CONNECTED_ACCOUNT_CHANGE` for Week 2 routes; the registry refuses a `business.owner` route without `recentLogin`; the vault re-checks | `apps/api/src/auth/connected-account-change.ts`, CLAUDE.md |
+| Leak tests (real-looking Meta, OpenAI, Google tokens): no response, log line or Sentry event  | Done; value-shaped redaction added to the logger, request logs and Sentry `beforeSend`                                                       | `apps/api/src/secrets.leak.integration.test.ts`            |
+| Activity entry and Owner email on every secret add, replace, delete                           | Hook ready (`onChange`, no value); wiring on day 5 (outbox, email) and day 6 (activity log)                                                  | `vault.ts`                                                 |
+| Platform OpenAI key, `ai_usage`, `ai_feature_tiers`, allowance, usage and estimate endpoints  | **Not done in this session**                                                                                                                 | open items                                                 |
+
+**Done when** (vault part of the plan): the vault passes its unit and leak tests: yes.
+
+### Decisions made on day 4 (D13)
+
+- **Envelope format**: AES-256-GCM for the value and for wrapping the data key; `wrapped_key` = wrap
+  IV ‖ encrypted key ‖ tag (60 bytes). The wrap's AAD includes the master key version, so changing
+  `key_version` in the table is detected.
+- **One secret per business + kind + external reference** (`external_ref` required). Storing it again
+  replaces the value with a new data key and keeps the ID.
+- **`kind` is a PostgreSQL enum** (`meta`, `meta_page`, `google`, `linkedin`, `whatsapp`); a new kind is
+  an additive migration. **`provider` is text** (lower-case), so WhatsApp providers other than Meta fit.
+- **Revoke erases the key material** (crypto-shredding); the row stays with `status = revoked`.
+  Encrypted columns are therefore nullable, with database CHECKs: complete while not revoked,
+  NULL once revoked.
+- **The whole Secret model is sealed** from `ctx.db` (not only the encrypted columns); metadata is
+  read through `vault.describe` / `vault.list`.
+- **Who may change secrets**: an Owner with a recent sign-in in this request, or the system actor;
+  never the AI. Any actor in the business's context may `get` a token to use it.
+- **Business scope comes from the context** (like `ctx.db`), never from a parameter.
+- **`last_four`** only when the caller asks, and only for long printable-ASCII values.
+- **CI** generates a throwaway vault key in each run; no key is in the repository.
+
+### Tests (day 4)
+
+- Envelope: round trip, sizes, fresh IV and data key, Unicode and maximum size; tampered ciphertext,
+  IV, tag, every part of the wrapped key, truncated tags, swapped parts; wrong business, secret ID or
+  kind; wrong master key; changed key version; errors without values.
+- Keys and config: every malformed form refused without printing it; missing keys stop startup;
+  keyring never serialises key material.
+- Keygen: adds v1 / next version, keeps other lines and CRLF, never overwrites a malformed key.
+- Rotation: in memory and against PostgreSQL (two businesses): v1 still decrypts during rotation,
+  ciphertexts untouched, v1 removable afterwards, concurrent changes skipped, failures reported.
+- Database: global omit (also through `include`), CHECK constraints, sealed model on every tenant
+  client path, store scoping, conditional re-wrap.
+- Vault API: put / get / rotate / revoke / markStatus / list, concurrent puts, validation, change
+  events without values, permissions (Owner without recent sign-in, Admin, Editor, Viewer, AI), another
+  business → NOT_FOUND, ciphertext copied to another row, business or kind fails.
+- Isolation suite for the secrets table (Day 2 style, byte-for-byte snapshot of Business B). A mutation
+  check (store without tenant scoping) makes 7 of its 12 tests fail.
+- Leak tests through the API middleware and Sentry. A mutation check (value scrubbing off) makes them fail.
+- Route registry: a `business.owner` route without `recentLogin` is refused.
+
 ## Decisions
 
 | #   | Decision                                                                                      | Record                                  |
@@ -206,6 +269,7 @@ B's role limits what B can do, and B cannot see any business they do not belong 
 | D10 | Row-level security: spike result; not enabled yet, tenant client mandatory                    | `D10-row-level-security.md`             |
 | D11 | Foreign-key delete rule per table, RESTRICT for history; hard delete is an explicit job       | `D11-delete-rules.md`                   |
 | D12 | Composite foreign keys `(business_id, parent_id)` between business-owned tables               | `D12-composite-foreign-keys.md`         |
+| D13 | Secrets vault: envelope encryption, master keys in the environment, sealed `secrets` table    | `D13-secrets-vault.md`                  |
 
 ## Version pins and why
 
@@ -230,21 +294,24 @@ PostgreSQL **5434** and Redis **6380** on 127.0.0.1. On the Day 1 machine, 5432 
 
 ## Open items and TODOs
 
-| Item                                                                                                                                                        | Needs                      | Owner           | When                |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | --------------- | ------------------- |
-| Render account; `infra/render.yaml` Blueprint (API, worker, Key Value with `noeviction`, **no database**)                                                   | Render account (Singapore) | A               | Day 7               |
-| Vercel projects (web app, customer sites)                                                                                                                   | Vercel Pro account         | B               | Day 7 / Week 2      |
-| Sentry project and DSNs (API and worker), alert rules                                                                                                       | Sentry account             | A               | Before day 7        |
-| Supabase staging project (Singapore): enable `vector` (check the `extensions` schema vs our `CREATE EXTENSION`), PITR for production                        | Supabase account           | A               | Day 7 (staging)     |
-| Supabase connection strings: confirm the transaction pooler (6543) with `@prisma/adapter-pg` (`pgbouncer=true`?), and `SET LOCAL` through it (D8)           | Supabase account           | A               | Before staging      |
-| RLS: check the role Prisma uses on Supabase (owner? `BYPASSRLS`?), then enable RLS or keep the tenant client only (D10)                                     | Supabase account           | A               | Before staging      |
-| `trust proxy` for Render's load balancer (rate limits key on `req.ip`), general rate limiting, `pnpm audit`, secret scanner (gitleaks) in CI                | —                          | A               | Day 7 security pass |
-| V1 plan update: sections 4.1 and 4.2 still say Render Postgres (D8); error codes now include `SERVICE_UNAVAILABLE` (D9)                                     | Plan owner                 | Raja / Nithisha | This week           |
-| Redis client for BullMQ (ioredis or node-redis; BullMQ 6 accepts both)                                                                                      | —                          | A               | Day 5               |
-| Clerk keys in local `.env`; Clerk Dashboard: email + Google only, email verification on, reverification window 10 minutes; run `pnpm auth:clerk-check`      | Clerk Development instance | Nithisha        | Day 3/4             |
-| Invitation emails through the outbox (day 5) and Resend (when the account is ready); today a failed send leaves a pending invitation (cancel and re-invite) | Resend account             | A               | Day 5 / later       |
-| `Idempotency-Key` on `POST /businesses` and `POST /invitations` (table `idempotency_keys`)                                                                  | —                          | A               | Day 6               |
-| Activity log entries for business, member and invitation changes (rule 18)                                                                                  | —                          | A               | Day 6               |
-| Index for "my businesses" (`memberships.user_id`): not added, because rule 2 wants `business_id` first in every index; fine at current scale                | Decision if it gets slow   | A               | Later               |
-| Move to Prisma 8 when it is stable                                                                                                                          | —                          | A               | Later               |
-| Move to TypeScript 7 when typescript-eslint supports it                                                                                                     | —                          | A               | Later               |
+| Item                                                                                                                                                                                  | Needs                                | Owner           | When                   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | --------------- | ---------------------- |
+| Render account; `infra/render.yaml` Blueprint (API, worker, Key Value with `noeviction`, **no database**)                                                                             | Render account (Singapore)           | A               | Day 7                  |
+| Vercel projects (web app, customer sites)                                                                                                                                             | Vercel Pro account                   | B               | Day 7 / Week 2         |
+| Sentry project and DSNs (API and worker), alert rules                                                                                                                                 | Sentry account                       | A               | Before day 7           |
+| Supabase staging project (Singapore): enable `vector` (check the `extensions` schema vs our `CREATE EXTENSION`), PITR for production                                                  | Supabase account                     | A               | Day 7 (staging)        |
+| Supabase connection strings: confirm the transaction pooler (6543) with `@prisma/adapter-pg` (`pgbouncer=true`?), and `SET LOCAL` through it (D8)                                     | Supabase account                     | A               | Before staging         |
+| RLS: check the role Prisma uses on Supabase (owner? `BYPASSRLS`?), then enable RLS or keep the tenant client only (D10)                                                               | Supabase account                     | A               | Before staging         |
+| `trust proxy` for Render's load balancer (rate limits key on `req.ip`), general rate limiting, `pnpm audit`, secret scanner (gitleaks) in CI                                          | —                                    | A               | Day 7 security pass    |
+| V1 plan update: sections 4.1 and 4.2 still say Render Postgres (D8); error codes now include `SERVICE_UNAVAILABLE` (D9)                                                               | Plan owner                           | Raja / Nithisha | This week              |
+| Redis client for BullMQ (ioredis or node-redis; BullMQ 6 accepts both)                                                                                                                | —                                    | A               | Day 5                  |
+| Clerk keys in local `.env`; Clerk Dashboard: email + Google only, email verification on, reverification window 10 minutes; run `pnpm auth:clerk-check`                                | Clerk Development instance           | Nithisha        | Day 3/4                |
+| Invitation emails through the outbox (day 5) and Resend (when the account is ready); today a failed send leaves a pending invitation (cancel and re-invite)                           | Resend account                       | A               | Day 5 / later          |
+| `Idempotency-Key` on `POST /businesses` and `POST /invitations` (table `idempotency_keys`)                                                                                            | —                                    | A               | Day 6                  |
+| Activity log entries for business, member and invitation changes (rule 18)                                                                                                            | —                                    | A               | Day 6                  |
+| Index for "my businesses" (`memberships.user_id`): not added, because rule 2 wants `business_id` first in every index; fine at current scale                                          | Decision if it gets slow             | A               | Later                  |
+| Move to Prisma 8 when it is stable                                                                                                                                                    | —                                    | A               | Later                  |
+| Day 4 AI part: `OPENAI_API_KEY` in the config (read only in packages/ai), `ai_usage`, `ai_feature_tiers`, `allowAiTask`, `GET /ai/usage`, `POST /ai/estimate`, `pnpm ai:usage-report` | —                                    | A               | Next session (day 4/5) |
+| Vault keys on Render: a separate `VAULT_MASTER_KEYS` per environment and client instance, copy in the team password manager                                                           | Render account                       | A               | Day 7 (staging)        |
+| Activity entry and Owner email alert for every secret add, replace and revoke (vault `onChange`)                                                                                      | Outbox (day 5), activity log (day 6) | A               | Day 5–6                |
+| Move to TypeScript 7 when typescript-eslint supports it                                                                                                                               | —                                    | A               | Later                  |

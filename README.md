@@ -12,6 +12,7 @@ Requirements: Node.js 24 LTS, pnpm 11, Docker Desktop (running).
 node -v                # must be 24
 pnpm install
 cp .env.example .env   # PowerShell: Copy-Item .env.example .env
+pnpm vault:keygen      # adds a local vault master key to .env (never printed; D13)
 pnpm infra:up          # PostgreSQL 17 + pgvector on 5434, Redis 7 on 6380
 pnpm infra:check       # confirms CREATE EXTENSION vector works
 pnpm db:migrate        # applies Prisma migrations to the local database
@@ -57,6 +58,8 @@ on Windows (see `docs/week-1-summary.md`).
 | `pnpm db:seed`                         | Create Business A and Business B (local only)                         |
 | `pnpm db:status`                       | Show which migrations are applied                                     |
 | `pnpm auth:clerk-check --user-id <id>` | Manual check of Clerk sign-in (local, needs Clerk keys)               |
+| `pnpm vault:keygen [--new-version]`    | Add a vault master key to the local `.env` (never printed)            |
+| `pnpm vault:rotate`                    | Re-wrap every data key with the active master key version (D13)       |
 
 ## Layout
 
@@ -66,6 +69,7 @@ apps/web            Next.js app (Dev B)
 packages/contracts  Zod schemas: src/shared (Dev A), src/modules (Dev B)
 packages/core       Config, logger, errors, request context, sign-in adapter, email sender
 packages/db         Prisma schema (a-*.prisma: Dev A, b-*.prisma: Dev B), migrations, tenant client
+packages/vault      Encrypted secrets vault (connected-account tokens), keygen and rotation scripts
 infra/              docker-compose.yml for local PostgreSQL and Redis
 docs/               Plans, decisions, global tables
 ```

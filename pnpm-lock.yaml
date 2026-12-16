@@ -53,6 +53,9 @@ importers:
       '@marketing-os/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@marketing-os/vault':
+        specifier: workspace:*
+        version: link:../../packages/vault
       '@sentry/node':
         specifier: ~11.27.0
         version: 11.27.0

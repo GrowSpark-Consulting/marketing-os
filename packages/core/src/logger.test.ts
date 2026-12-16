@@ -1,6 +1,6 @@
 import { Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import { REDACTED, createLogger, isSecretKey, redactSecrets } from './logger.js';
+import { REDACTED, createLogger, isSecretKey, redactSecrets, scrubSecretValues } from './logger.js';
 
 function memoryLogger(level = 'info') {
   const lines: string[] = [];
@@ -141,5 +141,61 @@ describe('createLogger', () => {
     logger.info('hidden');
     logger.warn('shown');
     expect(records().map((r) => r.msg)).toEqual(['shown']);
+  });
+});
+
+describe('scrubSecretValues (token shapes in free text, D13)', () => {
+  const masterKeyEntry = `v1:${Buffer.alloc(32, 7).toString('base64')}`;
+  it.each([
+    ['Meta token', `Meta said: invalid token ${META_TOKEN}.`],
+    ['OpenAI key', `using ${OPENAI_KEY} now`],
+    ['OpenAI service-account key', 'sk-svcacct-ABCDEFGHIJKLMNOPQRSTUV_wxyz-0123'],
+    ['Clerk secret key', 'sk_live_abcdefghijklmnop1234'],
+    ['Google access token', 'ya29.a0AfB_byC7xQ2mN9pL4kR8sT1vW6yZ'],
+    ['Google refresh token', 'refresh=1//0gAbCdEfGhIjKlMnOpQrStUvWxYz'],
+    ['LinkedIn token', `AQ${'Vx3_k-9'.repeat(12)}`],
+    ['bearer token', 'Authorization: Bearer abc.def.ghi-123456'],
+    ['URL query token', 'https://graph.facebook.com/me?fields=id&access_token=plainvalue123'],
+    ['vault master key entry', `VAULT_MASTER_KEYS=${masterKeyEntry}`],
+  ])('removes a %s', (_what, text) => {
+    const scrubbed = scrubSecretValues(text);
+    expect(scrubbed).toContain(REDACTED);
+    for (const secret of [
+      META_TOKEN,
+      OPENAI_KEY,
+      'plainvalue123',
+      'abc.def.ghi-123456',
+      masterKeyEntry,
+    ]) {
+      expect(scrubbed).not.toContain(secret);
+    }
+  });
+
+  it('leaves ordinary text, IDs and URLs alone', () => {
+    for (const text of [
+      'Business 01980000-0000-7000-8000-00000000000a created',
+      'request completed in 12ms',
+      'GET /api/v1/businesses?cursor=0198&limit=20',
+      'EAA is short',
+      'sk-short',
+      'a task-oriented checklist',
+      // Fragments are left alone: the local email sender logs invitation links on purpose.
+      'http://localhost:3000/invitations/accept#token=0190.abcdef',
+    ]) {
+      expect(scrubSecretValues(text)).toBe(text);
+    }
+  });
+
+  it('applies to log messages, format arguments, string values, error messages and stacks', () => {
+    const { logger, output } = memoryLogger();
+    logger.info(`token ${META_TOKEN}`);
+    logger.info('key %s', OPENAI_KEY);
+    logger.info({ note: `copy of ${META_TOKEN}`, nested: { list: [OPENAI_KEY] } }, 'values');
+    logger.error({ err: new Error(`provider said ${META_TOKEN}`) }, 'failed');
+    logger.child({ context: `child ${OPENAI_KEY}` }).info('child line');
+    const text = output();
+    expect(text).not.toContain(META_TOKEN);
+    expect(text).not.toContain(OPENAI_KEY);
+    expect(text).toContain('provider said [Redacted]');
   });
 });
