@@ -24,17 +24,27 @@ export {
   type WritablePlatformSetting,
 } from './platform.js';
 export type { AiUsageStore, DailyCredits } from './ai-usage.js';
+export {
+  businessIdempotencyStore,
+  IDEMPOTENCY_LOCK_MS,
+  IDEMPOTENCY_TTL_MS,
+  type IdempotencyClaim,
+  type IdempotencyStore,
+  type UserIdempotencyStore,
+} from './idempotency.js';
 export { APPEND_ONLY_MODELS, TenantIsolationError, type TenantClient } from './tenant.js';
 export { runSerializable, type TenantTransaction } from './transactions.js';
 // Model types and enums only: never the PrismaClient class or the generated client module.
 export type {
   ActivityLog,
   AiUsage,
+  Approval,
   Business,
   BusinessSetting,
   FeatureFlag,
   Invitation,
   Membership,
+  Notification,
   OutboxEvent,
   User,
 } from './generated/prisma/client.js';
@@ -42,6 +52,7 @@ export {
   ActorType,
   AiCapability,
   AiTier,
+  ApprovalStatus,
   AutonomyLevel,
   BusinessStatus,
   MembershipRole,

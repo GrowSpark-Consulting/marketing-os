@@ -26,6 +26,8 @@ model OutboxEvent {
   attempts      Int       @default(0)
   /// Short reason of the last failed attempt (an error name, never a value).
   lastError     String?   @map("last_error") @db.VarChar(200)
+  /// Run the job no earlier than this (a BullMQ delayed job), e.g. expiring an approval (day 6).
+  runAt         DateTime? @map("run_at") @db.Timestamptz(3)
   sentAt        DateTime? @map("sent_at") @db.Timestamptz(3)
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)

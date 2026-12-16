@@ -31,12 +31,22 @@ import {
   type AiDatabase,
   type FakeProvider,
 } from '@marketing-os/ai';
+import {
+  approvalExpireHandler,
+  createApprovals,
+  createGateway,
+  createNotifications,
+  defaultActionRegistry,
+  emailAlertHandler,
+  testBroadcastHandler,
+} from '@marketing-os/gateway';
 import { createQueues, invitationEmailHandler, type Queues } from '@marketing-os/queue';
 import { deliverOutbox } from '@marketing-os/queue/testing';
 import request from 'supertest';
 import { expect } from 'vitest';
 import { createApp } from '../app.js';
 import { createMemoryRateLimitStore, type RateLimitStore } from '../auth/rate-limit.js';
+import type { AccountDependencies } from '../routes/deps.js';
 
 export function requireEnv(name: string): string {
   const value = process.env[name];
@@ -71,12 +81,18 @@ export interface Harness {
   aiProvider: FakeProvider;
   /** Real BullMQ queues on the local Redis, under a prefix of this run (no worker consumes them). */
   queues: Queues;
+  /** What the app was built with (for tests that build a second app). */
+  accounts: AccountDependencies;
   user(label: string): TestUser;
   /** Creates a business as `owner`; returns it. */
   createBusiness(owner: TestUser, name?: string): Promise<BusinessResponse>;
   /** Invites `user` with `role` (as `by`), accepts it; returns the membership. */
   addMember(businessId: string, by: TestUser, user: TestUser, role: Role): Promise<Member>;
-  /** Runs the pending outbox rows (emails) of every business the app has touched. */
+  /**
+   * Runs the pending outbox rows of every business the app has touched, in-process: emails (the
+   * invitation and the alerts), the fake broadcast and approval expiry (when due on `clock`).
+   * The AI test job is not run (it needs the worker's AI handler).
+   */
   deliverEmails(): Promise<void>;
   /** Delivers pending emails, then returns the token from the last invitation email to `email`. */
   invitationTokenFor(email: string): Promise<string>;
@@ -117,23 +133,30 @@ export function createHarness(options: HarnessOptions = {}): Harness {
       return client;
     },
   };
-  const emailJob = invitationEmailHandler({
-    email: {
-      send(message) {
-        emails.push(message);
-        return Promise.resolve();
-      },
+  const captureEmail = {
+    send(message: EmailMessage) {
+      emails.push(message);
+      return Promise.resolve();
     },
-    webAppUrl: 'http://app.test',
-    now: () => clock.now,
-  });
+  };
+  const jobs = [
+    invitationEmailHandler({
+      email: captureEmail,
+      webAppUrl: 'http://app.test',
+      now: () => clock.now,
+    }),
+    emailAlertHandler({ email: captureEmail, webAppUrl: 'http://app.test' }),
+    testBroadcastHandler,
+    approvalExpireHandler(() => clock.now),
+  ];
   const deliverEmails = async () => {
     for (const businessId of businesses) {
-      await deliverOutbox(businessId, [emailJob], {
-        database,
-        logger,
-        errorReporter: noopErrorReporter,
-      });
+      await deliverOutbox(
+        businessId,
+        jobs,
+        { database, logger, errorReporter: noopErrorReporter },
+        () => clock.now,
+      );
     }
   };
 
@@ -158,20 +181,26 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     rateLimits,
     now: () => clock.now,
   });
+  const actions = defaultActionRegistry(ai);
 
+  const accounts: AccountDependencies = {
+    signIn: signIn.adapter,
+    identity: database.identity,
+    userIdempotency: database.userIdempotency,
+    rateLimits,
+    ai,
+    queues,
+    gateway: createGateway({ actions, now: () => clock.now }),
+    approvals: createApprovals({ database, actions, now: () => clock.now }),
+    notifications: createNotifications(() => clock.now),
+    now: () => clock.now,
+  };
   const app = createApp({
     config: { corsOrigins: ['http://localhost:3000'] },
     logger,
     readiness: { database: () => Promise.resolve(), redis: () => Promise.resolve() },
     database: trackingDatabase,
-    accounts: {
-      signIn: signIn.adapter,
-      identity: database.identity,
-      rateLimits,
-      ai,
-      queues,
-      now: () => clock.now,
-    },
+    accounts,
   });
 
   const user = (label: string): TestUser => {
@@ -206,6 +235,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     ai,
     aiProvider,
     queues,
+    accounts,
     user,
     async createBusiness(owner, name = `Business ${run}`) {
       const res = await request(app)

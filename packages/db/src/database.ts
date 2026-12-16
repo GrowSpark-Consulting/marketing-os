@@ -5,6 +5,7 @@
 import { createAiUsageStore, type AiUsageStore } from './ai-usage.js';
 import { createPrismaClient, type PrismaClient, type PrismaClientOptions } from './client.js';
 import { createIdentityStore, type IdentityStore } from './identity.js';
+import { createUserIdempotencyStore, type UserIdempotencyStore } from './idempotency.js';
 import { createPlatformStore, type PlatformStore } from './platform.js';
 import { forBusiness, type TenantClient } from './tenant.js';
 
@@ -17,6 +18,8 @@ export interface Database {
   platform: PlatformStore;
   /** AI usage totals by local day for one business (ai-usage.ts). */
   aiUsage: AiUsageStore;
+  /** Idempotency-Key storage for routes that run before any business exists (D15). */
+  userIdempotency: UserIdempotencyStore;
   close(): Promise<void>;
 }
 
@@ -42,6 +45,7 @@ export function createDatabase(options: DatabaseOptions): Database {
     identity: createIdentityStore(prisma),
     platform: createPlatformStore(prisma),
     aiUsage: createAiUsageStore(prisma),
+    userIdempotency: createUserIdempotencyStore(prisma),
     close: () => prisma.$disconnect(),
   });
   clients.set(database, prisma);

@@ -4,7 +4,8 @@
  * API tests use it to "send" invitation emails right after the request. Not used in production.
  *
  * It reads the outbox through the tenant client of that one business, so it never touches another
- * business's rows (tests in other files run at the same time).
+ * business's rows (tests in other files run at the same time). Rows with `runAt` later than `now`
+ * (delayed jobs, e.g. approval expiry) wait, as they would in BullMQ.
  */
 import { getContext, runWithContext } from '@marketing-os/core';
 import { runJob, type JobDefinition, type JobRuntime } from './define-job.js';
@@ -15,6 +16,7 @@ export async function deliverOutbox(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each definition checks its own payload
   definitions: readonly JobDefinition<any>[],
   runtime: JobRuntime,
+  now: () => Date = () => new Date(),
 ): Promise<number> {
   const byName = definitionsByName(definitions);
   const rows = await runWithContext(
@@ -34,6 +36,7 @@ export async function deliverOutbox(
   for (const row of rows) {
     const definition = byName.get(row.jobName);
     if (definition === undefined) continue;
+    if (row.runAt !== null && row.runAt > now()) continue;
     await runJob(
       definition,
       { id: row.jobId, name: row.jobName, data: row.payload, attemptsMade: 0, maxAttempts: 1 },

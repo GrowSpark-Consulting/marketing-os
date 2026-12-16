@@ -7,7 +7,8 @@
  * GET    …/ai/reminders        any member (their own choices)
  * PUT    …/ai/reminders/{task} drafts.write: "don't remind me for this task"
  * DELETE …/ai/reminders/{task} drafts.write: remind me again
- * POST   …/ai/test             business.settings (Owner, Admin): queues one short generation → 202
+ * POST   …/ai/test             business.settings (Owner, Admin): one short generation through the
+ *                              action gateway (test.ai_generation, day 6) → 202 { jobId }
  */
 import {
   aiEstimateRequestSchema,
@@ -18,13 +19,9 @@ import {
   aiTestResponseSchema,
   aiUsageSchema,
 } from '@marketing-os/contracts';
-import { getContext } from '@marketing-os/core';
-import { addJob, aiTestJob } from '@marketing-os/queue';
 import type { Request, RequestHandler } from 'express';
 import { parseInput, sendJson, sendNoContent } from '../http.js';
 import type { RouteDependencies } from './deps.js';
-
-export const AI_TEST_TASK = 'ai.test';
 
 function taskParam(req: Request<{ task: string }>): string {
   return parseInput(aiTaskNameSchema, req.params.task);
@@ -67,13 +64,13 @@ export function aiTestHandler(deps: RouteDependencies): RequestHandler {
   return async (req, res) => {
     // An empty body is allowed ({}).
     const input = parseInput(aiTestRequestSchema, req.body ?? {});
-    await deps.ai.admit({ task: AI_TEST_TASK, confirmed: input.confirmed === true });
-    const ctx = getContext();
-    const { jobId } = await addJob(deps.queues, aiTestJob, {
-      businessId: ctx.requireBusinessId(),
-      correlationId: ctx.correlationId,
-      ...(ctx.userId === undefined ? {} : { userId: ctx.userId }),
+    // The gateway admits the work (allowance, confirmation, rate limit), queues it through the
+    // outbox and logs it. The AI test is not approval-class, so it is always queued.
+    const result = await deps.gateway.execute({
+      type: 'test.ai_generation',
+      input: input.confirmed === undefined ? {} : { confirmed: input.confirmed },
     });
-    sendJson(res, aiTestResponseSchema, { jobId }, 202);
+    if (result.outcome !== 'queued') throw new Error('The AI test must never wait for approval.');
+    sendJson(res, aiTestResponseSchema, { jobId: result.jobId }, 202);
   };
 }

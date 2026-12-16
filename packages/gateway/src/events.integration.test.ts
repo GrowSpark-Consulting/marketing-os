@@ -139,23 +139,39 @@ describe('AI events', () => {
     });
   });
 
-  it('skips the entry when the follow-up says this level was already handled', async () => {
+  it('notifies Owners and Admins once per level per month; a repeat writes nothing more', async () => {
     const other = await createTestBusiness(database, 'events-dedupe');
-    const events = aiEventRecorder(database, { allowanceLevel: () => Promise.resolve(false) });
-    await asAi(
-      database,
-      other.businessId,
-      other.owner,
-      () =>
-        events.onAllowanceLevel?.({
-          level: 'reached',
-          creditsUsed: 1,
-          allowanceCredits: 1,
-          periodStart: '2026-11-30T18:30:00.000Z',
-          periodEnd: '2026-12-31T18:30:00.000Z',
-        }) ?? Promise.resolve(),
-    );
+    const admin = await other.member('admin');
+    const editor = await other.member('editor');
+    const events = aiEventRecorder(database);
+    const reached = {
+      level: 'reached' as const,
+      creditsUsed: 1,
+      allowanceCredits: 1,
+      periodStart: '2026-11-30T18:30:00.000Z',
+      periodEnd: '2026-12-31T18:30:00.000Z',
+    };
+    for (let i = 0; i < 2; i += 1) {
+      await asAi(
+        database,
+        other.businessId,
+        other.owner,
+        () => events.onAllowanceLevel?.(reached) ?? Promise.resolve(),
+      );
+    }
     const entries = await activityOf(database, other.businessId);
-    expect(entries.map((e) => e.action)).toEqual(['business.created']);
+    expect(entries.map((e) => e.action)).toEqual(['business.created', 'ai.allowance_reached']);
+
+    const notes = await asSystemTest(database, other.businessId, () =>
+      getContext().db.notification.findMany({
+        select: { membershipId: true, type: true, link: true },
+      }),
+    );
+    expect(notes.map((n) => n.membershipId).sort()).toEqual(
+      [other.owner.membershipId, admin.membershipId].sort(),
+    );
+    expect(notes.every((n) => n.type === 'ai.allowance_reached')).toBe(true);
+    expect(notes[0]?.link).toBe(`/b/${other.businessId}/settings`);
+    expect(notes.some((n) => n.membershipId === editor.membershipId)).toBe(false);
   });
 });

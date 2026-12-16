@@ -1,0 +1,137 @@
+// Developer A: approvals, notifications and idempotency keys (Week 1 plan day 6, section 6; V1 plan
+// 9.7; CLAUDE.md rules 21 and "Idempotency-Key"). The action gateway lives in packages/gateway.
+
+/// pending → approved | rejected | cancelled | expired. Only a pending approval can change, and only
+/// by a conditional update (WHERE status = 'pending'), so two approve clicks run the action once.
+enum ApprovalStatus {
+  pending
+  approved
+  rejected
+  expired
+  cancelled
+
+  @@map("approval_status")
+}
+
+/// An action held for an Owner or Admin to approve (V1 plan 9.7). Stores the exact validated action
+/// input; on approve the gateway checks it again and queues exactly that payload.
+model Approval {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  businessId        String         @map("business_id") @db.Uuid
+  /// Registered action type, e.g. test.broadcast.
+  actionType        String         @map("action_type") @db.VarChar(100)
+  status            ApprovalStatus @default(pending)
+  /// What the approver sees, written by the action's definition when it was requested.
+  title             String         @db.VarChar(200)
+  summary           String         @db.VarChar(1000)
+  /// [{ label, value }] lines for the inbox. No secrets, tokens or message text.
+  details           Json           @default("[]")
+  /// The exact action input (IDs and small settings), never returned by the API.
+  payload           Json
+  requestedByType   ActorType      @map("requested_by_type")
+  /// The user who asked (or the user the AI acted for). Not a foreign key: history (D11).
+  requestedByUserId String?        @map("requested_by_user_id") @db.Uuid
+  /// Why: required when the AI asked (a CHECK enforces it).
+  reason            String?        @db.VarChar(1000)
+  expiresAt         DateTime       @map("expires_at") @db.Timestamptz(3)
+  decidedByUserId   String?        @map("decided_by_user_id") @db.Uuid
+  decidedAt         DateTime?      @map("decided_at") @db.Timestamptz(3)
+  decisionNote      String?        @map("decision_note") @db.VarChar(1000)
+  /// The job queued on approve.
+  jobId             String?        @map("job_id") @db.VarChar(200)
+  correlationId     String         @map("correlation_id") @db.VarChar(128)
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE RESTRICT (D11 item 5): approvals are history; only the hard-delete job removes them.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  // The inbox: pending first, newest first.
+  @@index([businessId, status, id])
+  // For composite foreign keys from later business tables (D12).
+  @@unique([businessId, id])
+  @@map("approvals")
+}
+
+/// An in-app notification for one member of a business: approval requests and decisions, the AI
+/// allowance at 80% and 100%, AI paused. Links only into the app; nothing is approved from here.
+model Notification {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  businessId   String    @map("business_id") @db.Uuid
+  /// The recipient, as a member of this business.
+  membershipId String    @map("membership_id") @db.Uuid
+  /// e.g. approval.requested, ai.allowance_warning.
+  type         String    @db.VarChar(64)
+  title        String    @db.VarChar(200)
+  body         String    @db.VarChar(1000)
+  /// A path in the web app, e.g. /b/{businessId}/approvals?id={approvalId}. Never an external URL.
+  link         String?   @db.VarChar(500)
+  entityType   String?   @map("entity_type") @db.VarChar(64)
+  entityId     String?   @map("entity_id") @db.VarChar(200)
+  /// One notification per member per key, e.g. ai.allowance_warning:<month start>.
+  dedupeKey    String?   @map("dedupe_key") @db.VarChar(200)
+  readAt       DateTime? @map("read_at") @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): a notification is a message, not history (the activity log is).
+  business   Business   @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  // Composite key (D12): the recipient is always a member of the same business. CASCADE: a
+  // notification means nothing without its recipient.
+  membership Membership @relation(fields: [businessId, membershipId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([businessId, membershipId, dedupeKey])
+  @@index([businessId, membershipId, id])
+  @@index([businessId, membershipId, readAt])
+  @@map("notifications")
+}
+
+/// Idempotency-Key on business routes (create and send requests): the stored response is returned
+/// for 24 hours; the same key with a different request is a CONFLICT. Keys are per user.
+model IdempotencyKey {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  businessId     String   @map("business_id") @db.Uuid
+  /// The user who sent the key (two users' keys never meet). Not a foreign key: short-lived data.
+  userId         String   @map("user_id") @db.Uuid
+  key            String   @db.VarChar(200)
+  /// SHA-256 of method, path and body.
+  fingerprint    String   @db.Char(64)
+  /// Null while the first request is running.
+  responseStatus Int?     @map("response_status")
+  responseBody   Json?    @map("response_body")
+  /// A running request holds the key until then; a crashed one frees it.
+  lockedUntil    DateTime @map("locked_until") @db.Timestamptz(3)
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): a stored response is a short-lived cache, not history.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([businessId, userId, key])
+  @@index([businessId, expiresAt])
+  @@map("idempotency_keys")
+}
+
+/// Idempotency-Key on user routes that run before any business exists (POST /businesses, POST
+/// /invitations/accept). Global (docs/global-tables.md, D15): scoped by user, read only through the
+/// user idempotency store in packages/db.
+model UserIdempotencyKey {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  key            String   @db.VarChar(200)
+  fingerprint    String   @db.Char(64)
+  responseStatus Int?     @map("response_status")
+  responseBody   Json?    @map("response_body")
+  lockedUntil    DateTime @map("locked_until") @db.Timestamptz(3)
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): a cached response means nothing without its user.
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([userId, key])
+  @@index([expiresAt])
+  @@map("user_idempotency_keys")
+}

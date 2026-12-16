@@ -33,7 +33,7 @@ export {
   type InvitationEmailDependencies,
   type InvitationEmailResult,
 } from './jobs/invitation-email.js';
-export { enqueueInTransaction, type OutboxWriter } from './outbox.js';
+export { enqueueInTransaction, type EnqueueOptions, type OutboxWriter } from './outbox.js';
 export {
   ADD_TIMEOUT_MS,
   addJob,

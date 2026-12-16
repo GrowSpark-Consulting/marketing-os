@@ -7,7 +7,7 @@
  * 404 with no data for a business the caller does not belong to.
  *
  * Order per request: authenticate → requireBusiness → requirePermission(permission)
- * → requireRecentLogin (when `recentLogin`) → handlers.
+ * → requireRecentLogin (when `recentLogin`) → Idempotency-Key (when `idempotent`) → handlers.
  *
  * Owner-only actions (`business.owner`: connected accounts, delete business, transfer ownership)
  * must also set `recentLogin: true` (CLAUDE.md rule 12); the router refuses to start otherwise.
@@ -20,6 +20,7 @@ import { RATE_LIMITS, rateLimit } from '../auth/rate-limit.js';
 import { requireBusiness } from '../auth/require-business.js';
 import { requirePermission } from '../auth/require-permission.js';
 import { requireRecentLogin } from '../auth/require-recent-login.js';
+import { businessIdempotency, userIdempotency } from '../middleware/idempotency.js';
 import { listActivityHandler } from './activity.js';
 import {
   aiTestHandler,
@@ -29,6 +30,18 @@ import {
   muteAiReminderHandler,
   unmuteAiReminderHandler,
 } from './ai.js';
+import {
+  approveHandler,
+  cancelApprovalHandler,
+  executeActionHandler,
+  getApprovalHandler,
+  listApprovalsHandler,
+  listNotificationsHandler,
+  markAllNotificationsReadHandler,
+  markNotificationReadHandler,
+  rejectHandler,
+  unreadCountHandler,
+} from './approvals.js';
 import { createBusinessHandler, getBusinessHandler, updateBusinessHandler } from './businesses.js';
 import type { RouteDependencies } from './deps.js';
 import {
@@ -49,6 +62,8 @@ export interface BusinessRouteSpec {
   permission: Permission;
   /** Needs a sign-in within the last 10 minutes (requireRecentLogin). Required for business.owner. */
   recentLogin?: boolean;
+  /** Accepts an Idempotency-Key (create and send requests; D15). */
+  idempotent?: boolean;
   /** A valid body for the route, so isolation tests reach the membership check with real input. */
   sampleBody?: Readonly<Record<string, unknown>>;
 }
@@ -81,6 +96,7 @@ export const BUSINESS_ROUTES = [
     method: 'POST',
     path: '/invitations',
     permission: 'members.manage',
+    idempotent: true,
     sampleBody: { email: 'someone@example.com', role: 'viewer' },
   },
   {
@@ -128,12 +144,79 @@ export const BUSINESS_ROUTES = [
     method: 'POST',
     path: '/ai/test',
     permission: 'business.settings',
+    idempotent: true,
     sampleBody: {},
   },
   // Background jobs of this business (day 5).
   { operation: 'getJob', method: 'GET', path: '/jobs/:jobId', permission: 'business.read' },
   // Activity log (day 6): every member sees everything in the business (D2).
   { operation: 'listActivity', method: 'GET', path: '/activity', permission: 'business.read' },
+  // Action gateway (day 6): the test actions; each action also checks its own permission.
+  {
+    operation: 'executeAction',
+    method: 'POST',
+    path: '/actions',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { type: 'test.broadcast', input: { recipients: 3 } },
+  },
+  // Approvals inbox (day 6; V1 plan 9.7): everyone sees it, Owner and Admin decide.
+  { operation: 'listApprovals', method: 'GET', path: '/approvals', permission: 'business.read' },
+  {
+    operation: 'getApproval',
+    method: 'GET',
+    path: '/approvals/:approvalId',
+    permission: 'business.read',
+  },
+  {
+    operation: 'approveApproval',
+    method: 'POST',
+    path: '/approvals/:approvalId/approve',
+    permission: 'approvals.decide',
+    idempotent: true,
+    sampleBody: {},
+  },
+  {
+    operation: 'rejectApproval',
+    method: 'POST',
+    path: '/approvals/:approvalId/reject',
+    permission: 'approvals.decide',
+    idempotent: true,
+    sampleBody: { note: 'Not now.' },
+  },
+  {
+    operation: 'cancelApproval',
+    method: 'POST',
+    path: '/approvals/:approvalId/cancel',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: {},
+  },
+  // Notifications (day 6): each member's own.
+  {
+    operation: 'listNotifications',
+    method: 'GET',
+    path: '/notifications',
+    permission: 'business.read',
+  },
+  {
+    operation: 'getUnreadNotificationCount',
+    method: 'GET',
+    path: '/notifications/unread-count',
+    permission: 'business.read',
+  },
+  {
+    operation: 'markAllNotificationsRead',
+    method: 'POST',
+    path: '/notifications/read-all',
+    permission: 'business.read',
+  },
+  {
+    operation: 'markNotificationRead',
+    method: 'POST',
+    path: '/notifications/:notificationId/read',
+    permission: 'business.read',
+  },
 ] as const satisfies readonly BusinessRouteSpec[];
 
 /** Rule 12: every Owner-only route also needs a recent sign-in. Throws on a misdeclared route. */
@@ -174,6 +257,16 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     testAi: [aiTestHandler(deps)],
     getJob: [getJobHandler(deps)],
     listActivity: [listActivityHandler],
+    executeAction: [executeActionHandler(deps)],
+    listApprovals: [listApprovalsHandler(deps)],
+    getApproval: [getApprovalHandler(deps)],
+    approveApproval: [approveHandler(deps)],
+    rejectApproval: [rejectHandler(deps)],
+    cancelApproval: [cancelApprovalHandler(deps)],
+    listNotifications: [listNotificationsHandler(deps)],
+    getUnreadNotificationCount: [unreadCountHandler(deps)],
+    markAllNotificationsRead: [markAllNotificationsReadHandler(deps)],
+    markNotificationRead: [markNotificationReadHandler(deps)],
   };
 }
 
@@ -181,7 +274,11 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
 export function businessesRouter(deps: RouteDependencies): Router {
   const router = Router();
   router.use(authenticate(deps));
-  router.post('/', createBusinessHandler(deps));
+  router.post(
+    '/',
+    userIdempotency(deps.userIdempotency, deps.now, deps.logger),
+    createBusinessHandler(deps),
+  );
 
   const scoped = Router({ mergeParams: true });
   const handlers = handlersFor(deps);
@@ -191,6 +288,7 @@ export function businessesRouter(deps: RouteDependencies): Router {
     const chain = [
       requirePermission(route.permission),
       ...(route.recentLogin === true ? [requireRecentLogin()] : []),
+      ...(route.idempotent === true ? [businessIdempotency(deps.now, deps.logger)] : []),
       ...handlers[route.operation as BusinessOperation],
     ];
     const path = route.path === '' ? '/' : route.path;

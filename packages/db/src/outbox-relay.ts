@@ -26,6 +26,8 @@ export interface PendingOutboxEvent {
   payload: unknown;
   correlationId: string;
   attempts: number;
+  /** Queue as a delayed job that runs no earlier than this; null runs it now. */
+  runAt: Date | null;
   createdAt: Date;
 }
 
@@ -57,6 +59,7 @@ export function createOutboxRelayStore(database: Database): OutboxRelayStore {
           payload: true,
           correlationId: true,
           attempts: true,
+          runAt: true,
           createdAt: true,
         },
       });

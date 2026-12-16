@@ -15,7 +15,7 @@ import type { EmailSender, ExecutionContext } from '@marketing-os/core';
 import { defineJob, jobPayloadBaseSchema, jobType } from '@marketing-os/queue';
 import { z } from 'zod';
 
-export const EMAIL_ALERTS = ['vault_changed'] as const;
+export const EMAIL_ALERTS = ['vault_changed', 'approvals_pending'] as const;
 export type EmailAlert = (typeof EMAIL_ALERTS)[number];
 
 export const emailAlertJob = jobType({
@@ -37,6 +37,7 @@ const SECRET_ACTIONS: Readonly<Record<string, string>> = {
 
 const RECIPIENTS: Readonly<Record<EmailAlert, readonly Role[]>> = {
   vault_changed: ['owner'],
+  approvals_pending: ['owner', 'admin'],
 };
 
 export interface EmailAlertDependencies {
@@ -76,6 +77,37 @@ async function vaultChangedMessage(
   };
 }
 
+/**
+ * "N items need your approval", for a pending approval; null once it is no longer pending (decided
+ * before the email went out) or when the business turned approval emails off.
+ */
+async function approvalsPendingMessage(
+  ctx: ExecutionContext,
+  approvalId: string,
+  businessName: string,
+  appLink: (path: string) => string,
+): Promise<AlertMessage | 'turned_off' | null> {
+  const setting = await ctx.db.businessSetting.findFirst({
+    where: { key: EMAIL_ALERTS_SETTING },
+    select: { value: true },
+  });
+  if (setting?.value === false) return 'turned_off';
+  const approval = await ctx.db.approval.findFirst({
+    where: { id: approvalId },
+    select: { status: true },
+  });
+  if (approval?.status !== 'pending') return null;
+  const pending = await ctx.db.approval.count({ where: { status: 'pending' } });
+  const items = pending === 1 ? '1 item needs' : `${String(pending)} items need`;
+  return {
+    subject: `${items} your approval in ${businessName}`,
+    text:
+      `${items} your approval in ${businessName} on Marketing OS.\n\n` +
+      `Open the Approvals inbox to review them: ${appLink('/approvals')}\n\n` +
+      'Approvals happen only in the app: nothing can be approved by email or by replying.\n',
+  };
+}
+
 export function emailAlertHandler(deps: EmailAlertDependencies) {
   return defineJob(emailAlertJob, async ({ payload, ctx, logger }): Promise<EmailAlertResult> => {
     const business = await ctx.db.business.findFirst({
@@ -85,8 +117,11 @@ export function emailAlertHandler(deps: EmailAlertDependencies) {
     if (business === null) return { sent: 0, reason: 'nothing_to_send' };
     const appLink = (path: string) => `${deps.webAppUrl}/b/${business.id}${path}`;
 
-    // One alert type so far (approvals_pending follows with the approvals inbox).
-    const message = await vaultChangedMessage(ctx, payload.entityId, business.name, appLink);
+    const message =
+      payload.alert === 'vault_changed'
+        ? await vaultChangedMessage(ctx, payload.entityId, business.name, appLink)
+        : await approvalsPendingMessage(ctx, payload.entityId, business.name, appLink);
+    if (message === 'turned_off') return { sent: 0, reason: 'turned_off' };
     if (message === null) return { sent: 0, reason: 'nothing_to_send' };
 
     const members = await ctx.db.membership.findMany({

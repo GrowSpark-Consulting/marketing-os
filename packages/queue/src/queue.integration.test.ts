@@ -294,6 +294,7 @@ describe('outbox and relay', () => {
       payload: { businessId, correlationId: 'req-again', key: keyA },
       correlationId: 'req-again',
       attempts: 0,
+      runAt: null,
       createdAt: new Date(),
     });
     await new Promise((resolve) => setTimeout(resolve, 500));

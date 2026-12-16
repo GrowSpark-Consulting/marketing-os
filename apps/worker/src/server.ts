@@ -75,7 +75,7 @@ const ai = createAi({
   errorReporter,
   // OpenAI refused our account: stop taking AI jobs until `pnpm ai:resume` (they wait, not fail).
   onPause: () => queues.get('ai').pause(),
-  // Day 6: 80% / 100% of the allowance and AI paused go to the activity log.
+  // Day 6: 80% / 100% of the allowance and AI paused: activity log and Owners'/Admins' notifications.
   events: aiEventRecorder(database),
 });
 

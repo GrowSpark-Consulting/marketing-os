@@ -1,0 +1,74 @@
+/**
+ * Notifications: the bell and its panel (Week 1 plan day 6). Requested by Developer B
+ * (apps/web/docs/contract-requests/approvals-notifications-activity.md, §2).
+ *
+ * GET  /api/v1/businesses/{businessId}/notifications               ?cursor&limit&unread → notificationListSchema
+ * GET  /api/v1/businesses/{businessId}/notifications/unread-count  → unreadCountSchema
+ * POST /api/v1/businesses/{businessId}/notifications/{notificationId}/read → 204
+ * POST /api/v1/businesses/{businessId}/notifications/read-all      → 204
+ *
+ * - Any member, and only their own: notifications belong to one member of one business (user and
+ *   business). Another member's notification, or another business, answers 404 NOT_FOUND.
+ * - Newest first. `unread=true` lists only unread ones. Pass `nextCursor` back as `cursor`.
+ * - Marking read is naturally repeatable (marking a read notification again changes nothing), so it
+ *   needs no Idempotency-Key. Poll the unread count (e.g. every 60 s and on focus); there is no push.
+ * - `link` is a path inside the web app (always starts with `/b/{businessId}/`), never an external
+ *   URL. Nothing can be approved from a notification: the link opens the Approvals inbox.
+ * - The linked item may have changed since (an approval already decided): the page shows its
+ *   current state.
+ *
+ * Errors: 400 VALIDATION_ERROR (bad cursor or filter), 401, 404 NOT_FOUND, 429, 503.
+ */
+import { z } from 'zod';
+import { apiListSchema, paginationQuerySchema } from './api.js';
+
+const isoDate = z.iso.datetime({ offset: false });
+
+/** Types created today. Show unknown types with their title and body: never hide them. */
+export const NOTIFICATION_TYPES = [
+  /** To Owners and Admins: an action waits in the Approvals inbox. entity approval */
+  'approval.requested',
+  /** To the member who asked: their request was approved, rejected or expired. entity approval */
+  'approval.decided',
+  /** To Owners and Admins: this month's AI usage reached 80% of the allowance. */
+  'ai.allowance_warning',
+  /** To Owners and Admins: the allowance is used up; AI features stop until next month. */
+  'ai.allowance_reached',
+  /** To Owners and Admins: AI is paused for the moment; our team is on it. */
+  'ai.paused',
+] as const;
+
+export const notificationEntitySchema = z.strictObject({
+  /** e.g. approval */
+  type: z.string(),
+  id: z.string(),
+});
+
+export const notificationSchema = z.strictObject({
+  id: z.uuid(),
+  type: z.string(),
+  title: z.string(),
+  body: z.string(),
+  /** In-app path, e.g. `/b/{businessId}/approvals?approvalId={id}`; null when there is none. */
+  link: z.string().nullable(),
+  entity: notificationEntitySchema.nullable(),
+  /** Null while unread. */
+  readAt: isoDate.nullable(),
+  createdAt: isoDate,
+});
+export type Notification = z.infer<typeof notificationSchema>;
+export const notificationListSchema = apiListSchema(notificationSchema);
+export type NotificationList = z.infer<typeof notificationListSchema>;
+
+export const listNotificationsQuerySchema = paginationQuerySchema.extend({
+  cursor: z.uuid().optional(),
+  /** `true`: only unread. */
+  unread: z
+    .enum(['true', 'false'])
+    .transform((value) => value === 'true')
+    .optional(),
+});
+export type ListNotificationsQuery = z.input<typeof listNotificationsQuerySchema>;
+
+export const unreadCountSchema = z.strictObject({ count: z.int().min(0) });
+export type UnreadCount = z.infer<typeof unreadCountSchema>;

@@ -11,7 +11,14 @@ import {
   type Config,
 } from '@marketing-os/core';
 import { createDatabase, createDatabaseProbe } from '@marketing-os/db';
-import { aiEventRecorder, vaultChangeRecorder } from '@marketing-os/gateway';
+import {
+  aiEventRecorder,
+  createApprovals,
+  createGateway,
+  createNotifications,
+  defaultActionRegistry,
+  vaultChangeRecorder,
+} from '@marketing-os/gateway';
 import { createQueues } from '@marketing-os/queue';
 import { createVault } from '@marketing-os/vault';
 import { createApp } from './app.js';
@@ -66,9 +73,15 @@ const ai = createAi({
   logger,
   errorReporter,
   rateLimits,
-  // Day 6: 80% / 100% of the allowance and AI paused go to the activity log.
+  // Day 6: 80% / 100% of the allowance and AI paused: activity log and Owners'/Admins' notifications.
   events: aiEventRecorder(database),
 });
+
+// The action gateway (day 6): every important action, then the Approvals inbox and notifications.
+const actions = defaultActionRegistry(ai);
+const gateway = createGateway({ actions });
+const approvals = createApprovals({ database, actions });
+const notifications = createNotifications();
 
 // The vault (D13). Day 6: every change is logged and Owners get an email alert (gateway events).
 const vault = createVault({
@@ -99,9 +112,13 @@ const app = createApp({
   accounts: {
     signIn,
     identity: database.identity,
+    userIdempotency: database.userIdempotency,
     rateLimits,
     ai,
     queues,
+    gateway,
+    approvals,
+    notifications,
     vault,
   },
 });
