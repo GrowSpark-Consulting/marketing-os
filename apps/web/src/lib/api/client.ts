@@ -70,8 +70,19 @@ export async function apiRequest<S extends Schema<unknown> | undefined>(
   options: RequestOptions<S>,
 ): Promise<ResponseOf<S>> {
   const token = await getToken();
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  // Every API route needs a session: without a token, fail here instead of sending the request.
+  if (!token) {
+    throw new ApiRequestError({
+      status: 401,
+      code: 'UNAUTHENTICATED',
+      message: 'You are not signed in.',
+      requestId: null,
+    });
+  }
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    Authorization: `Bearer ${token}`,
+  };
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
 
