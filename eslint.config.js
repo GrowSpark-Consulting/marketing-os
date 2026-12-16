@@ -6,6 +6,7 @@ import { defineConfig, globalIgnores } from 'eslint/config';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 import { databaseGuardRules } from './eslint/database-guard.js';
+import { SIGN_IN_ADAPTER_FILES, withSignInGuard } from './eslint/sign-in-guard.js';
 
 export default defineConfig([
   globalIgnores([
@@ -46,11 +47,23 @@ export default defineConfig([
     },
   },
 
-  // Import guard (CLAUDE.md rule 3): only packages/db may use Prisma, node-postgres or raw SQL.
+  // Import guards. Database (CLAUDE.md rule 3): only packages/db may use Prisma, node-postgres or
+  // raw SQL. Sign-in (D1): only packages/core/src/sign-in may use the provider SDK (@clerk/*).
   {
     files: ['**/*.{js,mjs,cjs,ts,mts,cts}'],
-    ignores: ['packages/db/**'],
+    ignores: ['packages/db/**', ...SIGN_IN_ADAPTER_FILES],
+    rules: {
+      ...databaseGuardRules,
+      'no-restricted-imports': withSignInGuard(databaseGuardRules['no-restricted-imports']),
+    },
+  },
+  {
+    files: SIGN_IN_ADAPTER_FILES,
     rules: databaseGuardRules,
+  },
+  {
+    files: ['packages/db/**'],
+    rules: { 'no-restricted-imports': withSignInGuard(undefined) },
   },
 
   // Plain JS config files are not part of any tsconfig, so lint them without type information.

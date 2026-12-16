@@ -90,7 +90,7 @@ type LifecycleMethods = '$connect' | '$disconnect' | '$on';
  * Global tables (docs/global-tables.md) are not reachable through the tenant client. Add each new
  * global model's delegate here; the runtime check rejects it regardless.
  */
-type GlobalDelegates = 'platformSetting';
+type GlobalDelegates = 'platformSetting' | 'user';
 
 class TenantGuard {
   constructor(
