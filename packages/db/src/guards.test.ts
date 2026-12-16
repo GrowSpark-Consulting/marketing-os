@@ -4,7 +4,10 @@
  * Schema guard: every model in prisma/schema/*.prisma is business-owned (businessId UUID column,
  * NOT NULL, foreign key to businesses, first column of every index and unique constraint), or is
  * listed in docs/global-tables.md, or is the tenant root Business. Every model follows the base
- * columns (UUID v7 id, timestamptz created_at / updated_at).
+ * columns (UUID v7 id, timestamptz created_at / updated_at). Every foreign key states onDelete
+ * (D11). A business-owned model that references another business-owned model does so through a
+ * composite foreign key (business_id, parent_id) to the parent's unique (business_id, id) (D12);
+ * the check is also run on a passing and a failing fixture (src/schema-guard-fixtures/).
  *
  * Import guard: outside packages/db, no file imports Prisma, node-postgres, the generated client or
  * calls raw SQL. ESLint enforces this too (eslint/database-guard.js); this scan also covers
@@ -14,9 +17,17 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import {
+  compositeForeignKeyViolations,
+  isBusinessOwned,
+  parseSchema,
+  TENANT_ROOT,
+  type SchemaFile,
+} from './schema-guard.js';
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const schemaDir = join(repoRoot, 'packages/db/prisma/schema');
+const fixtureDir = fileURLToPath(new URL('./schema-guard-fixtures/', import.meta.url));
 
 interface GuardLists {
   FORBIDDEN_MODULES: string[];
@@ -25,40 +36,10 @@ interface GuardLists {
 
 // ---- Schema parsing ------------------------------------------------------------------------------
 
-interface ParsedModel {
-  name: string;
-  file: string;
-  table: string;
-  fieldLines: Map<string, string>;
-  blockAttributes: string[];
-}
-
-function parseModels(): ParsedModel[] {
-  const models: ParsedModel[] = [];
-  for (const file of readdirSync(schemaDir).filter((f) => f.endsWith('.prisma'))) {
-    const text = readFileSync(join(schemaDir, file), 'utf8')
-      .split(/\r?\n/)
-      .map((line) => line.replace(/\/\/.*$/, '').trim())
-      .join('\n');
-    for (const match of text.matchAll(/^model\s+(\w+)\s*\{([\s\S]*?)^\}/gm)) {
-      const name = match[1] ?? '';
-      const body = match[2] ?? '';
-      const lines = body
-        .split('\n')
-        .map((line) => line.trim())
-        .filter((line) => line !== '');
-      const fieldLines = new Map<string, string>();
-      const blockAttributes: string[] = [];
-      for (const line of lines) {
-        if (line.startsWith('@@')) blockAttributes.push(line);
-        else fieldLines.set(line.split(/\s+/)[0] ?? '', line);
-      }
-      const mapAttr = blockAttributes.find((a) => a.startsWith('@@map('));
-      const table = /@@map\("([^"]+)"\)/.exec(mapAttr ?? '')?.[1] ?? name;
-      models.push({ name, file, table, fieldLines, blockAttributes });
-    }
-  }
-  return models;
+function readSchemaFiles(dir: string, filter: (file: string) => boolean): SchemaFile[] {
+  return readdirSync(dir)
+    .filter(filter)
+    .map((file) => ({ file, text: readFileSync(join(dir, file), 'utf8') }));
 }
 
 function globalTables(): Set<string> {
@@ -66,13 +47,8 @@ function globalTables(): Set<string> {
   return new Set([...text.matchAll(/^\|\s*`([a-z0-9_]+)`\s*\|/gm)].map((m) => m[1] ?? ''));
 }
 
-const models = parseModels();
+const models = parseSchema(readSchemaFiles(schemaDir, (f) => f.endsWith('.prisma')));
 const globals = globalTables();
-const TENANT_ROOT = 'Business';
-
-function isBusinessOwned(model: ParsedModel): boolean {
-  return model.fieldLines.has('businessId');
-}
 
 describe('schema guard', () => {
   it('finds the schema files and the global-tables list', () => {
@@ -159,6 +135,53 @@ describe('schema guard', () => {
       }
     },
   );
+
+  it.each(models.map((m) => [m.name, m] as const))(
+    '%s: every foreign key states onDelete explicitly (D11)',
+    (_name, model) => {
+      for (const relation of model.relations) {
+        expect(relation.onDelete, `${model.name}.${relation.field}`).toBeDefined();
+      }
+    },
+  );
+
+  it('a business table that references another business table uses a composite foreign key (D12)', () => {
+    expect(compositeForeignKeyViolations(models)).toEqual([]);
+  });
+});
+
+describe('schema guard: composite foreign keys (D12) on fixtures', () => {
+  const fixture = (file: string) => parseSchema(readSchemaFiles(fixtureDir, (f) => f === file));
+
+  it('parses the relations of the passing fixture', () => {
+    const relations = fixture('pass.prisma').flatMap((m) =>
+      m.relations.map((r) => `${m.name}.${r.field} -> ${r.target}`),
+    );
+    expect(relations).toEqual([
+      'Campaign.business -> Business',
+      'Campaign.parent -> Campaign',
+      'AdSet.business -> Business',
+      'AdSet.campaign -> Campaign',
+      'Note.business -> Business',
+      'Note.campaign -> Campaign',
+      'Note.author -> User',
+    ]);
+  });
+
+  it('accepts composite keys: required, optional, self-relation; plain keys to the root and to global tables', () => {
+    expect(compositeForeignKeyViolations(fixture('pass.prisma'))).toEqual([]);
+  });
+
+  it('reports every broken form in the failing fixture', () => {
+    expect(compositeForeignKeyViolations(fixture('fail.prisma'))).toEqual([
+      'PlainKey.campaign -> Campaign: fields must be [businessId, <parentId>], got [campaignId] (D12)',
+      'PlainReference.campaign -> Campaign: references must be [businessId, id], got [id] (D12)',
+      'WrongOrder.campaign -> Campaign: fields must be [businessId, <parentId>], got [campaignId, businessId] (D12)',
+      'SetsNull.campaign -> Campaign: onDelete SetNull would also change business_id; use Restrict or Cascade (D12)',
+      'NoDeleteRule.campaign -> Campaign: state onDelete explicitly (D11)',
+      'MissingParentUnique.audience -> Audience: Audience needs @@unique([businessId, id]) (D12)',
+    ]);
+  });
 });
 
 // ---- Import guard --------------------------------------------------------------------------------

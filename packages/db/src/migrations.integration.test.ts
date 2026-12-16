@@ -122,5 +122,26 @@ describe('migrations', () => {
              WHERE k.contype = 'f' AND t.relname = c.table_name AND r.relname = 'businesses')`,
     );
     expect(missingFk.rows).toEqual([]);
+
+    // D12: a foreign key between two business-owned tables is (business_id, x) -> (business_id, id).
+    const plainFks = await db.query<{ constraint: string; columns: string; refs: string }>(
+      `SELECT k.conname AS constraint,
+              (SELECT string_agg(a.attname, ',' ORDER BY u.ord) FROM unnest(k.conkey) WITH ORDINALITY u(n, ord)
+                 JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = u.n) AS columns,
+              (SELECT string_agg(a.attname, ',' ORDER BY u.ord) FROM unnest(k.confkey) WITH ORDINALITY u(n, ord)
+                 JOIN pg_attribute a ON a.attrelid = k.confrelid AND a.attnum = u.n) AS refs
+         FROM pg_constraint k
+         JOIN pg_class t ON t.oid = k.conrelid
+         JOIN pg_class r ON r.oid = k.confrelid
+         JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE k.contype = 'f' AND n.nspname = 'public' AND r.relname <> 'businesses'
+          AND EXISTS (SELECT 1 FROM pg_attribute b WHERE b.attrelid = t.oid AND b.attname = 'business_id' AND NOT b.attisdropped)
+          AND EXISTS (SELECT 1 FROM pg_attribute b WHERE b.attrelid = r.oid AND b.attname = 'business_id' AND NOT b.attisdropped)`,
+    );
+    for (const fk of plainFks.rows) {
+      expect(fk.columns.split(',')[0], fk.constraint).toBe('business_id');
+      expect(fk.columns.split(',').length, fk.constraint).toBe(2);
+      expect(fk.refs, fk.constraint).toBe('business_id,id');
+    }
   });
 });

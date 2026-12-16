@@ -13,3 +13,6 @@ Rules:
 - Before merging a migration: rebase on `main`, regenerate the migration, and let CI check that
   all migrations apply in order to an empty database.
 - Every business-owned model has `businessId`; global models are listed in `docs/global-tables.md`.
+- A business-owned model that references another business-owned model uses a composite foreign key
+  `(businessId, parentId)` to the parent's `@@unique([businessId, id])` (D12). If the parent is in
+  the other developer's file, its owner adds that unique in their own migration first.

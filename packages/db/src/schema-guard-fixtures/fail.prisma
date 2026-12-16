@@ -1,0 +1,100 @@
+// Schema-guard fixture (D12): each child model below breaks the composite-foreign-key rule in
+// exactly one way. guards.test.ts expects exactly these violations. Not a valid Prisma schema.
+
+model Business {
+  id String @id @default(uuid(7)) @db.Uuid
+
+  @@map("businesses")
+}
+
+model Campaign {
+  id         String @id @default(uuid(7)) @db.Uuid
+  businessId String @map("business_id") @db.Uuid
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([businessId, id])
+  @@map("campaigns")
+}
+
+/// No @@unique([businessId, id]) for children to reference.
+model Audience {
+  id         String @id @default(uuid(7)) @db.Uuid
+  businessId String @map("business_id") @db.Uuid
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("audiences")
+}
+
+/// Plain foreign key: could point at another business's campaign.
+model PlainKey {
+  id         String @id @default(uuid(7)) @db.Uuid
+  businessId String @map("business_id") @db.Uuid
+  campaignId String @map("campaign_id") @db.Uuid
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  campaign Campaign @relation(fields: [campaignId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("plain_keys")
+}
+
+/// Plain reference to the parent's id.
+model PlainReference {
+  id         String @id @default(uuid(7)) @db.Uuid
+  businessId String @map("business_id") @db.Uuid
+  campaignId String @map("campaign_id") @db.Uuid
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  campaign Campaign @relation(fields: [businessId, campaignId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("plain_references")
+}
+
+/// business_id second.
+model WrongOrder {
+  id         String @id @default(uuid(7)) @db.Uuid
+  businessId String @map("business_id") @db.Uuid
+  campaignId String @map("campaign_id") @db.Uuid
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  campaign Campaign @relation(fields: [campaignId, businessId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("wrong_orders")
+}
+
+/// SetNull would also null business_id.
+model SetsNull {
+  id         String  @id @default(uuid(7)) @db.Uuid
+  businessId String  @map("business_id") @db.Uuid
+  campaignId String? @map("campaign_id") @db.Uuid
+
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  campaign Campaign? @relation(fields: [businessId, campaignId], references: [businessId, id], onDelete: SetNull, onUpdate: Restrict)
+
+  @@map("sets_nulls")
+}
+
+/// No explicit delete rule.
+model NoDeleteRule {
+  id         String @id @default(uuid(7)) @db.Uuid
+  businessId String @map("business_id") @db.Uuid
+  campaignId String @map("campaign_id") @db.Uuid
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  campaign Campaign @relation(fields: [businessId, campaignId], references: [businessId, id], onUpdate: Restrict)
+
+  @@map("no_delete_rules")
+}
+
+/// Correct key, but the parent (Audience) lacks the composite unique.
+model MissingParentUnique {
+  id         String @id @default(uuid(7)) @db.Uuid
+  businessId String @map("business_id") @db.Uuid
+  audienceId String @map("audience_id") @db.Uuid
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  audience Audience @relation(fields: [businessId, audienceId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("missing_parent_uniques")
+}

@@ -1,7 +1,7 @@
 # Week 1 summary
 
 Living document for Week 1 (Week 1 Backend Plan). Day 7 finishes it; Week 2 starts from the open
-items at the bottom. Last updated: **15 Dec 2026, end of Day 2** (Developer A).
+items at the bottom. Last updated: **16 Dec 2026, end of Day 2** (Developer A).
 
 ## Day 1: done
 
@@ -54,7 +54,7 @@ table and query uses.
 | Pooled `DATABASE_URL` (app) and `DIRECT_URL` (migrations)                                        | Done; locally both point at Docker                                                                                                      | D8                                                                   |
 | Tenant-scoped client `forBusiness(businessId)` as a client extension                             | Done: scopes every operation, sets `business_id` on creates, throws on another business ID, holds in interactive and batch transactions | `packages/db/src/tenant.ts`                                          |
 | Request and job context (AsyncLocalStorage); `ctx.db`                                            | Done and wired into every API request                                                                                                   | `packages/core/src/context.ts`, `apps/api/src/middleware/context.ts` |
-| Schema guard                                                                                     | Done (also base columns, `business_id` first in indexes, explicit `onDelete`)                                                           | `packages/db/src/guards.test.ts`                                     |
+| Schema guard                                                                                     | Done (also base columns, `business_id` first in indexes, explicit `onDelete`, composite foreign keys per D12)                           | `packages/db/src/guards.test.ts`                                     |
 | Import guard; raw SQL only inside `packages/db`, filtered by business                            | Done: ESLint rule plus a repo-wide scan (covers `apps/web` and `apps/sites`); `queryRawForBusiness` helper                              | `eslint/database-guard.js`, `packages/db/src/raw.ts`                 |
 | Row-level-security spike                                                                         | Done: works with a non-owner role and `SET LOCAL`; owner skips without `FORCE`; not enabled yet                                         | D10, `rls.spike.integration.test.ts`                                 |
 | Seed: Business A and Business B                                                                  | Done                                                                                                                                    | `pnpm db:seed`, `src/seed-businesses.ts`                             |
@@ -62,6 +62,28 @@ table and query uses.
 
 **Done when** (Week 1 plan): migrations apply cleanly to an empty database (CI step and a test);
 all tenant-isolation tests pass; the row-level-security decision is written down (D10).
+
+### Composite foreign keys (D12, added 16 Dec)
+
+The tenant client scopes every query, but a plain foreign key such as `ad_sets.campaign_id →
+campaigns.id` would still let a row point at another business's parent. **D12** closes that in the
+database: a business-owned table that references another business-owned table uses a composite
+foreign key `(business_id, parent_id)` to a composite unique `(business_id, id)` on the parent.
+`SetNull` / `SetDefault` are not allowed on such a key (they would clear `business_id`).
+
+- Rule added to `CLAUDE.md` (under rule 2) and to the schema conventions (`a-base.prisma`,
+  `prisma/schema/README.md`).
+- Schema guard: checks `fields: [businessId, <parentId>]`, `references: [businessId, id]`, an
+  explicit `onDelete` (not SetNull / SetDefault) and the parent's `@@unique([businessId, id])`.
+  Tested on a passing fixture (required, optional and self-relations; plain keys to the root and to
+  global tables) and a failing fixture (one violation per model) in `src/schema-guard-fixtures/`.
+  The passing fixture is a valid Prisma 7.10.1 schema.
+- Migrations test: the same rule checked in the real catalog (`pg_constraint`).
+- No migration today: there are no child tables yet. It applies to Developer A and Developer B from
+  the first child table in Week 2.
+
+Also decided on 16 Dec: **D11 item 5**, business-owned history tables (activity log, approvals, AI
+usage, outbox events) use `ON DELETE RESTRICT` (was a proposal).
 
 ### How the tenant client behaves
 
@@ -84,7 +106,8 @@ all tenant-isolation tests pass; the row-level-security decision is written down
   `_count`, raw SQL and global tables refused. A mutation check (guard disabled) makes 41 of the 49
   isolation tests fail, so they really test the guard.
 - Raw-SQL helper: refuses a query without the bound business ID and rows from another business.
-- Schema guard and import guard; Prisma runtime data-model shape pinned.
+- Schema guard and import guard; Prisma runtime data-model shape pinned. Composite foreign keys
+  (D12) on a passing and a failing fixture, and in the migrated catalog.
 - Migrations: applied to a fresh empty database, no drift, conventions checked in the catalog.
 - Context: set-once business and user, `ctx.db`, concurrent requests isolated; API middleware.
 - RLS spike (see D10).
@@ -103,7 +126,8 @@ all tenant-isolation tests pass; the row-level-security decision is written down
 | D8  | Database on **Supabase Postgres (Singapore)**; Redis on Render Key Value (Singapore)          | `D8-database-and-redis-hosting.md`      |
 | D9  | New error code `SERVICE_UNAVAILABLE` (503) for dependency outages                             | `D9-service-unavailable-error-code.md`  |
 | D10 | Row-level security: spike result; not enabled yet, tenant client mandatory                    | `D10-row-level-security.md`             |
-| D11 | Foreign-key delete rule per table; hard delete is an explicit, ordered job                    | `D11-delete-rules.md`                   |
+| D11 | Foreign-key delete rule per table, RESTRICT for history; hard delete is an explicit job       | `D11-delete-rules.md`                   |
+| D12 | Composite foreign keys `(business_id, parent_id)` between business-owned tables               | `D12-composite-foreign-keys.md`         |
 
 ## Version pins and why
 
@@ -127,18 +151,17 @@ PostgreSQL **5434** and Redis **6380** on 127.0.0.1. On the Day 1 machine, 5432 
 
 ## Open items and TODOs
 
-| Item                                                                                                                                                                                                            | Needs                      | Owner           | When                             |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | --------------- | -------------------------------- |
-| Render account; `infra/render.yaml` Blueprint (API, worker, Key Value with `noeviction`, **no database**)                                                                                                       | Render account (Singapore) | A               | Day 7                            |
-| Vercel projects (web app, customer sites)                                                                                                                                                                       | Vercel Pro account         | B               | Day 7 / Week 2                   |
-| Sentry project and DSNs (API and worker), alert rules                                                                                                                                                           | Sentry account             | A               | Before day 7                     |
-| Supabase staging project (Singapore): enable `vector` (check the `extensions` schema vs our `CREATE EXTENSION`), PITR for production                                                                            | Supabase account           | A               | Day 7 (staging)                  |
-| Supabase connection strings: confirm the transaction pooler (6543) with `@prisma/adapter-pg` (`pgbouncer=true`?), and `SET LOCAL` through it (D8)                                                               | Supabase account           | A               | Before staging                   |
-| RLS: check the role Prisma uses on Supabase (owner? `BYPASSRLS`?), then enable RLS or keep the tenant client only (D10)                                                                                         | Supabase account           | A               | Before staging                   |
-| `trust proxy` for Render's load balancer, Redis-backed rate limiting, `pnpm audit`, secret scanner (gitleaks) in CI                                                                                             | —                          | A               | Day 7 security pass              |
-| V1 plan update: sections 4.1 and 4.2 still say Render Postgres (D8); error codes now include `SERVICE_UNAVAILABLE` (D9)                                                                                         | Plan owner                 | Raja / Nithisha | This week                        |
-| Redis client for BullMQ (ioredis or node-redis; BullMQ 6 accepts both)                                                                                                                                          | —                          | A               | Day 5                            |
-| Map Prisma "not found" (P2025, P2017) to 404 and unique violations (P2002) to 409 in the API error handler                                                                                                      | —                          | A               | Day 3 (first business endpoints) |
-| Composite foreign keys `(business_id, parent_id)` for business-owned tables that reference other business-owned tables, so a scalar foreign key cannot point at another business's row (proposal, needs review) | —                          | A               | Week 2 (first such table)        |
-| Move to Prisma 8 when it is stable                                                                                                                                                                              | —                          | A               | Later                            |
-| Move to TypeScript 7 when typescript-eslint supports it                                                                                                                                                         | —                          | A               | Later                            |
+| Item                                                                                                                                              | Needs                      | Owner           | When                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | --------------- | -------------------------------- |
+| Render account; `infra/render.yaml` Blueprint (API, worker, Key Value with `noeviction`, **no database**)                                         | Render account (Singapore) | A               | Day 7                            |
+| Vercel projects (web app, customer sites)                                                                                                         | Vercel Pro account         | B               | Day 7 / Week 2                   |
+| Sentry project and DSNs (API and worker), alert rules                                                                                             | Sentry account             | A               | Before day 7                     |
+| Supabase staging project (Singapore): enable `vector` (check the `extensions` schema vs our `CREATE EXTENSION`), PITR for production              | Supabase account           | A               | Day 7 (staging)                  |
+| Supabase connection strings: confirm the transaction pooler (6543) with `@prisma/adapter-pg` (`pgbouncer=true`?), and `SET LOCAL` through it (D8) | Supabase account           | A               | Before staging                   |
+| RLS: check the role Prisma uses on Supabase (owner? `BYPASSRLS`?), then enable RLS or keep the tenant client only (D10)                           | Supabase account           | A               | Before staging                   |
+| `trust proxy` for Render's load balancer, Redis-backed rate limiting, `pnpm audit`, secret scanner (gitleaks) in CI                               | —                          | A               | Day 7 security pass              |
+| V1 plan update: sections 4.1 and 4.2 still say Render Postgres (D8); error codes now include `SERVICE_UNAVAILABLE` (D9)                           | Plan owner                 | Raja / Nithisha | This week                        |
+| Redis client for BullMQ (ioredis or node-redis; BullMQ 6 accepts both)                                                                            | —                          | A               | Day 5                            |
+| Map Prisma "not found" (P2025, P2017) to 404 and unique violations (P2002) to 409 in the API error handler                                        | —                          | A               | Day 3 (first business endpoints) |
+| Move to Prisma 8 when it is stable                                                                                                                | —                          | A               | Later                            |
+| Move to TypeScript 7 when typescript-eslint supports it                                                                                           | —                          | A               | Later                            |

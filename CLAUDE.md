@@ -12,6 +12,8 @@ Precedence when sources disagree: (1) V1 Project Plan and the decisions in `docs
 
 1. One codebase. No client-specific code, branches or forks. Client differences are business settings or feature flags.
 2. Every business-owned table has business_id (UUID, NOT NULL, foreign key, first column in its indexes). Global tables (users, platform settings) are listed in docs/global-tables.md; nothing else is global. Every relation states its `onDelete` explicitly, chosen per table (D11). The schema guard test enforces this.
+   - A business table that references another business table uses a composite foreign key `(business_id, parent_id)` to a composite unique `(business_id, id)` on the parent, so a row can never point at another business's row (D12). Never `SetNull` / `SetDefault` on such a key (it would clear `business_id`).
+   - History tables (activity log, approvals, AI usage, outbox events) use `onDelete: Restrict` (D11).
 3. Never query business-owned data with the raw Prisma client. Use the tenant-scoped client from the request or job context (`getContext().db`). CI fails if Prisma, `pg` or the generated client is imported outside packages/db, or raw SQL is called there (ESLint + guard test).
    - On create, pass `businessId: ctx.requireBusinessId()` (Prisma's types require it; the client checks it).
    - No `connect` / `connectOrCreate` / `set` through the tenant client; never write the `business` relation.

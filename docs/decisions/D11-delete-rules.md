@@ -1,6 +1,7 @@
 # D11: Foreign-key delete rules and the hard-delete path
 
-**Status:** Decided, 15 Dec 2026 (day 2).
+**Status:** Decided, 15 Dec 2026 (day 2). Updated 16 Dec 2026: the `RESTRICT` default for history
+tables (item 5) is decided, no longer a proposal.
 
 ## Decision
 
@@ -23,10 +24,14 @@
    table in a fixed order, removes files and connected-account secrets, and records what it did.
    It is built with the business export/delete work; it needs the Owner role and a recent re-login
    (rule 12).
+5. **Business-owned history tables use `ON DELETE RESTRICT`** (decided 16 Dec 2026): activity log,
+   approvals, AI usage, outbox events, and any later table that records what happened. An
+   accidental `DELETE FROM businesses` (or of a parent row) then fails instead of silently removing
+   history; only the hard-delete job removes those rows, in its fixed order.
 
 ## Consequences
 
-- New tables pick a rule deliberately. Default choice for business-owned history (activity log,
-  approvals, AI usage, outbox events): `RESTRICT`, so an accidental `DELETE FROM businesses` fails
-  instead of silently removing history.
+- New tables pick a rule deliberately; history tables start from `RESTRICT` (item 5).
 - A cascade is acceptable only for pure configuration or child rows that have no meaning alone.
+- Between two business-owned tables the foreign key is composite (D12), so `SetNull` and
+  `SetDefault` are not available there: they would also clear `business_id`.

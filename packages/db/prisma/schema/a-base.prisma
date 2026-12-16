@@ -10,6 +10,9 @@
 // PascalCase models and camelCase fields, snake_case tables and columns via @@map / @map.
 // Every index and unique constraint on a business-owned model starts with business_id.
 // The foreign-key delete rule is chosen per table and explained in a comment (D11).
+// History tables use onDelete: Restrict (D11). A business-owned model that references another one uses
+// a composite key: fields: [businessId, parentId], references: [businessId, id], and the parent has
+// @@unique([businessId, id]); never SetNull / SetDefault there (D12).
 
 generator client {
   provider            = "prisma-client"
