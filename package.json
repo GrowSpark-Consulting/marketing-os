@@ -10,7 +10,7 @@
     "pnpm": ">=11"
   },
   "scripts": {
-    "dev": "pnpm --filter @marketing-os/api dev",
+    "dev": "pnpm --parallel --filter @marketing-os/api --filter @marketing-os/worker run dev",
     "infra:up": "docker compose --project-directory . -f infra/docker-compose.yml up -d --wait",
     "infra:down": "docker compose --project-directory . -f infra/docker-compose.yml down",
     "infra:check": "docker compose --project-directory . -f infra/docker-compose.yml exec -T postgres psql -U marketing_os -d marketing_os -v ON_ERROR_STOP=1 -c \"CREATE EXTENSION IF NOT EXISTS vector; SELECT extversion AS pgvector_version FROM pg_extension WHERE extname = 'vector';\"",
@@ -22,8 +22,10 @@
     "db:seed": "pnpm --filter @marketing-os/db run db:seed",
     "vault:keygen": "pnpm --filter @marketing-os/vault run vault:keygen",
     "vault:rotate": "pnpm --filter @marketing-os/vault run vault:rotate",
+    "ai:resume": "pnpm --filter @marketing-os/worker run ai:resume",
+    "ai:quality-test": "pnpm --filter @marketing-os/ai run ai:quality-test",
     "auth:clerk-check": "pnpm --filter @marketing-os/core run auth:clerk-check",
-    "lint": "eslint .",
+    "lint": "node --max-old-space-size=4096 ./node_modules/eslint/bin/eslint.js .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "pnpm -r --if-present run typecheck",

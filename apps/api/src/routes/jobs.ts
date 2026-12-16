@@ -1,0 +1,41 @@
+/**
+ * GET /businesses/{businessId}/jobs/{jobId} (Week 1 plan day 5): the state of a background job of
+ * this business. A job of another business, or one that does not exist (completed jobs are kept for
+ * a day), is 404 with no data (CLAUDE.md rule 4).
+ *
+ * Shows the result only for jobs whose result a member may see (the AI test). Failures show an error
+ * code, never a message.
+ */
+import { jobStatusSchema, type JobStatus } from '@marketing-os/contracts';
+import { getContext, NotFoundError } from '@marketing-os/core';
+import { aiTestJob, findJob } from '@marketing-os/queue';
+import type { RequestHandler } from 'express';
+import { z } from 'zod';
+import { sendJson } from '../http.js';
+import type { RouteDependencies } from './deps.js';
+
+const visibleResults: Readonly<Record<string, z.ZodType<{ text: string }>>> = {
+  [aiTestJob.name]: z.object({ text: z.string() }).transform(({ text }) => ({ text })),
+};
+
+export function getJobHandler(deps: RouteDependencies): RequestHandler<{ jobId: string }> {
+  return async (req, res) => {
+    const businessId = getContext().requireBusinessId();
+    const job = await findJob(deps.queues, req.params.jobId);
+    if (job?.businessId !== businessId) throw new NotFoundError();
+
+    const resultSchema = visibleResults[job.name];
+    const parsed = resultSchema?.safeParse(job.returnValue);
+    const body: JobStatus = {
+      id: job.id,
+      name: job.name,
+      state: job.state,
+      attempts: job.attempts,
+      createdAt: job.createdAt.toISOString(),
+      finishedAt: job.finishedAt?.toISOString() ?? null,
+      failureCode: job.failureCode ?? null,
+      result: parsed?.success === true ? parsed.data : null,
+    };
+    sendJson(res, jobStatusSchema, body);
+  };
+}

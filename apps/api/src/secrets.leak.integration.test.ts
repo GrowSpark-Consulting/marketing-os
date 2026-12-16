@@ -20,7 +20,7 @@ import { createTransport } from '@sentry/node';
 import express, { type Express } from 'express';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { initSentry, type ErrorReporter } from './infra/sentry.js';
+import { initSentry, type ErrorReporter } from '@marketing-os/core';
 import { requestContext } from './middleware/context.js';
 import { createErrorHandler } from './middleware/errors.js';
 import { requestLogger } from './middleware/request-logger.js';

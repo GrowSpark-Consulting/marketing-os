@@ -190,12 +190,12 @@ B's role limits what B can do, and B cannot see any business they do not belong 
   Redis rate-limit store, serializable-transaction retry against PostgreSQL.
 - Manual, optional, never in CI: `pnpm auth:clerk-check --user-id <Clerk user ID>`.
 
-## Day 4: vault done; AI credits still open
+## Day 4: done (vault on day 4, AI part on day 5)
 
 Goal (Week 1 plan, day 4, with the 14 Dec changes): the vault that stores Meta, Google, LinkedIn and
 WhatsApp tokens from week 2; our OpenAI key in the environment; AI credits and allowance. Clients add
 no AI key, so there are **no AI-key settings, endpoints, key tests or health checks**. This session
-built the vault part (decision **D13**); the AI part is listed under open items.
+built the vault part (decision **D13**); the AI part was built on day 5 (decision **D14**, below).
 
 | Day 4 task                                                                                    | Status                                                                                                                                       | Where                                                      |
 | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
@@ -209,7 +209,7 @@ built the vault part (decision **D13**); the AI part is listed under open items.
 | Owner + recent sign-in for connected-account changes (rule 12)                                | Done: `CONNECTED_ACCOUNT_CHANGE` for Week 2 routes; the registry refuses a `business.owner` route without `recentLogin`; the vault re-checks | `apps/api/src/auth/connected-account-change.ts`, CLAUDE.md |
 | Leak tests (real-looking Meta, OpenAI, Google tokens): no response, log line or Sentry event  | Done; value-shaped redaction added to the logger, request logs and Sentry `beforeSend`                                                       | `apps/api/src/secrets.leak.integration.test.ts`            |
 | Activity entry and Owner email on every secret add, replace, delete                           | Hook ready (`onChange`, no value); wiring on day 5 (outbox, email) and day 6 (activity log)                                                  | `vault.ts`                                                 |
-| Platform OpenAI key, `ai_usage`, `ai_feature_tiers`, allowance, usage and estimate endpoints  | **Not done in this session**                                                                                                                 | open items                                                 |
+| Platform OpenAI key, `ai_usage`, `ai_feature_tiers`, allowance, usage and estimate endpoints  | Done on day 5 (D14)                                                                                                                          | Day 5 section                                              |
 
 **Done when** (vault part of the plan): the vault passes its unit and leak tests: yes.
 
@@ -253,23 +253,86 @@ built the vault part (decision **D13**); the AI part is listed under open items.
 - Leak tests through the API middleware and Sentry. A mutation check (value scrubbing off) makes them fail.
 - Route registry: a `business.owner` route without `recentLogin` is refused.
 
+## Day 5: done (jobs, outbox, AI layer and metering)
+
+Goal (Week 1 plan, day 5, and the AI part of day 4, with the 14 Dec changes): reliable background jobs
+that always run inside one business, and one AI layer with AI usage metered per business. Decision
+**D14**. We pay for AI with our own OpenAI account; there is no key yet, so everything runs on the fake
+provider and switches to OpenAI as soon as `OPENAI_API_KEY` is set.
+
+| Day 5 task                                                                                  | Status                                                                                                                               | Where                                         |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| BullMQ queues `default` and `ai`                                                            | Done (BullMQ 6.7, ioredis 6.1)                                                                                                       | `packages/queue/src/queues.ts`                |
+| `defineJob`: Zod payload, business missing/suspended refused, job context, logs, Sentry     | Done; refusals and 4xx are final, outages retried; Redis stores error codes only                                                     | `packages/queue/src/define-job.ts`            |
+| businessId + correlationId in every payload; deterministic IDs; 5 retries; keep failed jobs | Done; backoff exponential 2 s; failed kept 30 days, completed 1 day                                                                  | `job-type.ts`, `queues.ts`                    |
+| Outbox in the same transaction; relay every 1 s marks rows sent                             | Done; rows wait while Redis is down; the relay is the one cross-business read (`@marketing-os/db/outbox-relay`)                      | `packages/queue/src/outbox.ts`, `relay.ts`    |
+| Day 3 invitation emails through the outbox                                                  | Done; the token is minted when the email is sent (D14), never stored or logged                                                       | `packages/queue/src/jobs/invitation-email.ts` |
+| Log-only email sender only with `APP_ENV=local`                                             | Done: config and sender both refuse it elsewhere                                                                                     | `packages/core/src/config.ts`, `email.ts`     |
+| `pnpm dev` starts the API and the worker                                                    | Done                                                                                                                                 | root `package.json`, `apps/worker`            |
+| One AI interface: `generateText`, `generateImage`, `embed`, `transcribe` by task name       | Done; official OpenAI SDK (timeout 60 s, 2 retries, SDK logs off); fake provider for local and tests                                 | `packages/ai`                                 |
+| `ai_model_defaults`, `ai_feature_tiers` (global), `ai_usage` (business)                     | Done, migrations `day5_ai_usage_and_tiers` and `day5_ai_reference_data` (13 tasks, model IDs from OpenAI's page, prices, allowance)  | `prisma/schema/a-ai.prisma`                   |
+| Model → allowance → SDK call → usage and cost; metadata-only logs                           | Done; cost in micro-USD (D14), credits per unit                                                                                      | `packages/ai/src/ai.ts`                       |
+| Credits, warning at 80 %, heavy blocked at 100 %, lead replies keep running                 | Done (402 `AI_ALLOWANCE_REACHED`); heavy tasks also need confirmation (428 `AI_CONFIRM_REQUIRED`) unless the member muted the notice | `ai.ts`, contracts `shared/ai.ts`             |
+| Rate limit or outage → 503 and retry; invalid key → alert us and stop AI jobs               | Done: AI paused (`ai.paused`), `ai` queue paused, Sentry `alert=ai_account`; `pnpm ai:resume`                                        | `ai.ts`, `apps/worker/scripts/ai-resume.ts`   |
+| `POST …/ai/test` (Owner, Admin) → jobId; `GET …/jobs/{jobId}` scoped to the business        | Done (202; another business's job → 404)                                                                                             | `apps/api/src/routes/ai.ts`, `jobs.ts`        |
+| Usage and estimate endpoints (+ "don't remind me", Dev B's request on PR #10)               | Done: `GET ai/usage`, `POST ai/estimate`, `GET/PUT/DELETE ai/reminders`; schemas in `packages/contracts/src/shared/ai.ts`            | `apps/api/src/routes/ai.ts`                   |
+| Quality-test script (V1 plan 4.3)                                                           | Done: `pnpm ai:quality-test`; skips cleanly without a key; writes `docs/ai-quality/` for Raja                                        | `packages/ai/scripts/quality-test.ts`         |
+
+**Done when**: a job queued by the API runs in the worker inside its business, survives Redis outages
+through the outbox, and an AI call is metered in credits per business: yes (tests below; real OpenAI
+calls wait for the key).
+
+### Decisions made on day 5 (D14)
+
+- Cost stored in **micro-USD** (integer + `USD`): an exception to rule 16, because one call costs fractions
+  of a cent. **1 credit = $0.001**; light 1, medium 10, heavy 100 per unit, images 50 per image; default
+  allowance **100,000 credits a month**, per-business override in business settings.
+- **Invitation tokens minted at send time** by the email job; the outbox holds only the invitation ID.
+- **AI pause** is deployment-wide (our account), not per business; only our team resumes it.
+- "Don't remind me" is stored **per member per business per task** (`ai_notice_preferences`).
+- The per-user AI rate limit is counted when work is admitted (before queueing), not again in the job.
+- ESLint: only `packages/ai` may import `openai`. Lint now runs with a 4 GB heap (the OpenAI SDK types
+  are large; the default 2 GB ran out).
+
+### Tests (day 5)
+
+- Jobs (`packages/queue`): payload validation, missing / deleted / suspended business refused without
+  retry, context set (business, actor, user, correlation ID), forced failure retried with backoff then
+  succeeds, 5 failures kept as failed with an error code only, deterministic IDs dedupe, unknown job,
+  tampered payload, outbox rollback, outbox rows survive Redis down and run once after, relay start/stop.
+- Invitation email job: token minted at send time, cancelled or accepted invitations never emailed,
+  retries mint a fresh token.
+- AI (`packages/ai`, real PostgreSQL, fake provider): usage row per call (model from data, tokens, cost,
+  credits, job and correlation ID), images per image, business model override, wrong-function and unknown
+  tasks refused, no prompt or output in logs, heavy blocked at 100 % while lead replies and medium tasks
+  run, usage card (levels, by feature, by day with zeros, new business), estimate and notice, "don't
+  remind me", per-user rate limit, outage → 503 without pause, invalid key → pause + alert + no usage +
+  nothing reaches the provider for any business, isolation of `ai_usage` between businesses. Unit tests:
+  month in the business timezone (also DST), cost maths, OpenAI error mapping, provider choice.
+- Worker: the `ai.test` job end to end through Redis (usage with job ID), retry after an outage, invalid
+  key pauses the `ai` queue and `ai:resume` lets the job finish, failed job shows an error code only.
+- API: usage, estimate, reminders, AI test and job routes: success, invalid input, wrong role, another
+  business → 404, paused → 503 `ai_paused`, no tokens / models / cost in responses; the route-wide
+  isolation suite covers all new routes (including another business's job ID).
+
 ## Decisions
 
-| #   | Decision                                                                                      | Record                                  |
-| --- | --------------------------------------------------------------------------------------------- | --------------------------------------- |
-| D1  | Sign-in: Clerk (wired on day 3)                                                               | `docs/decisions/D1-sign-in-provider.md` |
-| D2  | Roles: Owner, Admin, Editor, Viewer                                                           | `D2-team-roles.md`                      |
-| D3  | One private monorepo; merge only through PRs with green CI (no branch protection on our plan) | `D3-repository.md`                      |
-| D4  | Versions: Node 24, pnpm 11, TypeScript 6.0, Express 5, Zod 4, PostgreSQL 17, Redis 7          | `D4-versions.md`                        |
-| D5  | Business ID in the URL, checked against membership                                            | `D5-business-in-url.md`                 |
-| D6  | UUID v7 (implemented on day 2)                                                                | `D6-id-format.md`                       |
-| D7  | Environments: local, staging, production                                                      | `D7-environments.md`                    |
-| D8  | Database on **Supabase Postgres (Singapore)**; Redis on Render Key Value (Singapore)          | `D8-database-and-redis-hosting.md`      |
-| D9  | New error code `SERVICE_UNAVAILABLE` (503) for dependency outages                             | `D9-service-unavailable-error-code.md`  |
-| D10 | Row-level security: spike result; not enabled yet, tenant client mandatory                    | `D10-row-level-security.md`             |
-| D11 | Foreign-key delete rule per table, RESTRICT for history; hard delete is an explicit job       | `D11-delete-rules.md`                   |
-| D12 | Composite foreign keys `(business_id, parent_id)` between business-owned tables               | `D12-composite-foreign-keys.md`         |
-| D13 | Secrets vault: envelope encryption, master keys in the environment, sealed `secrets` table    | `D13-secrets-vault.md`                  |
+| #   | Decision                                                                                          | Record                                  |
+| --- | ------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| D1  | Sign-in: Clerk (wired on day 3)                                                                   | `docs/decisions/D1-sign-in-provider.md` |
+| D2  | Roles: Owner, Admin, Editor, Viewer                                                               | `D2-team-roles.md`                      |
+| D3  | One private monorepo; merge only through PRs with green CI (no branch protection on our plan)     | `D3-repository.md`                      |
+| D4  | Versions: Node 24, pnpm 11, TypeScript 6.0, Express 5, Zod 4, PostgreSQL 17, Redis 7              | `D4-versions.md`                        |
+| D5  | Business ID in the URL, checked against membership                                                | `D5-business-in-url.md`                 |
+| D6  | UUID v7 (implemented on day 2)                                                                    | `D6-id-format.md`                       |
+| D7  | Environments: local, staging, production                                                          | `D7-environments.md`                    |
+| D8  | Database on **Supabase Postgres (Singapore)**; Redis on Render Key Value (Singapore)              | `D8-database-and-redis-hosting.md`      |
+| D9  | New error code `SERVICE_UNAVAILABLE` (503) for dependency outages                                 | `D9-service-unavailable-error-code.md`  |
+| D10 | Row-level security: spike result; not enabled yet, tenant client mandatory                        | `D10-row-level-security.md`             |
+| D11 | Foreign-key delete rule per table, RESTRICT for history; hard delete is an explicit job           | `D11-delete-rules.md`                   |
+| D12 | Composite foreign keys `(business_id, parent_id)` between business-owned tables                   | `D12-composite-foreign-keys.md`         |
+| D13 | Secrets vault: envelope encryption, master keys in the environment, sealed `secrets` table        | `D13-secrets-vault.md`                  |
+| D14 | Jobs and outbox; AI on our OpenAI key, credits, allowance, cost in micro-USD, pause on key errors | `D14-jobs-and-ai-metering.md`           |
 
 ## Version pins and why
 
@@ -294,27 +357,30 @@ PostgreSQL **5434** and Redis **6380** on 127.0.0.1. On the Day 1 machine, 5432 
 
 ## Open items and TODOs
 
-| Item                                                                                                                                                                                  | Needs                                | Owner           | When                   |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | --------------- | ---------------------- |
-| Render account; `infra/render.yaml` Blueprint (API, worker, Key Value with `noeviction`, **no database**)                                                                             | Render account (Singapore)           | A               | Day 7                  |
-| Vercel projects (web app, customer sites)                                                                                                                                             | Vercel Pro account                   | B               | Day 7 / Week 2         |
-| Sentry project and DSNs (API and worker), alert rules                                                                                                                                 | Sentry account                       | A               | Before day 7           |
-| Supabase staging project (Singapore): enable `vector` (check the `extensions` schema vs our `CREATE EXTENSION`), PITR for production                                                  | Supabase account                     | A               | Day 7 (staging)        |
-| Supabase connection strings: confirm the transaction pooler (6543) with `@prisma/adapter-pg` (`pgbouncer=true`?), and `SET LOCAL` through it (D8)                                     | Supabase account                     | A               | Before staging         |
-| RLS: check the role Prisma uses on Supabase (owner? `BYPASSRLS`?), then enable RLS or keep the tenant client only (D10)                                                               | Supabase account                     | A               | Before staging         |
-| `trust proxy` for Render's load balancer (rate limits key on `req.ip`), general rate limiting, `pnpm audit`, secret scanner (gitleaks) in CI                                          | —                                    | A               | Day 7 security pass    |
-| V1 plan update: sections 4.1 and 4.2 still say Render Postgres (D8); error codes now include `SERVICE_UNAVAILABLE` (D9)                                                               | Plan owner                           | Raja / Nithisha | This week              |
-| Redis client for BullMQ (ioredis or node-redis; BullMQ 6 accepts both)                                                                                                                | —                                    | A               | Day 5                  |
-| Clerk keys in local `.env`; Clerk Dashboard: email + Google only, email verification on, reverification window 10 minutes; run `pnpm auth:clerk-check`                                | Clerk Development instance           | Nithisha        | Day 3/4                |
-| Invitation emails through the outbox (day 5) and Resend (when the account is ready); today a failed send leaves a pending invitation (cancel and re-invite)                           | Resend account                       | A               | Day 5 / later          |
-| `Idempotency-Key` on `POST /businesses` and `POST /invitations` (table `idempotency_keys`)                                                                                            | —                                    | A               | Day 6                  |
-| Activity log entries for business, member and invitation changes (rule 18)                                                                                                            | —                                    | A               | Day 6                  |
-| Index for "my businesses" (`memberships.user_id`): not added, because rule 2 wants `business_id` first in every index; fine at current scale                                          | Decision if it gets slow             | A               | Later                  |
-| Move to Prisma 8 when it is stable                                                                                                                                                    | —                                    | A               | Later                  |
-| Day 4 AI part: `OPENAI_API_KEY` in the config (read only in packages/ai), `ai_usage`, `ai_feature_tiers`, `allowAiTask`, `GET /ai/usage`, `POST /ai/estimate`, `pnpm ai:usage-report` | —                                    | A               | Next session (day 4/5) |
-| Vault keys on Render: a separate `VAULT_MASTER_KEYS` per environment and client instance, copy in the team password manager                                                           | Render account                       | A               | Day 7 (staging)        |
-| Activity entry and Owner email alert for every secret add, replace and revoke (vault `onChange`)                                                                                      | Outbox (day 5), activity log (day 6) | A               | Day 5–6                |
-| Move to TypeScript 7 when typescript-eslint supports it                                                                                                                               | —                                    | A               | Later                  |
+| Item                                                                                                                                                   | Needs                        | Owner           | When                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------- | --------------- | ------------------- |
+| Render account; `infra/render.yaml` Blueprint (API, worker, Key Value with `noeviction`, **no database**)                                              | Render account (Singapore)   | A               | Day 7               |
+| Vercel projects (web app, customer sites)                                                                                                              | Vercel Pro account           | B               | Day 7 / Week 2      |
+| Sentry project and DSNs (API and worker), alert rules                                                                                                  | Sentry account               | A               | Before day 7        |
+| Supabase staging project (Singapore): enable `vector` (check the `extensions` schema vs our `CREATE EXTENSION`), PITR for production                   | Supabase account             | A               | Day 7 (staging)     |
+| Supabase connection strings: confirm the transaction pooler (6543) with `@prisma/adapter-pg` (`pgbouncer=true`?), and `SET LOCAL` through it (D8)      | Supabase account             | A               | Before staging      |
+| RLS: check the role Prisma uses on Supabase (owner? `BYPASSRLS`?), then enable RLS or keep the tenant client only (D10)                                | Supabase account             | A               | Before staging      |
+| `trust proxy` for Render's load balancer (rate limits key on `req.ip`), general rate limiting, `pnpm audit`, secret scanner (gitleaks) in CI           | —                            | A               | Day 7 security pass |
+| V1 plan update: sections 4.1 and 4.2 still say Render Postgres (D8); error codes now include `SERVICE_UNAVAILABLE` (D9)                                | Plan owner                   | Raja / Nithisha | This week           |
+| Clerk keys in local `.env`; Clerk Dashboard: email + Google only, email verification on, reverification window 10 minutes; run `pnpm auth:clerk-check` | Clerk Development instance   | Nithisha        | Day 3/4             |
+| Real email sender (Resend) for invitation emails: staging and production refuse to start without one (D14)                                             | Resend account               | A               | Before staging      |
+| `Idempotency-Key` on `POST /businesses` and `POST /invitations` (table `idempotency_keys`)                                                             | —                            | A               | Day 6               |
+| Activity log entries for business, member and invitation changes (rule 18)                                                                             | —                            | A               | Day 6               |
+| Index for "my businesses" (`memberships.user_id`): not added, because rule 2 wants `business_id` first in every index; fine at current scale           | Decision if it gets slow     | A               | Later               |
+| Move to Prisma 8 when it is stable                                                                                                                     | —                            | A               | Later               |
+| Vault keys on Render: a separate `VAULT_MASTER_KEYS` per environment and client instance, copy in the team password manager                            | Render account               | A               | Day 7 (staging)     |
+| Activity entry and Owner email alert for every secret add, replace and revoke (vault `onChange`, through the outbox)                                   | Activity log (day 6)         | A               | Day 6               |
+| Move to TypeScript 7 when typescript-eslint supports it                                                                                                | —                            | A               | Later               |
+| `OPENAI_API_KEY` (our platform key) locally and on staging/production; then `pnpm ai:quality-test` and Raja's review of `docs/ai-quality/`             | OpenAI account (our billing) | Nithisha / Raja | When the key exists |
+| Sentry alert rules for `alert=ai_account` (AI paused), `ai_configuration`, `ai_usage_not_recorded`                                                     | Sentry project               | A               | Before day 7        |
+| Daily OpenAI cost check against `ai_usage` (needs an OpenAI admin key for the usage API) and a team usage report                                       | OpenAI admin key             | A               | Week 2              |
+| 80 % allowance notification to Owners (in-app / email)                                                                                                 | Notifications (day 6)        | A               | Day 6               |
+| Outbox: partial index on unsent rows and a retention job for sent rows                                                                                 | —                            | A               | When volume grows   |
 
 ---
 

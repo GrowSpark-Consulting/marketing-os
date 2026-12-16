@@ -1,0 +1,35 @@
+{
+  "name": "@marketing-os/queue",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Background jobs: BullMQ queues, defineJob, the outbox and its relay, shared job types",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@marketing-os/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "@marketing-os/source": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@marketing-os/contracts": "workspace:*",
+    "@marketing-os/core": "workspace:*",
+    "@marketing-os/db": "workspace:*",
+    "bullmq": "~6.7.14",
+    "ioredis": "~6.1.1",
+    "zod": "~4.6.7"
+  }
+}

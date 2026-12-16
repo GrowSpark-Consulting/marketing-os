@@ -2,19 +2,20 @@
  * API entry point: validate config, connect probes, listen, shut down gracefully.
  * Run with `pnpm dev` (repo root) or `pnpm --filter @marketing-os/api start` after a build.
  */
+import { AiProviderConfigError, createAi, createAiProvider } from '@marketing-os/ai';
 import {
   ConfigError,
   createClerkSignIn,
-  createLogEmailSender,
   createLogger,
   loadConfig,
   type Config,
 } from '@marketing-os/core';
 import { createDatabase, createDatabaseProbe } from '@marketing-os/db';
+import { createQueues } from '@marketing-os/queue';
 import { createApp } from './app.js';
 import { createRateLimitStoreFor } from './infra/rate-limit-store.js';
 import { createRedisProbe } from './infra/redis.js';
-import { initSentry } from './infra/sentry.js';
+import { initSentry } from '@marketing-os/core';
 import { createShutdown } from './shutdown.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -43,6 +44,21 @@ const database = createDatabase({ connectionString: config.databaseUrl });
 const databaseProbe = createDatabaseProbe(config.databaseUrl);
 const redis = createRedisProbe(config.redisUrl, logger);
 const rateLimits = createRateLimitStoreFor(config.redisUrl, logger);
+const queues = createQueues({ redisUrl: config.redisUrl });
+
+// The AI layer (usage, estimates, admission of AI work). The API never calls the provider itself:
+// AI work runs in the worker. Outside local, a missing OPENAI_API_KEY already stopped loadConfig.
+let aiProvider;
+try {
+  aiProvider = createAiProvider(config.appEnv);
+} catch (error) {
+  if (error instanceof AiProviderConfigError) {
+    process.stderr.write(`${error.message}\n`);
+    process.exit(1);
+  }
+  throw error;
+}
+const ai = createAi({ database, provider: aiProvider, logger, errorReporter, rateLimits });
 
 // Sign-in (D1). Without CLERK_SECRET_KEY (allowed only locally, see config) sign-in routes answer 503.
 const signIn =
@@ -67,9 +83,8 @@ const app = createApp({
     signIn,
     identity: database.identity,
     rateLimits,
-    // Log-only until the Resend account is ready (Week 1 plan day 3).
-    email: createLogEmailSender({ logger, appEnv: config.appEnv }),
-    webAppUrl: config.webAppUrl,
+    ai,
+    queues,
   },
 });
 
@@ -91,6 +106,7 @@ const shutdown = createShutdown({
     () => databaseProbe.close(),
     () => redis.close(),
     () => rateLimits.close(),
+    () => queues.close(),
     () => errorReporter.close(),
   ],
   logger,

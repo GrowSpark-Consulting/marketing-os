@@ -23,6 +23,8 @@ Precedence when sources disagree: (1) V1 Project Plan and the decisions in `docs
 6. Business settings, secrets, connected accounts, domains and templates live in the database, never in environment files. Environment files hold only platform config (database URL, Redis URL, master encryption key, the OpenAI API key, our own platform app secrets).
 7. Plans, limits, feature flags and AI model names are data, not code.
 8. Every job payload carries businessId; the worker sets the business context before running. From day 8, every scheduled job is also recorded in scheduled_tasks, so it shows in Module 6 Scheduled Tasks.
+   - Define jobs with `jobType(...)` + `defineJob(...)` from `@marketing-os/queue` (D14). Payloads hold IDs only: never tokens, prompts or message text.
+   - A job caused by a data change is written with `enqueueInTransaction(tx, …)` in the same transaction (outbox). Only `apps/worker` and `packages/queue` may import `@marketing-os/db/outbox-relay` (the one cross-business read).
 
 ## Security
 
@@ -48,6 +50,10 @@ Precedence when sources disagree: (1) V1 Project Plan and the decisions in `docs
 ## AI
 
 20. Every AI call goes through packages/ai: our platform key from the environment, model from settings, the business's AI allowance and per-user rate-limit check, usage record in credits. Each AI task has a cost tier (light, medium, heavy) in settings; a heavy task runs only after the user has seen its cost estimate. Modules never import the OpenAI SDK directly.
+
+- Call a task through `createAi(...)` from `@marketing-os/ai` (`generateText('content.everyday', …)`); before queueing AI work for a user, call `ai.admit(...)` (allowance, heavy-task confirmation, rate limit). Only packages/ai may import `openai` (ESLint) (D14).
+- Users see credits only, never tokens, models or our cost. Our cost is stored in micro-USD (D14, the one exception to rule 16).
+
 21. AI never acts directly. Every action goes through the action gateway (permissions, autonomy level, spend limits, consent, approvals).
 
 ## Code quality

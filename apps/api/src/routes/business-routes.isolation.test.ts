@@ -8,8 +8,8 @@
  * - a signed-in user who is not a member of {businessId} → 404 with no data, for every role the
  *   user has elsewhere, also with a valid body;
  * - an unknown and a malformed business ID → 404;
- * - for routes with an ID below the business (member, invitation): the ID of another business's
- *   row → 404, and that row is unchanged.
+ * - for routes with an ID below the business (member, invitation, job): the ID of another
+ *   business's row → 404, and that row is unchanged. (`:task` names an AI task, not a row.)
  */
 import { randomUUID } from 'node:crypto';
 import type { InvitationResponse, Member } from '@marketing-os/contracts';
@@ -42,6 +42,9 @@ function send(route: BusinessRouteSpec, path: string, user?: TestUser) {
     case 'POST':
       req = agent.post(path);
       break;
+    case 'PUT':
+      req = agent.put(path);
+      break;
     case 'PATCH':
       req = agent.patch(path);
       break;
@@ -63,6 +66,13 @@ beforeAll(async () => {
     .set('Authorization', `Bearer ${ownerB.token}`)
     .send({ email: `pending.${h.run}@example.com`, role: 'viewer' });
   rowsOfB.invitationId = (invitationB.body as InvitationResponse).id;
+  const jobB = await request(h.app)
+    .post(`/api/v1/businesses/${businessB}/ai/test`)
+    .set('Authorization', `Bearer ${ownerB.token}`)
+    .send({});
+  expect(jobB.status, JSON.stringify(jobB.body)).toBe(202);
+  rowsOfB.jobId = (jobB.body as { jobId: string }).jobId;
+  rowsOfB.task = 'content.website';
 });
 
 afterAll(() => h.close());
@@ -97,7 +107,7 @@ describe.each(routes.map((r) => [label(r), r] as const))('%s', (_label, route) =
     expectError(await send(route, url(route, 'nope'), ownerA), 404, 'NOT_FOUND');
   });
 
-  if (/:\w+/.test(route.path)) {
+  if (/:\w+Id\b/.test(route.path)) {
     it("another business's row ID under my business is 404 and changes nothing", async () => {
       const res = await send(route, url(route, businessA, rowsOfB), ownerA);
       expectError(res, 404, 'NOT_FOUND');

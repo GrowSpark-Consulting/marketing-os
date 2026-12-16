@@ -39,6 +39,8 @@ describe('loadConfig', () => {
       redisUrl: 'redis://localhost:6380',
       sentryDsn: undefined,
       webAppUrl: 'http://localhost:3000',
+      emailProvider: 'log',
+      openAiKeyConfigured: false,
       clerk: { secretKey: undefined, publishableKey: undefined, jwtKey: undefined },
       vaultKeyring: expect.objectContaining({ activeVersion: 'v1', versions: ['v1'] }) as unknown,
     });
@@ -62,19 +64,57 @@ describe('loadConfig', () => {
 
   it('requires the Clerk secret key outside local, without printing any value', () => {
     const error = configErrorOf({ ...validEnv, APP_ENV: 'staging', CLERK_SECRET_KEY: '' });
-    expect(error.problems).toEqual([
+    expect(error.problems).toContain(
       'CLERK_SECRET_KEY: Required outside local: the Clerk secret key',
-    ]);
-    expect(
-      loadConfig({ ...validEnv, APP_ENV: 'staging', CLERK_SECRET_KEY: 'sk_live_x' }).clerk
-        .secretKey,
-    ).toBe('sk_live_x');
+    );
+    const withKey = configErrorOf({
+      ...validEnv,
+      APP_ENV: 'staging',
+      CLERK_SECRET_KEY: 'sk_live_x',
+    });
+    expect(withKey.problems.some((p) => p.startsWith('CLERK_SECRET_KEY'))).toBe(false);
     const leaked = configErrorOf({
       ...validEnv,
       WEB_APP_URL: 'not a url sk_secret_value',
       CLERK_SECRET_KEY: 'sk_secret_value',
     });
     expect(leaked.message).not.toContain('sk_secret_value');
+  });
+
+  it.each(['staging', 'production'])(
+    'refuses to start on %s with the log-only email sender (it prints invitation links)',
+    (appEnv) => {
+      const error = configErrorOf({ ...validEnv, APP_ENV: appEnv, CLERK_SECRET_KEY: 'sk_live_x' });
+      expect(error.problems).toContain(
+        'EMAIL_PROVIDER: The log-only email sender runs only with APP_ENV=local; configure a real email sender (Resend) outside local',
+      );
+    },
+  );
+
+  it('validates OPENAI_API_KEY, requires it outside local, and never keeps or prints the value', () => {
+    const key = `sk-proj-${'a'.repeat(40)}`;
+    const config = loadConfig({ ...validEnv, OPENAI_API_KEY: key });
+    expect(config.openAiKeyConfigured).toBe(true);
+    expect(JSON.stringify(config)).not.toContain(key);
+    expect(loadConfig({ ...validEnv, OPENAI_API_KEY: '' }).openAiKeyConfigured).toBe(false);
+    const bad = configErrorOf({ ...validEnv, OPENAI_API_KEY: 'not-a-key-sk_live_value' });
+    expect(bad.problems).toEqual(['OPENAI_API_KEY: Must be an OpenAI API key (sk-…)']);
+    expect(bad.message).not.toContain('not-a-key');
+    const staging = configErrorOf({
+      ...validEnv,
+      APP_ENV: 'production',
+      CLERK_SECRET_KEY: 'sk_live_x',
+    });
+    expect(staging.problems).toContain(
+      'OPENAI_API_KEY: Required outside local: our platform OpenAI API key',
+    );
+  });
+
+  it('uses the log-only email sender locally by default', () => {
+    expect(loadConfig(validEnv).emailProvider).toBe('log');
+    expect(configErrorOf({ ...validEnv, EMAIL_PROVIDER: 'smtp' }).problems[0]).toMatch(
+      /^EMAIL_PROVIDER:/,
+    );
   });
 
   it('applies defaults for optional values', () => {

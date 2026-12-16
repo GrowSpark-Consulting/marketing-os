@@ -2,8 +2,10 @@
  * The application's database handle. Owns the raw Prisma client and hands out only tenant-scoped
  * clients, so code outside packages/db never holds the raw client (CLAUDE.md rule 3).
  */
+import { createAiUsageStore, type AiUsageStore } from './ai-usage.js';
 import { createPrismaClient, type PrismaClient, type PrismaClientOptions } from './client.js';
 import { createIdentityStore, type IdentityStore } from './identity.js';
+import { createPlatformStore, type PlatformStore } from './platform.js';
 import { forBusiness, type TenantClient } from './tenant.js';
 
 export interface Database {
@@ -11,6 +13,10 @@ export interface Database {
   forBusiness(businessId: string): TenantClient;
   /** Users, the signed-in user's businesses, business creation and invitation lookup (identity.ts). */
   identity: IdentityStore;
+  /** Global AI tasks, models and platform settings (platform.ts). No business data. */
+  platform: PlatformStore;
+  /** AI usage totals by local day for one business (ai-usage.ts). */
+  aiUsage: AiUsageStore;
   close(): Promise<void>;
 }
 
@@ -34,6 +40,8 @@ export function createDatabase(options: DatabaseOptions): Database {
   const database: Database = Object.freeze({
     forBusiness: (businessId: string) => forBusiness(prisma, businessId),
     identity: createIdentityStore(prisma),
+    platform: createPlatformStore(prisma),
+    aiUsage: createAiUsageStore(prisma),
     close: () => prisma.$disconnect(),
   });
   clients.set(database, prisma);

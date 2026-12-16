@@ -16,18 +16,29 @@ export {
   type SignedInIdentity,
   type UserBusiness,
 } from './identity.js';
+export {
+  WRITABLE_PLATFORM_SETTINGS,
+  type AiTaskConfig,
+  type PlatformStore,
+  type WritablePlatformSetting,
+} from './platform.js';
+export type { AiUsageStore, DailyCredits } from './ai-usage.js';
 export { TenantIsolationError, type TenantClient } from './tenant.js';
 export { runSerializable, type TenantTransaction } from './transactions.js';
 // Model types and enums only: never the PrismaClient class or the generated client module.
 export type {
+  AiUsage,
   Business,
   BusinessSetting,
   FeatureFlag,
   Invitation,
   Membership,
+  OutboxEvent,
   User,
 } from './generated/prisma/client.js';
 export {
+  AiCapability,
+  AiTier,
   AutonomyLevel,
   BusinessStatus,
   MembershipRole,

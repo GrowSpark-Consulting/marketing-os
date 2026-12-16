@@ -31,6 +31,8 @@ const fixtureDir = fileURLToPath(new URL('./schema-guard-fixtures/', import.meta
 
 interface GuardLists {
   VAULT_STORE_MODULE: string;
+  OUTBOX_RELAY_MODULE: string;
+  ALLOWED_SUBPATH_IMPORTERS: Record<string, string[]>;
   FORBIDDEN_MODULES: string[];
   RAW_SQL_METHODS: string[];
 }
@@ -221,25 +223,35 @@ describe('import guard', async () => {
   ];
 
   /**
-   * D13: packages/vault (and only it) may import the vault store subpath. Its exact specifier is
-   * removed before scanning those files; any other deep import still fails.
+   * Narrow subpaths of packages/db with a fixed list of importers: the vault store (D13,
+   * packages/vault only) and the outbox relay store (day 5, apps/worker and packages/queue only).
+   * In an allowed file the exact specifier is removed before scanning; any other deep import fails.
    */
-  const vaultStoreSource = `(['"])${escape(guard.VAULT_STORE_MODULE)}\\1`;
-  const vaultStoreImport = new RegExp(vaultStoreSource);
-  const withoutAllowedVaultStoreImport = (file: string, text: string): string =>
-    relative(repoRoot, file).replace(/\\/g, '/').startsWith('packages/vault/')
-      ? text.replace(new RegExp(vaultStoreSource, 'g'), "''")
-      : text;
+  const relativePath = (file: string) => relative(repoRoot, file).replace(/\\/g, '/');
+  const subpathSource = (module: string) => `(['"])${escape(module)}\\1`;
+  const withoutAllowedSubpathImports = (file: string, text: string): string => {
+    let out = text;
+    for (const [module, folders] of Object.entries(guard.ALLOWED_SUBPATH_IMPORTERS)) {
+      if (folders.some((folder) => relativePath(file).startsWith(folder))) {
+        out = out.replace(new RegExp(subpathSource(module), 'g'), "''");
+      }
+    }
+    return out;
+  };
 
-  it('only packages/vault may import the vault store (D13)', () => {
+  it.each([
+    ['the vault store (D13)', 'VAULT_STORE_MODULE', ['packages/vault/']],
+    ['the outbox relay store (day 5)', 'OUTBOX_RELAY_MODULE', ['apps/worker/', 'packages/queue/']],
+  ] as const)('only the allowed folders may import %s', (_what, key, folders) => {
+    const module = guard[key];
+    expect(guard.ALLOWED_SUBPATH_IMPORTERS[module]).toEqual(folders);
+    const importPattern = new RegExp(subpathSource(module));
     const importers = files
-      .filter((file) => vaultStoreImport.test(readFileSync(file, 'utf8')))
-      .map((file) => relative(repoRoot, file).replace(/\\/g, '/'));
+      .filter((file) => importPattern.test(readFileSync(file, 'utf8')))
+      .map(relativePath);
     expect(importers.length).toBeGreaterThan(0);
-    expect(importers.filter((file) => !file.startsWith('packages/vault/'))).toEqual([]);
-    expect(
-      forbidden.some(([, p]) => p.test("import { x } from '@marketing-os/db/vault-store';")),
-    ).toBe(true);
+    expect(importers.filter((file) => !folders.some((f) => file.startsWith(f)))).toEqual([]);
+    expect(forbidden.some(([, p]) => p.test(`import { x } from '${module}';`))).toBe(true);
   });
 
   const files = ['apps', 'packages']
@@ -255,7 +267,7 @@ describe('import guard', async () => {
   it('no file outside packages/db uses Prisma, node-postgres or raw SQL', () => {
     const violations: string[] = [];
     for (const file of files) {
-      const text = withoutAllowedVaultStoreImport(file, readFileSync(file, 'utf8'));
+      const text = withoutAllowedSubpathImports(file, readFileSync(file, 'utf8'));
       for (const [what, pattern] of forbidden) {
         if (pattern.test(text)) violations.push(`${relative(repoRoot, file)}: ${what}`);
       }

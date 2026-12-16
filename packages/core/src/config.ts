@@ -47,6 +47,18 @@ const envSchema = z
     CLERK_PUBLISHABLE_KEY: optionalString,
     // The instance's PEM public key, for networkless token verification (optional).
     CLERK_JWT_KEY: optionalString,
+    // Our platform OpenAI key (V1 plan 4.3, 9.8): validated here, but the value is NOT put in the
+    // Config object. Only packages/ai reads it from the environment (CLAUDE.md rule 9). Optional
+    // locally (a fake provider answers instead); required on staging and production.
+    OPENAI_API_KEY: optionalString.pipe(
+      z
+        .string()
+        .regex(/^sk-[A-Za-z0-9_-]{20,}$/, { error: 'Must be an OpenAI API key (sk-…)' })
+        .optional(),
+    ),
+    // Who sends email (day 5). Only "log" exists today, and it is allowed only with APP_ENV=local,
+    // because it writes one-time links (invitation tokens) to the log. Resend comes next.
+    EMAIL_PROVIDER: z.enum(['log']).default('log'),
     // Vault master keys (D13): parsed and validated by parseVaultKeys below, which never reports a
     // value. Required in every environment, so the API and worker refuse to start without them.
     VAULT_MASTER_KEYS: z.string().optional(),
@@ -61,6 +73,23 @@ const envSchema = z
         message: 'Required outside local: the Clerk secret key',
       });
     }
+    if (env.APP_ENV !== 'local' && env.OPENAI_API_KEY === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['OPENAI_API_KEY'],
+        message: 'Required outside local: our platform OpenAI API key',
+      });
+    }
+    // The log-only email sender prints invitation links: never outside a local machine. "log" is the
+    // only provider until Resend is added; then this checks EMAIL_PROVIDER === 'log' as well.
+    if (env.APP_ENV !== 'local') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['EMAIL_PROVIDER'],
+        message:
+          'The log-only email sender runs only with APP_ENV=local; configure a real email sender (Resend) outside local',
+      });
+    }
   });
 
 export type Config = Readonly<{
@@ -73,6 +102,9 @@ export type Config = Readonly<{
   redisUrl: string;
   sentryDsn: string | undefined;
   webAppUrl: string;
+  emailProvider: 'log';
+  /** OPENAI_API_KEY is set (the value itself is read only inside packages/ai). */
+  openAiKeyConfigured: boolean;
   clerk: Readonly<{
     secretKey: string | undefined;
     publishableKey: string | undefined;
@@ -117,6 +149,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     redisUrl: e.REDIS_URL,
     sentryDsn: e.SENTRY_DSN,
     webAppUrl: e.WEB_APP_URL.replace(/\/+$/, ''),
+    emailProvider: e.EMAIL_PROVIDER,
+    openAiKeyConfigured: e.OPENAI_API_KEY !== undefined,
     clerk: Object.freeze({
       secretKey: e.CLERK_SECRET_KEY,
       publishableKey: e.CLERK_PUBLISHABLE_KEY,

@@ -54,7 +54,7 @@ describe('POST /businesses/{id}/invitations', () => {
     const days = (Date.parse(body.expiresAt) - h.clock.now.getTime()) / 86_400_000;
     expect(days).toBeCloseTo(7, 5);
 
-    const token = h.invitationTokenFor(guest.email);
+    const token = await h.invitationTokenFor(guest.email);
     expect(token).toMatch(new RegExp(`^${body.id}\\.[A-Za-z0-9_-]{43}$`));
     expect(JSON.stringify(res.body)).not.toContain(token.split('.')[1]);
     const mail = h.emails.at(-1);
@@ -109,12 +109,14 @@ describe('POST /businesses/{id}/invitations', () => {
   });
 
   it('another business is 404 and nothing is created or sent', async () => {
+    await h.deliverEmails();
     const sent = h.emails.length;
     const res = await request(h.app)
       .post(invitations(otherBusinessId))
       .set(auth(owner))
       .send({ email: 'intruder@example.com', role: 'owner' });
     expectError(res, 404, 'NOT_FOUND');
+    await h.deliverEmails();
     expect(h.emails.length).toBe(sent);
   });
 });
@@ -162,18 +164,24 @@ describe('DELETE /businesses/{id}/invitations/{invitationId}', () => {
   it('an Admin cancels an invitation; the token then stops working', async () => {
     const guest = h.user('cancelled');
     const created = invitationSchema.parse((await invite(admin, guest.email, 'viewer')).body);
+    const token = await h.invitationTokenFor(guest.email);
     const res = await request(h.app).delete(`${invitations()}/${created.id}`).set(auth(admin));
     expect(res.status).toBe(204);
     // Cancelling twice gives the same result.
     expect(
       (await request(h.app).delete(`${invitations()}/${created.id}`).set(auth(admin))).status,
     ).toBe(204);
-    expectError(
-      await accept(guest, h.invitationTokenFor(guest.email)),
-      409,
-      'CONFLICT',
-      'invitation_revoked',
-    );
+    expectError(await accept(guest, token), 409, 'CONFLICT', 'invitation_revoked');
+  });
+
+  it('an invitation cancelled before its email job runs is never emailed (day 5, outbox)', async () => {
+    const guest = h.user('cancelled-early');
+    const created = invitationSchema.parse((await invite(owner, guest.email, 'viewer')).body);
+    expect(
+      (await request(h.app).delete(`${invitations()}/${created.id}`).set(auth(owner))).status,
+    ).toBe(204);
+    await h.deliverEmails();
+    expect(h.emails.some((m) => m.to === guest.email)).toBe(false);
   });
 
   it('Editor cannot cancel; an Admin cannot cancel an Owner invitation', async () => {
@@ -224,7 +232,7 @@ describe('POST /invitations/accept', () => {
   it('the invited person joins with the invited role, once', async () => {
     const guest = h.user('joiner');
     await invite(owner, guest.email, 'editor');
-    const token = h.invitationTokenFor(guest.email);
+    const token = await h.invitationTokenFor(guest.email);
     const res = await accept(guest, token);
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
@@ -243,7 +251,7 @@ describe('POST /invitations/accept', () => {
     const guest = h.user('rightful');
     const thief = h.user('thief');
     await invite(owner, guest.email, 'admin');
-    const token = h.invitationTokenFor(guest.email);
+    const token = await h.invitationTokenFor(guest.email);
     expectError(await accept(thief, token), 403, 'FORBIDDEN', 'email_mismatch');
     expectError(
       await request(h.app).get(`/api/v1/businesses/${businessId}`).set(auth(thief)),
@@ -256,7 +264,7 @@ describe('POST /invitations/accept', () => {
   it('an expired invitation (after 7 days) is refused', async () => {
     const guest = h.user('late');
     await invite(owner, guest.email, 'viewer');
-    const token = h.invitationTokenFor(guest.email);
+    const token = await h.invitationTokenFor(guest.email);
     const realNow = h.clock.now;
     h.clock.now = new Date(realNow.getTime() + 7 * 86_400_000 + 1);
     try {
@@ -271,7 +279,7 @@ describe('POST /invitations/accept', () => {
   it('a tampered secret or an unknown invitation looks like "not found"', async () => {
     const guest = h.user('tamper');
     await invite(owner, guest.email, 'viewer');
-    const [id] = h.invitationTokenFor(guest.email).split('.') as [string];
+    const [id] = (await h.invitationTokenFor(guest.email)).split('.') as [string];
     const forged = `${id}.${randomBytes(32).toString('base64url')}`;
     expectError(await accept(guest, forged), 404, 'NOT_FOUND');
     expectError(

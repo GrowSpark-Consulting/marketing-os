@@ -14,7 +14,7 @@ import {
 import { classifyDatabaseError, isTransactionConflict } from '@marketing-os/db';
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 import { ZodError } from 'zod';
-import { noopErrorReporter, type ErrorReporter } from '../infra/sentry.js';
+import { noopErrorReporter, type ErrorReporter } from '@marketing-os/core';
 import { requestIdOf } from './request-logger.js';
 
 /** Must be registered after every route. */

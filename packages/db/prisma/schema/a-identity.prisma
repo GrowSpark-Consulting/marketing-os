@@ -63,6 +63,8 @@ model Membership {
   // the "delete my data" job removes memberships first (and keeps every business an Owner).
   user     User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
+  aiNoticePreferences AiNoticePreference[]
+
   @@unique([businessId, userId])
   // For composite foreign keys from later business tables (D12).
   @@unique([businessId, id])

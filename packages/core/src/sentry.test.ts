@@ -1,6 +1,6 @@
 import { createTransport, type Event } from '@sentry/node';
 import { afterEach, describe, expect, it } from 'vitest';
-import { REDACTED } from '@marketing-os/core';
+import { REDACTED } from './logger.js';
 import { initSentry, noopErrorReporter, scrubEvent } from './sentry.js';
 
 const META_TOKEN = 'EAAGm0PX4ZCpsBAKZCZBxyz1234567890';

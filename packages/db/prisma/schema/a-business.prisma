@@ -44,6 +44,9 @@ model Business {
   invitations  Invitation[]
   /// Sealed: not reachable through the tenant client (packages/vault only, D13).
   secrets      Secret[]
+  outboxEvents OutboxEvent[]
+  aiUsage      AiUsage[]
+  aiNoticePreferences AiNoticePreference[]
 
   @@map("businesses")
 }

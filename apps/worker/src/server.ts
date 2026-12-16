@@ -1,0 +1,144 @@
+/**
+ * Worker entry point (Week 1 plan day 5): runs BullMQ jobs and the outbox relay.
+ * Run with `pnpm dev` (starts the API and the worker) or `pnpm --filter @marketing-os/worker start`.
+ *
+ * Same config as the API (packages/core, config.ts): it refuses to start on a missing or invalid
+ * value, and outside a local machine without a real email sender.
+ */
+import {
+  AiProviderConfigError,
+  createAi,
+  createAiProvider,
+  type AiProvider,
+} from '@marketing-os/ai';
+import {
+  ConfigError,
+  createEmailSender,
+  createLogger,
+  initSentry,
+  loadConfig,
+  type Config,
+} from '@marketing-os/core';
+import { createDatabase } from '@marketing-os/db';
+import { createOutboxRelayStore } from '@marketing-os/db/outbox-relay';
+import {
+  createOutboxRelay,
+  createQueues,
+  enqueueToQueues,
+  startWorkers,
+  type JobRuntime,
+} from '@marketing-os/queue';
+import { jobDefinitions } from './jobs.js';
+
+const SHUTDOWN_TIMEOUT_MS = 30_000;
+
+function readConfig(): Config {
+  try {
+    return loadConfig();
+  } catch (error) {
+    if (error instanceof ConfigError) {
+      process.stderr.write(`${error.message}\n`);
+      process.exit(1);
+    }
+    throw error;
+  }
+}
+
+const config = readConfig();
+const logger = createLogger({
+  level: config.logLevel,
+  base: { service: 'worker', env: config.appEnv },
+});
+const errorReporter = initSentry({ dsn: config.sentryDsn, environment: config.appEnv });
+const database = createDatabase({ connectionString: config.databaseUrl });
+const runtime: JobRuntime = { database, logger, errorReporter };
+
+function readAiProvider(): AiProvider {
+  try {
+    return createAiProvider(config.appEnv);
+  } catch (error) {
+    if (error instanceof AiProviderConfigError) {
+      process.stderr.write(`${error.message}\n`);
+      process.exit(1);
+    }
+    throw error;
+  }
+}
+
+const queues = createQueues({ redisUrl: config.redisUrl });
+const aiProvider = readAiProvider();
+const ai = createAi({
+  database,
+  provider: aiProvider,
+  logger,
+  errorReporter,
+  // OpenAI refused our account: stop taking AI jobs until `pnpm ai:resume` (they wait, not fail).
+  onPause: () => queues.get('ai').pause(),
+});
+
+const definitions = jobDefinitions({
+  email: createEmailSender({
+    provider: config.emailProvider,
+    logger,
+    appEnv: config.appEnv,
+  }),
+  webAppUrl: config.webAppUrl,
+  ai,
+});
+const workers = startWorkers({ redisUrl: config.redisUrl, definitions, runtime });
+const relay = createOutboxRelay({
+  store: createOutboxRelayStore(database),
+  enqueue: enqueueToQueues(queues),
+  logger,
+});
+relay.start();
+logger.info(
+  {
+    queues: workers.queues,
+    jobs: definitions.map((d) => d.type.name),
+    aiProvider: aiProvider.name,
+    sentry: errorReporter.enabled,
+  },
+  'worker started',
+);
+
+let shuttingDown: Promise<void> | undefined;
+function shutdown(reason: string, exitCode: number): Promise<void> {
+  shuttingDown ??= (async () => {
+    logger.info({ reason }, 'worker shutting down');
+    const force = setTimeout(() => {
+      logger.error({ timeoutMs: SHUTDOWN_TIMEOUT_MS }, 'worker shutdown timed out');
+      process.exit(1);
+    }, SHUTDOWN_TIMEOUT_MS);
+    force.unref();
+    // Stop taking work first, let running jobs finish, then close the clients.
+    await relay.stop();
+    await workers.close();
+    const results = await Promise.allSettled([
+      queues.close(),
+      database.close(),
+      errorReporter.close(),
+    ]);
+    for (const result of results) {
+      if (result.status === 'rejected') logger.warn({ err: result.reason }, 'error while closing');
+    }
+    clearTimeout(force);
+    logger.info('worker shutdown complete');
+    process.exit(exitCode);
+  })();
+  return shuttingDown;
+}
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => void shutdown(signal, 0));
+}
+process.on('unhandledRejection', (reason) => {
+  logger.fatal({ err: reason }, 'unhandled promise rejection');
+  errorReporter.captureException(reason, {});
+  void shutdown('unhandledRejection', 1);
+});
+process.on('uncaughtException', (error) => {
+  logger.fatal({ err: error }, 'uncaught exception');
+  errorReporter.captureException(error, {});
+  void errorReporter.close(2000).finally(() => process.exit(1));
+});
