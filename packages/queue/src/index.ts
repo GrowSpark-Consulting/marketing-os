@@ -26,6 +26,7 @@ export {
   type JobType,
   type QueueName,
 } from './job-type.js';
+export { aiTestJob, type AiTestResult } from './jobs/ai-test.js';
 export {
   invitationEmailHandler,
   invitationEmailJob,
@@ -38,9 +39,12 @@ export {
   addJob,
   createQueues,
   DEFAULT_JOB_OPTIONS,
+  findJob,
   jobIdFor,
   producerConnection,
   workerConnection,
+  type JobSnapshot,
+  type JobSnapshotState,
   type QueueConnectionOptions,
   type Queues,
   withTimeout,

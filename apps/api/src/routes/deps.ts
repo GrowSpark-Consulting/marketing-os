@@ -1,9 +1,11 @@
 /**
- * What the sign-in, business, member and invitation routes need. server.ts passes the real
+ * What the sign-in, business, member, invitation, AI and job routes need. server.ts passes the real
  * implementations; tests pass the test sign-in adapter and an in-memory rate-limit store.
  */
+import type { Ai } from '@marketing-os/ai';
 import type { SignInAdapter, TenantDatabase } from '@marketing-os/core';
 import type { IdentityStore } from '@marketing-os/db';
+import type { Queues } from '@marketing-os/queue';
 import type { RateLimitStore } from '../auth/rate-limit.js';
 
 export interface AccountDependencies {
@@ -11,6 +13,10 @@ export interface AccountDependencies {
   signIn: SignInAdapter | undefined;
   identity: IdentityStore;
   rateLimits: RateLimitStore;
+  /** The AI layer (usage, estimates, notice choices, admission of AI work). */
+  ai: Ai;
+  /** BullMQ queues: queueing AI work and reading job states. */
+  queues: Queues;
   /** Clock, for tests. Default: the system clock. */
   now?: () => Date;
 }

@@ -140,3 +140,87 @@ export async function addJob<S extends JobPayloadSchema>(
   }
   return { jobId };
 }
+
+/** The states the API shows (contracts JOB_STATES). */
+export type JobSnapshotState = 'queued' | 'running' | 'retrying' | 'completed' | 'failed';
+
+/** A job as the API may see it. `businessId` comes from the payload: callers must compare it. */
+export interface JobSnapshot {
+  id: string;
+  name: string;
+  queue: QueueName;
+  businessId: string | undefined;
+  state: JobSnapshotState;
+  /** Runs made so far. */
+  attempts: number;
+  createdAt: Date;
+  finishedAt: Date | undefined;
+  /** For a failed job: the error code BullMQ stored (define-job.ts stores codes only). */
+  failureCode: string | undefined;
+  returnValue: unknown;
+}
+
+function snapshotState(state: string, attemptsMade: number): JobSnapshotState | undefined {
+  switch (state) {
+    case 'waiting':
+    case 'prioritized':
+    case 'waiting-children':
+      return 'queued';
+    case 'delayed':
+      return attemptsMade > 0 ? 'retrying' : 'queued';
+    case 'active':
+      return 'running';
+    case 'completed':
+      return 'completed';
+    case 'failed':
+      return 'failed';
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Looks a job up by ID in every queue. Undefined when the ID is not a valid job ID or the job does not
+ * exist (any more: completed jobs are removed after a day). Redis down → 503.
+ */
+export async function findJob(queues: Queues, jobId: string): Promise<JobSnapshot | undefined> {
+  if (!isValidJobId(jobId)) return undefined;
+  try {
+    for (const queueName of QUEUE_NAMES) {
+      const job = await withTimeout(
+        queues.get(queueName).getJob(jobId),
+        ADD_TIMEOUT_MS,
+        'reading a job',
+      );
+      if (job === undefined) continue;
+      const state = snapshotState(
+        await withTimeout(job.getState(), ADD_TIMEOUT_MS, 'reading a job'),
+        job.attemptsMade,
+      );
+      if (state === undefined) return undefined;
+      const data: unknown = job.data;
+      const businessId =
+        typeof data === 'object' &&
+        data !== null &&
+        'businessId' in data &&
+        typeof data.businessId === 'string'
+          ? data.businessId.toLowerCase()
+          : undefined;
+      return {
+        id: jobId,
+        name: job.name,
+        queue: queueName,
+        businessId,
+        state,
+        attempts: job.attemptsMade,
+        createdAt: new Date(job.timestamp),
+        finishedAt: job.finishedOn === undefined ? undefined : new Date(job.finishedOn),
+        failureCode: state === 'failed' && job.failedReason !== '' ? job.failedReason : undefined,
+        returnValue: state === 'completed' ? (job.returnvalue as unknown) : undefined,
+      };
+    }
+    return undefined;
+  } catch (error) {
+    throw new ServiceUnavailableError(undefined, { cause: error });
+  }
+}

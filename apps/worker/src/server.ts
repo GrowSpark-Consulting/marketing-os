@@ -6,6 +6,12 @@
  * value, and outside a local machine without a real email sender.
  */
 import {
+  AiProviderConfigError,
+  createAi,
+  createAiProvider,
+  type AiProvider,
+} from '@marketing-os/ai';
+import {
   ConfigError,
   createEmailSender,
   createLogger,
@@ -47,6 +53,29 @@ const errorReporter = initSentry({ dsn: config.sentryDsn, environment: config.ap
 const database = createDatabase({ connectionString: config.databaseUrl });
 const runtime: JobRuntime = { database, logger, errorReporter };
 
+function readAiProvider(): AiProvider {
+  try {
+    return createAiProvider(config.appEnv);
+  } catch (error) {
+    if (error instanceof AiProviderConfigError) {
+      process.stderr.write(`${error.message}\n`);
+      process.exit(1);
+    }
+    throw error;
+  }
+}
+
+const queues = createQueues({ redisUrl: config.redisUrl });
+const aiProvider = readAiProvider();
+const ai = createAi({
+  database,
+  provider: aiProvider,
+  logger,
+  errorReporter,
+  // OpenAI refused our account: stop taking AI jobs until `pnpm ai:resume` (they wait, not fail).
+  onPause: () => queues.get('ai').pause(),
+});
+
 const definitions = jobDefinitions({
   email: createEmailSender({
     provider: config.emailProvider,
@@ -54,9 +83,8 @@ const definitions = jobDefinitions({
     appEnv: config.appEnv,
   }),
   webAppUrl: config.webAppUrl,
+  ai,
 });
-
-const queues = createQueues({ redisUrl: config.redisUrl });
 const workers = startWorkers({ redisUrl: config.redisUrl, definitions, runtime });
 const relay = createOutboxRelay({
   store: createOutboxRelayStore(database),
@@ -68,6 +96,7 @@ logger.info(
   {
     queues: workers.queues,
     jobs: definitions.map((d) => d.type.name),
+    aiProvider: aiProvider.name,
     sentry: errorReporter.enabled,
   },
   'worker started',

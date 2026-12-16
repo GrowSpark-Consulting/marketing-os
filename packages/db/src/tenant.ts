@@ -94,7 +94,7 @@ type LifecycleMethods = '$connect' | '$disconnect' | '$on';
  * Global tables (docs/global-tables.md) are not reachable through the tenant client. Add each new
  * global model's delegate here; the runtime check rejects it regardless.
  */
-type GlobalDelegates = 'platformSetting' | 'user';
+type GlobalDelegates = 'platformSetting' | 'user' | 'aiModelDefault' | 'aiFeatureTier';
 /** Sealed models: only packages/vault reaches them, through the vault store (D13). */
 type SealedDelegates = 'secret';
 

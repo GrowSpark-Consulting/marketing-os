@@ -20,6 +20,14 @@ import { RATE_LIMITS, rateLimit } from '../auth/rate-limit.js';
 import { requireBusiness } from '../auth/require-business.js';
 import { requirePermission } from '../auth/require-permission.js';
 import { requireRecentLogin } from '../auth/require-recent-login.js';
+import {
+  aiTestHandler,
+  estimateAiHandler,
+  getAiUsageHandler,
+  listAiRemindersHandler,
+  muteAiReminderHandler,
+  unmuteAiReminderHandler,
+} from './ai.js';
 import { createBusinessHandler, getBusinessHandler, updateBusinessHandler } from './businesses.js';
 import type { RouteDependencies } from './deps.js';
 import {
@@ -27,9 +35,10 @@ import {
   listInvitationsHandler,
   revokeInvitationHandler,
 } from './invitations.js';
+import { getJobHandler } from './jobs.js';
 import { listMembersHandler, removeMemberHandler, updateMemberHandler } from './members.js';
 
-export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export interface BusinessRouteSpec {
   operation: string;
@@ -85,6 +94,43 @@ export const BUSINESS_ROUTES = [
     path: '/invitations/:invitationId',
     permission: 'members.manage',
   },
+  // AI (day 5; V1 plan 9.8): usage and estimates for every member, heavy-notice choices for those
+  // who can create drafts, the AI test for Owner and Admin.
+  { operation: 'getAiUsage', method: 'GET', path: '/ai/usage', permission: 'business.read' },
+  {
+    operation: 'estimateAi',
+    method: 'POST',
+    path: '/ai/estimate',
+    permission: 'business.read',
+    sampleBody: { task: 'content.website', units: 5 },
+  },
+  {
+    operation: 'listAiReminders',
+    method: 'GET',
+    path: '/ai/reminders',
+    permission: 'business.read',
+  },
+  {
+    operation: 'muteAiReminder',
+    method: 'PUT',
+    path: '/ai/reminders/:task',
+    permission: 'drafts.write',
+  },
+  {
+    operation: 'unmuteAiReminder',
+    method: 'DELETE',
+    path: '/ai/reminders/:task',
+    permission: 'drafts.write',
+  },
+  {
+    operation: 'testAi',
+    method: 'POST',
+    path: '/ai/test',
+    permission: 'business.settings',
+    sampleBody: {},
+  },
+  // Background jobs of this business (day 5).
+  { operation: 'getJob', method: 'GET', path: '/jobs/:jobId', permission: 'business.read' },
 ] as const satisfies readonly BusinessRouteSpec[];
 
 /** Rule 12: every Owner-only route also needs a recent sign-in. Throws on a misdeclared route. */
@@ -117,6 +163,13 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     ],
     listInvitations: [listInvitationsHandler(deps)],
     revokeInvitation: [revokeInvitationHandler(deps)],
+    getAiUsage: [getAiUsageHandler(deps)],
+    estimateAi: [estimateAiHandler(deps)],
+    listAiReminders: [listAiRemindersHandler(deps)],
+    muteAiReminder: [muteAiReminderHandler(deps)],
+    unmuteAiReminder: [unmuteAiReminderHandler(deps)],
+    testAi: [aiTestHandler(deps)],
+    getJob: [getJobHandler(deps)],
   };
 }
 
@@ -143,6 +196,9 @@ export function businessesRouter(deps: RouteDependencies): Router {
         break;
       case 'POST':
         scoped.post(path, ...chain);
+        break;
+      case 'PUT':
+        scoped.put(path, ...chain);
         break;
       case 'PATCH':
         scoped.patch(path, ...chain);

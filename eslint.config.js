@@ -12,6 +12,7 @@ import {
   VAULT_STORE_FILES,
   vaultDatabaseGuardRules,
 } from './eslint/database-guard.js';
+import { AI_LAYER_FILES, withAiGuard } from './eslint/ai-guard.js';
 import { SIGN_IN_ADAPTER_FILES, withSignInGuard } from './eslint/sign-in-guard.js';
 
 export default defineConfig([
@@ -55,24 +56,32 @@ export default defineConfig([
 
   // Import guards. Database (CLAUDE.md rule 3): only packages/db may use Prisma, node-postgres or
   // raw SQL. Sign-in (D1): only packages/core/src/sign-in may use the provider SDK (@clerk/*).
+  // AI (rule 20): only packages/ai may use the OpenAI SDK.
   {
     files: ['**/*.{js,mjs,cjs,ts,mts,cts}'],
     ignores: ['packages/db/**', ...SIGN_IN_ADAPTER_FILES],
     rules: {
       ...databaseGuardRules,
-      'no-restricted-imports': withSignInGuard(databaseGuardRules['no-restricted-imports']),
+      'no-restricted-imports': withAiGuard(
+        withSignInGuard(databaseGuardRules['no-restricted-imports']),
+      ),
     },
   },
   {
     files: SIGN_IN_ADAPTER_FILES,
-    rules: databaseGuardRules,
+    rules: {
+      ...databaseGuardRules,
+      'no-restricted-imports': withAiGuard(databaseGuardRules['no-restricted-imports']),
+    },
   },
   // D13: packages/vault alone may import @marketing-os/db/vault-store (encrypted secret columns).
   {
     files: VAULT_STORE_FILES,
     rules: {
       ...vaultDatabaseGuardRules,
-      'no-restricted-imports': withSignInGuard(vaultDatabaseGuardRules['no-restricted-imports']),
+      'no-restricted-imports': withAiGuard(
+        withSignInGuard(vaultDatabaseGuardRules['no-restricted-imports']),
+      ),
     },
   },
   // Day 5: apps/worker and packages/queue alone may import @marketing-os/db/outbox-relay (the relay).
@@ -80,14 +89,21 @@ export default defineConfig([
     files: OUTBOX_RELAY_FILES,
     rules: {
       ...outboxRelayDatabaseGuardRules,
-      'no-restricted-imports': withSignInGuard(
-        outboxRelayDatabaseGuardRules['no-restricted-imports'],
+      'no-restricted-imports': withAiGuard(
+        withSignInGuard(outboxRelayDatabaseGuardRules['no-restricted-imports']),
       ),
     },
   },
   {
     files: ['packages/db/**'],
-    rules: { 'no-restricted-imports': withSignInGuard(undefined) },
+    rules: { 'no-restricted-imports': withAiGuard(withSignInGuard(undefined)) },
+  },
+  // Day 5: packages/ai alone may import the OpenAI SDK (no outbox or vault subpaths).
+  {
+    files: AI_LAYER_FILES,
+    rules: {
+      'no-restricted-imports': withSignInGuard(databaseGuardRules['no-restricted-imports']),
+    },
   },
 
   // Plain JS config files are not part of any tsconfig, so lint them without type information.

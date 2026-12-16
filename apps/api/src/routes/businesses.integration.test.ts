@@ -60,6 +60,8 @@ describe('authenticate', () => {
         signIn: undefined,
         identity: h.database.identity,
         rateLimits: createMemoryRateLimitStore(),
+        ai: h.ai,
+        queues: h.queues,
       },
     });
     expectError(await request(app).get('/api/v1/me').set(auth(owner)), 503, 'SERVICE_UNAVAILABLE');

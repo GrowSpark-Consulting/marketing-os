@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@marketing-os/ai": "workspace:*",
     "@marketing-os/contracts": "workspace:*",
     "@marketing-os/core": "workspace:*",
     "@marketing-os/db": "workspace:*",

@@ -9,9 +9,11 @@
     "start": "node --env-file-if-exists=../../.env dist/server.js",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "ai:resume": "tsx --conditions=@marketing-os/source --env-file-if-exists=../../.env scripts/ai-resume.ts"
   },
   "dependencies": {
+    "@marketing-os/ai": "workspace:*",
     "@marketing-os/contracts": "workspace:*",
     "@marketing-os/core": "workspace:*",
     "@marketing-os/db": "workspace:*",

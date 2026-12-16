@@ -23,7 +23,8 @@ import {
   type TestTokenClaims,
 } from '@marketing-os/core';
 import { createDatabase, type Database } from '@marketing-os/db';
-import { invitationEmailHandler } from '@marketing-os/queue';
+import { createAi, createFakeProvider, type Ai, type FakeProvider } from '@marketing-os/ai';
+import { createQueues, invitationEmailHandler, type Queues } from '@marketing-os/queue';
 import { deliverOutbox } from '@marketing-os/queue/testing';
 import request from 'supertest';
 import { expect } from 'vitest';
@@ -57,6 +58,12 @@ export interface Harness {
   emails: EmailMessage[];
   run: string;
   clock: { now: Date };
+  /** The AI layer of the app (fake provider). */
+  ai: Ai;
+  /** The fake AI provider (no network). */
+  aiProvider: FakeProvider;
+  /** Real BullMQ queues on the local Redis, under a prefix of this run (no worker consumes them). */
+  queues: Queues;
   user(label: string): TestUser;
   /** Creates a business as `owner`; returns it. */
   createBusiness(owner: TestUser, name?: string): Promise<BusinessResponse>;
@@ -114,6 +121,18 @@ export function createHarness(options: { rateLimits?: RateLimitStore } = {}): Ha
     }
   };
 
+  const rateLimits = options.rateLimits ?? createMemoryRateLimitStore();
+  const aiProvider = createFakeProvider();
+  const queues = createQueues({ redisUrl: requireEnv('REDIS_URL'), prefix: `test-api-${run}` });
+  const ai = createAi({
+    database,
+    provider: aiProvider,
+    logger,
+    errorReporter: noopErrorReporter,
+    rateLimits,
+    now: () => clock.now,
+  });
+
   const app = createApp({
     config: { corsOrigins: ['http://localhost:3000'] },
     logger,
@@ -122,7 +141,9 @@ export function createHarness(options: { rateLimits?: RateLimitStore } = {}): Ha
     accounts: {
       signIn: signIn.adapter,
       identity: database.identity,
-      rateLimits: options.rateLimits ?? createMemoryRateLimitStore(),
+      rateLimits,
+      ai,
+      queues,
       now: () => clock.now,
     },
   });
@@ -156,6 +177,9 @@ export function createHarness(options: { rateLimits?: RateLimitStore } = {}): Ha
     emails,
     run,
     clock,
+    ai,
+    aiProvider,
+    queues,
     user,
     async createBusiness(owner, name = `Business ${run}`) {
       const res = await request(app)
@@ -185,7 +209,13 @@ export function createHarness(options: { rateLimits?: RateLimitStore } = {}): Ha
     },
     deliverEmails,
     invitationTokenFor,
-    close: () => database.close(),
+    async close() {
+      for (const name of ['default', 'ai'] as const) {
+        await queues.get(name).obliterate({ force: true });
+      }
+      await queues.close();
+      await database.close();
+    },
   };
 }
 
