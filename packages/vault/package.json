@@ -1,0 +1,30 @@
+{
+  "name": "@marketing-os/vault",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Encrypted secrets vault: envelope encryption (AES-256-GCM) for connected-account tokens",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@marketing-os/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "vault:keygen": "tsx --conditions=@marketing-os/source scripts/keygen.ts",
+    "vault:rotate": "tsx --conditions=@marketing-os/source --env-file-if-exists=../../.env scripts/rotate.ts"
+  },
+  "dependencies": {
+    "@marketing-os/contracts": "workspace:*",
+    "@marketing-os/core": "workspace:*",
+    "@marketing-os/db": "workspace:*",
+    "zod": "~4.6.7"
+  }
+}

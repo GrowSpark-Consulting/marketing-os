@@ -51,6 +51,7 @@ export class ExecutionContext {
   #businessId: string | undefined;
   #role: Role | undefined;
   #db: TenantClient | undefined;
+  #recentLoginVerified = false;
 
   constructor(init: ContextInit) {
     if (init.requestId === '') throw new ContextError('A context needs a request or job ID.');
@@ -97,6 +98,22 @@ export class ExecutionContext {
       throw new ContextError('No business in the current context: ctx.db needs a business.');
     }
     return this.#db;
+  }
+
+  /**
+   * True once requireRecentLogin has checked, in this request, that the user signed in within the
+   * last few minutes (CLAUDE.md rule 12). packages/vault requires it before a user changes a secret.
+   */
+  get recentLoginVerified(): boolean {
+    return this.#recentLoginVerified;
+  }
+
+  /** Called by requireRecentLogin (apps/api) after its check passed. Needs a signed-in user. */
+  markRecentLogin(): void {
+    if (this.actorType !== 'user' || this.#userId === undefined) {
+      throw new ContextError('A recent sign-in can only be recorded for a signed-in user.');
+    }
+    this.#recentLoginVerified = true;
   }
 
   setUser(userId: string): void {

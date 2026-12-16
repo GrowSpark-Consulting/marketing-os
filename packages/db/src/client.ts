@@ -11,6 +11,14 @@ import { PrismaClient } from './generated/prisma/client.js';
 
 export { PrismaClient };
 
+/**
+ * Encrypted columns that are never loaded unless the vault store asks for them (Prisma global omit;
+ * Week 1 plan day 4; D13). The vault store opts in per query with `omit: { column: false }`.
+ */
+export const SECRET_OMIT = {
+  secret: { ciphertext: true, iv: true, authTag: true, wrappedKey: true },
+} as const;
+
 export interface PrismaClientOptions {
   connectionString: string;
   /** Maximum connections in the pool. Default 10 (node-postgres default). */
@@ -37,5 +45,5 @@ export function createPrismaClient(options: PrismaClientOptions): PrismaClient {
       onPoolError: () => undefined,
     },
   );
-  return new PrismaClient({ adapter });
+  return new PrismaClient({ adapter, omit: SECRET_OMIT });
 }

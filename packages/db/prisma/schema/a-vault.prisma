@@ -1,0 +1,75 @@
+// Developer A: encrypted secrets (Week 1 plan day 4, section 6; CLAUDE.md rule 9; D13).
+//
+// Connected-account tokens (Meta, Google, LinkedIn, WhatsApp from week 2), stored only through
+// packages/vault with envelope encryption. The encrypted columns are:
+// - globally omitted on the Prisma client (src/client.ts), so they are never loaded by default;
+// - unreachable through the tenant client (ctx.db): the Secret model is sealed (src/tenant.ts);
+// - read and written only by the vault store (src/vault-store.ts), which only packages/vault may
+//   import (ESLint and the import guard).
+
+/// What a secret is for. Part of the encryption's authenticated data, so a value stored for one
+/// kind never decrypts as another. New kinds are an additive migration (ALTER TYPE … ADD VALUE).
+enum SecretKind {
+  /// Meta (Facebook) user or system-user access token.
+  meta
+  /// A Facebook Page access token.
+  meta_page
+  google
+  linkedin
+  whatsapp
+
+  @@map("secret_kind")
+}
+
+/// `revoked` is final: the key material is erased (crypto-shredding); the row stays as a record.
+enum SecretStatus {
+  active
+  /// Close to `expiresAt`; a refresh or reconnect is due.
+  expiring
+  /// The provider refused the token; the Owner must connect the account again.
+  needs_reconnect
+  revoked
+
+  @@map("secret_status")
+}
+
+/// One encrypted token. Never selected by default; never returned by any API (rule 9).
+/// A database CHECK (migration day4_secrets) keeps the key material complete while the secret is
+/// not revoked, empty once it is, and the IV, tag and wrapped key at their exact lengths.
+model Secret {
+  id            String       @id @default(uuid(7)) @db.Uuid
+  businessId    String       @map("business_id") @db.Uuid
+  kind          SecretKind
+  /// Who issued it: meta, google, linkedin, or a WhatsApp provider. Lower-case.
+  provider      String       @db.VarChar(32)
+  /// The provider's ID of what the token belongs to (connected account, Page, ad account…).
+  externalRef   String       @map("external_ref") @db.VarChar(255)
+  /// AES-256-GCM ciphertext of the value (packages/vault/src/envelope.ts). Null once revoked.
+  ciphertext    Bytes?
+  /// 12-byte GCM IV.
+  iv            Bytes?
+  /// 16-byte GCM authentication tag.
+  authTag       Bytes?       @map("auth_tag")
+  /// The data key wrapped with the master key: wrap IV (12) ‖ encrypted key (32) ‖ tag (16).
+  wrappedKey    Bytes?       @map("wrapped_key")
+  /// Master key version that wrapped the data key (VAULT_MASTER_KEYS), e.g. v1.
+  keyVersion    String?      @map("key_version") @db.VarChar(16)
+  /// Last 4 characters, only where the caller asks for it (shown to help recognise a key).
+  lastFour      String?      @map("last_four") @db.VarChar(4)
+  status        SecretStatus @default(active)
+  expiresAt     DateTime?    @map("expires_at") @db.Timestamptz(3)
+  lastCheckedAt DateTime?    @map("last_checked_at") @db.Timestamptz(3)
+  revokedAt     DateTime?    @map("revoked_at") @db.Timestamptz(3)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): a token is useless without its business, and the history of who
+  // connected what is in the activity log (day 6). Deleting a business erases its tokens with it.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  /// One token per kind and external account or Page; storing it again replaces the value.
+  @@unique([businessId, kind, externalRef])
+  // For composite foreign keys from later business tables, e.g. connected accounts (D12).
+  @@unique([businessId, id])
+  @@map("secrets")
+}

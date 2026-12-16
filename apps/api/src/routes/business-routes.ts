@@ -6,7 +6,12 @@
  * (day 7; business-routes.isolation.test.ts) walks this same list to prove that every route answers
  * 404 with no data for a business the caller does not belong to.
  *
- * Order per request: authenticate → requireBusiness → requirePermission(permission) → handlers.
+ * Order per request: authenticate → requireBusiness → requirePermission(permission)
+ * → requireRecentLogin (when `recentLogin`) → handlers.
+ *
+ * Owner-only actions (`business.owner`: connected accounts, delete business, transfer ownership)
+ * must also set `recentLogin: true` (CLAUDE.md rule 12); the router refuses to start otherwise.
+ * Connected-account routes spread CONNECTED_ACCOUNT_CHANGE (auth/connected-account-change.ts).
  */
 import type { Permission } from '@marketing-os/contracts';
 import { Router, type RequestHandler } from 'express';
@@ -14,6 +19,7 @@ import { authenticate } from '../auth/authenticate.js';
 import { RATE_LIMITS, rateLimit } from '../auth/rate-limit.js';
 import { requireBusiness } from '../auth/require-business.js';
 import { requirePermission } from '../auth/require-permission.js';
+import { requireRecentLogin } from '../auth/require-recent-login.js';
 import { createBusinessHandler, getBusinessHandler, updateBusinessHandler } from './businesses.js';
 import type { RouteDependencies } from './deps.js';
 import {
@@ -31,6 +37,8 @@ export interface BusinessRouteSpec {
   /** Path below /api/v1/businesses/{businessId}; '' is the business itself. */
   path: string;
   permission: Permission;
+  /** Needs a sign-in within the last 10 minutes (requireRecentLogin). Required for business.owner. */
+  recentLogin?: boolean;
   /** A valid body for the route, so isolation tests reach the membership check with real input. */
   sampleBody?: Readonly<Record<string, unknown>>;
 }
@@ -79,6 +87,17 @@ export const BUSINESS_ROUTES = [
   },
 ] as const satisfies readonly BusinessRouteSpec[];
 
+/** Rule 12: every Owner-only route also needs a recent sign-in. Throws on a misdeclared route. */
+export function assertRouteSpecs(routes: readonly BusinessRouteSpec[]): void {
+  for (const route of routes) {
+    if (route.permission === 'business.owner' && route.recentLogin !== true) {
+      throw new Error(
+        `Route ${route.operation} needs business.owner, so it must also set recentLogin: true (CLAUDE.md rule 12).`,
+      );
+    }
+  }
+}
+
 export type BusinessOperation = (typeof BUSINESS_ROUTES)[number]['operation'];
 
 // Handlers receive route params as strings; Express's default param typing is enough here.
@@ -109,8 +128,14 @@ export function businessesRouter(deps: RouteDependencies): Router {
 
   const scoped = Router({ mergeParams: true });
   const handlers = handlersFor(deps);
-  for (const route of BUSINESS_ROUTES) {
-    const chain = [requirePermission(route.permission), ...handlers[route.operation]];
+  const routes: readonly BusinessRouteSpec[] = BUSINESS_ROUTES;
+  assertRouteSpecs(routes);
+  for (const route of routes) {
+    const chain = [
+      requirePermission(route.permission),
+      ...(route.recentLogin === true ? [requireRecentLogin()] : []),
+      ...handlers[route.operation as BusinessOperation],
+    ];
     const path = route.path === '' ? '/' : route.path;
     switch (route.method) {
       case 'GET':

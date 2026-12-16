@@ -8,7 +8,7 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { REQUEST_ID_HEADER } from '@marketing-os/contracts';
-import type { Logger } from '@marketing-os/core';
+import { redactSecrets, scrubSecretValues, type Logger } from '@marketing-os/core';
 import type { Request } from 'express';
 import { pinoHttp } from 'pino-http';
 
@@ -18,9 +18,26 @@ export function resolveRequestId(incoming: string | string[] | undefined): strin
   return typeof incoming === 'string' && SAFE_REQUEST_ID.test(incoming) ? incoming : randomUUID();
 }
 
+/**
+ * pino-http's request serializer output (after pino-std-serializers) skips the logger's formatters,
+ * so its URL, query and params are scrubbed here: `?access_token=…` never reaches a log line (D13).
+ */
+function scrubRequest(req: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...req };
+  if (typeof out.url === 'string') out.url = scrubSecretValues(out.url);
+  for (const key of ['query', 'params'] as const) {
+    const value = out[key];
+    if (typeof value === 'object' && value !== null) {
+      out[key] = redactSecrets({ ...(value as Record<string, unknown>) });
+    }
+  }
+  return out;
+}
+
 export function requestLogger(logger: Logger) {
   return pinoHttp({
     logger,
+    serializers: { req: scrubRequest },
     genReqId: (req: IncomingMessage, res: ServerResponse) => {
       const id = resolveRequestId(req.headers['x-request-id']);
       res.setHeader(REQUEST_ID_HEADER, id);

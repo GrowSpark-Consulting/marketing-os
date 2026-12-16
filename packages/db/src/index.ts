@@ -32,6 +32,8 @@ export {
   BusinessStatus,
   MembershipRole,
   MembershipStatus,
+  SecretKind,
+  SecretStatus,
 } from './generated/prisma/enums.js';
 
 export interface DatabaseProbe {

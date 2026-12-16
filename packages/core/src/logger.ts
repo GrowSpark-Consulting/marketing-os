@@ -1,11 +1,15 @@
 /**
  * Structured JSON logger (pino) with secret redaction (Week 1 plan, day 1; CLAUDE.md rule 9).
  *
- * Two layers, because pino applies them at different stages:
+ * Three layers, because pino applies them at different stages:
  * 1. `redactSecrets` runs on every log call's object and on child-logger bindings, at any depth, and
  *    censors any key named `authorization`, `cookie`, `set-cookie`, or ending in `password`, `key`,
- *    `token` or `secret` (case-insensitive).
- * 2. pino `redact` paths censor the HTTP headers that pino-http adds through its req/res serializers,
+ *    `token` or `secret` (case-insensitive). It also runs `scrubSecretValues` on every string value,
+ *    error message and stack.
+ * 2. `scrubSecretValues` (day 4, D13) replaces token-shaped text wherever it appears: Meta, OpenAI,
+ *    Google, LinkedIn and Clerk tokens and keys, bearer tokens, token query parameters, vault
+ *    master key entries. It also runs on the log message; apps/api applies it to request URLs and queries.
+ * 3. pino `redact` paths censor the HTTP headers that pino-http adds through its req/res serializers,
  *    which run after layer 1.
  *
  * Logs hold metadata only. Never log request bodies, prompts or customer data.
@@ -26,6 +30,44 @@ export const REDACTED = '[Redacted]';
 const EXACT_SECRET_KEYS = new Set(['authorization', 'proxy-authorization', 'cookie', 'set-cookie']);
 const SECRET_KEY_SUFFIX = /(password|key|token|secret)$/i;
 const MAX_DEPTH = 8;
+
+/**
+ * Token shapes that must never reach a log line or an error report, wherever they appear in text
+ * (a provider error message, a URL, a stack). Values the vault stores are replaced too, because
+ * they come from these providers. Key-name redaction above remains the main layer; this one catches
+ * values in free text.
+ */
+const SECRET_VALUE_PATTERNS: readonly [RegExp, string][] = [
+  // Meta (Facebook, Instagram, WhatsApp Cloud API) access tokens.
+  [/\bEAA[A-Za-z0-9]{16,}/g, REDACTED],
+  // OpenAI API keys: sk-…, sk-proj-…, sk-svcacct-…, sk-admin-….
+  [/\bsk-[A-Za-z0-9_-]{20,}/g, REDACTED],
+  // Clerk (and similar) secret keys: sk_live_…, sk_test_….
+  [/\bsk_(?:live|test)_[A-Za-z0-9]{16,}/g, REDACTED],
+  // Google OAuth access and refresh tokens.
+  [/\bya29\.[A-Za-z0-9_-]{16,}/g, REDACTED],
+  [/\b1\/\/[A-Za-z0-9_-]{20,}/g, REDACTED],
+  // LinkedIn OAuth tokens.
+  [/\bAQ[A-Za-z0-9_-]{60,}/g, REDACTED],
+  // Any bearer token written into text.
+  [/\b(Bearer\s+)[A-Za-z0-9._~+/-]{8,}=*/gi, `$1${REDACTED}`],
+  // Token-like query parameters in URLs. Not fragments (#…): browsers never send them to a server,
+  // and the local log-only email sender prints invitation links (#token=…) on purpose (day 3).
+  [
+    /([?&](?:access_token|refresh_token|id_token|token|code|client_secret|api_key|apikey|key|secret|password)=)[^&#\s"']+/gi,
+    `$1${REDACTED}`,
+  ],
+  // Vault master key entries (VAULT_MASTER_KEYS format).
+  [/\bv[1-9][0-9]{0,5}:[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=/g, REDACTED],
+];
+
+/** Replaces token-shaped text with `[Redacted]`. Safe on any string. */
+export function scrubSecretValues(text: string): string {
+  let out = text;
+  for (const [pattern, replacement] of SECRET_VALUE_PATTERNS)
+    out = out.replace(pattern, replacement);
+  return out;
+}
 
 export function isSecretKey(key: string): boolean {
   return EXACT_SECRET_KEYS.has(key.toLowerCase()) || SECRET_KEY_SUFFIX.test(key);
@@ -51,7 +93,9 @@ function redactError(error: Error, depth: number, seen: WeakSet<object>): Error 
     const value: unknown = descriptor.value;
     const redacted =
       key === 'message' || key === 'stack'
-        ? value
+        ? typeof value === 'string'
+          ? scrubSecretValues(value)
+          : value
         : isSecretKey(key)
           ? REDACTED
           : redactValue(value, depth + 1, seen);
@@ -80,7 +124,8 @@ function redactValue(value: unknown, depth: number, seen: WeakSet<object>): unkn
     }
     return out;
   }
-  // Primitives and class instances (e.g. http.IncomingMessage) pass through unchanged;
+  if (typeof value === 'string') return scrubSecretValues(value);
+  // Other primitives and class instances (e.g. http.IncomingMessage) pass through unchanged;
   // pino serializers and the `redact` paths below handle request and response objects.
   return value;
 }
@@ -119,6 +164,15 @@ export function createLogger(options: LoggerOptions): Logger {
         bindings: redactSecrets,
       },
       redact: { paths: [...REDACTED_HTTP_PATHS], censor: REDACTED },
+      // The message and its format arguments (logger.info('…%s', x)) skip the formatters above.
+      hooks: {
+        logMethod(args, method) {
+          const scrubbed = args.map((arg: unknown) =>
+            typeof arg === 'string' ? scrubSecretValues(arg) : arg,
+          ) as typeof args;
+          Reflect.apply(method, this, scrubbed);
+        },
+      },
     },
     options.destination,
   );

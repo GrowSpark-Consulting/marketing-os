@@ -30,6 +30,7 @@ const schemaDir = join(repoRoot, 'packages/db/prisma/schema');
 const fixtureDir = fileURLToPath(new URL('./schema-guard-fixtures/', import.meta.url));
 
 interface GuardLists {
+  VAULT_STORE_MODULE: string;
   FORBIDDEN_MODULES: string[];
   RAW_SQL_METHODS: string[];
 }
@@ -219,6 +220,28 @@ describe('import guard', async () => {
     ['raw SQL', new RegExp(String.raw`\.(?:${guard.RAW_SQL_METHODS.map(escape).join('|')})\b`)],
   ];
 
+  /**
+   * D13: packages/vault (and only it) may import the vault store subpath. Its exact specifier is
+   * removed before scanning those files; any other deep import still fails.
+   */
+  const vaultStoreSource = `(['"])${escape(guard.VAULT_STORE_MODULE)}\\1`;
+  const vaultStoreImport = new RegExp(vaultStoreSource);
+  const withoutAllowedVaultStoreImport = (file: string, text: string): string =>
+    relative(repoRoot, file).replace(/\\/g, '/').startsWith('packages/vault/')
+      ? text.replace(new RegExp(vaultStoreSource, 'g'), "''")
+      : text;
+
+  it('only packages/vault may import the vault store (D13)', () => {
+    const importers = files
+      .filter((file) => vaultStoreImport.test(readFileSync(file, 'utf8')))
+      .map((file) => relative(repoRoot, file).replace(/\\/g, '/'));
+    expect(importers.length).toBeGreaterThan(0);
+    expect(importers.filter((file) => !file.startsWith('packages/vault/'))).toEqual([]);
+    expect(
+      forbidden.some(([, p]) => p.test("import { x } from '@marketing-os/db/vault-store';")),
+    ).toBe(true);
+  });
+
   const files = ['apps', 'packages']
     .flatMap((top) => sourceFiles(join(repoRoot, top)))
     .filter((file) => !relative(repoRoot, file).replace(/\\/g, '/').startsWith('packages/db/'));
@@ -232,7 +255,7 @@ describe('import guard', async () => {
   it('no file outside packages/db uses Prisma, node-postgres or raw SQL', () => {
     const violations: string[] = [];
     for (const file of files) {
-      const text = readFileSync(file, 'utf8');
+      const text = withoutAllowedVaultStoreImport(file, readFileSync(file, 'utf8'));
       for (const [what, pattern] of forbidden) {
         if (pattern.test(text)) violations.push(`${relative(repoRoot, file)}: ${what}`);
       }

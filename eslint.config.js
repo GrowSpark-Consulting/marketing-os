@@ -5,7 +5,11 @@ import eslintConfigPrettier from 'eslint-config-prettier/flat';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
-import { databaseGuardRules } from './eslint/database-guard.js';
+import {
+  databaseGuardRules,
+  VAULT_STORE_FILES,
+  vaultDatabaseGuardRules,
+} from './eslint/database-guard.js';
 import { SIGN_IN_ADAPTER_FILES, withSignInGuard } from './eslint/sign-in-guard.js';
 
 export default defineConfig([
@@ -60,6 +64,14 @@ export default defineConfig([
   {
     files: SIGN_IN_ADAPTER_FILES,
     rules: databaseGuardRules,
+  },
+  // D13: packages/vault alone may import @marketing-os/db/vault-store (encrypted secret columns).
+  {
+    files: VAULT_STORE_FILES,
+    rules: {
+      ...vaultDatabaseGuardRules,
+      'no-restricted-imports': withSignInGuard(vaultDatabaseGuardRules['no-restricted-imports']),
+    },
   },
   {
     files: ['packages/db/**'],

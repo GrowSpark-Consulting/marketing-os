@@ -9,6 +9,11 @@
       "@marketing-os/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./vault-store": {
+      "@marketing-os/source": "./src/vault-store.ts",
+      "types": "./dist/vault-store.d.ts",
+      "default": "./dist/vault-store.js"
     }
   },
   "files": [
