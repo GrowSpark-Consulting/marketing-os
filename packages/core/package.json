@@ -17,9 +17,11 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "auth:clerk-check": "tsx --conditions=@marketing-os/source --env-file-if-exists=../../.env src/sign-in/clerk-check.ts"
   },
   "dependencies": {
+    "@clerk/backend": "~3.39.0",
     "@marketing-os/contracts": "workspace:*",
     "@marketing-os/db": "workspace:*",
     "pino": "~10.4.0",

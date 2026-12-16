@@ -1,0 +1,102 @@
+// Developer A: users, memberships and invitations (Week 1 plan section 6, day 3; D1, D2).
+// The sign-in provider (D1) only proves who someone is; these tables own who belongs to which
+// business and with which role.
+
+/// Business roles (D2), highest first. The permission map lives in packages/core (permissions.ts).
+enum MembershipRole {
+  owner
+  admin
+  editor
+  viewer
+
+  @@map("membership_role")
+}
+
+/// `removed` is the soft delete of a membership (CLAUDE.md rule 19): the row stays, access ends.
+enum MembershipStatus {
+  active
+  removed
+
+  @@map("membership_status")
+}
+
+/// A person who can sign in. Global (docs/global-tables.md): one row per sign-in identity, shared by
+/// every business the person belongs to. Created or updated by the authenticate middleware.
+model User {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  /// Which sign-in provider proved the identity (D1), e.g. "clerk". Data, so the provider can change.
+  provider       String
+  /// The provider's own user ID.
+  providerUserId String    @map("provider_user_id")
+  /// The provider's verified primary email, lower-cased. Not unique: an email can move between
+  /// identities, and invitations match on it at accept time.
+  email          String
+  name           String?
+  lastSeenAt     DateTime? @map("last_seen_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  memberships        Membership[]
+  invitationsCreated Invitation[]  @relation("InvitationInvitedBy")
+  invitationsUsed    Invitation[]  @relation("InvitationAcceptedBy")
+
+  @@unique([provider, providerUserId])
+  @@map("users")
+}
+
+/// A user's role in one business. At most one row per user per business; a removed member keeps the
+/// row (status removed) and is re-activated if they accept a new invitation.
+model Membership {
+  id         String           @id @default(uuid(7)) @db.Uuid
+  businessId String           @map("business_id") @db.Uuid
+  userId     String           @map("user_id") @db.Uuid
+  role       MembershipRole
+  status     MembershipStatus @default(active)
+  removedAt  DateTime?        @map("removed_at") @db.Timestamptz(3)
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): access rights mean nothing without the business; who did what is kept
+  // in the activity log (day 6), which is RESTRICT and stops an accidental business delete anyway.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  // ON DELETE RESTRICT (D11): a user who still belongs to a business cannot be deleted by accident;
+  // the "delete my data" job removes memberships first (and keeps every business an Owner).
+  user     User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([businessId, userId])
+  // For composite foreign keys from later business tables (D12).
+  @@unique([businessId, id])
+  @@map("memberships")
+}
+
+/// An invitation to join a business. Only the SHA-256 hash of the secret part of the token is stored;
+/// the token itself is `<invitation id>.<secret>` and is only ever sent in the invitation email.
+/// Single use (acceptedAt), valid 7 days (expiresAt), cancelled with revokedAt (soft delete).
+model Invitation {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  businessId       String         @map("business_id") @db.Uuid
+  /// Lower-cased. The signed-in user's verified email must match it to accept.
+  email            String
+  role             MembershipRole
+  /// SHA-256 of the 32 random secret bytes, hex (64 characters). Never the token itself.
+  tokenHash        String         @map("token_hash") @db.Char(64)
+  expiresAt        DateTime       @map("expires_at") @db.Timestamptz(3)
+  acceptedAt       DateTime?      @map("accepted_at") @db.Timestamptz(3)
+  acceptedByUserId String?        @map("accepted_by_user_id") @db.Uuid
+  revokedAt        DateTime?      @map("revoked_at") @db.Timestamptz(3)
+  invitedByUserId  String         @map("invited_by_user_id") @db.Uuid
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): an invitation has no meaning without its business and holds no history
+  // beyond the activity log.
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  // ON DELETE RESTRICT (D11): keeps who invited whom; the "delete my data" job handles it explicitly.
+  invitedBy  User     @relation("InvitationInvitedBy", fields: [invitedByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  // ON DELETE RESTRICT (D11): same, for who accepted.
+  acceptedBy User?    @relation("InvitationAcceptedBy", fields: [acceptedByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([businessId, email])
+  @@unique([businessId, id])
+  @@map("invitations")
+}

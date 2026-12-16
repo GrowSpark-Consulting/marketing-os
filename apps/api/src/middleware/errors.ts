@@ -4,11 +4,14 @@
  */
 import {
   AppError,
+  ConflictError,
   InternalError,
   NotFoundError,
+  ServiceUnavailableError,
   ValidationError,
   toErrorBody,
 } from '@marketing-os/core';
+import { classifyDatabaseError, isTransactionConflict } from '@marketing-os/db';
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 import { ZodError } from 'zod';
 import { noopErrorReporter, type ErrorReporter } from '../infra/sentry.js';
@@ -64,6 +67,27 @@ export function toAppError(error: unknown): AppError {
     }
   }
 
+  // Database errors (Day 2 TODO): a row that is missing or belongs to another business is 404
+  // (rule 4); a unique violation is 409; an unreachable database is 503 (D9).
+  switch (classifyDatabaseError(error)) {
+    case 'not_found':
+      return new NotFoundError('Not found.', { cause: error });
+    case 'conflict':
+      return new ConflictError(
+        isTransactionConflict(error)
+          ? 'Another change to the same data happened at the same time. Try again.'
+          : 'This already exists.',
+        {
+          cause: error,
+          ...(isTransactionConflict(error) ? { details: { reason: 'concurrent_change' } } : {}),
+        },
+      );
+    case 'unavailable':
+      return new ServiceUnavailableError(undefined, { cause: error });
+    case undefined:
+      break;
+  }
+
   return new InternalError('Something went wrong.', { cause: error });
 }
 
@@ -77,9 +101,10 @@ export function createErrorHandler(
     }
     const appError = toAppError(error);
     const requestId = requestIdOf(req);
-    if (!(error instanceof AppError) && appError.status >= 500) {
-      // Unexpected error: log and report it (secrets redacted) but never send it to the client.
-      // Expected AppErrors are already in pino-http's "request completed/errored" line.
+    // Bugs (500, also an InternalError we threw) and outages we did not expect are logged and
+    // reported (secrets redacted), never sent to the client. A 503 we threw on purpose and every
+    // 4xx are expected: pino-http's "request completed/errored" line already has them.
+    if (appError.status >= 500 && !(error instanceof AppError && appError.status === 503)) {
       req.log.error({ err: error }, 'request failed');
       reporter.captureException(error, { requestId });
     }

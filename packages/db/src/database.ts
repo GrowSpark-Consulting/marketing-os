@@ -3,11 +3,14 @@
  * clients, so code outside packages/db never holds the raw client (CLAUDE.md rule 3).
  */
 import { createPrismaClient, type PrismaClientOptions } from './client.js';
+import { createIdentityStore, type IdentityStore } from './identity.js';
 import { forBusiness, type TenantClient } from './tenant.js';
 
 export interface Database {
   /** A client that can only see and change this business's data. Throws if the ID is not a UUID. */
   forBusiness(businessId: string): TenantClient;
+  /** Users, the signed-in user's businesses, business creation and invitation lookup (identity.ts). */
+  identity: IdentityStore;
   close(): Promise<void>;
 }
 
@@ -17,6 +20,7 @@ export function createDatabase(options: DatabaseOptions): Database {
   const prisma = createPrismaClient(options);
   return {
     forBusiness: (businessId) => forBusiness(prisma, businessId),
+    identity: createIdentityStore(prisma),
     close: () => prisma.$disconnect(),
   };
 }

@@ -7,10 +7,32 @@
 import { createPrismaClient } from './client.js';
 
 export { createDatabase, type Database, type DatabaseOptions } from './database.js';
+export { classifyDatabaseError, isTransactionConflict, type DatabaseErrorKind } from './errors.js';
+export {
+  DEFAULT_BUSINESS_SETTINGS_KEY,
+  LAST_SEEN_REFRESH_MS,
+  type IdentityStore,
+  type NewBusiness,
+  type SignedInIdentity,
+  type UserBusiness,
+} from './identity.js';
 export { TenantIsolationError, type TenantClient } from './tenant.js';
+export { runSerializable, type TenantTransaction } from './transactions.js';
 // Model types and enums only: never the PrismaClient class or the generated client module.
-export type { Business, BusinessSetting, FeatureFlag } from './generated/prisma/client.js';
-export { AutonomyLevel, BusinessStatus } from './generated/prisma/enums.js';
+export type {
+  Business,
+  BusinessSetting,
+  FeatureFlag,
+  Invitation,
+  Membership,
+  User,
+} from './generated/prisma/client.js';
+export {
+  AutonomyLevel,
+  BusinessStatus,
+  MembershipRole,
+  MembershipStatus,
+} from './generated/prisma/enums.js';
 
 export interface DatabaseProbe {
   /** Resolves when `SELECT 1` succeeds within the timeout; rejects otherwise. */

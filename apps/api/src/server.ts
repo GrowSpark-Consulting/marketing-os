@@ -2,9 +2,17 @@
  * API entry point: validate config, connect probes, listen, shut down gracefully.
  * Run with `pnpm dev` (repo root) or `pnpm --filter @marketing-os/api start` after a build.
  */
-import { ConfigError, createLogger, loadConfig, type Config } from '@marketing-os/core';
+import {
+  ConfigError,
+  createClerkSignIn,
+  createLogEmailSender,
+  createLogger,
+  loadConfig,
+  type Config,
+} from '@marketing-os/core';
 import { createDatabase, createDatabaseProbe } from '@marketing-os/db';
 import { createApp } from './app.js';
+import { createRateLimitStoreFor } from './infra/rate-limit-store.js';
 import { createRedisProbe } from './infra/redis.js';
 import { initSentry } from './infra/sentry.js';
 import { createShutdown } from './shutdown.js';
@@ -34,6 +42,20 @@ const errorReporter = initSentry({ dsn: config.sentryDsn, environment: config.ap
 const database = createDatabase({ connectionString: config.databaseUrl });
 const databaseProbe = createDatabaseProbe(config.databaseUrl);
 const redis = createRedisProbe(config.redisUrl, logger);
+const rateLimits = createRateLimitStoreFor(config.redisUrl, logger);
+
+// Sign-in (D1). Without CLERK_SECRET_KEY (allowed only locally, see config) sign-in routes answer 503.
+const signIn =
+  config.clerk.secretKey === undefined
+    ? undefined
+    : createClerkSignIn({
+        secretKey: config.clerk.secretKey,
+        jwtKey: config.clerk.jwtKey,
+        authorizedParties: config.corsOrigins,
+      });
+if (signIn === undefined) {
+  logger.warn('CLERK_SECRET_KEY is not set: sign-in routes will answer 503 SERVICE_UNAVAILABLE');
+}
 
 const app = createApp({
   config,
@@ -41,6 +63,14 @@ const app = createApp({
   errorReporter,
   readiness: { database: () => databaseProbe.check(), redis: () => redis.check() },
   database,
+  accounts: {
+    signIn,
+    identity: database.identity,
+    rateLimits,
+    // Log-only until the Resend account is ready (Week 1 plan day 3).
+    email: createLogEmailSender({ logger, appEnv: config.appEnv }),
+    webAppUrl: config.webAppUrl,
+  },
 });
 
 const server = app.listen(config.apiPort, (error) => {
@@ -60,6 +90,7 @@ const shutdown = createShutdown({
     () => database.close(),
     () => databaseProbe.close(),
     () => redis.close(),
+    () => rateLimits.close(),
     () => errorReporter.close(),
   ],
   logger,

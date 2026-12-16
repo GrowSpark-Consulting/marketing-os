@@ -1,0 +1,132 @@
+/**
+ * The route registry for business routes: `/api/v1/businesses/{businessId}/…` (D5).
+ *
+ * Every business route is declared here, with the permission it needs, and the router is built only
+ * from this table: a route cannot be added without a permission, and the route-wide isolation suite
+ * (day 7; business-routes.isolation.test.ts) walks this same list to prove that every route answers
+ * 404 with no data for a business the caller does not belong to.
+ *
+ * Order per request: authenticate → requireBusiness → requirePermission(permission) → handlers.
+ */
+import type { Permission } from '@marketing-os/contracts';
+import { Router, type RequestHandler } from 'express';
+import { authenticate } from '../auth/authenticate.js';
+import { RATE_LIMITS, rateLimit } from '../auth/rate-limit.js';
+import { requireBusiness } from '../auth/require-business.js';
+import { requirePermission } from '../auth/require-permission.js';
+import { createBusinessHandler, getBusinessHandler, updateBusinessHandler } from './businesses.js';
+import type { RouteDependencies } from './deps.js';
+import {
+  createInvitationHandler,
+  listInvitationsHandler,
+  revokeInvitationHandler,
+} from './invitations.js';
+import { listMembersHandler, removeMemberHandler, updateMemberHandler } from './members.js';
+
+export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+
+export interface BusinessRouteSpec {
+  operation: string;
+  method: HttpMethod;
+  /** Path below /api/v1/businesses/{businessId}; '' is the business itself. */
+  path: string;
+  permission: Permission;
+  /** A valid body for the route, so isolation tests reach the membership check with real input. */
+  sampleBody?: Readonly<Record<string, unknown>>;
+}
+
+export const BUSINESS_ROUTES = [
+  { operation: 'getBusiness', method: 'GET', path: '', permission: 'business.read' },
+  {
+    operation: 'updateBusiness',
+    method: 'PATCH',
+    path: '',
+    permission: 'business.settings',
+    sampleBody: { name: 'Renamed' },
+  },
+  { operation: 'listMembers', method: 'GET', path: '/members', permission: 'business.read' },
+  {
+    operation: 'updateMember',
+    method: 'PATCH',
+    path: '/members/:memberId',
+    permission: 'members.manage',
+    sampleBody: { role: 'viewer' },
+  },
+  {
+    operation: 'removeMember',
+    method: 'DELETE',
+    path: '/members/:memberId',
+    permission: 'members.manage',
+  },
+  {
+    operation: 'createInvitation',
+    method: 'POST',
+    path: '/invitations',
+    permission: 'members.manage',
+    sampleBody: { email: 'someone@example.com', role: 'viewer' },
+  },
+  {
+    operation: 'listInvitations',
+    method: 'GET',
+    path: '/invitations',
+    permission: 'business.read',
+  },
+  {
+    operation: 'revokeInvitation',
+    method: 'DELETE',
+    path: '/invitations/:invitationId',
+    permission: 'members.manage',
+  },
+] as const satisfies readonly BusinessRouteSpec[];
+
+export type BusinessOperation = (typeof BUSINESS_ROUTES)[number]['operation'];
+
+// Handlers receive route params as strings; Express's default param typing is enough here.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- handler param types differ per route
+type AnyHandler = RequestHandler<any>;
+
+function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHandler[]> {
+  return {
+    getBusiness: [getBusinessHandler],
+    updateBusiness: [updateBusinessHandler],
+    listMembers: [listMembersHandler],
+    updateMember: [updateMemberHandler(deps)],
+    removeMember: [removeMemberHandler(deps)],
+    createInvitation: [
+      rateLimit(deps.rateLimits, RATE_LIMITS.invitationCreate),
+      createInvitationHandler(deps),
+    ],
+    listInvitations: [listInvitationsHandler(deps)],
+    revokeInvitation: [revokeInvitationHandler(deps)],
+  };
+}
+
+/** Router for /api/v1/businesses. */
+export function businessesRouter(deps: RouteDependencies): Router {
+  const router = Router();
+  router.use(authenticate(deps));
+  router.post('/', createBusinessHandler(deps));
+
+  const scoped = Router({ mergeParams: true });
+  const handlers = handlersFor(deps);
+  for (const route of BUSINESS_ROUTES) {
+    const chain = [requirePermission(route.permission), ...handlers[route.operation]];
+    const path = route.path === '' ? '/' : route.path;
+    switch (route.method) {
+      case 'GET':
+        scoped.get(path, ...chain);
+        break;
+      case 'POST':
+        scoped.post(path, ...chain);
+        break;
+      case 'PATCH':
+        scoped.patch(path, ...chain);
+        break;
+      case 'DELETE':
+        scoped.delete(path, ...chain);
+        break;
+    }
+  }
+  router.use('/:businessId', requireBusiness(deps.database), scoped);
+  return router;
+}

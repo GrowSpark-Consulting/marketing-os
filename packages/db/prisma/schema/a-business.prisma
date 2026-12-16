@@ -40,6 +40,8 @@ model Business {
 
   settings     BusinessSetting[]
   featureFlags FeatureFlag[]
+  memberships  Membership[]
+  invitations  Invitation[]
 
   @@map("businesses")
 }

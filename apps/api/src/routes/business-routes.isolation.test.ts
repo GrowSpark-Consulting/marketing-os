@@ -1,0 +1,118 @@
+/**
+ * Route-wide isolation for business routes (CLAUDE.md rule 4; D5). Walks BUSINESS_ROUTES, the
+ * registry the router is built from, so a new business route is covered without editing this file.
+ * Day 7 extends the same suite to every module's routes.
+ *
+ * For every route:
+ * - no sign-in → 401;
+ * - a signed-in user who is not a member of {businessId} → 404 with no data, for every role the
+ *   user has elsewhere, also with a valid body;
+ * - an unknown and a malformed business ID → 404;
+ * - for routes with an ID below the business (member, invitation): the ID of another business's
+ *   row → 404, and that row is unchanged.
+ */
+import { randomUUID } from 'node:crypto';
+import type { InvitationResponse, Member } from '@marketing-os/contracts';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createHarness, expectError, type TestUser } from '../test/accounts-harness.js';
+import { BUSINESS_ROUTES, type BusinessRouteSpec } from './business-routes.js';
+
+const h = createHarness();
+const ownerA = h.user('owner-a');
+const ownerB = h.user('owner-b');
+const adminB = h.user('admin-b');
+let businessA: string;
+let businessB: string;
+/** IDs of rows in Business B, used against Business A's URL. */
+const rowsOfB: Record<string, string> = {};
+
+function url(route: BusinessRouteSpec, businessId: string, ids: Record<string, string> = {}) {
+  const path = route.path.replace(/:(\w+)/g, (_m, name: string) => ids[name] ?? randomUUID());
+  return `/api/v1/businesses/${businessId}${path}`;
+}
+
+function send(route: BusinessRouteSpec, path: string, user?: TestUser) {
+  const agent = request(h.app);
+  let req;
+  switch (route.method) {
+    case 'GET':
+      req = agent.get(path);
+      break;
+    case 'POST':
+      req = agent.post(path);
+      break;
+    case 'PATCH':
+      req = agent.patch(path);
+      break;
+    case 'DELETE':
+      req = agent.delete(path);
+      break;
+  }
+  if (user !== undefined) req = req.set('Authorization', `Bearer ${user.token}`);
+  return route.sampleBody === undefined ? req : req.send(route.sampleBody);
+}
+
+beforeAll(async () => {
+  businessA = (await h.createBusiness(ownerA, 'Isolation A')).id;
+  businessB = (await h.createBusiness(ownerB, 'Isolation B')).id;
+  const memberB = await h.addMember(businessB, ownerB, adminB, 'admin');
+  rowsOfB.memberId = memberB.id;
+  const invitationB = await request(h.app)
+    .post(`/api/v1/businesses/${businessB}/invitations`)
+    .set('Authorization', `Bearer ${ownerB.token}`)
+    .send({ email: `pending.${h.run}@example.com`, role: 'viewer' });
+  rowsOfB.invitationId = (invitationB.body as InvitationResponse).id;
+});
+
+afterAll(() => h.close());
+
+const routes = BUSINESS_ROUTES as readonly BusinessRouteSpec[];
+const label = (r: BusinessRouteSpec) => `${r.method} /businesses/{businessId}${r.path}`;
+
+describe('business route registry', () => {
+  it('lists every business route once, each with a permission', () => {
+    const keys = routes.map(label);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys.length).toBeGreaterThanOrEqual(8);
+    for (const route of routes) expect(route.permission).toMatch(/^[a-z]+\.[a-z]+$/);
+  });
+});
+
+describe.each(routes.map((r) => [label(r), r] as const))('%s', (_label, route) => {
+  it('needs sign-in (401)', async () => {
+    expectError(await send(route, url(route, businessB)), 401, 'UNAUTHENTICATED');
+  });
+
+  it('a non-member gets 404 with no data, even as Owner of another business', async () => {
+    const res = await send(route, url(route, businessB, rowsOfB), ownerA);
+    expectError(res, 404, 'NOT_FOUND');
+    const text = JSON.stringify(res.body);
+    expect(text).not.toContain('Isolation B');
+    expect(text).not.toContain(adminB.email);
+  });
+
+  it('an unknown or malformed business ID is 404', async () => {
+    expectError(await send(route, url(route, randomUUID()), ownerA), 404, 'NOT_FOUND');
+    expectError(await send(route, url(route, 'nope'), ownerA), 404, 'NOT_FOUND');
+  });
+
+  if (/:\w+/.test(route.path)) {
+    it("another business's row ID under my business is 404 and changes nothing", async () => {
+      const res = await send(route, url(route, businessA, rowsOfB), ownerA);
+      expectError(res, 404, 'NOT_FOUND');
+      const members = await request(h.app)
+        .get(`/api/v1/businesses/${businessB}/members?limit=100`)
+        .set('Authorization', `Bearer ${ownerB.token}`);
+      expect((members.body as { data: Member[] }).data).toEqual(
+        expect.arrayContaining([expect.objectContaining({ id: rowsOfB.memberId, role: 'admin' })]),
+      );
+      const invitations = await request(h.app)
+        .get(`/api/v1/businesses/${businessB}/invitations?status=pending`)
+        .set('Authorization', `Bearer ${ownerB.token}`);
+      expect((invitations.body as { data: InvitationResponse[] }).data.map((i) => i.id)).toContain(
+        rowsOfB.invitationId,
+      );
+    });
+  }
+});

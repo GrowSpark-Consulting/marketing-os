@@ -18,26 +18,45 @@ const optionalString = z
 
 const port = z.coerce.number<string>().pipe(z.int().min(1).max(65535));
 
-const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  APP_ENV: z.enum(['local', 'staging', 'production']).default('local'),
-  API_PORT: port.default(4000),
-  LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
-  CORS_ORIGINS: z
-    .string({ error: 'Required: a comma-separated list of allowed browser origins' })
-    .trim()
-    .min(1, { error: 'Required: a comma-separated list of allowed browser origins' })
-    .transform((value) =>
-      value
-        .split(',')
-        .map((origin) => origin.trim())
-        .filter((origin) => origin !== ''),
-    )
-    .pipe(z.array(z.url({ protocol: /^https?$/ })).min(1)),
-  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/, error: 'Required: a postgresql:// URL' }),
-  REDIS_URL: z.url({ protocol: /^rediss?$/, error: 'Required: a redis:// or rediss:// URL' }),
-  SENTRY_DSN: optionalString.pipe(z.url().optional()),
-});
+const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    APP_ENV: z.enum(['local', 'staging', 'production']).default('local'),
+    API_PORT: port.default(4000),
+    LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
+    CORS_ORIGINS: z
+      .string({ error: 'Required: a comma-separated list of allowed browser origins' })
+      .trim()
+      .min(1, { error: 'Required: a comma-separated list of allowed browser origins' })
+      .transform((value) =>
+        value
+          .split(',')
+          .map((origin) => origin.trim())
+          .filter((origin) => origin !== ''),
+      )
+      .pipe(z.array(z.url({ protocol: /^https?$/ })).min(1)),
+    DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/, error: 'Required: a postgresql:// URL' }),
+    REDIS_URL: z.url({ protocol: /^rediss?$/, error: 'Required: a redis:// or rediss:// URL' }),
+    SENTRY_DSN: optionalString.pipe(z.url().optional()),
+    // Our web app's base URL, used in links we send (invitation emails). Default: Dev B's local app.
+    WEB_APP_URL: z.url({ protocol: /^https?$/ }).default('http://localhost:3000'),
+    // Sign-in provider (D1, Clerk). Our platform app's keys; only packages/core/src/sign-in reads them.
+    // Empty locally until the keys are pasted into .env: sign-in routes then answer 503.
+    CLERK_SECRET_KEY: optionalString,
+    CLERK_PUBLISHABLE_KEY: optionalString,
+    // The instance's PEM public key, for networkless token verification (optional).
+    CLERK_JWT_KEY: optionalString,
+  })
+  .superRefine((env, ctx) => {
+    // Staging and production must have sign-in configured.
+    if (env.APP_ENV !== 'local' && env.CLERK_SECRET_KEY === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['CLERK_SECRET_KEY'],
+        message: 'Required outside local: the Clerk secret key',
+      });
+    }
+  });
 
 export type Config = Readonly<{
   nodeEnv: 'development' | 'test' | 'production';
@@ -48,6 +67,12 @@ export type Config = Readonly<{
   databaseUrl: string;
   redisUrl: string;
   sentryDsn: string | undefined;
+  webAppUrl: string;
+  clerk: Readonly<{
+    secretKey: string | undefined;
+    publishableKey: string | undefined;
+    jwtKey: string | undefined;
+  }>;
 }>;
 
 /** Thrown when the environment is invalid. The message names the variables, never their values. */
@@ -80,5 +105,12 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     databaseUrl: e.DATABASE_URL,
     redisUrl: e.REDIS_URL,
     sentryDsn: e.SENTRY_DSN,
+    webAppUrl: e.WEB_APP_URL.replace(/\/+$/, ''),
+    clerk: Object.freeze({
+      secretKey: e.CLERK_SECRET_KEY,
+      publishableKey: e.CLERK_PUBLISHABLE_KEY,
+      // A PEM key pasted on one line uses \n escapes.
+      jwtKey: e.CLERK_JWT_KEY?.replace(/\\n/g, '\n'),
+    }),
   });
 }

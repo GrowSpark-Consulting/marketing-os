@@ -20,11 +20,12 @@
     "db:status": "pnpm --filter @marketing-os/db run db:status",
     "db:reset": "pnpm --filter @marketing-os/db run db:reset",
     "db:seed": "pnpm --filter @marketing-os/db run db:seed",
+    "auth:clerk-check": "pnpm --filter @marketing-os/core run auth:clerk-check",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "pnpm -r --if-present run typecheck",
-    "test": "pnpm -r --if-present run test",
+    "test": "pnpm -r --if-present --workspace-concurrency=1 run test",
     "build": "pnpm -r --if-present run build",
     "check": "pnpm run lint && pnpm run format:check && pnpm run typecheck && pnpm run test",
     "postinstall": "pnpm --filter @marketing-os/db run db:generate"

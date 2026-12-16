@@ -11,7 +11,11 @@ import type { ErrorReporter } from './infra/sentry.js';
 import { requestContext } from './middleware/context.js';
 import { createErrorHandler, notFoundHandler } from './middleware/errors.js';
 import { requestLogger } from './middleware/request-logger.js';
+import { invitationsRouter } from './routes/accept-invitation.js';
+import { businessesRouter } from './routes/business-routes.js';
+import type { AccountDependencies, RouteDependencies } from './routes/deps.js';
 import { healthRouter, type ReadinessDependencies } from './routes/health.js';
+import { meRouter } from './routes/me.js';
 
 export const JSON_BODY_LIMIT = '1mb';
 
@@ -23,6 +27,11 @@ export interface AppDependencies {
   database: TenantDatabase;
   /** Sentry reporter; omitted in tests and when SENTRY_DSN is not set. */
   errorReporter?: ErrorReporter;
+  /**
+   * Sign-in, businesses, members and invitations (day 3). server.ts always passes them; tests of
+   * health and middleware may leave them out, and then those routes are not mounted.
+   */
+  accounts?: AccountDependencies;
 }
 
 export function createApp(deps: AppDependencies): Express {
@@ -49,6 +58,16 @@ export function createApp(deps: AppDependencies): Express {
 
   const v1 = express.Router();
   v1.use(healthRouter({ readiness: deps.readiness }));
+  if (deps.accounts !== undefined) {
+    const routeDeps: RouteDependencies = {
+      ...deps.accounts,
+      database: deps.database,
+      now: deps.accounts.now ?? (() => new Date()),
+    };
+    v1.use('/me', meRouter(routeDeps));
+    v1.use('/businesses', businessesRouter(routeDeps));
+    v1.use('/invitations', invitationsRouter(routeDeps));
+  }
   app.use('/api/v1', v1);
 
   app.use(notFoundHandler);

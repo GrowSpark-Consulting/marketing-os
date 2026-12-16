@@ -33,7 +33,42 @@ describe('loadConfig', () => {
       databaseUrl: 'postgresql://user:pw@localhost:5434/marketing_os',
       redisUrl: 'redis://localhost:6380',
       sentryDsn: undefined,
+      webAppUrl: 'http://localhost:3000',
+      clerk: { secretKey: undefined, publishableKey: undefined, jwtKey: undefined },
     });
+  });
+
+  it('reads the Clerk keys and the web app URL; empty keys mean "not set"', () => {
+    const config = loadConfig({
+      ...validEnv,
+      WEB_APP_URL: 'https://app.example.com/',
+      CLERK_SECRET_KEY: 'sk_test_abc',
+      CLERK_PUBLISHABLE_KEY: '',
+      CLERK_JWT_KEY: '-----BEGIN PUBLIC KEY-----\\nabc\\n-----END PUBLIC KEY-----',
+    });
+    expect(config.webAppUrl).toBe('https://app.example.com');
+    expect(config.clerk).toEqual({
+      secretKey: 'sk_test_abc',
+      publishableKey: undefined,
+      jwtKey: '-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----',
+    });
+  });
+
+  it('requires the Clerk secret key outside local, without printing any value', () => {
+    const error = configErrorOf({ ...validEnv, APP_ENV: 'staging', CLERK_SECRET_KEY: '' });
+    expect(error.problems).toEqual([
+      'CLERK_SECRET_KEY: Required outside local: the Clerk secret key',
+    ]);
+    expect(
+      loadConfig({ ...validEnv, APP_ENV: 'staging', CLERK_SECRET_KEY: 'sk_live_x' }).clerk
+        .secretKey,
+    ).toBe('sk_live_x');
+    const leaked = configErrorOf({
+      ...validEnv,
+      WEB_APP_URL: 'not a url sk_secret_value',
+      CLERK_SECRET_KEY: 'sk_secret_value',
+    });
+    expect(leaked.message).not.toContain('sk_secret_value');
   });
 
   it('applies defaults for optional values', () => {
