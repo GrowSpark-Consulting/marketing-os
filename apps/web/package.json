@@ -11,7 +11,8 @@
     "typecheck": "next typegen && tsc --noEmit -p tsconfig.json",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "test": "vitest run"
   },
   "dependencies": {
     "@clerk/nextjs": "~7.15.0",
@@ -28,5 +29,10 @@
     "eslint-plugin-react-hooks": "~7.1.1",
     "msw": "~3.0.11",
     "tailwindcss": "~4.3.5"
+  },
+  "msw": {
+    "workerDirectory": [
+      "public"
+    ]
   }
 }

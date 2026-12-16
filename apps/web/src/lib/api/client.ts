@@ -1,4 +1,5 @@
 import { apiErrorSchema, REQUEST_ID_HEADER, type ErrorCode } from '@marketing-os/contracts';
+import { waitForMocks } from '@/mocks/ready';
 import { ApiRequestError } from './errors';
 
 /** Any contract schema: only safeParse is used, so the web app needs no direct zod dependency. */
@@ -69,6 +70,7 @@ export async function apiRequest<S extends Schema<unknown> | undefined>(
   getToken: GetToken,
   options: RequestOptions<S>,
 ): Promise<ResponseOf<S>> {
+  await waitForMocks();
   const token = await getToken();
   // Every API route needs a session: without a token, fail here instead of sending the request.
   if (!token) {
