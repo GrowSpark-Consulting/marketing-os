@@ -13,6 +13,9 @@ import {
   SkeletonText,
   TextField,
 } from '@/components/ui';
+import { AiUsageDemo } from './ai-usage-demo';
+import { AllowanceBannerDemo } from './allowance-banner-demo';
+import { HeavyTaskDemo } from './heavy-task-demo';
 import { ChipsDemo, ModalDemo, SelectDemo, TableDemo, ToastDemo } from './demos';
 import { ColourTokens, Elevation, TypeRamp } from './tokens';
 
@@ -123,6 +126,35 @@ export default function DesignFoundationPage() {
             description="Headers, rows, cells, loading and empty states. Scrolls sideways on narrow screens."
           />
           <TableDemo />
+        </Card>
+
+        <section className="flex flex-col gap-3 lg:col-span-2" aria-labelledby="ai-usage-demo">
+          <div>
+            <h2 id="ai-usage-demo" className="text-subtitle font-semibold text-fg">
+              AI usage card
+            </h2>
+            <p className="text-body text-fg-subtle">
+              Display-only, with sample data (not real usage). Pick a state; the card adapts to its
+              own width.
+            </p>
+          </div>
+          <AiUsageDemo />
+        </section>
+
+        <Card className="lg:col-span-2">
+          <CardHeader
+            title="Heavy-task notice"
+            description="Shown before a heavy AI task, with sample estimates. Continue and Cancel only report the choice: nothing runs, nothing is charged, nothing is saved."
+          />
+          <HeavyTaskDemo />
+        </Card>
+
+        <Card className="lg:col-span-2">
+          <CardHeader
+            title="Allowance banners"
+            description="Driven by the server's allowance level, with sample data. The warning can be dismissed per business and billing period; the reached banner cannot."
+          />
+          <AllowanceBannerDemo />
         </Card>
 
         <Card>
