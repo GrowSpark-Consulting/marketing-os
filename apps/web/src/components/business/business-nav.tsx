@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/icons';
 import { NAVIGATION, type NavIcon, type NavItem } from '@/config/navigation';
 import { cx } from '@/lib/cx';
+import { useSidebar } from '@/components/shell/sidebar';
 
 const ICONS: Record<NavIcon, ComponentType<{ className?: string | undefined }>> = {
   overview: OverviewIcon,
@@ -48,10 +49,15 @@ const ICONS: Record<NavIcon, ComponentType<{ className?: string | undefined }>> 
   settings: SettingsIcon,
 };
 
-const itemClass =
-  'relative flex min-h-9 items-center gap-3 rounded-md px-3 py-1.5 text-body transition-colors';
+function itemClass(collapsed: boolean): string {
+  return cx(
+    'relative flex min-h-9 items-center rounded-md py-1.5 text-body transition-colors',
+    collapsed ? 'justify-center px-0' : 'gap-3 px-3',
+  );
+}
 
 function ItemContent({ item, active }: { item: NavItem; active: boolean }) {
+  const { collapsed } = useSidebar();
   const ItemIcon = ICONS[item.icon];
   return (
     <>
@@ -63,13 +69,15 @@ function ItemContent({ item, active }: { item: NavItem; active: boolean }) {
         />
       )}
       <ItemIcon className={active ? 'text-brand-fg' : undefined} />
-      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+      {/* Collapsed: icon only; the label stays for screen readers. */}
+      <span className={collapsed ? 'sr-only' : 'min-w-0 flex-1 truncate'}>{item.label}</span>
     </>
   );
 }
 
 function NavLink<T extends string>({ href, item }: { href: Route<T>; item: NavItem }) {
   const pathname = usePathname();
+  const { collapsed } = useSidebar();
   const active = item.exact
     ? pathname === href
     : pathname === href || pathname.startsWith(`${href}/`);
@@ -77,8 +85,9 @@ function NavLink<T extends string>({ href, item }: { href: Route<T>; item: NavIt
     <Link
       href={href}
       aria-current={active ? 'page' : undefined}
+      title={collapsed ? item.label : undefined}
       className={cx(
-        itemClass,
+        itemClass(collapsed),
         active
           ? 'bg-brand-tint font-semibold text-brand-fg'
           : 'text-fg hover:bg-surface-hover active:bg-surface-pressed',
@@ -91,10 +100,15 @@ function NavLink<T extends string>({ href, item }: { href: Route<T>; item: NavIt
 
 /** An item whose screen is not built yet: visible, not a link. */
 function SoonItem({ item }: { item: NavItem }) {
+  const { collapsed } = useSidebar();
   return (
-    <span className={cx(itemClass, 'text-fg-disabled')} aria-disabled="true">
+    <span
+      className={cx(itemClass(collapsed), 'text-fg-disabled')}
+      aria-disabled="true"
+      title={collapsed ? `${item.label} (soon)` : undefined}
+    >
       <ItemContent item={item} active={false} />
-      <span className="shrink-0 text-caption">Soon</span>
+      <span className={collapsed ? 'sr-only' : 'shrink-0 text-caption'}>Soon</span>
     </span>
   );
 }
@@ -107,15 +121,25 @@ export function BusinessNav({ businessId }: { businessId: string }) {
   const base = `/b/${businessId}` as const;
   // The navigation is rendered twice (sidebar and mobile menu), so heading IDs must be unique.
   const idPrefix = useId();
+  const { collapsed } = useSidebar();
   return (
     <div className="flex flex-col gap-4">
       {NAVIGATION.map((group) => {
         const headingId = `${idPrefix}-${group.label}`;
         return (
-          <section key={group.label} aria-labelledby={headingId}>
+          <section
+            key={group.label}
+            aria-labelledby={headingId}
+            // Collapsed: a thin rule between groups stands in for the headings.
+            className={collapsed ? 'border-t border-stroke pt-4 first:border-t-0 first:pt-0' : undefined}
+          >
             <h2
               id={headingId}
-              className="px-3 pb-1.5 text-caption font-semibold tracking-wider text-fg-muted uppercase"
+              className={
+                collapsed
+                  ? 'sr-only'
+                  : 'px-3 pb-1.5 text-caption font-semibold tracking-wider text-fg-muted uppercase'
+              }
             >
               {group.label}
             </h2>
