@@ -7,7 +7,7 @@
 import { createPrismaClient } from './client.js';
 
 export { createDatabase, type Database, type DatabaseOptions } from './database.js';
-export { classifyDatabaseError, type DatabaseErrorKind } from './errors.js';
+export { classifyDatabaseError, isTransactionConflict, type DatabaseErrorKind } from './errors.js';
 export {
   DEFAULT_BUSINESS_SETTINGS_KEY,
   LAST_SEEN_REFRESH_MS,
@@ -17,6 +17,7 @@ export {
   type UserBusiness,
 } from './identity.js';
 export { TenantIsolationError, type TenantClient } from './tenant.js';
+export { runSerializable, type TenantTransaction } from './transactions.js';
 // Model types and enums only: never the PrismaClient class or the generated client module.
 export type {
   Business,

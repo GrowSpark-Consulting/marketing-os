@@ -19,6 +19,7 @@ const CONFLICT_CODES = new Set(['P2002', 'P2034']);
 const UNAVAILABLE_CODES = new Set(['P1001', 'P1002', 'P1008', 'P1017', 'P2024']);
 
 export function classifyDatabaseError(error: unknown): DatabaseErrorKind | undefined {
+  if (isTransactionConflict(error)) return 'conflict';
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     if (NOT_FOUND_CODES.has(error.code)) return 'not_found';
     if (CONFLICT_CODES.has(error.code)) return 'conflict';
@@ -27,4 +28,25 @@ export function classifyDatabaseError(error: unknown): DatabaseErrorKind | undef
   }
   if (error instanceof Prisma.PrismaClientInitializationError) return 'unavailable';
   return undefined;
+}
+
+/** PostgreSQL serialization_failure and deadlock_detected. */
+const CONFLICT_SQLSTATES = new Set(['40001', '40P01']);
+
+/**
+ * A serializable transaction lost a race with another one (write conflict or deadlock): Prisma's
+ * P2034, or, with the pg driver adapter, a DriverAdapterError whose cause is
+ * `{ kind: 'TransactionWriteConflict', originalCode: '40001' }` (seen when the conflict surfaces
+ * at COMMIT). Retrying the whole transaction is safe.
+ */
+export function isTransactionConflict(error: unknown): boolean {
+  if (error instanceof Prisma.PrismaClientKnownRequestError) return error.code === 'P2034';
+  if (!(error instanceof Error) || error.name !== 'DriverAdapterError') return false;
+  const cause: unknown = error.cause;
+  if (typeof cause !== 'object' || cause === null) return false;
+  const { kind, originalCode } = cause as { kind?: unknown; originalCode?: unknown };
+  return (
+    kind === 'TransactionWriteConflict' ||
+    (typeof originalCode === 'string' && CONFLICT_SQLSTATES.has(originalCode))
+  );
 }
