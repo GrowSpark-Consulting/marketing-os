@@ -2,7 +2,7 @@
  * The application's database handle. Owns the raw Prisma client and hands out only tenant-scoped
  * clients, so code outside packages/db never holds the raw client (CLAUDE.md rule 3).
  */
-import { createPrismaClient, type PrismaClientOptions } from './client.js';
+import { createPrismaClient, type PrismaClient, type PrismaClientOptions } from './client.js';
 import { createIdentityStore, type IdentityStore } from './identity.js';
 import { forBusiness, type TenantClient } from './tenant.js';
 
@@ -16,11 +16,26 @@ export interface Database {
 
 export type DatabaseOptions = PrismaClientOptions;
 
+/**
+ * Each Database's raw client, kept out of the object itself so nothing outside packages/db can reach
+ * it. Read only by the vault store (vault-store.ts, D13).
+ */
+const clients = new WeakMap<Database, PrismaClient>();
+
+/** INTERNAL to packages/db. */
+export function databaseClientOf(database: Database): PrismaClient {
+  const prisma = clients.get(database);
+  if (prisma === undefined) throw new Error('Not a database created by createDatabase.');
+  return prisma;
+}
+
 export function createDatabase(options: DatabaseOptions): Database {
   const prisma = createPrismaClient(options);
-  return {
-    forBusiness: (businessId) => forBusiness(prisma, businessId),
+  const database: Database = Object.freeze({
+    forBusiness: (businessId: string) => forBusiness(prisma, businessId),
     identity: createIdentityStore(prisma),
     close: () => prisma.$disconnect(),
-  };
+  });
+  clients.set(database, prisma);
+  return database;
 }

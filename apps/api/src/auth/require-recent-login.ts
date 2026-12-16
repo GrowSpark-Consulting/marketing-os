@@ -6,7 +6,7 @@
  *
  * The time comes from the sign-in adapter (`lastSignInAt`; for Clerk, the `fva` claim).
  */
-import { ForbiddenError } from '@marketing-os/core';
+import { findContext, ForbiddenError } from '@marketing-os/core';
 import type { Request, RequestHandler } from 'express';
 import { authOf } from './auth-state.js';
 
@@ -29,6 +29,8 @@ export function assertRecentLogin(
       details: { reason: 'reauth_required', maxAgeMinutes },
     });
   }
+  // Lets packages/vault see that this request passed the check (connected accounts, D13).
+  findContext()?.markRecentLogin();
 }
 
 export function requireRecentLogin(maxAgeMinutes = RECENT_LOGIN_MINUTES): RequestHandler {

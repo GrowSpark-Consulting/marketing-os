@@ -21,6 +21,7 @@
     "db:reset": "pnpm --filter @marketing-os/db run db:reset",
     "db:seed": "pnpm --filter @marketing-os/db run db:seed",
     "vault:keygen": "pnpm --filter @marketing-os/vault run vault:keygen",
+    "vault:rotate": "pnpm --filter @marketing-os/vault run vault:rotate",
     "auth:clerk-check": "pnpm --filter @marketing-os/core run auth:clerk-check",
     "lint": "eslint .",
     "format": "prettier --write .",

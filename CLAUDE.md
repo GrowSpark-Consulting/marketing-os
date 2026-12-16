@@ -27,9 +27,13 @@ Precedence when sources disagree: (1) V1 Project Plan and the decisions in `docs
 ## Security
 
 9. Connected-account tokens (Meta, Google, LinkedIn) are stored only through the vault (AES-256-GCM envelope encryption). Never returned by any API, never logged, never sent to Sentry. The OpenAI key follows the same rules and is read from the environment only inside packages/ai.
+   - Use `createVault(...)` from `@marketing-os/vault`: `put`, `get` (decrypts in memory at the moment of use; never keep, log or return the value), `rotate`, `revoke`, `markStatus`, `describe`, `list` (D13). They act on the business of the current context.
+   - The `secrets` table is sealed: `ctx.db` cannot reach it, its encrypted columns are omitted by default, and only `packages/vault` may import `@marketing-os/db/vault-store` (ESLint + guard test).
+   - Master keys: `VAULT_MASTER_KEYS` / `VAULT_ACTIVE_KEY_VERSION`, environment only, different per environment and client instance. Locally `pnpm vault:keygen`; rotate with `pnpm vault:rotate`.
 10. Validate every input with Zod. Shape every response with a schema so no extra field leaks.
 11. Check roles in the API with the permission map. The UI hiding a button is not security.
 12. Changing a connected account, or deleting a business, needs the Owner role and a recent re-login.
+    - Routes that connect, replace or disconnect an account are declared in the route registry with `...CONNECTED_ACCOUNT_CHANGE` (`apps/api/src/auth/connected-account-change.ts`): `business.owner` + `requireRecentLogin`. The router refuses to start if a `business.owner` route lacks `recentLogin: true`, and the vault refuses changes by users who are not an Owner with a recent sign-in in this request (the AI may never change them).
 13. Webhooks: verify the signature and store the event ID so a repeat is ignored.
 14. Rate-limit by IP and by user. No secrets in the repository; only .env.example.
 

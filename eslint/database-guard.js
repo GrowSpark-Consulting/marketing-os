@@ -8,6 +8,9 @@
  *
  * The same lists drive packages/db/src/guards.test.ts, which also scans apps/web and apps/sites
  * (linted by Developer B's Next.js config, not by this one).
+ *
+ * One exception (D13): packages/vault may import `@marketing-os/db/vault-store`, the only code that
+ * reads the encrypted secret columns. Nothing else may.
  */
 
 /** Module specifiers that only packages/db may import (exact names and their subpaths). */
@@ -23,6 +26,10 @@ export const FORBIDDEN_PATTERNS = [
   '**/db/src/**',
 ];
 
+/** The vault store subpath and the only files allowed to import it (D13). */
+export const VAULT_STORE_MODULE = '@marketing-os/db/vault-store';
+export const VAULT_STORE_FILES = ['packages/vault/**'];
+
 /** Raw-SQL members that only packages/db may call. */
 export const RAW_SQL_METHODS = ['$queryRaw', '$queryRawUnsafe', '$executeRaw', '$executeRawUnsafe'];
 
@@ -30,30 +37,46 @@ const message =
   'Only packages/db may use Prisma, node-postgres or raw SQL (CLAUDE.md rule 3). ' +
   'Use the tenant-scoped client from the context (getContext().db).';
 
+/**
+ * @param {string[]} allowed gitignore-style negations added after the forbidden patterns
+ * @returns {import('eslint').Linter.RulesRecord}
+ */
+function guardRules(allowed) {
+  return {
+    'no-restricted-imports': [
+      'error',
+      {
+        paths: FORBIDDEN_MODULES.map((name) => ({ name, message })),
+        patterns: [
+          { group: FORBIDDEN_MODULES.map((name) => `${name}/*`), message },
+          { group: [...FORBIDDEN_PATTERNS, ...allowed], message },
+        ],
+      },
+    ],
+    'no-restricted-syntax': restrictedSyntax,
+  };
+}
+
+const restrictedSyntax = /** @type {import('eslint').Linter.RuleEntry} */ ([
+  'error',
+  ...RAW_SQL_METHODS.map((method) => ({
+    selector: `MemberExpression[property.name='${method}']`,
+    message,
+  })),
+  {
+    // Dynamic import of a forbidden module, e.g. await import('@prisma/client').
+    selector: `ImportExpression > Literal[value=/^(${FORBIDDEN_MODULES.map((m) =>
+      m.replace(/[/@.-]/g, '\\$&'),
+    ).join('|')})(\\/|$)/]`,
+    message,
+  },
+]);
+
 /** @type {import('eslint').Linter.RulesRecord} */
-export const databaseGuardRules = {
-  'no-restricted-imports': [
-    'error',
-    {
-      paths: FORBIDDEN_MODULES.map((name) => ({ name, message })),
-      patterns: [
-        { group: FORBIDDEN_MODULES.map((name) => `${name}/*`), message },
-        { group: FORBIDDEN_PATTERNS, message },
-      ],
-    },
-  ],
-  'no-restricted-syntax': [
-    'error',
-    ...RAW_SQL_METHODS.map((method) => ({
-      selector: `MemberExpression[property.name='${method}']`,
-      message,
-    })),
-    {
-      // Dynamic import of a forbidden module, e.g. await import('@prisma/client').
-      selector: `ImportExpression > Literal[value=/^(${FORBIDDEN_MODULES.map((m) =>
-        m.replace(/[/@.-]/g, '\\$&'),
-      ).join('|')})(\\/|$)/]`,
-      message,
-    },
-  ],
-};
+export const databaseGuardRules = guardRules([]);
+
+/**
+ * packages/vault: the same rules, plus the vault store subpath (D13).
+ * @type {import('eslint').Linter.RulesRecord}
+ */
+export const vaultDatabaseGuardRules = guardRules([`!${VAULT_STORE_MODULE}`]);

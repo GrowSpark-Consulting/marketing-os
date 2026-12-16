@@ -42,6 +42,8 @@ model Business {
   featureFlags FeatureFlag[]
   memberships  Membership[]
   invitations  Invitation[]
+  /// Sealed: not reachable through the tenant client (packages/vault only, D13).
+  secrets      Secret[]
 
   @@map("businesses")
 }

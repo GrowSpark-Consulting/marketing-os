@@ -14,6 +14,10 @@
  *   lives only inside packages/db and goes through `queryRawForBusiness` (raw.ts).
  * - Business cannot be created, upserted or deleted here: creating a business happens before a
  *   business context exists (day 3), and hard delete is an explicit job (D11).
+ * - Sealed models (Secret: encrypted tokens, D13) are not reachable at all: not directly, not
+ *   through a relation in `include` / `select` / `_count`, a relation filter or a nested write.
+ *   Only the vault store (vault-store.ts, imported by packages/vault alone) builds a client that
+ *   may touch them.
  *
  * Anything the extension does not recognise (a new operation, a new nested-write key, an unknown
  * model) throws instead of passing through: the client fails closed.
@@ -91,16 +95,28 @@ type LifecycleMethods = '$connect' | '$disconnect' | '$on';
  * global model's delegate here; the runtime check rejects it regardless.
  */
 type GlobalDelegates = 'platformSetting' | 'user';
+/** Sealed models: only packages/vault reaches them, through the vault store (D13). */
+type SealedDelegates = 'secret';
+
+/** Models the tenant client refuses everywhere (runtime list; the type above hides the delegate). */
+export const SEALED_MODELS: ReadonlySet<string> = new Set(['Secret']);
 
 class TenantGuard {
   constructor(
     private readonly registry: ModelRegistry,
     private readonly businessId: string,
+    private readonly allowSealed: boolean,
   ) {}
 
+  /** Every model the client touches (top level, relations, filters, nested writes) passes here. */
   model(name: string | undefined): ModelInfo {
     const info = name === undefined ? undefined : this.registry.get(name);
     if (info === undefined) throw new TenantIsolationError(`unknown model "${String(name)}".`);
+    if (!this.allowSealed && SEALED_MODELS.has(info.name)) {
+      throw new TenantIsolationError(
+        `${info.name} is sealed: only packages/vault may read or write it (D13).`,
+      );
+    }
     return info;
   }
 
@@ -162,14 +178,15 @@ class TenantGuard {
   checkSelection(info: ModelInfo, selection: unknown): void {
     if (!isPlainObject(selection)) return;
     for (const [key, value] of Object.entries(selection)) {
-      if (!isPlainObject(value)) continue;
       if (key === '_count') {
-        this.checkSelection(info, value.select);
+        if (isPlainObject(value)) this.checkSelection(info, value.select);
         continue;
       }
       const field = info.fields.get(key);
       if (field?.kind !== 'object') continue;
+      // Checked even for `{ relation: true }`, so a sealed model cannot be included.
       const target = this.model(field.type);
+      if (!isPlainObject(value)) continue;
       this.checkWhere(target, value.where);
       this.checkWhere(target, value.cursor);
       this.checkSelection(target, value.select);
@@ -440,8 +457,8 @@ function registryFor(prisma: PrismaClient): ModelRegistry {
   return registry;
 }
 
-function extendForBusiness(prisma: PrismaClient, businessId: string) {
-  const guard = new TenantGuard(registryFor(prisma), businessId);
+function extendForBusiness(prisma: PrismaClient, businessId: string, allowSealed: boolean) {
+  const guard = new TenantGuard(registryFor(prisma), businessId, allowSealed);
   return prisma.$extends({
     name: 'tenant-scope',
     query: {
@@ -463,6 +480,12 @@ type ExtendedTenantClient = ReturnType<typeof extendForBusiness>;
 /** The tenant-scoped client: business-owned models and the current Business only. */
 export type TenantClient = Omit<
   ExtendedTenantClient,
+  RawMethods | LifecycleMethods | GlobalDelegates | SealedDelegates
+>;
+
+/** INTERNAL to packages/db (vault-store.ts): the tenant client plus the sealed Secret model. */
+export type SealedTenantClient = Omit<
+  ExtendedTenantClient,
   RawMethods | LifecycleMethods | GlobalDelegates
 >;
 
@@ -471,5 +494,13 @@ export type TenantClient = Omit<
  * job code gets it from the context (`ctx.db`), which calls `Database.forBusiness`.
  */
 export function forBusiness(prisma: PrismaClient, businessId: string): TenantClient {
-  return extendForBusiness(prisma, normaliseBusinessId(businessId));
+  return extendForBusiness(prisma, normaliseBusinessId(businessId), false);
+}
+
+/**
+ * The same tenant scoping, with sealed models allowed. INTERNAL: used only by vault-store.ts, so the
+ * encrypted columns stay behind packages/vault (D13).
+ */
+export function forBusinessSealed(prisma: PrismaClient, businessId: string): SealedTenantClient {
+  return extendForBusiness(prisma, normaliseBusinessId(businessId), true);
 }

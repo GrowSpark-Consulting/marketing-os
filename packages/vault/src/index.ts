@@ -23,3 +23,19 @@ export {
   type RewrapStore,
   type RotationReport,
 } from './rotation.js';
+export {
+  createVault,
+  listSecretsInputSchema,
+  markStatusInputSchema,
+  putSecretInputSchema,
+  rotateSecretInputSchema,
+  secretKindSchema,
+  type ListSecretsInput,
+  type MarkStatusInput,
+  type PutSecretInput,
+  type RotateSecretInput,
+  type SecretChangeEvent,
+  type SecretInfo,
+  type Vault,
+  type VaultOptions,
+} from './vault.js';
