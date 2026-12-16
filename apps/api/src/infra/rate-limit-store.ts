@@ -42,8 +42,25 @@ export function createRateLimitStoreFor(
     reportedOutage = false;
   });
 
+  /** Waits for the connection (at most timeoutMs): just after start-up it may not be ready yet. */
+  function ready(): Promise<void> {
+    if (client.status === 'ready') return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const onReady = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        client.off('ready', onReady);
+        reject(new Error('Rate-limit Redis is not connected.'));
+      }, timeoutMs);
+      client.once('ready', onReady);
+    });
+  }
+
   return {
     async hit(key, windowMs) {
+      await ready();
       const result: unknown = await client.eval(HIT_SCRIPT, 1, key, String(windowMs));
       const [count, ttl] = Array.isArray(result) ? (result as unknown[]) : [];
       if (typeof count !== 'number' || typeof ttl !== 'number') {

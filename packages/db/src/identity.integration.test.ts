@@ -258,3 +258,42 @@ describe('classifyDatabaseError', () => {
     expect(classifyDatabaseError(undefined)).toBeUndefined();
   });
 });
+
+describe('classifyDatabaseError: overload and adapter errors', () => {
+  it('a full pool (connect timeout) is unavailable, not a bug', async () => {
+    const small = createPrismaClient({
+      connectionString: requireEnv('DATABASE_URL'),
+      poolMax: 1,
+      connectionTimeoutMs: 200,
+    });
+    const hold = small.$transaction(async (tx) => {
+      await tx.platformSetting.findFirst();
+      await new Promise((resolve) => setTimeout(resolve, 800));
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const error = await small.user.findFirst().catch((e: unknown) => e);
+    expect(classifyDatabaseError(error)).toBe('unavailable');
+    await hold.catch(() => undefined);
+    await small.$disconnect();
+  });
+
+  it('reads the pg adapter error kinds and SQLSTATEs', () => {
+    const adapterError = (cause: object) =>
+      Object.assign(new Error('x'), { name: 'DriverAdapterError', cause });
+    expect(classifyDatabaseError(adapterError({ kind: 'TooManyConnections' }))).toBe('unavailable');
+    expect(classifyDatabaseError(adapterError({ kind: 'postgres', originalCode: '57P03' }))).toBe(
+      'unavailable',
+    );
+    expect(classifyDatabaseError(adapterError({ kind: 'TransactionWriteConflict' }))).toBe(
+      'conflict',
+    );
+    expect(classifyDatabaseError(adapterError({ kind: 'postgres', originalCode: '40P01' }))).toBe(
+      'conflict',
+    );
+    expect(classifyDatabaseError(adapterError({ kind: 'ColumnNotFound' }))).toBeUndefined();
+    expect(classifyDatabaseError(new Error('Connection terminated unexpectedly'))).toBe(
+      'unavailable',
+    );
+    expect(classifyDatabaseError(new TypeError('Connection terminated'))).toBeUndefined();
+  });
+});

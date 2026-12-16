@@ -1,0 +1,169 @@
+/**
+ * Test harness for the sign-in, business, member and invitation routes: the real app on the real
+ * PostgreSQL (tenant client and identity store), the test sign-in adapter (signed test tokens, never
+ * Clerk), an in-memory rate-limit store, a captured email sender and an adjustable clock.
+ *
+ * Every run uses its own user IDs and emails, so runs never collide. Rows stay in the local
+ * database (the API cannot use the raw client to clean up, CLAUDE.md rule 3); `pnpm db:reset`
+ * clears them, and CI starts from an empty database.
+ */
+import { randomUUID } from 'node:crypto';
+import { Writable } from 'node:stream';
+import type { BusinessResponse, Member, Role } from '@marketing-os/contracts';
+import {
+  createLogger,
+  createTestSignIn,
+  type EmailMessage,
+  type TestTokenClaims,
+} from '@marketing-os/core';
+import { createDatabase, type Database } from '@marketing-os/db';
+import request from 'supertest';
+import { expect } from 'vitest';
+import { createApp } from '../app.js';
+import { createMemoryRateLimitStore, type RateLimitStore } from '../auth/rate-limit.js';
+
+export function requireEnv(name: string): string {
+  const value = process.env[name];
+  if (value === undefined || value === '') {
+    throw new Error(
+      `${name} is not set. Start Docker (pnpm infra:up) and create .env from .env.example.`,
+    );
+  }
+  return value;
+}
+
+export interface TestUser {
+  sub: string;
+  email: string;
+  name: string;
+  /** A token signed in just now (recent login). */
+  token: string;
+  /** A token whose last sign-in was 30 minutes ago (fails requireRecentLogin). */
+  staleToken: string;
+  issue(claims?: Partial<TestTokenClaims>): string;
+}
+
+export interface Harness {
+  app: ReturnType<typeof createApp>;
+  database: Database;
+  emails: EmailMessage[];
+  run: string;
+  clock: { now: Date };
+  user(label: string): TestUser;
+  /** Creates a business as `owner`; returns it. */
+  createBusiness(owner: TestUser, name?: string): Promise<BusinessResponse>;
+  /** Invites `user` with `role` (as `by`), accepts it; returns the membership. */
+  addMember(businessId: string, by: TestUser, user: TestUser, role: Role): Promise<Member>;
+  /** The token from the last invitation email sent to `email`. */
+  invitationTokenFor(email: string): string;
+  close(): Promise<void>;
+}
+
+export function createHarness(options: { rateLimits?: RateLimitStore } = {}): Harness {
+  const database = createDatabase({ connectionString: requireEnv('DATABASE_URL') });
+  const signIn = createTestSignIn();
+  const emails: EmailMessage[] = [];
+  const clock = { now: new Date() };
+  const run = randomUUID().slice(0, 8);
+  const silent = new Writable({
+    write(_chunk, _encoding, callback) {
+      callback();
+    },
+  });
+
+  const app = createApp({
+    config: { corsOrigins: ['http://localhost:3000'] },
+    logger: createLogger({
+      level: process.env.TEST_LOG === '1' ? 'error' : 'silent',
+      ...(process.env.TEST_LOG === '1' ? {} : { destination: silent }),
+    }),
+    readiness: { database: () => Promise.resolve(), redis: () => Promise.resolve() },
+    database,
+    accounts: {
+      signIn: signIn.adapter,
+      identity: database.identity,
+      rateLimits: options.rateLimits ?? createMemoryRateLimitStore(),
+      email: {
+        send(message) {
+          emails.push(message);
+          return Promise.resolve();
+        },
+      },
+      webAppUrl: 'http://app.test',
+      now: () => clock.now,
+    },
+  });
+
+  const user = (label: string): TestUser => {
+    const sub = `${run}-${label}`;
+    const email = `${label}.${run}@example.com`;
+    const issue = (claims: Partial<TestTokenClaims> = {}) =>
+      signIn.issueToken({ sub, email, name: `User ${label}`, ...claims });
+    return {
+      sub,
+      email,
+      name: `User ${label}`,
+      token: issue(),
+      staleToken: issue({ lastSignInAt: new Date(Date.now() - 30 * 60_000) }),
+      issue,
+    };
+  };
+
+  const invitationTokenFor = (email: string): string => {
+    const message = emails.filter((m) => m.to === email).at(-1);
+    const token = /#token=(\S+)/.exec(message?.text ?? '')?.[1];
+    if (token === undefined) throw new Error(`no invitation email for ${email}`);
+    return token;
+  };
+
+  return {
+    app,
+    database,
+    emails,
+    run,
+    clock,
+    user,
+    async createBusiness(owner, name = `Business ${run}`) {
+      const res = await request(app)
+        .post('/api/v1/businesses')
+        .set('Authorization', `Bearer ${owner.token}`)
+        .send({ name });
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      return res.body as BusinessResponse;
+    },
+    async addMember(businessId, by, member, role) {
+      const invite = await request(app)
+        .post(`/api/v1/businesses/${businessId}/invitations`)
+        .set('Authorization', `Bearer ${by.token}`)
+        .send({ email: member.email, role });
+      expect(invite.status, JSON.stringify(invite.body)).toBe(201);
+      const accept = await request(app)
+        .post('/api/v1/invitations/accept')
+        .set('Authorization', `Bearer ${member.token}`)
+        .send({ token: invitationTokenFor(member.email) });
+      expect(accept.status, JSON.stringify(accept.body)).toBe(200);
+      const list = await request(app)
+        .get(`/api/v1/businesses/${businessId}/members?limit=100`)
+        .set('Authorization', `Bearer ${by.token}`);
+      const found = (list.body as { data: Member[] }).data.find((m) => m.email === member.email);
+      if (found === undefined) throw new Error('member not listed');
+      return found;
+    },
+    invitationTokenFor,
+    close: () => database.close(),
+  };
+}
+
+/** Asserts the one error format with `code` and nothing else in the body. */
+export function expectError(
+  res: { status: number; body: unknown },
+  status: number,
+  code: string,
+  reason?: string,
+): void {
+  expect(res.status, JSON.stringify(res.body)).toBe(status);
+  const body = res.body as { error: { code: string; details?: { reason?: string } } };
+  expect(Object.keys(body)).toEqual(['error']);
+  expect(body.error.code).toBe(code);
+  if (reason !== undefined) expect(body.error.details?.reason).toBe(reason);
+}

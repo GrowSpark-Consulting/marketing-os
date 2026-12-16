@@ -89,3 +89,30 @@ describe('createErrorHandler', () => {
     });
   });
 });
+
+describe('createErrorHandler: database errors and outages', () => {
+  it('a serialization conflict (pg adapter error) is 409 CONFLICT concurrent_change', async () => {
+    const conflict = Object.assign(new Error('TransactionWriteConflict'), {
+      name: 'DriverAdapterError',
+      cause: { kind: 'TransactionWriteConflict', originalCode: '40001' },
+    });
+    const { app, captured } = appThrowing(conflict);
+    const res = await request(app).get('/boom');
+    expect(res.status).toBe(409);
+    expect(apiErrorSchema.parse(res.body).error).toMatchObject({
+      code: 'CONFLICT',
+      details: { reason: 'concurrent_change' },
+    });
+    expect(captured).toHaveLength(0);
+  });
+
+  it('a 503 we throw on purpose is not reported; an InternalError we throw is', async () => {
+    const { ServiceUnavailableError, InternalError } = await import('@marketing-os/core');
+    const outage = appThrowing(new ServiceUnavailableError());
+    expect((await request(outage.app).get('/boom')).status).toBe(503);
+    expect(outage.captured).toHaveLength(0);
+    const bug = appThrowing(new InternalError('Something went wrong.', { cause: new Error('x') }));
+    expect((await request(bug.app).get('/boom')).status).toBe(500);
+    expect(bug.captured).toHaveLength(1);
+  });
+});

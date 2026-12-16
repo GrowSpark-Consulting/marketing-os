@@ -16,6 +16,9 @@
  * DELETE /api/v1/businesses/{businessId}/invitations/{invitationId} → 204                  (Owner, Admin)
  * POST   /api/v1/invitations/accept             acceptInvitationRequestSchema → acceptInvitationResponseSchema
  *
+ * Invitation link (in the email only): `<web app>/invitations/accept#token=<token>`. The web app reads
+ * the token from the URL fragment (never sent to a server) and POSTs it to /invitations/accept.
+ *
  * Another business's ID, member or invitation answers 404 NOT_FOUND with no data (CLAUDE.md rule 4).
  * 403 FORBIDDEN carries `details.reason` where the client can act on it, see FORBIDDEN_REASONS;
  * 409 CONFLICT carries `details.reason`, see CONFLICT_REASONS.

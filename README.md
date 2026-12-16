@@ -24,29 +24,36 @@ Check it:
 - `GET http://localhost:4000/api/v1/health` → `200 {"status":"ok"}`
 - `GET http://localhost:4000/api/v1/ready` → `200` when PostgreSQL and Redis are reachable, `503` otherwise
 
+Sign-in (Clerk, D1): paste the Development instance's `CLERK_SECRET_KEY` and
+`CLERK_PUBLISHABLE_KEY` into your own `.env` (never commit them). Without them the API still starts,
+and sign-in routes (`/me`, `/businesses`, `/invitations`) answer `503`. Optional manual check
+against the real Clerk instance (never run in CI): `pnpm auth:clerk-check --user-id <Clerk user ID>`.
+
 ## Tests
 
 `pnpm test` runs unit tests and integration tests. The integration tests use the real PostgreSQL and
 Redis, so **Docker must be running** (`pnpm infra:up`); they read `DATABASE_URL` and `REDIS_URL` from
-`.env`. CI runs the same tests against service containers. The real-signal shutdown test is skipped
+`.env`. Packages are tested one after another, because their integration tests share the database.
+CI runs the same tests against service containers. The real-signal shutdown test is skipped
 on Windows (see `docs/week-1-summary.md`).
 
 ## Everyday commands
 
-| Command            | What it does                                                          |
-| ------------------ | --------------------------------------------------------------------- |
-| `pnpm dev`         | API in watch mode (reloads on changes in packages/)                   |
-| `pnpm check`       | Lint, format check, type-check and tests                              |
-| `pnpm test`        | Tests in every package                                                |
-| `pnpm build`       | Compile every package to `dist/`                                      |
-| `pnpm format`      | Format with Prettier                                                  |
-| `pnpm infra:down`  | Stop the Docker services (data is kept in volumes)                    |
-| `pnpm db:migrate`  | Create and apply migrations (local only: `prisma migrate dev`)        |
-| `pnpm db:deploy`   | Apply pending migrations (CI, staging, production)                    |
-| `pnpm db:generate` | Regenerate the Prisma Client (also runs on install)                   |
-| `pnpm db:reset`    | Drop and recreate the local database (refuses anything but localhost) |
-| `pnpm db:seed`     | Create Business A and Business B (local only)                         |
-| `pnpm db:status`   | Show which migrations are applied                                     |
+| Command                                | What it does                                                          |
+| -------------------------------------- | --------------------------------------------------------------------- |
+| `pnpm dev`                             | API in watch mode (reloads on changes in packages/)                   |
+| `pnpm check`                           | Lint, format check, type-check and tests                              |
+| `pnpm test`                            | Tests in every package                                                |
+| `pnpm build`                           | Compile every package to `dist/`                                      |
+| `pnpm format`                          | Format with Prettier                                                  |
+| `pnpm infra:down`                      | Stop the Docker services (data is kept in volumes)                    |
+| `pnpm db:migrate`                      | Create and apply migrations (local only: `prisma migrate dev`)        |
+| `pnpm db:deploy`                       | Apply pending migrations (CI, staging, production)                    |
+| `pnpm db:generate`                     | Regenerate the Prisma Client (also runs on install)                   |
+| `pnpm db:reset`                        | Drop and recreate the local database (refuses anything but localhost) |
+| `pnpm db:seed`                         | Create Business A and Business B (local only)                         |
+| `pnpm db:status`                       | Show which migrations are applied                                     |
+| `pnpm auth:clerk-check --user-id <id>` | Manual check of Clerk sign-in (local, needs Clerk keys)               |
 
 ## Layout
 
@@ -54,7 +61,7 @@ on Windows (see `docs/week-1-summary.md`).
 apps/api            Express 5 REST API (Dev A)
 apps/web            Next.js app (Dev B)
 packages/contracts  Zod schemas: src/shared (Dev A), src/modules (Dev B)
-packages/core       Config, logger, errors
+packages/core       Config, logger, errors, request context, sign-in adapter, email sender
 packages/db         Prisma schema (a-*.prisma: Dev A, b-*.prisma: Dev B), migrations, tenant client
 infra/              docker-compose.yml for local PostgreSQL and Redis
 docs/               Plans, decisions, global tables
