@@ -13,6 +13,7 @@ import {
   SkeletonText,
   TextField,
 } from '@/components/ui';
+import { AiDay5Demo } from './ai-day5-demo';
 import { AiUsageDemo } from './ai-usage-demo';
 import { AllowanceBannerDemo } from './allowance-banner-demo';
 import { HeavyTaskDemo } from './heavy-task-demo';
@@ -155,6 +156,14 @@ export default function DesignFoundationPage() {
             description="Driven by the server's allowance level, with sample data. The warning can be dismissed per business and billing period; the reached banner cannot."
           />
           <AllowanceBannerDemo />
+        </Card>
+
+        <Card className="lg:col-span-2">
+          <CardHeader
+            title="AI working, paused, Write with AI & draft badge (Day 5)"
+            description="Display-only components with sample callbacks. No API calls or polling are wired yet."
+          />
+          <AiDay5Demo />
         </Card>
 
         <Card>
