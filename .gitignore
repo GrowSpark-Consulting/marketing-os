@@ -36,3 +36,5 @@ packages/db/src/generated/
 # Marketing OS V3 folders
 Marketing_OS_V3.2_Excalidraw/
 Marketing_OS_V32_plugin/
+/apps/web/AGENTS.md
+/docs/*Frontend*Plan*
