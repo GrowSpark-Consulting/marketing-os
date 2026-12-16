@@ -15,7 +15,7 @@ import tseslint from 'typescript-eslint';
 import { databaseGuardRules } from '../../eslint/database-guard.js';
 
 export default defineConfig([
-  globalIgnores(['.next/', 'node_modules/', 'next-env.d.ts']),
+  globalIgnores(['.next/', 'node_modules/', 'next-env.d.ts', 'public/mockServiceWorker.js']),
 
   {
     files: ['**/*.{js,mjs,cjs,ts,tsx}'],
@@ -55,6 +55,13 @@ export default defineConfig([
   {
     files: ['**/*.{js,mjs,cjs,ts,tsx}'],
     rules: databaseGuardRules,
+  },
+
+  // The mock API (development only) logs what the real API would email, like its local log-only
+  // email sender, and reports broken mocks; nothing else may write to the console.
+  {
+    files: ['src/mocks/**/*.ts'],
+    rules: { 'no-console': ['error', { allow: ['info', 'warn', 'error'] }] },
   },
 
   // Plain JS config files are not part of the tsconfig, so lint them without type information.
