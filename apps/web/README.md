@@ -34,32 +34,80 @@ The root `pnpm typecheck` and `pnpm build` include this app. The root `pnpm lint
 `pnpm format:check` do not (the root config ignores `apps/web`); run the two commands above
 until CI is updated.
 
+`dev` and `build` first build `packages/contracts` (its `dist/` is what the bundler loads: Turbopack
+cannot follow the contracts' NodeNext `.js` imports to their `.ts` source). Type-checking uses the
+contracts' source, so a contract change breaks `typecheck` straight away. After changing a contract
+while `dev` is running, restart `dev`.
+
+## Environment
+
+Copy `.env.example` to `.env.local` in this folder:
+
+| Variable                             | What it is                                                             |
+| ------------------------------------ | ---------------------------------------------------------------------- |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`  | Clerk publishable key (same instance as the API's `CLERK_*` keys)      |
+| `CLERK_SECRET_KEY`                   | Clerk secret key, server only                                          |
+| `NEXT_PUBLIC_CLERK_KEYLESS_DISABLED` | `1`: never let Clerk create a temporary instance when keys are missing |
+| `NEXT_PUBLIC_API_URL`                | API origin, default `http://localhost:4000`                            |
+
+Without the Clerk keys every page answers 500 ("Clerk keys are missing from your environment").
+
 The API runs separately (`pnpm dev` at the root, port 4000). Its `CORS_ORIGINS` already allows
-http://localhost:3000. No screen calls the API yet.
+http://localhost:3000.
 
 ## Routes
 
-| Route     | What it is                                                                      |
-| --------- | ------------------------------------------------------------------------------- |
-| `/`       | Placeholder dashboard listing the six modules (V1 plan section 2)               |
-| `/design` | Component review surface: every base component and its states, with sample data |
+| Route                           | What it is                                                                | Sign-in |
+| ------------------------------- | ------------------------------------------------------------------------- | ------- |
+| `/`                             | Opens the user's first business, or "Create a business" if they have none | Yes     |
+| `/sign-in`, `/sign-up`          | Clerk sign-in and sign-up                                                 | No      |
+| `/businesses/new`               | Create a business (the user becomes its Owner)                            | Yes     |
+| `/b/{businessId}`               | Business home: the six modules, "coming soon"                             | Yes     |
+| `/b/{businessId}/settings`      | Business settings: name, timezone, currency, language (Owner, Admin)      | Yes     |
+| `/b/{businessId}/settings/team` | Members and roles, remove member, invite, pending invitations             | Yes     |
+| `/invitations/accept#token=…`   | Accept an invitation (token read in the browser only)                     | Asks    |
+| `/design`                       | Component review surface: every base component and its states             | No      |
 
-From Day 2, app screens live under `/b/{businessId}/…` (decision D5).
+The business ID comes only from the URL (D5). A business the user cannot open shows the same
+neutral "no access" page whether it exists or not, with the business switcher.
+
+### Rules the screens follow
+
+- **API client** (`src/lib/api`): every call sends the Clerk session token, checks the response
+  against the contract schema and turns errors into `ApiRequestError` (`code`, `details`,
+  `requestId`). Create and send actions send an `Idempotency-Key`; a retry of the same action
+  reuses it, and buttons are disabled while a request runs.
+- **Re-login** (D1, CLAUDE.md rule 12): actions wrapped in `useReverifiedAction` open Clerk's
+  re-verification dialog on `403` with `details.reason = "reauth_required"` and then retry the
+  same request once. Used for role changes, removing members and invitations (ownership changes
+  and Owner invitations need it).
+- **Invitation token**: read from the URL fragment in the browser only (the page is not
+  server-rendered), removed from the address bar, and kept in `sessionStorage` while the user
+  signs in, so it never appears in a sign-in redirect URL. Accepting needs a click.
+- **Roles** (D2): buttons are hidden by role for comfort only; the API is the real check.
 
 ## Structure
 
 ```
 src/
   app/
-    layout.tsx           Root layout: global CSS, ToastProvider, metadata (noindex)
+    layout.tsx           Root layout: ClerkProvider, global CSS, ToastProvider, metadata (noindex)
     globals.css          Design tokens (Tailwind @theme) and base styles
-    page.tsx             Placeholder dashboard
+    page.tsx             Signed-in entry point (redirects to a business)
+    b/[businessId]/      Business pages: home, settings, settings/team
+    businesses/new/      Create a business
+    invitations/accept/  Accept an invitation (client-only)
+    sign-in/, sign-up/   Clerk pages
     design/              Component review surface (page, client demos, sample data)
   components/
-    shell/app-shell.tsx  Top bar, side-navigation slot, main region, skip link
+    business/            Business frame, context, switcher, navigation, form fields
+    shell/               App shell (top bar, sidebar, mobile menu, skip link)
     ui/                  Base components, exported from components/ui/index.ts
   config/modules.ts      The six modules in priority order
+  lib/api/               API client, endpoints, errors, hooks (useApi, useReverifiedAction …)
+  lib/format.ts          Role labels, grantable roles, dates in the business timezone
   lib/cx.ts              Class-name join helper
+  proxy.ts               Clerk session handling (sign-in is checked in pages with auth.protect())
 ```
 
 ### Base components (`src/components/ui`)

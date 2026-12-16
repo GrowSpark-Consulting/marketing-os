@@ -10,6 +10,8 @@ export {
   ErrorIcon,
   InboxIcon,
   InfoIcon,
+  MenuIcon,
+  PeopleIcon,
   SuccessIcon,
   WarningIcon,
 } from './icons';

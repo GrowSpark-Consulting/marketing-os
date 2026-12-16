@@ -1,9 +1,10 @@
 import { type ReactNode } from 'react';
+import { MobileNav } from './mobile-nav';
 
 export type AppShellProps = {
-  /** Side navigation. Shown from the lg breakpoint; the sidebar and its mobile drawer come on Day 2. */
+  /** Side navigation: a sidebar from the lg breakpoint, a Menu panel below it. */
   nav?: ReactNode;
-  /** End of the top bar: business switcher, notifications, account menu (Day 2 onwards). */
+  /** End of the top bar: business switcher, notifications, account menu. */
   topBarEnd?: ReactNode;
   children: ReactNode;
 };
@@ -22,9 +23,12 @@ export function AppShell({ nav, topBarEnd, children }: AppShellProps) {
         Skip to main content
       </a>
 
-      <header className="sticky top-0 z-40 flex h-12 shrink-0 items-center justify-between gap-4 bg-surface px-4 shadow-bar sm:px-6">
-        <span className="text-subtitle font-semibold text-fg">Marketing OS</span>
-        {topBarEnd && <div className="flex items-center gap-2">{topBarEnd}</div>}
+      <header className="sticky top-0 z-40 flex h-12 shrink-0 items-center justify-between gap-3 bg-surface px-4 shadow-bar sm:px-6">
+        <div className="flex min-w-0 items-center gap-2">
+          {nav && <MobileNav>{nav}</MobileNav>}
+          <span className="truncate text-subtitle font-semibold text-fg">Marketing OS</span>
+        </div>
+        {topBarEnd && <div className="flex min-w-0 items-center gap-2">{topBarEnd}</div>}
       </header>
 
       <div className="flex flex-1">
