@@ -13,7 +13,7 @@ describe('worker job definitions', () => {
 
   it('registers every job once, on a known queue', () => {
     const byName = definitionsByName(definitions);
-    expect([...byName.keys()]).toEqual(['email.invitation', 'ai.test']);
+    expect([...byName.keys()]).toEqual(['email.invitation', 'ai.test', 'email.alert']);
     for (const definition of definitions) {
       expect(['default', 'ai']).toContain(definition.type.queue);
     }

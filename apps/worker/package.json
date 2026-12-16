@@ -17,6 +17,7 @@
     "@marketing-os/contracts": "workspace:*",
     "@marketing-os/core": "workspace:*",
     "@marketing-os/db": "workspace:*",
+    "@marketing-os/gateway": "workspace:*",
     "@marketing-os/queue": "workspace:*"
   }
 }

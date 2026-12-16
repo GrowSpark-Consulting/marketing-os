@@ -6,6 +6,7 @@ import type { Ai } from '@marketing-os/ai';
 import type { SignInAdapter, TenantDatabase } from '@marketing-os/core';
 import type { IdentityStore } from '@marketing-os/db';
 import type { Queues } from '@marketing-os/queue';
+import type { Vault } from '@marketing-os/vault';
 import type { RateLimitStore } from '../auth/rate-limit.js';
 
 export interface AccountDependencies {
@@ -17,6 +18,11 @@ export interface AccountDependencies {
   ai: Ai;
   /** BullMQ queues: queueing AI work and reading job states. */
   queues: Queues;
+  /**
+   * The vault, for Week 2's connect routes (CONNECTED_ACCOUNT_CHANGE). Its onChange hook writes the
+   * activity log and the Owners' email alert (day 6).
+   */
+  vault?: Vault;
   /** Clock, for tests. Default: the system clock. */
   now?: () => Date;
 }

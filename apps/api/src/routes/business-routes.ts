@@ -20,6 +20,7 @@ import { RATE_LIMITS, rateLimit } from '../auth/rate-limit.js';
 import { requireBusiness } from '../auth/require-business.js';
 import { requirePermission } from '../auth/require-permission.js';
 import { requireRecentLogin } from '../auth/require-recent-login.js';
+import { listActivityHandler } from './activity.js';
 import {
   aiTestHandler,
   estimateAiHandler,
@@ -131,6 +132,8 @@ export const BUSINESS_ROUTES = [
   },
   // Background jobs of this business (day 5).
   { operation: 'getJob', method: 'GET', path: '/jobs/:jobId', permission: 'business.read' },
+  // Activity log (day 6): every member sees everything in the business (D2).
+  { operation: 'listActivity', method: 'GET', path: '/activity', permission: 'business.read' },
 ] as const satisfies readonly BusinessRouteSpec[];
 
 /** Rule 12: every Owner-only route also needs a recent sign-in. Throws on a misdeclared route. */
@@ -170,6 +173,7 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     unmuteAiReminder: [unmuteAiReminderHandler(deps)],
     testAi: [aiTestHandler(deps)],
     getJob: [getJobHandler(deps)],
+    listActivity: [listActivityHandler],
   };
 }
 

@@ -1,4 +1,5 @@
 export {
+  aiPausedSettingSchema,
   BUSINESS_SETTING,
   createAi,
   levelOf,
@@ -7,6 +8,9 @@ export {
   WARNING_PERCENT,
   type AdmitInput,
   type Ai,
+  type AiAllowanceLevelChange,
+  type AiEvents,
+  type AiPauseEvent,
   type AiDatabase,
   type AiOptions,
   type AiRateLimitStore,

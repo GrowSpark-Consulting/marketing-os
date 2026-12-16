@@ -71,7 +71,14 @@ export const BUSINESS_SETTING = {
 
 export const WARNING_PERCENT = 80;
 
-const pausedSchema = z.object({ since: z.string(), code: z.string().optional() });
+/** `businessId`: the business whose call paused AI (day 6: `pnpm ai:resume` logs the resume there). */
+export const aiPausedSettingSchema = z.object({
+  since: z.string(),
+  code: z.string().optional(),
+  businessId: z.uuid().optional(),
+});
+const pausedSchema = aiPausedSettingSchema;
+const LEVEL_RANK: Record<AiAllowanceLevel, number> = { ok: 0, warning: 1, reached: 2 };
 const allowanceSchema = z.int().nonnegative();
 const userRateLimitSchema = z.object({
   max: z.int().positive(),
@@ -83,6 +90,34 @@ const modelOverridesSchema = z.record(z.string(), z.string().min(1).max(100));
 export interface AiDatabase {
   platform: PlatformStore;
   aiUsage: AiUsageStore;
+}
+
+/** The month's usage reached a new level with the call that just finished. */
+export interface AiAllowanceLevelChange {
+  level: 'warning' | 'reached';
+  creditsUsed: number;
+  allowanceCredits: number;
+  /** The month (business timezone) as UTC instants. */
+  periodStart: string;
+  periodEnd: string;
+}
+
+/** AI was paused for the deployment by the call that just failed (the first pause only). */
+export interface AiPauseEvent {
+  since: string;
+  /** The provider's error code (e.g. insufficient_quota), never its message. */
+  providerCode: string | undefined;
+}
+
+/**
+ * Hooks for the activity log and notifications (day 6), run in the business context of the call.
+ * A failing hook never fails the AI call (the provider is already paid): it is logged and reported.
+ */
+export interface AiEvents {
+  /** After the call that took this month's usage to 80% (warning) or 100% (reached). */
+  onAllowanceLevel?: (change: AiAllowanceLevelChange) => Promise<void>;
+  /** After the call that paused AI. */
+  onPaused?: (event: AiPauseEvent) => Promise<void>;
 }
 
 /** Same contract as the API's rate-limit store (Redis): one counter per key and window. */
@@ -99,6 +134,8 @@ export interface AiOptions {
   rateLimits?: AiRateLimitStore | undefined;
   /** Called once when AI is paused (the worker pauses the `ai` queue). */
   onPause?: (() => Promise<void>) | undefined;
+  /** Activity log and notification hooks (day 6). */
+  events?: AiEvents | undefined;
   now?: () => Date;
   /** How long task and price data is cached. Default 60 s. */
   cacheMs?: number;
@@ -384,12 +421,31 @@ export function createAi(options: AiOptions): Ai {
     }
   }
 
+  /** Runs an event hook; a failure is logged and reported, never thrown. */
+  async function fireEvent(name: string, ctx: ExecutionContext, run: () => Promise<void>) {
+    try {
+      await run();
+    } catch (hookError) {
+      errorReporter.captureException(hookError, {
+        requestId: ctx.requestId,
+        tags: { alert: 'ai_event_failed', event: name, businessId: ctx.businessId ?? 'none' },
+      });
+      logger.error({ err: hookError, event: name }, 'ai event hook failed');
+    }
+  }
+
   async function pauseAi(error: AiProviderError, ctx: ExecutionContext): Promise<void> {
     if (!(await paused())) {
+      const since = now().toISOString();
       await database.platform.setSetting(PLATFORM_SETTING.paused, {
-        since: now().toISOString(),
+        since,
         ...(error.providerCode === undefined ? {} : { code: error.providerCode }),
+        ...(ctx.businessId === undefined ? {} : { businessId: ctx.businessId }),
       });
+      const onPaused = options.events?.onPaused;
+      if (onPaused !== undefined) {
+        await fireEvent('paused', ctx, () => onPaused({ since, providerCode: error.providerCode }));
+      }
     }
     // Our team is alerted (Sentry alert rule on alert=ai_account); the client only sees "paused".
     errorReporter.captureException(error, {
@@ -465,7 +521,8 @@ export function createAi(options: AiOptions): Ai {
     }
     checkUnits(config, units);
     if (await paused()) throw aiPausedError();
-    assertAllowed(config, await allowanceState(ctx));
+    const before = await allowanceState(ctx);
+    assertAllowed(config, before);
     if (ctx.actorType === 'user') await checkUserRate(ctx);
 
     const model = await modelFor(ctx, config);
@@ -521,6 +578,25 @@ export function createAi(options: AiOptions): Ai {
         tags: { alert: 'ai_usage_not_recorded', task, businessId },
       });
       logger.error({ ...meta, credits }, 'ai usage could not be recorded');
+    }
+    // 80% and 100% of the month (V1 plan 9.8): tell the hooks once the call crossed a level. Usage
+    // read before the call can be a little stale under concurrency; the hooks deduplicate.
+    const afterLevel = levelOf(before.creditsUsed + credits, before.allowanceCredits);
+    const onAllowanceLevel = options.events?.onAllowanceLevel;
+    if (
+      onAllowanceLevel !== undefined &&
+      afterLevel !== 'ok' &&
+      LEVEL_RANK[afterLevel] > LEVEL_RANK[before.level]
+    ) {
+      await fireEvent('allowance_level', ctx, () =>
+        onAllowanceLevel({
+          level: afterLevel,
+          creditsUsed: before.creditsUsed + credits,
+          allowanceCredits: before.allowanceCredits,
+          periodStart: before.period.start.toISOString(),
+          periodEnd: before.period.end.toISOString(),
+        }),
+      );
     }
     logger.info(
       {

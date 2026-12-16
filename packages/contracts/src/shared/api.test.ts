@@ -1,6 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { apiErrorSchema, apiListSchema, paginationQuerySchema } from './api.js';
+import { apiErrorSchema, apiListSchema, ERROR_CODES, paginationQuerySchema } from './api.js';
+
+describe('ERROR_CODES', () => {
+  it('is exactly the list in CLAUDE.md, D9 and D14 (a new code needs a decision record)', () => {
+    expect([...ERROR_CODES]).toEqual([
+      'VALIDATION_ERROR',
+      'UNAUTHENTICATED',
+      'FORBIDDEN',
+      'NOT_FOUND',
+      'CONFLICT',
+      'RATE_LIMITED',
+      'INTERNAL',
+      'SERVICE_UNAVAILABLE',
+      'AI_ALLOWANCE_REACHED',
+      'AI_CONFIRM_REQUIRED',
+    ]);
+  });
+});
 
 describe('apiErrorSchema', () => {
   it('accepts the one error format', () => {

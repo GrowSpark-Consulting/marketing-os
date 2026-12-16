@@ -71,6 +71,23 @@ Implements Week 1 plan day 5 and the AI part of day 4 (with the 14 Dec changes),
 - If the usage row cannot be written after a paid call, the call still succeeds and Sentry is alerted
   (`alert=ai_usage_not_recorded`): retrying would pay twice.
 
+## Error codes (formally recorded 16 Dec 2026, day 6)
+
+The one error format (CLAUDE.md rule 25) has exactly ten codes. Seven come from the Week 1 plan
+(section 5), `SERVICE_UNAVAILABLE` from D9, and these two from the Week 1 plan's day 4–5 text, the
+DEV-A plan (section 4) and this record:
+
+| Code                   | HTTP | When                                                                                      | `details`                                                                       |
+| ---------------------- | ---- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `AI_ALLOWANCE_REACHED` | 402  | A heavy AI task at 100 % of the monthly allowance (light, medium, revenue-critical run)   | `aiAllowanceReachedDetailsSchema`: `reason: "allowance_reached"`, task, credits |
+| `AI_CONFIRM_REQUIRED`  | 428  | A heavy AI task sent without `confirmed: true`, unless the member chose "don't remind me" | `aiConfirmRequiredDetailsSchema`: `reason: "confirm_required"`, the estimate    |
+
+Both are final for a job (never retried). **No other AI code exists**: AI paused is `SERVICE_UNAVAILABLE`
+(503) with `details.reason = "ai_paused"`, and the per-user AI rate limit is `RATE_LIMITED` (429) with
+`details.reason = "ai_user_rate_limit"`. New situations get a `details.reason` on an existing code;
+a new code needs a decision record like D9 and this section. The list lives in `ERROR_CODES`
+(`packages/contracts/src/shared/api.ts`) and in CLAUDE.md "API conventions"; a contracts test pins it.
+
 ## Failures
 
 - OpenAI rate limit, overload, timeout or network error (after the SDK's 2 retries) → **503

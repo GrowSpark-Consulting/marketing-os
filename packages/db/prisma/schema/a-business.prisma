@@ -47,6 +47,7 @@ model Business {
   outboxEvents OutboxEvent[]
   aiUsage      AiUsage[]
   aiNoticePreferences AiNoticePreference[]
+  activityLog  ActivityLog[]
 
   @@map("businesses")
 }

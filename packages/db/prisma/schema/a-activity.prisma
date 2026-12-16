@@ -1,0 +1,49 @@
+// Developer A: the activity log (Week 1 plan day 6, section 6; CLAUDE.md rule 18; V1 plan 9.6, 9.7).
+
+/// Who did something: a signed-in user, the AI, or the system (jobs, webhooks). Same values as the
+/// contracts' ACTOR_TYPES.
+enum ActorType {
+  user
+  ai
+  system
+
+  @@map("actor_type")
+}
+
+/// Append-only record of every user, AI and system write. A database trigger (migration
+/// day6_activity_log) refuses UPDATE, DELETE and TRUNCATE; the tenant client refuses them too. Written
+/// only through recordActivity (packages/core), which takes the actor from the request or job context.
+///
+/// Holds no secrets, tokens, prompts or message text: metadata is small, structured and checked.
+model ActivityLog {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  actorType     ActorType @map("actor_type")
+  /// The signed-in user, or the user the AI or a job acted for. Not a foreign key: history must
+  /// outlive a user ("delete my data" clears this column instead, D11).
+  actorUserId   String?   @map("actor_user_id") @db.Uuid
+  /// Dotted, lower case, e.g. member.role_changed, approval.approved.
+  action        String    @db.VarChar(100)
+  /// What it happened to, e.g. membership + its ID. Null for business-wide events.
+  entityType    String?   @map("entity_type") @db.VarChar(64)
+  entityId      String?   @map("entity_id") @db.VarChar(200)
+  /// Why. Required for AI actions (a database CHECK enforces it too).
+  reason        String?   @db.VarChar(1000)
+  /// The request ID (or job ID) that wrote the entry: the same ID as in logs and Sentry.
+  requestId     String    @map("request_id") @db.VarChar(200)
+  /// The request that started the work (a job carries its request's ID).
+  correlationId String    @map("correlation_id") @db.VarChar(128)
+  metadata      Json      @default("{}")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Never changes (the trigger refuses updates); kept for the base-column convention.
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE RESTRICT (D11 item 5): the activity log is history; only the hard-delete job removes it.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  // Newest first (UUID v7 IDs are time-ordered) and the filters of GET …/activity.
+  @@index([businessId, id])
+  @@index([businessId, entityType, entityId])
+  @@index([businessId, action])
+  @@map("activity_log")
+}

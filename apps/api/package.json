@@ -16,6 +16,7 @@
     "@marketing-os/contracts": "workspace:*",
     "@marketing-os/core": "workspace:*",
     "@marketing-os/db": "workspace:*",
+    "@marketing-os/gateway": "workspace:*",
     "@marketing-os/queue": "workspace:*",
     "@marketing-os/vault": "workspace:*",
     "cors": "~2.8.6",

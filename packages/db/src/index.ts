@@ -11,6 +11,7 @@ export { classifyDatabaseError, isTransactionConflict, type DatabaseErrorKind } 
 export {
   DEFAULT_BUSINESS_SETTINGS_KEY,
   LAST_SEEN_REFRESH_MS,
+  type CreationTrace,
   type IdentityStore,
   type NewBusiness,
   type SignedInIdentity,
@@ -23,10 +24,11 @@ export {
   type WritablePlatformSetting,
 } from './platform.js';
 export type { AiUsageStore, DailyCredits } from './ai-usage.js';
-export { TenantIsolationError, type TenantClient } from './tenant.js';
+export { APPEND_ONLY_MODELS, TenantIsolationError, type TenantClient } from './tenant.js';
 export { runSerializable, type TenantTransaction } from './transactions.js';
 // Model types and enums only: never the PrismaClient class or the generated client module.
 export type {
+  ActivityLog,
   AiUsage,
   Business,
   BusinessSetting,
@@ -37,6 +39,7 @@ export type {
   User,
 } from './generated/prisma/client.js';
 export {
+  ActorType,
   AiCapability,
   AiTier,
   AutonomyLevel,
