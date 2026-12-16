@@ -23,7 +23,14 @@ import {
   type TestTokenClaims,
 } from '@marketing-os/core';
 import { createDatabase, type Database } from '@marketing-os/db';
-import { createAi, createFakeProvider, type Ai, type FakeProvider } from '@marketing-os/ai';
+import {
+  createAi,
+  createFakeProvider,
+  PLATFORM_SETTING,
+  type Ai,
+  type AiDatabase,
+  type FakeProvider,
+} from '@marketing-os/ai';
 import { createQueues, invitationEmailHandler, type Queues } from '@marketing-os/queue';
 import { deliverOutbox } from '@marketing-os/queue/testing';
 import request from 'supertest';
@@ -76,7 +83,16 @@ export interface Harness {
   close(): Promise<void>;
 }
 
-export function createHarness(options: { rateLimits?: RateLimitStore } = {}): Harness {
+export interface HarnessOptions {
+  rateLimits?: RateLimitStore;
+  /**
+   * This harness's AI layer sees AI as paused (platform setting `ai.paused`) without writing the
+   * real, global setting, which test files running in parallel would see.
+   */
+  aiPaused?: boolean;
+}
+
+export function createHarness(options: HarnessOptions = {}): Harness {
   const database = createDatabase({ connectionString: requireEnv('DATABASE_URL') });
   const signIn = createTestSignIn();
   const emails: EmailMessage[] = [];
@@ -124,8 +140,18 @@ export function createHarness(options: { rateLimits?: RateLimitStore } = {}): Ha
   const rateLimits = options.rateLimits ?? createMemoryRateLimitStore();
   const aiProvider = createFakeProvider();
   const queues = createQueues({ redisUrl: requireEnv('REDIS_URL'), prefix: `test-api-${run}` });
+  const aiDatabase: AiDatabase = {
+    aiUsage: database.aiUsage,
+    platform: {
+      ...database.platform,
+      getSetting: (key) =>
+        options.aiPaused === true && key === PLATFORM_SETTING.paused
+          ? Promise.resolve({ since: '2026-12-16T00:00:00.000Z' })
+          : database.platform.getSetting(key),
+    },
+  };
   const ai = createAi({
-    database,
+    database: aiDatabase,
     provider: aiProvider,
     logger,
     errorReporter: noopErrorReporter,
