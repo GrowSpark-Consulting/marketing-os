@@ -78,6 +78,11 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # The service database starts empty, so this proves every migration applies in order.
+      # A throwaway vault master key for this run only (D13): generated here, never stored.
+      - name: Generate a vault master key for the tests
+        run: |
+          node -e "const k=require('node:crypto').randomBytes(32).toString('base64'); console.log('::add-mask::'+k); require('node:fs').appendFileSync(process.env.GITHUB_ENV, 'VAULT_MASTER_KEYS=v1:'+k+'\nVAULT_ACTIVE_KEY_VERSION=v1\n')"
+
       - name: Apply migrations to the empty database
         run: pnpm run db:deploy
 

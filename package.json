@@ -20,6 +20,7 @@
     "db:status": "pnpm --filter @marketing-os/db run db:status",
     "db:reset": "pnpm --filter @marketing-os/db run db:reset",
     "db:seed": "pnpm --filter @marketing-os/db run db:seed",
+    "vault:keygen": "pnpm --filter @marketing-os/vault run vault:keygen",
     "auth:clerk-check": "pnpm --filter @marketing-os/core run auth:clerk-check",
     "lint": "eslint .",
     "format": "prettier --write .",

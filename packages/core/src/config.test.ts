@@ -1,5 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { ConfigError, loadConfig } from './config.js';
+
+const vaultKey = randomBytes(32).toString('base64');
 
 const validEnv = {
   NODE_ENV: 'development',
@@ -10,6 +13,8 @@ const validEnv = {
   DATABASE_URL: 'postgresql://user:pw@localhost:5434/marketing_os',
   REDIS_URL: 'redis://localhost:6380',
   SENTRY_DSN: '',
+  VAULT_MASTER_KEYS: `v1:${vaultKey}`,
+  VAULT_ACTIVE_KEY_VERSION: 'v1',
 };
 
 function configErrorOf(env: Record<string, string | undefined>): ConfigError {
@@ -35,6 +40,7 @@ describe('loadConfig', () => {
       sentryDsn: undefined,
       webAppUrl: 'http://localhost:3000',
       clerk: { secretKey: undefined, publishableKey: undefined, jwtKey: undefined },
+      vaultKeyring: expect.objectContaining({ activeVersion: 'v1', versions: ['v1'] }) as unknown,
     });
   });
 
@@ -76,6 +82,8 @@ describe('loadConfig', () => {
       CORS_ORIGINS: validEnv.CORS_ORIGINS,
       DATABASE_URL: validEnv.DATABASE_URL,
       REDIS_URL: validEnv.REDIS_URL,
+      VAULT_MASTER_KEYS: validEnv.VAULT_MASTER_KEYS,
+      VAULT_ACTIVE_KEY_VERSION: validEnv.VAULT_ACTIVE_KEY_VERSION,
     });
     expect(config).toMatchObject({
       nodeEnv: 'development',
@@ -89,7 +97,13 @@ describe('loadConfig', () => {
     expect(Object.isFrozen(loadConfig(validEnv))).toBe(true);
   });
 
-  it.each(['DATABASE_URL', 'REDIS_URL', 'CORS_ORIGINS'])('refuses to start without %s', (name) => {
+  it.each([
+    'DATABASE_URL',
+    'REDIS_URL',
+    'CORS_ORIGINS',
+    'VAULT_MASTER_KEYS',
+    'VAULT_ACTIVE_KEY_VERSION',
+  ])('refuses to start without %s', (name) => {
     const error = configErrorOf({ ...validEnv, [name]: undefined });
     expect(error.problems.some((p) => p.startsWith(`${name}:`))).toBe(true);
   });
@@ -98,7 +112,14 @@ describe('loadConfig', () => {
     const error = configErrorOf({ API_PORT: '99999' });
     const names = error.problems.map((p) => p.split(':')[0]);
     expect(names).toEqual(
-      expect.arrayContaining(['API_PORT', 'CORS_ORIGINS', 'DATABASE_URL', 'REDIS_URL']),
+      expect.arrayContaining([
+        'API_PORT',
+        'CORS_ORIGINS',
+        'DATABASE_URL',
+        'REDIS_URL',
+        'VAULT_MASTER_KEYS',
+        'VAULT_ACTIVE_KEY_VERSION',
+      ]),
     );
   });
 
@@ -125,5 +146,20 @@ describe('loadConfig', () => {
   it('accepts a Sentry DSN when set', () => {
     const dsn = 'https://abc@o1.ingest.sentry.io/1';
     expect(loadConfig({ ...validEnv, SENTRY_DSN: dsn }).sentryDsn).toBe(dsn);
+  });
+
+  it('refuses to start with a malformed vault key and never prints it (D13)', () => {
+    const short = randomBytes(16).toString('base64');
+    const error = configErrorOf({ ...validEnv, VAULT_MASTER_KEYS: `v1:${short}` });
+    expect(error.problems).toEqual([
+      'VAULT_MASTER_KEYS: version v1 must be standard base64 of exactly 32 bytes (44 characters)',
+    ]);
+    expect(error.message).not.toContain(short);
+  });
+
+  it('never prints the vault key when other variables are wrong', () => {
+    const error = configErrorOf({ ...validEnv, API_PORT: 'x' });
+    expect(error.message).not.toContain(vaultKey);
+    expect(JSON.stringify(loadConfig(validEnv))).not.toContain(vaultKey);
   });
 });

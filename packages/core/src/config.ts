@@ -6,6 +6,7 @@
  * accounts live in the database.
  */
 import { z } from 'zod';
+import { parseVaultKeys, type VaultKeyring } from './vault-keys.js';
 
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 
@@ -46,6 +47,10 @@ const envSchema = z
     CLERK_PUBLISHABLE_KEY: optionalString,
     // The instance's PEM public key, for networkless token verification (optional).
     CLERK_JWT_KEY: optionalString,
+    // Vault master keys (D13): parsed and validated by parseVaultKeys below, which never reports a
+    // value. Required in every environment, so the API and worker refuse to start without them.
+    VAULT_MASTER_KEYS: z.string().optional(),
+    VAULT_ACTIVE_KEY_VERSION: z.string().optional(),
   })
   .superRefine((env, ctx) => {
     // Staging and production must have sign-in configured.
@@ -73,6 +78,8 @@ export type Config = Readonly<{
     publishableKey: string | undefined;
     jwtKey: string | undefined;
   }>;
+  /** Vault master keys (D13). Only packages/vault uses them; they never print or serialise. */
+  vaultKeyring: VaultKeyring;
 }>;
 
 /** Thrown when the environment is invalid. The message names the variables, never their values. */
@@ -88,13 +95,17 @@ export class ConfigError extends Error {
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
   const result = envSchema.safeParse(env);
-  if (!result.success) {
-    // Issue messages never include the input value, so secrets in URLs cannot leak here.
-    const problems = result.error.issues.map(
-      (issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`,
-    );
-    throw new ConfigError(problems);
-  }
+  const vault = parseVaultKeys(env.VAULT_MASTER_KEYS, env.VAULT_ACTIVE_KEY_VERSION);
+  // Issue messages never include the input value, so secrets in URLs and keys cannot leak here.
+  const problems = [
+    ...(result.success
+      ? []
+      : result.error.issues.map(
+          (issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`,
+        )),
+    ...(vault.ok ? [] : vault.problems.map((p) => `${p.variable}: ${p.message}`)),
+  ];
+  if (!result.success || !vault.ok) throw new ConfigError(problems);
   const e = result.data;
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
@@ -112,5 +123,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       // A PEM key pasted on one line uses \n escapes.
       jwtKey: e.CLERK_JWT_KEY?.replace(/\\n/g, '\n'),
     }),
+    vaultKeyring: vault.keyring,
   });
 }
