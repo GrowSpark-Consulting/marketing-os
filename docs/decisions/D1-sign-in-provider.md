@@ -37,4 +37,10 @@ minutes since second factor]`, `-1` = never; Clerk's own reverification uses it.
   An unverified primary email is refused (401, `email_not_verified`), because invitations match on
   the email.
 - **Session status:** a token with `sts: "pending"` is refused.
+- **Authorized party (`azp`):** Clerk sets `azp` from the Origin of the browser request that minted
+  the token, and `verifyToken` refuses a token without `azp` when `authorizedParties` is set. A
+  session created with the Backend API (`sessions.createSession` + `getToken`) therefore has no
+  `azp` and is refused by the API, as intended. `pnpm auth:clerk-check --user-id` requires that
+  refusal, then checks the rest with a check-only adapter; `CLERK_CHECK_TOKEN` (a browser token)
+  gets the full check (found 16 Dec 2026).
 - **Enforced:** only `packages/core/src/sign-in/` may import `@clerk/*` (ESLint).

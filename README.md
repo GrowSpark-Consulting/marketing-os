@@ -28,6 +28,9 @@ Sign-in (Clerk, D1): paste the Development instance's `CLERK_SECRET_KEY` and
 `CLERK_PUBLISHABLE_KEY` into your own `.env` (never commit them). Without them the API still starts,
 and sign-in routes (`/me`, `/businesses`, `/invitations`) answer `503`. Optional manual check
 against the real Clerk instance (never run in CI): `pnpm auth:clerk-check --user-id <Clerk user ID>`.
+A session created this way has no browser origin (`azp`), so the check expects the API to refuse it
+and verifies the rest separately; for the full check, set `CLERK_CHECK_TOKEN` to a session token
+from the web app.
 
 ## Tests
 
