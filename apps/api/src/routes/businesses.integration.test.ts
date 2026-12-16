@@ -60,8 +60,6 @@ describe('authenticate', () => {
         signIn: undefined,
         identity: h.database.identity,
         rateLimits: createMemoryRateLimitStore(),
-        email: { send: () => Promise.resolve() },
-        webAppUrl: 'http://app.test',
       },
     });
     expectError(await request(app).get('/api/v1/me').set(auth(owner)), 503, 'SERVICE_UNAVAILABLE');

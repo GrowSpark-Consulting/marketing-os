@@ -21,3 +21,6 @@ allowBuilds:
   # Prisma CLI preinstall only prints a warning on unsupported Node versions; engineStrict above
   # already refuses anything but Node 24, so the script is not needed.
   prisma: false
+  # BullMQ (day 5) -> msgpackr: the install script builds an optional native speed-up. Not needed:
+  # msgpackr falls back to its pure-JavaScript implementation.
+  msgpackr-extract: false

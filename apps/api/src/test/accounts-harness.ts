@@ -3,6 +3,10 @@
  * PostgreSQL (tenant client and identity store), the test sign-in adapter (signed test tokens, never
  * Clerk), an in-memory rate-limit store, a captured email sender and an adjustable clock.
  *
+ * Emails go through the outbox (day 5): the harness remembers every business the app touched and
+ * `deliverEmails()` runs those businesses' pending outbox rows in-process through runJob (the same
+ * checks and context as the worker), with the email job writing into `emails`.
+ *
  * Every run uses its own user IDs and emails, so runs never collide. Rows stay in the local
  * database (the API cannot use the raw client to clean up, CLAUDE.md rule 3); `pnpm db:reset`
  * clears them, and CI starts from an empty database.
@@ -13,10 +17,14 @@ import type { BusinessResponse, Member, Role } from '@marketing-os/contracts';
 import {
   createLogger,
   createTestSignIn,
+  noopErrorReporter,
   type EmailMessage,
+  type TenantDatabase,
   type TestTokenClaims,
 } from '@marketing-os/core';
 import { createDatabase, type Database } from '@marketing-os/db';
+import { invitationEmailHandler } from '@marketing-os/queue';
+import { deliverOutbox } from '@marketing-os/queue/testing';
 import request from 'supertest';
 import { expect } from 'vitest';
 import { createApp } from '../app.js';
@@ -54,8 +62,10 @@ export interface Harness {
   createBusiness(owner: TestUser, name?: string): Promise<BusinessResponse>;
   /** Invites `user` with `role` (as `by`), accepts it; returns the membership. */
   addMember(businessId: string, by: TestUser, user: TestUser, role: Role): Promise<Member>;
-  /** The token from the last invitation email sent to `email`. */
-  invitationTokenFor(email: string): string;
+  /** Runs the pending outbox rows (emails) of every business the app has touched. */
+  deliverEmails(): Promise<void>;
+  /** Delivers pending emails, then returns the token from the last invitation email to `email`. */
+  invitationTokenFor(email: string): Promise<string>;
   close(): Promise<void>;
 }
 
@@ -71,25 +81,48 @@ export function createHarness(options: { rateLimits?: RateLimitStore } = {}): Ha
     },
   });
 
+  const logger = createLogger({
+    level: process.env.TEST_LOG === '1' ? 'error' : 'silent',
+    ...(process.env.TEST_LOG === '1' ? {} : { destination: silent }),
+  });
+  // Every business the app opens a tenant client for; their outboxes are delivered on demand.
+  const businesses = new Set<string>();
+  const trackingDatabase: TenantDatabase = {
+    forBusiness(businessId) {
+      const client = database.forBusiness(businessId);
+      businesses.add(businessId.toLowerCase());
+      return client;
+    },
+  };
+  const emailJob = invitationEmailHandler({
+    email: {
+      send(message) {
+        emails.push(message);
+        return Promise.resolve();
+      },
+    },
+    webAppUrl: 'http://app.test',
+    now: () => clock.now,
+  });
+  const deliverEmails = async () => {
+    for (const businessId of businesses) {
+      await deliverOutbox(businessId, [emailJob], {
+        database,
+        logger,
+        errorReporter: noopErrorReporter,
+      });
+    }
+  };
+
   const app = createApp({
     config: { corsOrigins: ['http://localhost:3000'] },
-    logger: createLogger({
-      level: process.env.TEST_LOG === '1' ? 'error' : 'silent',
-      ...(process.env.TEST_LOG === '1' ? {} : { destination: silent }),
-    }),
+    logger,
     readiness: { database: () => Promise.resolve(), redis: () => Promise.resolve() },
-    database,
+    database: trackingDatabase,
     accounts: {
       signIn: signIn.adapter,
       identity: database.identity,
       rateLimits: options.rateLimits ?? createMemoryRateLimitStore(),
-      email: {
-        send(message) {
-          emails.push(message);
-          return Promise.resolve();
-        },
-      },
-      webAppUrl: 'http://app.test',
       now: () => clock.now,
     },
   });
@@ -109,7 +142,8 @@ export function createHarness(options: { rateLimits?: RateLimitStore } = {}): Ha
     };
   };
 
-  const invitationTokenFor = (email: string): string => {
+  const invitationTokenFor = async (email: string): Promise<string> => {
+    await deliverEmails();
     const message = emails.filter((m) => m.to === email).at(-1);
     const token = /#token=(\S+)/.exec(message?.text ?? '')?.[1];
     if (token === undefined) throw new Error(`no invitation email for ${email}`);
@@ -140,7 +174,7 @@ export function createHarness(options: { rateLimits?: RateLimitStore } = {}): Ha
       const accept = await request(app)
         .post('/api/v1/invitations/accept')
         .set('Authorization', `Bearer ${member.token}`)
-        .send({ token: invitationTokenFor(member.email) });
+        .send({ token: await invitationTokenFor(member.email) });
       expect(accept.status, JSON.stringify(accept.body)).toBe(200);
       const list = await request(app)
         .get(`/api/v1/businesses/${businessId}/members?limit=100`)
@@ -149,6 +183,7 @@ export function createHarness(options: { rateLimits?: RateLimitStore } = {}): Ha
       if (found === undefined) throw new Error('member not listed');
       return found;
     },
+    deliverEmails,
     invitationTokenFor,
     close: () => database.close(),
   };

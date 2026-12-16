@@ -1,0 +1,20 @@
+{
+  "name": "@marketing-os/worker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Background worker: runs BullMQ jobs and the outbox relay",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --conditions=@marketing-os/source --env-file-if-exists=../../.env src/server.ts",
+    "start": "node --env-file-if-exists=../../.env dist/server.js",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@marketing-os/contracts": "workspace:*",
+    "@marketing-os/core": "workspace:*",
+    "@marketing-os/db": "workspace:*",
+    "@marketing-os/queue": "workspace:*"
+  }
+}

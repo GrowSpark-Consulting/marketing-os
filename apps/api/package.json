@@ -15,8 +15,8 @@
     "@marketing-os/contracts": "workspace:*",
     "@marketing-os/core": "workspace:*",
     "@marketing-os/db": "workspace:*",
+    "@marketing-os/queue": "workspace:*",
     "@marketing-os/vault": "workspace:*",
-    "@sentry/node": "~11.27.0",
     "cors": "~2.8.6",
     "express": "~5.3.0",
     "helmet": "~9.0.0",
@@ -25,6 +25,7 @@
     "zod": "~4.6.7"
   },
   "devDependencies": {
+    "@sentry/node": "~11.27.0",
     "@types/cors": "~2.8.19",
     "@types/express": "~5.0.6",
     "@types/supertest": "~7.2.1",

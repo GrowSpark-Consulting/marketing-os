@@ -1,0 +1,55 @@
+/**
+ * @marketing-os/queue: background jobs (Week 1 plan day 5). BullMQ queues `default` and `ai`, job
+ * types shared by producers and the worker, defineJob/runJob (business check and job context), the
+ * outbox (written in the same transaction as the data change) and its relay, and the workers.
+ */
+export {
+  defineJob,
+  failureCode,
+  JobRefusedError,
+  runJob,
+  type JobDefinition,
+  type JobHandler,
+  type JobHandlerArgs,
+  type JobRefusal,
+  type JobRun,
+  type JobRuntime,
+} from './define-job.js';
+export {
+  isValidJobId,
+  jobPayloadBaseSchema,
+  jobType,
+  QUEUE_NAMES,
+  type JobActor,
+  type JobPayloadBase,
+  type JobPayloadSchema,
+  type JobType,
+  type QueueName,
+} from './job-type.js';
+export {
+  invitationEmailHandler,
+  invitationEmailJob,
+  type InvitationEmailDependencies,
+  type InvitationEmailResult,
+} from './jobs/invitation-email.js';
+export { enqueueInTransaction, type OutboxWriter } from './outbox.js';
+export {
+  ADD_TIMEOUT_MS,
+  addJob,
+  createQueues,
+  DEFAULT_JOB_OPTIONS,
+  jobIdFor,
+  producerConnection,
+  workerConnection,
+  type QueueConnectionOptions,
+  type Queues,
+  withTimeout,
+} from './queues.js';
+export {
+  createOutboxRelay,
+  enqueueToQueues,
+  type OutboxRelay,
+  type RelayOptions,
+  type RelayTickResult,
+} from './relay.js';
+export { definitionsByName, startWorkers, type Workers, type WorkersOptions } from './worker.js';

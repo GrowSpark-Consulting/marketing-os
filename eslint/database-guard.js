@@ -9,8 +9,12 @@
  * The same lists drive packages/db/src/guards.test.ts, which also scans apps/web and apps/sites
  * (linted by Developer B's Next.js config, not by this one).
  *
- * One exception (D13): packages/vault may import `@marketing-os/db/vault-store`, the only code that
- * reads the encrypted secret columns. Nothing else may.
+ * Two exceptions, each a narrow subpath of packages/db:
+ * - D13: packages/vault may import `@marketing-os/db/vault-store`, the only code that reads the
+ *   encrypted secret columns.
+ * - Day 5: apps/worker and packages/queue may import `@marketing-os/db/outbox-relay`, the one
+ *   documented place that reads across businesses (the outbox relay).
+ * Nothing else may.
  */
 
 /** Module specifiers that only packages/db may import (exact names and their subpaths). */
@@ -29,6 +33,16 @@ export const FORBIDDEN_PATTERNS = [
 /** The vault store subpath and the only files allowed to import it (D13). */
 export const VAULT_STORE_MODULE = '@marketing-os/db/vault-store';
 export const VAULT_STORE_FILES = ['packages/vault/**'];
+
+/** The outbox relay store subpath and the only files allowed to import it (day 5). */
+export const OUTBOX_RELAY_MODULE = '@marketing-os/db/outbox-relay';
+export const OUTBOX_RELAY_FILES = ['apps/worker/**', 'packages/queue/**'];
+
+/** Subpath → folders (repo-relative, with a trailing slash) allowed to import it. */
+export const ALLOWED_SUBPATH_IMPORTERS = {
+  [VAULT_STORE_MODULE]: ['packages/vault/'],
+  [OUTBOX_RELAY_MODULE]: ['apps/worker/', 'packages/queue/'],
+};
 
 /** Raw-SQL members that only packages/db may call. */
 export const RAW_SQL_METHODS = ['$queryRaw', '$queryRawUnsafe', '$executeRaw', '$executeRawUnsafe'];
@@ -80,3 +94,9 @@ export const databaseGuardRules = guardRules([]);
  * @type {import('eslint').Linter.RulesRecord}
  */
 export const vaultDatabaseGuardRules = guardRules([`!${VAULT_STORE_MODULE}`]);
+
+/**
+ * apps/worker and packages/queue: the same rules, plus the outbox relay subpath (day 5).
+ * @type {import('eslint').Linter.RulesRecord}
+ */
+export const outboxRelayDatabaseGuardRules = guardRules([`!${OUTBOX_RELAY_MODULE}`]);

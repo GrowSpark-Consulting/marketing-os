@@ -41,7 +41,7 @@ describe('team flow', () => {
       .send({ email: userB.email, role: 'editor' });
     expect(invited.status).toBe(201);
     expect((invited.body as InvitationResponse).status).toBe('pending');
-    const token = h.invitationTokenFor(userB.email);
+    const token = await h.invitationTokenFor(userB.email);
 
     // Before accepting, B cannot see the business.
     expectError(

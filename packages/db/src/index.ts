@@ -25,6 +25,7 @@ export type {
   FeatureFlag,
   Invitation,
   Membership,
+  OutboxEvent,
   User,
 } from './generated/prisma/client.js';
 export {

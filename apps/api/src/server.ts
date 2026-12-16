@@ -5,7 +5,6 @@
 import {
   ConfigError,
   createClerkSignIn,
-  createLogEmailSender,
   createLogger,
   loadConfig,
   type Config,
@@ -14,7 +13,7 @@ import { createDatabase, createDatabaseProbe } from '@marketing-os/db';
 import { createApp } from './app.js';
 import { createRateLimitStoreFor } from './infra/rate-limit-store.js';
 import { createRedisProbe } from './infra/redis.js';
-import { initSentry } from './infra/sentry.js';
+import { initSentry } from '@marketing-os/core';
 import { createShutdown } from './shutdown.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -67,9 +66,6 @@ const app = createApp({
     signIn,
     identity: database.identity,
     rateLimits,
-    // Log-only until the Resend account is ready (Week 1 plan day 3).
-    email: createLogEmailSender({ logger, appEnv: config.appEnv }),
-    webAppUrl: config.webAppUrl,
   },
 });
 

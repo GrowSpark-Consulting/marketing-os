@@ -1,6 +1,6 @@
 import { Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import { createLogEmailSender } from './email.js';
+import { createEmailSender, createLogEmailSender, EmailConfigError } from './email.js';
 import { createLogger } from './logger.js';
 
 function capture() {
@@ -23,11 +23,15 @@ describe('log-only email sender', () => {
     expect(text()).toContain('SECRET123');
   });
 
-  it.each(['staging', 'production'] as const)('never logs the body on %s', async (appEnv) => {
-    const { logger, text } = capture();
-    await createLogEmailSender({ logger, appEnv }).send(message);
-    expect(text()).toContain('email dropped');
-    expect(text()).not.toContain('SECRET123');
-    expect(text()).not.toContain('a@example.com');
-  });
+  it.each(['staging', 'production'] as const)(
+    'cannot be created on %s, so invitation links never reach those logs',
+    (appEnv) => {
+      const { logger, text } = capture();
+      expect(() => createLogEmailSender({ logger, appEnv })).toThrow(EmailConfigError);
+      expect(() => createEmailSender({ provider: 'log', logger, appEnv })).toThrow(
+        EmailConfigError,
+      );
+      expect(text()).toBe('');
+    },
+  );
 });

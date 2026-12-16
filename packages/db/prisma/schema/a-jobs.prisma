@@ -1,0 +1,41 @@
+// Developer A: background jobs (Week 1 plan day 5, section 6).
+
+/// The outbox: code that changes data and needs a job writes a row here in the same database
+/// transaction, so the job is never lost when Redis is briefly down and never queued for a change
+/// that rolled back. The relay in the worker (packages/queue, relay.ts) moves new rows to BullMQ
+/// every second and sets sent_at. The relay is the one documented place that reads this table across
+/// businesses (src/outbox-relay.ts); everything else uses the tenant client.
+///
+/// The payload is the job payload (validated by the job's Zod schema before the row is written). It
+/// holds IDs, never tokens or message text: an invitation email row carries the invitation ID and
+/// the worker mints the link when it sends (D14).
+model OutboxEvent {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  /// BullMQ queue: default or ai (later: meta, messaging, publishing).
+  queue         String    @db.VarChar(32)
+  /// Job name, e.g. email.invitation.
+  jobName       String    @map("job_name") @db.VarChar(100)
+  /// BullMQ job ID. Deterministic for jobs that must not run twice, so a row queued twice (relay
+  /// restart between queueing and marking sent) still runs once.
+  jobId         String    @map("job_id") @db.VarChar(200)
+  payload       Json
+  /// Request ID of the request that caused the event, carried into the job's logs.
+  correlationId String    @map("correlation_id") @db.VarChar(128)
+  /// Failed attempts to queue the row (Redis down); the relay keeps trying.
+  attempts      Int       @default(0)
+  /// Short reason of the last failed attempt (an error name, never a value).
+  lastError     String?   @map("last_error") @db.VarChar(200)
+  sentAt        DateTime? @map("sent_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE RESTRICT (D11 item 5): outbox events are history; the hard-delete job removes them
+  // explicitly, after their jobs have run.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  // The relay looks for unsent rows (sent_at IS NULL) oldest first. Rule 2 wants business_id first;
+  // a partial index on unsent rows needs a Prisma preview feature, so this is a scale TODO.
+  @@index([businessId, sentAt, createdAt])
+  @@map("outbox_events")
+}

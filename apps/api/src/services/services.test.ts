@@ -7,7 +7,7 @@ import {
   invitationToken,
   newInvitationSecret,
   parseInvitationToken,
-} from './invitation-token.js';
+} from '@marketing-os/core';
 import {
   assertCanGrant,
   assertCanManage,

@@ -10,15 +10,24 @@
  * Sentry is initialised in-process (no `--import` instrument file), so automatic instrumentation
  * is not used; errors are captured explicitly.
  */
-import { redactSecrets, scrubSecretValues } from '@marketing-os/core';
+import { redactSecrets, scrubSecretValues } from './logger.js';
 import * as Sentry from '@sentry/node';
 import type { Event, ExhaustiveDataCollection, NodeOptions } from '@sentry/node';
 
 export interface ErrorReporter {
   readonly enabled: boolean;
-  captureException(error: unknown, context: { requestId?: string }): void;
+  /**
+   * Reports an unexpected error. `tags` hold IDs only (job ID, job name, business ID), never
+   * values, prompts or customer data.
+   */
+  captureException(error: unknown, context: ErrorContext): void;
   /** Sends queued events; call during shutdown. */
   close(timeoutMs?: number): Promise<void>;
+}
+
+export interface ErrorContext {
+  requestId?: string;
+  tags?: Readonly<Record<string, string>>;
 }
 
 export const noopErrorReporter: ErrorReporter = {
@@ -106,8 +115,12 @@ export function initSentry(options: SentryOptions): ErrorReporter {
   return {
     enabled: true,
     captureException(error, context) {
+      const tags = {
+        ...context.tags,
+        ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
+      };
       Sentry.captureException(error, {
-        ...(context.requestId === undefined ? {} : { tags: { requestId: context.requestId } }),
+        ...(Object.keys(tags).length === 0 ? {} : { tags }),
       });
     },
     async close(timeoutMs = 2000) {

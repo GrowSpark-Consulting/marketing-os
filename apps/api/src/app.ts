@@ -7,7 +7,7 @@ import type { Config, Logger, TenantDatabase } from '@marketing-os/core';
 import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
-import type { ErrorReporter } from './infra/sentry.js';
+import type { ErrorReporter } from '@marketing-os/core';
 import { requestContext } from './middleware/context.js';
 import { createErrorHandler, notFoundHandler } from './middleware/errors.js';
 import { requestLogger } from './middleware/request-logger.js';

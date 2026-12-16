@@ -7,6 +7,10 @@
  *
  * The token (`<id>.<32 random bytes>`) is only in the email; the database keeps SHA-256 of the
  * secret. Valid 7 days, single use, and the signed-in verified email must equal the invited email.
+ *
+ * Day 5 (D14): creating an invitation writes an outbox row in the same transaction; the worker's
+ * email.invitation job mints the token when it sends the email (packages/queue,
+ * jobs/invitation-email.ts). Until then the stored hash belongs to a secret nobody knows.
  * The link puts the token in the URL fragment (`#token=`), which browsers never send to a server,
  * so it does not end up in access logs or Referer headers.
  */
@@ -18,34 +22,29 @@ import {
   invitationSchema,
   listInvitationsQuerySchema,
   type InvitationStatus,
-  type Role,
 } from '@marketing-os/contracts';
-import { ConflictError, ForbiddenError, getContext, NotFoundError } from '@marketing-os/core';
+import {
+  ConflictError,
+  ForbiddenError,
+  getContext,
+  INVITATION_LIFETIME_MS,
+  invitationSecretMatches,
+  newInvitationSecret,
+  NotFoundError,
+  parseInvitationToken,
+} from '@marketing-os/core';
 import { runSerializable } from '@marketing-os/db';
 import type { Request, RequestHandler } from 'express';
 import { authOf } from '../auth/auth-state.js';
 import { currentRole } from '../auth/require-business.js';
 import { assertRecentLogin } from '../auth/require-recent-login.js';
 import { parseInput, sendJson, sendNoContent } from '../http.js';
-import {
-  INVITATION_LIFETIME_MS,
-  invitationSecretMatches,
-  invitationToken,
-  newInvitationSecret,
-  parseInvitationToken,
-} from '../services/invitation-token.js';
+import { enqueueInTransaction, invitationEmailJob } from '@marketing-os/queue';
 import { assertCanGrant } from '../services/membership-rules.js';
 import { toInvitationResponse } from './mappers.js';
 import type { RouteDependencies } from './deps.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-const ROLE_LABELS: Record<Role, string> = {
-  owner: 'Owner',
-  admin: 'Admin',
-  editor: 'Editor',
-  viewer: 'Viewer',
-};
 
 function conflict(reason: string, message: string): ConflictError {
   return new ConflictError(message, { details: { reason } });
@@ -78,12 +77,13 @@ export function createInvitationHandler(deps: RouteDependencies): RequestHandler
     const inviter = authOf(req);
     const ctx = getContext();
     const now = deps.now();
-    const { secret, tokenHash } = newInvitationSecret();
+    // Placeholder: the secret is thrown away, so no token works until the email job mints one.
+    const { tokenHash } = newInvitationSecret();
 
-    const { invitation, businessName } = await runSerializable(ctx.db, async (tx) => {
+    const invitation = await runSerializable(ctx.db, async (tx) => {
       const business = await tx.business.findFirst({
         where: { deletedAt: null },
-        select: { name: true },
+        select: { id: true },
       });
       if (business === null) throw new NotFoundError();
       const member = await tx.membership.findFirst({
@@ -113,19 +113,14 @@ export function createInvitationHandler(deps: RouteDependencies): RequestHandler
           invitedByUserId: inviter.userId,
         },
       });
-      return { invitation: created, businessName: business.name };
-    });
-
-    // TODO(day 5): send through the outbox, so a failed send can be retried and does not leave a
-    // pending invitation without an email (the inviter can cancel and re-invite meanwhile).
-    const link = `${deps.webAppUrl}/invitations/accept#token=${invitationToken(invitation.id, secret)}`;
-    await deps.email.send({
-      to: invitation.email,
-      subject: `You are invited to ${businessName} on Marketing OS`,
-      text:
-        `${inviter.name ?? inviter.email} invited you to join ${businessName} on Marketing OS as ` +
-        `${ROLE_LABELS[invitation.role]}.\n\nAccept the invitation (valid for 7 days, sign in with ` +
-        `${invitation.email}):\n${link}\n`,
+      // Same transaction: no invitation without its email job, no email for a rolled-back invitation.
+      await enqueueInTransaction(tx, invitationEmailJob, {
+        businessId: ctx.requireBusinessId(),
+        correlationId: ctx.correlationId,
+        userId: inviter.userId,
+        invitationId: created.id,
+      });
+      return created;
     });
 
     sendJson(res, invitationSchema, toInvitationResponse(invitation, now), 201);

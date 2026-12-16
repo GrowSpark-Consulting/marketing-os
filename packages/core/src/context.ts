@@ -22,6 +22,12 @@ export type TenantDatabase = Pick<Database, 'forBusiness'>;
 export interface ContextInit {
   /** The request ID (X-Request-Id) or, for a job, the job ID. Same value in logs and Sentry. */
   requestId: string;
+  /**
+   * Follows one piece of work from the request into every job it causes (logs, Sentry). A request
+   * uses its request ID; a job carries the correlation ID of the request that queued it.
+   * Default: the request ID.
+   */
+  correlationId?: string;
   actorType: ActorType;
   database: TenantDatabase;
   userId?: string;
@@ -45,6 +51,7 @@ export class ContextError extends Error {
 
 export class ExecutionContext {
   readonly requestId: string;
+  readonly correlationId: string;
   readonly actorType: ActorType;
   readonly #database: TenantDatabase;
   #userId: string | undefined;
@@ -55,7 +62,9 @@ export class ExecutionContext {
 
   constructor(init: ContextInit) {
     if (init.requestId === '') throw new ContextError('A context needs a request or job ID.');
+    if (init.correlationId === '') throw new ContextError('A correlation ID cannot be empty.');
     this.requestId = init.requestId;
+    this.correlationId = init.correlationId ?? init.requestId;
     this.actorType = init.actorType;
     this.#database = init.database;
     this.#userId = init.userId;

@@ -7,6 +7,8 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 import {
   databaseGuardRules,
+  OUTBOX_RELAY_FILES,
+  outboxRelayDatabaseGuardRules,
   VAULT_STORE_FILES,
   vaultDatabaseGuardRules,
 } from './eslint/database-guard.js';
@@ -71,6 +73,16 @@ export default defineConfig([
     rules: {
       ...vaultDatabaseGuardRules,
       'no-restricted-imports': withSignInGuard(vaultDatabaseGuardRules['no-restricted-imports']),
+    },
+  },
+  // Day 5: apps/worker and packages/queue alone may import @marketing-os/db/outbox-relay (the relay).
+  {
+    files: OUTBOX_RELAY_FILES,
+    rules: {
+      ...outboxRelayDatabaseGuardRules,
+      'no-restricted-imports': withSignInGuard(
+        outboxRelayDatabaseGuardRules['no-restricted-imports'],
+      ),
     },
   },
   {

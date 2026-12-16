@@ -5,7 +5,7 @@ import express from 'express';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import type { ErrorReporter } from '../infra/sentry.js';
+import type { ErrorReporter } from '@marketing-os/core';
 import { createErrorHandler, notFoundHandler } from './errors.js';
 import { requestLogger } from './request-logger.js';
 

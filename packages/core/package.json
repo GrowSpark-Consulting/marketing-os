@@ -24,6 +24,7 @@
     "@clerk/backend": "~3.39.0",
     "@marketing-os/contracts": "workspace:*",
     "@marketing-os/db": "workspace:*",
+    "@sentry/node": "~11.27.0",
     "pino": "~10.4.0",
     "zod": "~4.6.7"
   }

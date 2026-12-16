@@ -47,6 +47,9 @@ const envSchema = z
     CLERK_PUBLISHABLE_KEY: optionalString,
     // The instance's PEM public key, for networkless token verification (optional).
     CLERK_JWT_KEY: optionalString,
+    // Who sends email (day 5). Only "log" exists today, and it is allowed only with APP_ENV=local,
+    // because it writes one-time links (invitation tokens) to the log. Resend comes next.
+    EMAIL_PROVIDER: z.enum(['log']).default('log'),
     // Vault master keys (D13): parsed and validated by parseVaultKeys below, which never reports a
     // value. Required in every environment, so the API and worker refuse to start without them.
     VAULT_MASTER_KEYS: z.string().optional(),
@@ -61,6 +64,16 @@ const envSchema = z
         message: 'Required outside local: the Clerk secret key',
       });
     }
+    // The log-only email sender prints invitation links: never outside a local machine. "log" is the
+    // only provider until Resend is added; then this checks EMAIL_PROVIDER === 'log' as well.
+    if (env.APP_ENV !== 'local') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['EMAIL_PROVIDER'],
+        message:
+          'The log-only email sender runs only with APP_ENV=local; configure a real email sender (Resend) outside local',
+      });
+    }
   });
 
 export type Config = Readonly<{
@@ -73,6 +86,7 @@ export type Config = Readonly<{
   redisUrl: string;
   sentryDsn: string | undefined;
   webAppUrl: string;
+  emailProvider: 'log';
   clerk: Readonly<{
     secretKey: string | undefined;
     publishableKey: string | undefined;
@@ -117,6 +131,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     redisUrl: e.REDIS_URL,
     sentryDsn: e.SENTRY_DSN,
     webAppUrl: e.WEB_APP_URL.replace(/\/+$/, ''),
+    emailProvider: e.EMAIL_PROVIDER,
     clerk: Object.freeze({
       secretKey: e.CLERK_SECRET_KEY,
       publishableKey: e.CLERK_PUBLISHABLE_KEY,

@@ -10,6 +10,11 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./outbox-relay": {
+      "@marketing-os/source": "./src/outbox-relay.ts",
+      "types": "./dist/outbox-relay.d.ts",
+      "default": "./dist/outbox-relay.js"
+    },
     "./vault-store": {
       "@marketing-os/source": "./src/vault-store.ts",
       "types": "./dist/vault-store.d.ts",
