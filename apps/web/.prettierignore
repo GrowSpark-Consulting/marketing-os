@@ -1,0 +1,4 @@
+# Prettier runs from apps/web, so the root .prettierignore does not apply here.
+.next/
+node_modules/
+next-env.d.ts
