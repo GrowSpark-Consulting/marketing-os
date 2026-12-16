@@ -381,3 +381,30 @@ PostgreSQL **5434** and Redis **6380** on 127.0.0.1. On the Day 1 machine, 5432 
 | Daily OpenAI cost check against `ai_usage` (needs an OpenAI admin key for the usage API) and a team usage report                                       | OpenAI admin key             | A               | Week 2              |
 | 80 % allowance notification to Owners (in-app / email)                                                                                                 | Notifications (day 6)        | A               | Day 6               |
 | Outbox: partial index on unsent rows and a retention job for sent rows                                                                                 | —                            | A               | When volume grows   |
+
+---
+
+## Frontend (Developer B) — Week 1 summary
+
+Updated: **16 Dec 2026, Day 7** (Developer B, `web/week1-days5-7`). Overall Week 1 verdict: **CONDITIONAL** (frontend UI, tests, typecheck, lint, and production build pass; staging integration, Playwright smoke tests, and Day 4–6 API wiring remain blocked on Dev A's staging handoff and shared contracts).
+
+### Screens & components finished
+
+- **Days 1–3 (merged):** `apps/web` Next.js 16 App Router scaffold, Figma design tokens, base UI components, `/design` review page, collapsible sidebar & app shell (`AppShell`, `BusinessFrame`), Clerk `/sign-in` & `/sign-up`, `accounts` MSW mocks, typed API client (`endpoints.ts`), `/businesses/new`, business switcher, neutral no-access page, `/b/{businessId}/settings`, `/b/{businessId}/settings/team`, `/invitations/accept#token=…`.
+- **Day 4 (merged, PR #10):** `AiUsageCard`, `UsageByFeature`, `UsageByDay`, `Credits`, `HeavyTaskNotice`, `AllowanceBanner` (presentation-only + `/design` demos).
+- **Day 5 (merged, PR #11):** `AiWorkingState`, `AiPausedBanner`, `WriteWithAiButton`, `AiDraftBadge` (presentation-only + `/design` demos).
+- **Day 6 (merged, PR #12):** `ApprovalsInbox`, `NotificationBell`, `ActivityLog` (presentation-only + `/design` demos).
+- **Day 7 (local):** Security & repository audit, `apps/web/docs/day7-staging-blockers.md` (Playwright + staging handoff blockers).
+
+### Screens moved / deferred (waiting on Dev A)
+
+- Wiring `AiUsageCard`, `HeavyTaskNotice`, `AllowanceBanner`, `AiWorkingState`, `AiPausedBanner`, `WriteWithAiButton`, `AiDraftBadge`, and the reusable job-progress polling hook (`endpoints.ts` + `ai` MSW mocks).
+- Wiring `/b/{businessId}/approvals`, `/b/{businessId}/activity`, and shell `NotificationBell` in `BusinessFrame` (`topBarEnd`) and `navigation.ts`.
+- Staging integration and Playwright smoke tests (Auth, Business Creation, Team Invitation, Approvals).
+
+### Open contract requests
+
+- `apps/web/docs/contract-requests/ai-usage-and-estimate.md` (Day 4: `GET .../ai/usage`, `POST .../ai/estimate`, `"Don't remind me"` persistence)
+- `apps/web/docs/contract-requests/ai-jobs-and-writing.md` (Day 5: AI job creation/status polling, AI write/test route, AI paused state)
+- `apps/web/docs/contract-requests/approvals-notifications-activity.md` (Day 6: Approvals, Notifications, Activity Log)
+- `apps/web/docs/day7-staging-blockers.md` (Day 7: staging URLs, Clerk staging keys/CORS, OpenAPI spec, staging test users & cleanup guide)
