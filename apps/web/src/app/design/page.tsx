@@ -17,6 +17,7 @@ import { AiDay5Demo } from './ai-day5-demo';
 import { AiUsageDemo } from './ai-usage-demo';
 import { AllowanceBannerDemo } from './allowance-banner-demo';
 import { HeavyTaskDemo } from './heavy-task-demo';
+import { Week1Day6Demo } from './week1-day6-demo';
 import { ChipsDemo, ModalDemo, SelectDemo, TableDemo, ToastDemo } from './demos';
 import { ColourTokens, Elevation, TypeRamp } from './tokens';
 
@@ -164,6 +165,14 @@ export default function DesignFoundationPage() {
             description="Display-only components with sample callbacks. No API calls or polling are wired yet."
           />
           <AiDay5Demo />
+        </Card>
+
+        <Card className="lg:col-span-2">
+          <CardHeader
+            title="Approvals inbox, notifications & activity log (Day 6)"
+            description="Display-only components with sample data and callbacks. No API calls are wired yet."
+          />
+          <Week1Day6Demo />
         </Card>
 
         <Card>
