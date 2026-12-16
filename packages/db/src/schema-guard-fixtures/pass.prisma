@@ -1,0 +1,69 @@
+// Schema-guard fixture (D12): every pattern here passes the composite-foreign-key check.
+// Also a valid Prisma schema (`prisma validate --schema` on this file).
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Business {
+  id        String     @id @default(uuid(7)) @db.Uuid
+  campaigns Campaign[]
+  adSets    AdSet[]
+  notes     Note[]
+
+  @@map("businesses")
+}
+
+/// Global table: references to it need no composite key.
+model User {
+  id    String @id @default(uuid(7)) @db.Uuid
+  notes Note[]
+
+  @@map("users")
+}
+
+/// Parent: the composite unique (business_id, id) that children reference.
+model Campaign {
+  id         String  @id @default(uuid(7)) @db.Uuid
+  businessId String  @map("business_id") @db.Uuid
+  parentId   String? @map("parent_id") @db.Uuid
+
+  business Business   @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  // Self-relation, optional: the composite key still applies (NULL parent_id is not checked).
+  parent   Campaign?  @relation("CampaignTree", fields: [businessId, parentId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  children Campaign[] @relation("CampaignTree")
+  adSets   AdSet[]
+  notes    Note[]
+
+  @@unique([businessId, id])
+  @@index([businessId, parentId])
+  @@map("campaigns")
+}
+
+/// Child with a required parent, cascading.
+model AdSet {
+  id         String @id @default(uuid(7)) @db.Uuid
+  businessId String @map("business_id") @db.Uuid
+  campaignId String @map("campaign_id") @db.Uuid
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  campaign Campaign @relation(fields: [businessId, campaignId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([businessId, campaignId])
+  @@map("ad_sets")
+}
+
+/// Child with an optional parent (Restrict) and a plain key to a global table.
+model Note {
+  id         String  @id @default(uuid(7)) @db.Uuid
+  businessId String  @map("business_id") @db.Uuid
+  campaignId String? @map("campaign_id") @db.Uuid
+  authorId   String  @map("author_id") @db.Uuid
+
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  campaign Campaign? @relation(fields: [businessId, campaignId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  author   User      @relation(fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([businessId, campaignId])
+  @@map("notes")
+}

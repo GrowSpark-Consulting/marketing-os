@@ -3,11 +3,12 @@
  * Redis checks without starting the services.
  */
 import { REQUEST_ID_HEADER } from '@marketing-os/contracts';
-import type { Config, Logger } from '@marketing-os/core';
+import type { Config, Logger, TenantDatabase } from '@marketing-os/core';
 import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import type { ErrorReporter } from './infra/sentry.js';
+import { requestContext } from './middleware/context.js';
 import { createErrorHandler, notFoundHandler } from './middleware/errors.js';
 import { requestLogger } from './middleware/request-logger.js';
 import { healthRouter, type ReadinessDependencies } from './routes/health.js';
@@ -18,6 +19,8 @@ export interface AppDependencies {
   config: Pick<Config, 'corsOrigins'>;
   logger: Logger;
   readiness: ReadinessDependencies;
+  /** Hands out tenant-scoped clients for the request context (`getContext().db`). */
+  database: TenantDatabase;
   /** Sentry reporter; omitted in tests and when SENTRY_DSN is not set. */
   errorReporter?: ErrorReporter;
 }
@@ -30,6 +33,8 @@ export function createApp(deps: AppDependencies): Express {
 
   // First, so every response (including errors and CORS preflights) has X-Request-Id.
   app.use(requestLogger(deps.logger));
+  // Everything after this runs inside the request context (request ID, later user and business).
+  app.use(requestContext(deps.database));
   app.use(helmet());
   app.use(
     cors({

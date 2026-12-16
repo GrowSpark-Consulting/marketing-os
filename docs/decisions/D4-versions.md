@@ -8,7 +8,7 @@
 | pnpm       | 11                               | `packageManager` pinned in the root `package.json`; settings in `pnpm-workspace.yaml`             |
 | TypeScript | 6.0.x, strict                    | See note below                                                                                    |
 | Express    | 5                                |                                                                                                   |
-| Prisma     | latest stable at install (day 2) | Multi-file schema in `packages/db/prisma/schema/`                                                 |
+| Prisma     | 7.10.x (`~7.10.1`)               | See note below. Multi-file schema in `packages/db/prisma/schema/`                                 |
 | Zod        | 4                                |                                                                                                   |
 | PostgreSQL | 17 with pgvector                 | Local: Docker `pgvector/pgvector:pg17`. Staging and production: Supabase (D8)                     |
 | Redis      | 7                                | Local: Docker `redis:7`. Staging: Render Key Value (D8). `noeviction` policy (BullMQ requires it) |
@@ -25,3 +25,12 @@ typescript-eslint supports it.
 (`minimumReleaseAge: 1440` in `pnpm-workspace.yaml`). When a brand-new release is blocked, pin the
 previous version instead of adding `minimumReleaseAgeExclude` entries. typescript-eslint is pinned
 to `~8.75.0` for this reason (8.76.0 was published on 14 Dec).
+
+**Prisma note (15 Dec 2026, day 2):** on npm the `prisma` package's `latest` tag points at
+`8.0.0-rc.43`, a release candidate, while `@prisma/client` and `@prisma/adapter-pg` are at 7.10.1.
+We pin `prisma`, `@prisma/client` and `@prisma/adapter-pg` to `~7.10.1`, the latest stable release.
+Move to 8 only when it is a stable release (not an RC). Prisma 7 setup: `prisma.config.ts`, the
+`prisma-client` generator writing to `packages/db/src/generated/prisma` (gitignored, generated on
+install), and the `@prisma/adapter-pg` driver adapter. Build scripts: `@prisma/engines` is allowed
+(downloads the schema engine that `prisma migrate` needs); `prisma` is denied (its preinstall only
+warns about unsupported Node versions, which `engineStrict` already enforces).

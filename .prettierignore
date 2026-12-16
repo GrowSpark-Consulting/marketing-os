@@ -1,6 +1,7 @@
 node_modules/
 dist/
 coverage/
+packages/db/src/generated/
 pnpm-lock.yaml
 *.pdf
 # Dev B owns formatting rules for the Next.js app.

@@ -20,6 +20,32 @@ Render Key Value as the plan says.
   security called from the browser. The browser never talks to the database.
 - Tenant isolation stays in our API: the tenant-scoped Prisma client (`ctx.db`) and the isolation test suite.
 
+## Connection strings (day 2, Prisma 7.10)
+
+Prisma 7 removed `directUrl` from the schema. The setup is:
+
+| Variable       | Used by                                                          | Local / CI | Supabase (when the project exists)                                       |
+| -------------- | ---------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------ |
+| `DATABASE_URL` | API and worker, through the `@prisma/adapter-pg` driver adapter  | Docker     | Pooled connection (Supavisor transaction pooler, port 6543)              |
+| `DIRECT_URL`   | Prisma CLI (`migrate deploy`, `migrate dev`), `prisma.config.ts` | Docker     | Direct connection (`db.<ref>.supabase.co:5432`) or session pooler (5432) |
+
+`prisma.config.ts` sets `datasource.url` from `DIRECT_URL` only; there is no fallback to the
+pooled URL, so a missing `DIRECT_URL` fails loudly instead of migrating through the pooler.
+`DIRECT_URL` is read only by the Prisma CLI, not by the app config.
+
+**TODOs when the Supabase project exists:**
+
+- **Transaction pooler and `pgbouncer=true`:** the Prisma 7 Supabase guide was not available
+  (404) and the older page predates driver adapters. `@prisma/adapter-pg` does not cache prepared
+  statements unless a `statementNameGenerator` is set, which is what a transaction pooler needs,
+  but confirm against Supabase with a real query load before staging goes live. Also check how
+  `SET LOCAL` (RLS, D10) behaves through the transaction pooler.
+- **`vector` extension schema:** the first migration runs `CREATE EXTENSION IF NOT EXISTS vector`,
+  which installs into `public`. Supabase installs extensions into the `extensions` schema by
+  convention; re-check this statement (and whether the extension must be enabled from the dashboard
+  first) before the first `migrate deploy` to Supabase.
+- **Database role:** re-check the row-level-security result (D10) with the role Prisma uses on Supabase.
+
 ## Consequences and follow-ups
 
 - **Day 2:** check the current Prisma and Supabase docs for connection strings. Supabase offers pooled

@@ -1,3 +1,4 @@
 export * from './config.js';
+export * from './context.js';
 export * from './errors.js';
 export * from './logger.js';

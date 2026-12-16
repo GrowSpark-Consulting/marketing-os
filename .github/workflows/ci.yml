@@ -52,6 +52,8 @@ jobs:
       APP_ENV: local
       CORS_ORIGINS: http://localhost:3000
       DATABASE_URL: postgresql://marketing_os:marketing_os@localhost:5432/marketing_os
+      # Prisma CLI (migrations) connection; the same database in CI (D8).
+      DIRECT_URL: postgresql://marketing_os:marketing_os@localhost:5432/marketing_os
       REDIS_URL: redis://localhost:6379
       LOG_LEVEL: warn
 
@@ -71,8 +73,17 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
 
+      # The root postinstall also generates the Prisma Client (packages/db/src/generated).
       - name: Install
         run: pnpm install --frozen-lockfile
+
+      # The service database starts empty, so this proves every migration applies in order.
+      - name: Apply migrations to the empty database
+        run: pnpm run db:deploy
+
+      # Fails when a schema file changed without a migration (exit code 2 = difference found).
+      - name: Check the schema matches the migrations
+        run: pnpm --filter @marketing-os/db exec prisma migrate diff --from-config-datasource --to-schema prisma/schema --exit-code
 
       - name: Lint
         run: pnpm run lint

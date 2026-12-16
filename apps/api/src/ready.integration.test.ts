@@ -45,6 +45,12 @@ function appWith(database: DatabaseProbe, redis: RedisProbe) {
     config: { corsOrigins: ['http://localhost:3000'] },
     logger: silentLogger,
     readiness: { database: () => database.check(), redis: () => redis.check() },
+    // These tests never set a business, so the tenant client is never requested.
+    database: {
+      forBusiness: () => {
+        throw new Error('no database in this test');
+      },
+    },
   });
 }
 

@@ -22,6 +22,12 @@ function setup(readiness: ReadinessDependencies = { database: ok, redis: ok }) {
     config: { corsOrigins: ['http://localhost:3000'] },
     logger,
     readiness,
+    // These tests never set a business, so the tenant client is never requested.
+    database: {
+      forBusiness: () => {
+        throw new Error('no database in this test');
+      },
+    },
   });
   return { app, logs: () => lines.join('') };
 }

@@ -1,0 +1,78 @@
+// Developer A: the tenant root and its per-business configuration (Week 1 plan section 6, day 2).
+
+enum BusinessStatus {
+  active
+  suspended
+
+  @@map("business_status")
+}
+
+/// AI autonomy levels (V1 plan section 1): Manual, Assist (default) and Autopilot within limits.
+enum AutonomyLevel {
+  manual
+  assist
+  autopilot
+
+  @@map("autonomy_level")
+}
+
+/// The tenant root. Its own id is the business ID, so it has no business_id column
+/// (docs/global-tables.md). The tenant client limits reads and updates to the current business.
+model Business {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  name          String
+  /// Globally unique, also after a soft delete (a slug is never reused).
+  slug          String         @unique
+  /// IANA time zone used for display and scheduling (CLAUDE.md rule 15).
+  timezone      String         @default("Asia/Kolkata")
+  /// ISO 4217 currency code.
+  currency      String         @default("INR") @db.Char(3)
+  /// BCP 47 language tag.
+  locale        String         @default("en-IN")
+  /// ISO 3166-1 alpha-2 country code.
+  country       String         @default("IN") @db.Char(2)
+  status        BusinessStatus @default(active)
+  autonomyLevel AutonomyLevel  @default(assist) @map("autonomy_level")
+  /// Soft delete for undo (CLAUDE.md rule 19). The hard-delete path is an explicit job (D11).
+  deletedAt     DateTime?      @map("deleted_at") @db.Timestamptz(3)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  settings     BusinessSetting[]
+  featureFlags FeatureFlag[]
+
+  @@map("businesses")
+}
+
+/// Key/value settings per business: spend limits, monthly AI allowance in credits, approval
+/// thresholds, model overrides. Values are JSON so plans and limits stay data (CLAUDE.md rule 7).
+model BusinessSetting {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  key        String
+  value      Json
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): settings mean nothing without their business and hold no history.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([businessId, key])
+  @@map("business_settings")
+}
+
+/// Feature on/off per business, so client differences never need code (CLAUDE.md rule 1).
+model FeatureFlag {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  key        String
+  enabled    Boolean  @default(false)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): flags mean nothing without their business and hold no history.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([businessId, key])
+  @@map("feature_flags")
+}
