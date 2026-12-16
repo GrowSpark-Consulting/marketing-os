@@ -23,3 +23,7 @@ export {
   isWarningDismissed,
   warningDismissalKey,
 } from './allowance-dismissal';
+export { AiWorkingState, type AiWorkingPhase, type AiWorkingStateProps } from './ai-working-state';
+export { AiPausedBanner, type AiPausedBannerProps, type AiPausedStatus } from './ai-paused-banner';
+export { WriteWithAiButton, type WriteWithAiButtonProps } from './write-with-ai-button';
+export { AiDraftBadge, type AiDraftBadgeProps } from './ai-draft-badge';
