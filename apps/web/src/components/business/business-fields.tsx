@@ -1,5 +1,7 @@
 'use client';
 
+import { useSyncExternalStore } from 'react';
+
 import { Select } from '@/components/ui/select';
 import { TextField } from '@/components/ui/text-field';
 
@@ -54,6 +56,21 @@ function currencyLabel(code: string): string {
   }
 }
 
+const noSubscription = () => () => undefined;
+
+/**
+ * False on the server and while hydrating, true after. Node and the browser ship different ICU
+ * data (Node lists Asia/Kolkata and SLE, Chrome Asia/Calcutta and SLL), so the Intl-built option
+ * lists and labels are rendered only in the browser; before that each select shows its current value.
+ */
+function useHydrated(): boolean {
+  return useSyncExternalStore(
+    noSubscription,
+    () => true,
+    () => false,
+  );
+}
+
 export type BusinessFormValues = {
   name: string;
   timezone: string;
@@ -75,9 +92,17 @@ export function BusinessFields({
   disabled?: boolean;
   onChange: (values: BusinessFormValues) => void;
 }) {
+  const hydrated = useHydrated();
   const set = (key: keyof BusinessFormValues) => (value: string) => {
     onChange({ ...values, [key]: value });
   };
+  const timezones = hydrated
+    ? withCurrent(supported('timeZone'), values.timezone)
+    : [values.timezone];
+  const currencies = hydrated
+    ? withCurrent(supported('currency'), values.currency)
+    : [values.currency];
+  const locales = hydrated ? withCurrent(LOCALES, values.locale) : [values.locale];
 
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -106,7 +131,7 @@ export function BusinessFields({
           set('timezone')(event.target.value);
         }}
       >
-        {withCurrent(supported('timeZone'), values.timezone).map((zone) => (
+        {timezones.map((zone) => (
           <option key={zone} value={zone}>
             {zone.replaceAll('_', ' ')}
           </option>
@@ -123,9 +148,9 @@ export function BusinessFields({
           set('currency')(event.target.value);
         }}
       >
-        {withCurrent(supported('currency'), values.currency).map((code) => (
+        {currencies.map((code) => (
           <option key={code} value={code}>
-            {currencyLabel(code)}
+            {hydrated ? currencyLabel(code) : code}
           </option>
         ))}
       </Select>
@@ -140,9 +165,9 @@ export function BusinessFields({
           set('locale')(event.target.value);
         }}
       >
-        {withCurrent(LOCALES, values.locale).map((locale) => (
+        {locales.map((locale) => (
           <option key={locale} value={locale}>
-            {localeLabel(locale)}
+            {hydrated ? localeLabel(locale) : locale}
           </option>
         ))}
       </Select>

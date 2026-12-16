@@ -117,11 +117,17 @@ export type DataState<T> =
 /**
  * Loads data for `key` (for example a business ID); a null key loads nothing. `reload()` loads it
  * again, keeping the current data on screen until the new data arrives.
+ *
+ * Nothing loads until Clerk has an active session: right after a sign-in redirect the session can
+ * become active a moment after Clerk loads, and a load started then would have no token. The load
+ * starts by itself once the session is active.
  */
 export function useApiData<T>(
-  key: string | null,
+  requestedKey: string | null,
   load: (signal: AbortSignal) => Promise<T>,
 ): { state: DataState<T>; reload: () => void } {
+  const { isSignedIn } = useAuth();
+  const key = isSignedIn === true ? requestedKey : null;
   const loadRef = useRef(load);
   useEffect(() => {
     loadRef.current = load;
@@ -160,9 +166,18 @@ export function useApiData<T>(
     result !== undefined &&
     result.key === key &&
     (result.state.status === 'success' || result.version === version);
-  const state: DataState<T> = current ? result.state : { status: 'loading' };
+  let state: DataState<T> = current ? result.state : { status: 'loading' };
+  // Signed out (Clerk has loaded and there is no session): say so instead of loading forever.
+  if (isSignedIn === false && requestedKey !== null) state = { status: 'error', error: SIGNED_OUT };
   return { state, reload };
 }
+
+const SIGNED_OUT = new ApiRequestError({
+  status: 401,
+  code: 'UNAUTHENTICATED',
+  message: 'You are not signed in.',
+  requestId: null,
+});
 
 export type PagedList<T> = {
   state: DataState<T[]>;
