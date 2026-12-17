@@ -4,7 +4,12 @@
  * X-Request-Id, and every success body is parsed with its contract schema before it is sent, so a
  * mock can never return what the real API could not.
  */
-import { apiErrorSchema, REQUEST_ID_HEADER, type ErrorCode } from '@marketing-os/contracts';
+import {
+  apiErrorSchema,
+  IDEMPOTENT_REPLAYED_HEADER,
+  REQUEST_ID_HEADER,
+  type ErrorCode,
+} from '@marketing-os/contracts';
 
 type Issue = { path: readonly PropertyKey[]; code: string; message: string };
 
@@ -23,6 +28,7 @@ export class MockApiError extends Error {
     readonly code: ErrorCode,
     message: string,
     readonly details?: unknown,
+    readonly headers?: Record<string, string>,
   ) {
     super(message);
   }
@@ -52,7 +58,7 @@ export function ok<T>(schema: ContractSchema<T>, body: T, status = 200): Respons
 export function replayResponse(replay: { status: number; body: unknown }): Response {
   return Response.json(replay.body, {
     status: replay.status,
-    headers: headers(),
+    headers: { ...headers(), [IDEMPOTENT_REPLAYED_HEADER]: 'true' },
   });
 }
 
@@ -73,7 +79,7 @@ export function errorResponse(error: MockApiError): Response {
   });
   return Response.json(body, {
     status: error.status,
-    headers: { [REQUEST_ID_HEADER]: requestId },
+    headers: { ...error.headers, [REQUEST_ID_HEADER]: requestId },
   });
 }
 

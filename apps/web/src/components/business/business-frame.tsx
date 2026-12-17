@@ -5,6 +5,7 @@ import type { MeResponse } from '@marketing-os/contracts';
 import Link from 'next/link';
 import { useMemo, type ReactNode } from 'react';
 import { AiUsageProvider } from '@/components/ai/ai-usage-context';
+import { ShellNotifications } from '@/components/notifications/shell-notifications';
 import { AppShell } from '@/components/shell/app-shell';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -16,10 +17,19 @@ import { BusinessProvider } from './business-context';
 import { BusinessNav } from './business-nav';
 import { BusinessSwitcher } from './business-switcher';
 
-function TopBar({ me, currentId }: { me: MeResponse | undefined; currentId?: string }) {
+function TopBar({
+  me,
+  currentId,
+  business,
+}: {
+  me: MeResponse | undefined;
+  currentId?: string;
+  business?: { locale: string; timezone: string } | undefined;
+}) {
   return (
     <>
       {me && <BusinessSwitcher businesses={me.businesses} currentId={currentId} />}
+      {currentId && <ShellNotifications businessId={currentId} business={business} />}
       <UserButton />
     </>
   );
@@ -106,7 +116,17 @@ export function BusinessFrame({
   }
 
   const nav = <BusinessNav businessId={businessId} />;
-  const topBar = <TopBar me={meData} currentId={businessId} />;
+  const topBar = (
+    <TopBar
+      me={meData}
+      currentId={businessId}
+      business={
+        business.state.status === 'success'
+          ? { locale: business.state.data.locale, timezone: business.state.data.timezone }
+          : undefined
+      }
+    />
+  );
 
   if (business.state.status === 'error' || me.state.status === 'error') {
     const error =
