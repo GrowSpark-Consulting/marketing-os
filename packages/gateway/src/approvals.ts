@@ -141,6 +141,19 @@ function decider(): string {
   return ctx.userId;
 }
 
+/**
+ * Approve and reject: an Owner or Admin (D2, `approvals.decide`). The API route checks it too; this
+ * keeps the service safe when another module calls it directly.
+ */
+async function approver(): Promise<string> {
+  const userId = decider();
+  const role = await roleOf(userId);
+  if (role === undefined || !hasPermission(role, 'approvals.decide')) {
+    throw new ForbiddenError(undefined, { details: { reason: 'role_not_allowed' } });
+  }
+  return userId;
+}
+
 export function createApprovals(options: ApprovalsOptions): Approvals {
   const consent = options.consent ?? allowAllConsent;
   const now = options.now ?? (() => new Date());
@@ -258,7 +271,7 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
     get: view,
 
     async approve(approvalId, note) {
-      const userId = decider();
+      const userId = await approver();
       const ctx = getContext();
       const row = await load(approvalId);
       if (row.status !== 'pending') throw notPending(row.status);
@@ -333,7 +346,7 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
     },
 
     async reject(approvalId, note) {
-      const userId = decider();
+      const userId = await approver();
       const ctx = getContext();
       const row = await load(approvalId);
       if (row.status !== 'pending') throw notPending(row.status);

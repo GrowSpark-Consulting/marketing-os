@@ -168,7 +168,8 @@ export function outbox(database: Database) {
       businessId: string,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each definition checks its own payload
       definitions: readonly JobDefinition<any>[],
-    ) => deliverOutbox(businessId, definitions, runtime),
+      now?: () => Date,
+    ) => deliverOutbox(businessId, definitions, runtime, now),
   };
 }
 
