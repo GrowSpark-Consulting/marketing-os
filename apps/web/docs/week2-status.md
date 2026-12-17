@@ -11,18 +11,18 @@ Checked against the repository, not against earlier progress reports.
 `pnpm typecheck`: clean. `pnpm lint`: clean. CI (`.github/workflows/ci.yml`) runs lint, format
 check, type-check, tests and build for the whole workspace, so `apps/web` is covered.
 
-| Day | Deliverable (DEV-B plan, Week 1)                                   | State                  | Evidence                                                                                                                                                                                                         |
-| --- | ------------------------------------------------------------------ | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Next.js app, design tokens, base components                        | Done                   | `src/components/ui/*`, `/design`                                                                                                                                                                                 |
-| 1   | Vercel preview                                                     | **Not done**           | No Vercel project (week-1-summary open items: "Vercel Pro account", owner B)                                                                                                                                     |
-| 2   | Shell under `/b/{businessId}`, sidebar, sign-in/up, MSW setup      | Done                   | `src/components/shell/*`, `src/config/navigation.ts`, `src/app/sign-in`, `src/mocks/*`                                                                                                                           |
-| 3   | API client (bearer, request ID, errors, idempotency), team screens | Done                   | `src/lib/api/*` (+ tests), `src/app/b/[businessId]/settings/*`, `src/mocks/accounts.test.ts`                                                                                                                     |
-| 4   | AI usage card, heavy-task notice, allowance banners                | Done, wired (PR #18)   | `src/components/ai/*` tests; `endpoints.ts` `getAiUsage`, `estimateAi`; `ai` MSW group                                                                                                                           |
-| 5   | Job progress hook, AI working/paused, Write with AI, AI draft      | Done, wired (PR #18)   | `src/lib/api/jobs.ts` + test, `use-ai-task.tsx` + test, `write-with-ai-button`, `ai-draft-badge` + tests                                                                                                        |
-| 6   | Approvals inbox, notifications, activity                           | **Presentation only**  | Components + tests exist; not routed, not in nav, no endpoints/mocks. A's Day 6 backend is WIP on `origin/day-6-gateway` (not merged), no shared contract. Request: `contract-requests/approvals-notifications-activity.md` |
-| 7   | Staging integration, Playwright smoke tests                        | **Blocked**            | No Playwright config or dependency in the repo; no staging URLs, Clerk staging keys, test users or OpenAPI. `day7-staging-blockers.md`                                                                           |
-| 7   | Neutral no-access page                                             | Done                   | `NoAccess` in `src/components/business/business-frame.tsx`                                                                                                                                                      |
-| —   | Media-library design (Week 1 deliverable)                          | **Not found**          | No media design document in the repo. Carry to Day 12.                                                                                                                                                           |
+| Day | Deliverable (DEV-B plan, Week 1)                                   | State                 | Evidence                                                                                                                                                                                                                    |
+| --- | ------------------------------------------------------------------ | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Next.js app, design tokens, base components                        | Done                  | `src/components/ui/*`, `/design`                                                                                                                                                                                            |
+| 1   | Vercel preview                                                     | **Not done**          | No Vercel project (week-1-summary open items: "Vercel Pro account", owner B)                                                                                                                                                |
+| 2   | Shell under `/b/{businessId}`, sidebar, sign-in/up, MSW setup      | Done                  | `src/components/shell/*`, `src/config/navigation.ts`, `src/app/sign-in`, `src/mocks/*`                                                                                                                                      |
+| 3   | API client (bearer, request ID, errors, idempotency), team screens | Done                  | `src/lib/api/*` (+ tests), `src/app/b/[businessId]/settings/*`, `src/mocks/accounts.test.ts`                                                                                                                                |
+| 4   | AI usage card, heavy-task notice, allowance banners                | Done, wired (PR #18)  | `src/components/ai/*` tests; `endpoints.ts` `getAiUsage`, `estimateAi`; `ai` MSW group                                                                                                                                      |
+| 5   | Job progress hook, AI working/paused, Write with AI, AI draft      | Done, wired (PR #18)  | `src/lib/api/jobs.ts` + test, `use-ai-task.tsx` + test, `write-with-ai-button`, `ai-draft-badge` + tests                                                                                                                    |
+| 6   | Approvals inbox, notifications, activity                           | **Presentation only** | Components + tests exist; not routed, not in nav, no endpoints/mocks. A's Day 6 backend is WIP on `origin/day-6-gateway` (not merged), no shared contract. Request: `contract-requests/approvals-notifications-activity.md` |
+| 7   | Staging integration, Playwright smoke tests                        | **Blocked**           | No Playwright config or dependency in the repo; no staging URLs, Clerk staging keys, test users or OpenAPI. `day7-staging-blockers.md`                                                                                      |
+| 7   | Neutral no-access page                                             | Done                  | `NoAccess` in `src/components/business/business-frame.tsx`                                                                                                                                                                  |
+| —   | Media-library design (Week 1 deliverable)                          | **Not found**         | No media design document in the repo. Carry to Day 12.                                                                                                                                                                      |
 
 Week 1 exit gate: "screens type-check against contracts" passes; "no-access page" passes;
 "staging smoke test passes" **does not** (blocked as above). The Day 6 and Day 7 blockers stay
@@ -32,15 +32,15 @@ open and are tracked in `day7-staging-blockers.md`.
 
 What each day needs from Developer A, and what exists on `main` today.
 
-| Day | B builds                                    | Needs from A                                                                                   | On `main` now                                    | Plan                                                                                         |
-| --- | ------------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| 8   | Brain editor, draft badges Accept/Reject    | Brain contracts (A day 8); permission for accept/reject                                        | **None** (no schema, table or route)             | Presentation components + `/design` demo; `contract-requests/brain.md`                       |
-| 9   | Write with AI on Brain fields; brochure upload; confirm card | `POST .../brain/fields/{field}/write`, scan/confirm-card contracts, brochure signed-upload helper (A day 9) | AI job polling exists (`jobs.ts`, `use-ai-task`) | Reuse `WriteWithAiButton` + `useAiTask`; request scan/confirm and upload contracts        |
-| 10  | Chat onboarding, empty dashboard            | Onboarding questions as data, `/onboarding` state APIs, dashboard summary (A day 10)           | None                                             | Request contract; presentation first                                                        |
-| 11  | Contacts list/detail/timeline/consent/dupes | Contacts contracts (A day 11)                                                                  | None                                             | Request contract; presentation first                                                        |
-| 12  | Import wizard; **media library full stack** | Import/export contracts; **R2 signing and key-prefix conventions** (A day 12)                  | No R2 helper, no `b-*.prisma` file yet           | Media is B's own contract (`packages/contracts/src/modules/media/`) and `b-media.prisma`; needs A's R2 conventions before the upload endpoint |
-| 13  | Facebook connected-account screens          | Meta connector, OAuth callback, asset listing contracts (A day 13)                             | `CONNECTED_ACCOUNT_CHANGE` route rule exists     | Request contract; screens on mocks                                                          |
-| 14  | Staging E2E, a11y/responsive pass           | Staging URLs, Clerk staging, test users, Playwright decision                                   | Blocked (Week 1 Day 7)                           | Carries the Week 1 Day 7 blocker                                                            |
+| Day | B builds                                                     | Needs from A                                                                                                | On `main` now                                    | Plan                                                                                                                                          |
+| --- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| 8   | Brain editor, draft badges Accept/Reject                     | Brain contracts (A day 8); permission for accept/reject                                                     | **None** (no schema, table or route)             | Presentation components + `/design` demo; `contract-requests/brain.md`                                                                        |
+| 9   | Write with AI on Brain fields; brochure upload; confirm card | `POST .../brain/fields/{field}/write`, scan/confirm-card contracts, brochure signed-upload helper (A day 9) | AI job polling exists (`jobs.ts`, `use-ai-task`) | Reuse `WriteWithAiButton` + `useAiTask`; request scan/confirm and upload contracts                                                            |
+| 10  | Chat onboarding, empty dashboard                             | Onboarding questions as data, `/onboarding` state APIs, dashboard summary (A day 10)                        | None                                             | Request contract; presentation first                                                                                                          |
+| 11  | Contacts list/detail/timeline/consent/dupes                  | Contacts contracts (A day 11)                                                                               | None                                             | Request contract; presentation first                                                                                                          |
+| 12  | Import wizard; **media library full stack**                  | Import/export contracts; **R2 signing and key-prefix conventions** (A day 12)                               | No R2 helper, no `b-*.prisma` file yet           | Media is B's own contract (`packages/contracts/src/modules/media/`) and `b-media.prisma`; needs A's R2 conventions before the upload endpoint |
+| 13  | Facebook connected-account screens                           | Meta connector, OAuth callback, asset listing contracts (A day 13)                                          | `CONNECTED_ACCOUNT_CHANGE` route rule exists     | Request contract; screens on mocks                                                                                                            |
+| 14  | Staging E2E, a11y/responsive pass                            | Staging URLs, Clerk staging, test users, Playwright decision                                                | Blocked (Week 1 Day 7)                           | Carries the Week 1 Day 7 blocker                                                                                                              |
 
 Cross-cutting risks:
 
@@ -83,5 +83,65 @@ brain-item-list.test.tsx, brain-editor.tsx, brain-editor.test.tsx}`,
 
 Changed: `apps/web/src/lib/format.ts` (+ test), `apps/web/src/components/ui/index.ts`,
 `apps/web/src/app/design/page.tsx`, `apps/web/src/app/design/sample-data.ts`.
+(Actual: `sample-data.ts` was not needed; `use-pending-action.ts`, `ui/field.tsx` and
+`ai/ai-draft-badge.tsx` (+ test) were also changed. See the Day 8 handoff.)
 
 Not touched: anything outside `apps/web` (no shared contracts, schema, API or worker).
+
+## 4. Day 8 handoff (17 Dec 2026)
+
+**Status: Review.** Presentation layer done and tested. Not wired to an API because A's Brain
+contract does not exist yet.
+
+### Done
+
+| Piece                                                                                                                                                                                 | Files (`apps/web/src/`)                                                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Brain view model: fields with accepted value + separate AI draft; items draft/accepted; draft targets; missing required fields; item validation                                       | `components/brain/brain-model.ts` (+ test)                             |
+| Field row: accepted value, hand edit (text, long text, URL, list one-per-line), AI draft beside the accepted value with Accept/Reject, read-only scanned fields, read-only for Viewer | `components/brain/brain-field-row.tsx` (+ test)                        |
+| Services, offers, audiences: list, add/edit dialog with validation, delete confirmation, accept/reject drafted items, empty state                                                     | `components/brain/brain-item-list.tsx` (+ test)                        |
+| Editor: section navigation with per-section draft counts, completeness summary, "N AI drafts waiting", Accept all, Reject all (confirmation), read-only notice                        | `components/brain/brain-editor.tsx`, `brain-section-card.tsx` (+ test) |
+| Double-click safe actions (ref guard) with inline errors through `describeError`                                                                                                      | `components/brain/use-pending-action.ts`                               |
+| Money: `formatMoney`, `parseMoneyInput`, `moneyToInputText`: integer minor units, no floats (rule 16)                                                                                 | `lib/format.ts` (+ test)                                               |
+| `TextAreaField`; `controlClassName(…, { multiline })`                                                                                                                                 | `components/ui/text-area-field.tsx`, `field.tsx`                       |
+| `AiDraftBadge` `readOnly` (draft visible, no buttons)                                                                                                                                 | `components/ai/ai-draft-badge.tsx` (+ test)                            |
+| `/design` demo with an Editor/Viewer switch, sample data in local state                                                                                                               | `app/design/brain-day8-demo.tsx`, `page.tsx`                           |
+
+### Evidence
+
+- `pnpm test` (apps/web): **26 files, 216 tests pass** (was 22 / 175 on `main`). New: 9 model, 9
+  field row, 9 item list, 7 editor, 7 format, 1 draft badge.
+- `pnpm typecheck`, `pnpm lint`, `prettier --check`: clean. `pnpm build`: passes, `/design`
+  prerendered.
+- **Visual check not done.** `next dev` on this machine fails on every page with a Turbopack panic
+  (the CSS loader cannot start a Node child process, Windows exit code `0xc0000142`). The
+  production build is not affected. Desktop/tablet/mobile review of `/design` is still open.
+
+### Not done on Day 8 (blocked on A's Brain contract)
+
+- `endpoints.ts` Brain functions, `brain` MSW group, contract → view-model adapter,
+  `/b/{businessId}/brain` route, "Business Brain" sidebar path.
+- Staging evidence (Week 1 Day 7 blocker still open).
+
+### Decisions taken (to confirm)
+
+- A field with only a draft counts as **missing** (modules use accepted values only). Contract
+  request item 18.
+- Accept/Reject are shown to `drafts.write` (Owner, Admin, Editor). Contract request item 19 asks A
+  whether it should be `approvals.decide` instead.
+- Reject all asks for confirmation; Accept all does not (nothing is lost, and each value stays
+  editable).
+
+### Blockers
+
+1. Brain contract (A, Week 2 day 8): `contract-requests/brain.md`, 20 questions.
+2. Week 1 Day 6 (A's `day-6-gateway` branch, WIP) and Day 7 (staging, Playwright, OpenAPI): open.
+3. Local `next dev` Turbopack panic (environment).
+
+### Next steps
+
+1. Review this branch; visual check of `/design` at 1440, 768 and 375 px on a machine where
+   `next dev` runs.
+2. When A merges the Brain contract: endpoints, MSW group, adapter (+ tests), route, nav path.
+3. Day 9: Write with AI per Brain field (reuse `WriteWithAiButton` + `useAiTask`), brochure upload,
+   confirm card. Needs the day 9 contracts; send a contract request first.

@@ -185,3 +185,10 @@ export function parseMoneyInput(text: string, currency: string): ParsedMoney {
   if (!Number.isSafeInteger(amountMinor)) return { ok: false, reason: 'invalid' };
   return { ok: true, amountMinor };
 }
+
+/** Money as plain text for an edit field (150000 INR → "1500.00"), the input parseMoneyInput reads. */
+export function moneyToInputText(money: Money): string {
+  const digits = currencyDigits(money.currency);
+  if (digits === undefined || !Number.isSafeInteger(money.amountMinor)) return '';
+  return minorToDecimal(money.amountMinor, digits);
+}

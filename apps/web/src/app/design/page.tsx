@@ -15,6 +15,7 @@ import {
 } from '@/components/ui';
 import { AiDay5Demo } from './ai-day5-demo';
 import { AiUsageDemo } from './ai-usage-demo';
+import { BrainDay8Demo } from './brain-day8-demo';
 import { AllowanceBannerDemo } from './allowance-banner-demo';
 import { HeavyTaskDemo } from './heavy-task-demo';
 import { Week1Day6Demo } from './week1-day6-demo';
@@ -173,6 +174,14 @@ export default function DesignFoundationPage() {
             description="Display-only components with sample data and callbacks. No API calls are wired yet."
           />
           <Week1Day6Demo />
+        </Card>
+
+        <Card className="lg:col-span-2">
+          <CardHeader
+            title="Business Brain editor (Week 2, Day 8)"
+            description="Display-only editor with sample data; changes stay in this page. Brain contract pending, no API calls."
+          />
+          <BrainDay8Demo />
         </Card>
 
         <Card>

@@ -5,6 +5,7 @@ import {
   formatDateRange,
   formatMoney,
   formatPercent,
+  moneyToInputText,
   NO_VALUE,
   parseMoneyInput,
 } from './format';
@@ -136,5 +137,16 @@ describe('parseMoneyInput', () => {
     expect(parseMoneyInput('-10', 'INR').ok).toBe(false);
     expect(parseMoneyInput('ten', 'INR').ok).toBe(false);
     expect(parseMoneyInput('', 'INR').ok).toBe(false);
+  });
+});
+
+describe('moneyToInputText', () => {
+  it('round-trips with parseMoneyInput', () => {
+    expect(moneyToInputText({ amountMinor: 150000, currency: 'INR' })).toBe('1500.00');
+    expect(moneyToInputText({ amountMinor: 7, currency: 'USD' })).toBe('0.07');
+    expect(moneyToInputText({ amountMinor: 500, currency: 'JPY' })).toBe('500');
+    expect(
+      parseMoneyInput(moneyToInputText({ amountMinor: 2500050, currency: 'INR' }), 'INR'),
+    ).toEqual({ ok: true, amountMinor: 2500050 });
   });
 });
