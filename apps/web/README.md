@@ -66,6 +66,7 @@ comma-separated list of groups and restart `dev`:
 | Group      | Routes                                                                  |
 | ---------- | ----------------------------------------------------------------------- |
 | `accounts` | `/me`, businesses, members, invitations (`packages/contracts` accounts) |
+| `ai`       | AI usage, estimate, reminders, AI test, job status (needs `accounts`)   |
 
 - Requests a group does not cover go to the real API, so mocked and real screens work side by side.
   When Dev A merges an endpoint, remove its group to switch those screens to the real API.
@@ -76,9 +77,13 @@ comma-separated list of groups and restart `dev`:
 - Seed data: Sunrise Dental (you are Owner), Green Leaf Café (Admin), Metro Fitness (Viewer), and
   an invitation for you to Lotus Yoga Studio. Invitation links are logged to the browser console,
   as the API's local email sender logs them.
+- AI seed: a 1,000-credit monthly allowance; Sunrise Dental at 82% (warning), Green Leaf Café at
+  103% (reached, heavy tasks blocked), Metro Fitness at 0. The AI test job is queued for about 1.5
+  seconds, runs for about 2.5 seconds, then completes and uses 1 credit. Set
+  `NEXT_PUBLIC_MOCK_AI_PAUSED=1` to see the "AI is paused" state.
 - Data lives in the tab's sessionStorage (`mos.mock-db`); remove that key and reload to reset.
 - Every mock response is parsed with its contract schema before it is sent, and
-  `src/mocks/accounts.test.ts` checks each handler through the real API client.
+  `src/mocks/accounts.test.ts` and `src/mocks/ai.test.ts` check each handler through the real API client.
 - Known difference: the mocks replay the first response for a repeated `Idempotency-Key` (the
   API convention in `CLAUDE.md`), but the real API does not honour the header yet: it accepts it
   and ignores it. There, a repeated invite gets 409 `invitation_pending` and a repeated accept gets
