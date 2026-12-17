@@ -324,3 +324,66 @@ browser's own byte count.
 - Import is offered to `drafts.write`; export to Admin and above (plan).
 - Media delete is offered to Admin and above (proposal, section 7).
 - Media limits: alt text 300, 20 tags of 40 characters, folder names 60 (proposal, section 2).
+
+## 9. Day 13 handoff (17 Dec 2026)
+
+Branch `dev-b/day13-meta-connect` from `main` 9752a3e (Day 12 merged as #28). Frontend only.
+
+### Contracts
+
+- **Existing, used:** `business.owner` (connected accounts, D2); the 403 `reauth_required`
+  reason and `useReverifiedAction` (Clerk re-verification, then one retry); the vault's token
+  statuses (`active`, `expiring`, `needs_reconnect`, `revoked`) as the model for the UI statuses.
+- **Missing (Developer A):** every Meta contract and route: connection status, start, complete
+  (callback), disconnect, the asset list, the asset selection, Meta error reasons and limits. No
+  `packages/connectors`, no `connected_assets` table. No Meta decision recorded; the Week 2 plan's
+  "D11" and "D12" (Graph API version, token type) clash with the recorded D11 and D12. Questions:
+  `docs/contract-requests/meta-connect-and-assets.md`.
+
+### Built (callback-driven, sample data only in `/design`)
+
+| Piece                                                                                                                                                                                                                   | Files (`apps/web/src/`)                                                  |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| View model: statuses, plain permission labels (V1 plan 3.1), asset filter, one-or-many selection with a "none" choice, change list, summary, reading Facebook's redirect                                                | `components/meta/meta-model.ts` (+ test)                                 |
+| Connection card: not connected, connected with details, ends soon, needs reconnect (missing permissions or not accepted), disconnected; connect / reconnect with failure and retry; re-login cancelled; disconnect dialog | `components/meta/meta-connection-card.tsx` (+ test)                      |
+| Callback screen: sends only the code and state, once (StrictMode-safe); "connected" only after the API confirms; cancelled, refused and incomplete links; start again                                                   | `components/meta/meta-callback.tsx` (+ test)                             |
+| Asset picker: loading, load error, refused (403), nothing shared, kinds Facebook did not share, search, kind filter, select and deselect, unavailable assets, summary, undo, review dialog, save failure and retry, read-only | `components/meta/meta-asset-picker.tsx` (+ test)                         |
+| `/design` demo: roles, six connection states, simulated Facebook return, failure switches                                                                                                                               | `app/design/meta-connect-day13-demo.tsx`, `page.tsx`                     |
+
+### Integration status
+
+- **API:** none. No endpoint functions in `lib/api/endpoints.ts`: no contract to type them with.
+- **MSW:** none, for the same reason (no speculative handlers).
+- **Routes:** no `/b/{businessId}/settings/connected-accounts` page, no callback route and no
+  sidebar path yet: the callback path itself is an open question (contract request item 8).
+
+### Security
+
+- The UI has no token anywhere. The code and state pass through the callback screen once and are
+  never stored, logged or shown; tests check they never appear in the page.
+- The callback never exchanges the code; it hands the code and state to the parent once. Facebook's
+  `error_description` from the link is not shown (anyone can write it).
+- Owner-only controls are hidden for other roles; the API must still check the role and the
+  recent sign-in (`CONNECTED_ACCOUNT_CHANGE`).
+- The demo uses no Facebook address, API call or token; its sample values are labelled.
+
+### Evidence
+
+- `pnpm test` (apps/web): **52 files, 446 tests pass** (main: 48 / 408).
+- `pnpm typecheck`, `pnpm lint`, `prettier --check .`: clean. `pnpm build`: passes.
+- Browser check of `/design` (production build, Chrome, 1366, 768 and 375 px): connect →
+  simulated return → "connected" only after the simulated API; cancel, start failure, callback
+  failure, re-login cancelled; missing permissions; disconnect; picker search, filter, selection,
+  save failure and retry, "Saved."; Owner, Admin, Editor, Viewer. Keyboard: Tab to the choices,
+  arrow keys between radios (the disabled account is skipped), Space to tick, Enter opens the
+  review dialog, focus moves in, Escape closes it and focus returns. No overflow at any width, no
+  console errors.
+- Fixed during the check (each with a test where it is behaviour): "Saved." never showed after a
+  save; a chosen ad account could not be cleared from the keyboard (now a "No ad account" choice);
+  the status badge squeezed the card text on a phone; the demo's sample label overflowed at 375 px.
+
+### Developer A dependencies for Day 14
+
+- The Meta contract (items 1–24 of the request), the redirect path and the Meta app settings.
+- Recorded decisions for the Graph API version and token type, with their own numbers.
+- Raja: permission wording, privacy policy, terms and data-deletion text (items 25–26).
