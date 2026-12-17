@@ -339,6 +339,7 @@ function OnboardingFlow({
   const [scan, setScan] = useState<{ site: string; state: JobState; attempt: number } | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [stage, setStage] = useState<Stage>('chat');
+  const cardRef = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState<{ id: string; items: readonly string[] } | null>(null);
 
   // Settings that change mid-run are read through refs, so timers see the latest value.
@@ -526,28 +527,52 @@ function OnboardingFlow({
         }
       />
       {scan.state === 'completed' && (
-        <FoundItemsCard
-          key={scan.attempt}
-          title={`Found on ${displaySite(scan.site)}`}
-          canEdit={canEdit}
-          groups={SAMPLE_FOUND.map((group) =>
-            group.id === 'about'
-              ? {
-                  ...group,
-                  items: group.items.map((item) =>
-                    // The name typed in the chat is already accepted in the Brain.
-                    item.id === 'f1' && answers.name?.status === 'answered'
-                      ? { ...item, accepted: name }
-                      : item,
-                  ),
-                }
-              : group,
-          )}
-          onConfirm={confirmFound}
-        />
+        <div
+          ref={cardRef}
+          tabIndex={-1}
+          className="scroll-mt-16 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+        >
+          <FoundItemsCard
+            key={scan.attempt}
+            title={`Found on ${displaySite(scan.site)}`}
+            canEdit={canEdit}
+            groups={SAMPLE_FOUND.map((group) =>
+              group.id === 'about'
+                ? {
+                    ...group,
+                    items: group.items.map((item) =>
+                      // The name typed in the chat is already accepted in the Brain.
+                      item.id === 'f1' && answers.name?.status === 'answered'
+                        ? { ...item, accepted: name }
+                        : item,
+                    ),
+                  }
+                : group,
+            )}
+            onConfirm={confirmFound}
+          />
+        </div>
       )}
     </>
   );
+
+  // While the user keeps answering, the card appears higher up without moving the question, so a
+  // note beside the input says it is there.
+  const notice =
+    scan && current !== null && scan.state === 'completed' && !confirmed ? (
+      <ScanNotice
+        text={`We finished reading ${displaySite(scan.site)}.`}
+        actionLabel="Review what we found"
+        onAction={() => {
+          cardRef.current?.scrollIntoView({ block: 'start' });
+          cardRef.current?.focus({ preventScroll: true });
+        }}
+      />
+    ) : scan && current !== null && scan.state === 'failed' ? (
+      <ScanNotice
+        text={`We could not read ${displaySite(scan.site)}. Carry on with the questions.`}
+      />
+    ) : null;
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-3">
@@ -559,6 +584,7 @@ function OnboardingFlow({
         suggestions={suggestions}
         followUp={followUpFor === current ? FOLLOW_UP : null}
         after={scanSlot ? { website: scanSlot } : undefined}
+        notice={notice}
         canEdit={canEdit}
         onAnswer={answer}
         onSkip={skip}
@@ -583,6 +609,27 @@ function OnboardingFlow({
         </p>
       )}
     </div>
+  );
+}
+
+function ScanNotice({
+  text,
+  actionLabel,
+  onAction,
+}: {
+  text: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}) {
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-surface-subtle px-3 py-2 text-caption text-fg-muted">
+      {text}
+      {actionLabel && onAction && (
+        <Button size="sm" variant="subtle" onClick={onAction}>
+          {actionLabel}
+        </Button>
+      )}
+    </p>
   );
 }
 
