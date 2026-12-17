@@ -218,9 +218,14 @@ still open.
 Desktop (1366 px), tablet (768 px) and mobile (375 px, in an iframe because the browser window
 could not be resized): no horizontal overflow in the Day 10 demo; no console errors. Two issues
 found and fixed (doubled "try again" in the save error; follow-up bubble now after its question).
-Still open: when the confirm card appears mid-chat it pushes the current question down
-(by design, the card is in the chat; consider scrolling the composer back into view when wired);
-the Day 8 Brain editor demo overflows at 375 px (its card header actions), unrelated to Day 10.
+Fixed after review: the confirm card appearing mid-chat no longer pushes the current question down.
+`useKeepInPlace` (`components/onboarding/use-keep-in-place.ts`) keeps the input where it is on
+screen while content above it grows or shrinks (only while the input is on screen; the browser's own
+scroll anchoring is turned off for the chat so it does not correct twice), and the chat's new
+`notice` slot shows "We finished reading … · Review what we found" right above the input, which
+scrolls to and focuses the card. Measured on the production build: the input stayed at the same
+position through the scan (before: pushed down by about 975 px). Still open: the Day 8 Brain editor
+demo overflows at 375 px (its card header actions), unrelated to Day 10.
 
 ## 7. Day 11 handoff (17 Dec 2026)
 
@@ -234,15 +239,15 @@ Built in parallel with Day 10 (PR #23); `main` merged in after #23 landed.
 
 ### Done
 
-| Piece                                                                                                                                                                                                   | Files (`apps/web/src/`)                                                                    |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| View model and checks: lead status (Customer needs a value in minor units), consent per channel (latest record), custom field values and definitions (D13, max 50), contact input, filters, date range | `components/contacts/contact-model.ts` (+ test)                                            |
-| Contact list: search on submit (name, phone, email), filters (lead status, source, tag, city, created from/to), table, possible-duplicate badge, Load more, empty / no-match / error / loading states  | `components/contacts/contact-list.tsx` (+ test)                                            |
+| Piece                                                                                                                                                                                                           | Files (`apps/web/src/`)                                                                                                                                                                             |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| View model and checks: lead status (Customer needs a value in minor units), consent per channel (latest record), custom field values and definitions (D13, max 50), contact input, filters, date range          | `components/contacts/contact-model.ts` (+ test)                                                                                                                                                     |
+| Contact list: search on submit (name, phone, email), filters (lead status, source, tag, city, created from/to), table, possible-duplicate badge, Load more, empty / no-match / error / loading states           | `components/contacts/contact-list.tsx` (+ test)                                                                                                                                                     |
 | Contact page: details, edit dialog with server field errors, soft delete with confirmation, lead status control, tags, custom fields, consent (display only), timeline, duplicate banner, read-only for Viewers | `components/contacts/contact-detail.tsx`, `lead-status-control.tsx`, `contact-tags.tsx`, `custom-field-values.tsx`, `consent-panel.tsx`, `contact-timeline.tsx`, `contact-form-dialog.tsx` (+ test) |
-| Duplicate review: pairs side by side, what matched, "Not a duplicate" (one at a time, double-click safe), no merge                                                                                     | `components/contacts/duplicate-review.tsx` (+ test)                                        |
-| Custom field settings: list, add (text, number, date, single choice with choices), delete, limit of 50                                                                                                  | `components/contacts/custom-field-settings.tsx` (+ test)                                   |
-| `formatDateTime` (business timezone)                                                                                                                                                                    | `lib/format.ts` (+ test)                                                                   |
-| `/design` demo with sample data: list with working filters, contact page (Editor and Viewer), duplicates, custom fields, loading and empty                                                               | `app/design/contacts-day11-demo.tsx`, `page.tsx`                                           |
+| Duplicate review: pairs side by side, what matched, "Not a duplicate" (one at a time, double-click safe), no merge                                                                                              | `components/contacts/duplicate-review.tsx` (+ test)                                                                                                                                                 |
+| Custom field settings: list, add (text, number, date, single choice with choices), delete, limit of 50                                                                                                          | `components/contacts/custom-field-settings.tsx` (+ test)                                                                                                                                            |
+| `formatDateTime` (business timezone)                                                                                                                                                                            | `lib/format.ts` (+ test)                                                                                                                                                                            |
+| `/design` demo with sample data: list with working filters, contact page (Editor and Viewer), duplicates, custom fields, loading and empty                                                                      | `app/design/contacts-day11-demo.tsx`, `page.tsx`                                                                                                                                                    |
 
 ### Evidence
 
