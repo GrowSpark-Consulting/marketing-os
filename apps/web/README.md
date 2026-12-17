@@ -21,15 +21,16 @@ There is one lockfile for the whole workspace. Add packages only to this app:
 
 From the repository root:
 
-| Command                                        | What it does                                     |
-| ---------------------------------------------- | ------------------------------------------------ |
-| `pnpm --filter @marketing-os/web dev`          | Development server on http://localhost:3000      |
-| `pnpm --filter @marketing-os/web build`        | Production build                                 |
-| `pnpm --filter @marketing-os/web start`        | Serve the production build on port 3000          |
-| `pnpm --filter @marketing-os/web typecheck`    | Generate route types, then `tsc --noEmit`        |
-| `pnpm --filter @marketing-os/web lint`         | ESLint (TypeScript strict, Next.js, React Hooks) |
-| `pnpm --filter @marketing-os/web format:check` | Prettier check (`format` to write)               |
-| `pnpm --filter @marketing-os/web test`         | Vitest (mock API handlers against the contracts) |
+| Command                                        | What it does                                         |
+| ---------------------------------------------- | ---------------------------------------------------- |
+| `pnpm --filter @marketing-os/web dev`          | Development server on http://localhost:3000          |
+| `pnpm --filter @marketing-os/web build`        | Production build                                     |
+| `pnpm --filter @marketing-os/web start`        | Serve the production build on port 3000              |
+| `pnpm --filter @marketing-os/web typecheck`    | Generate route types, then `tsc --noEmit`            |
+| `pnpm --filter @marketing-os/web lint`         | ESLint (TypeScript strict, Next.js, React Hooks)     |
+| `pnpm --filter @marketing-os/web format:check` | Prettier check (`format` to write)                   |
+| `pnpm --filter @marketing-os/web test:e2e`     | Playwright staging smoke tests (`e2e/smoke.spec.ts`) |
+| `pnpm --filter @marketing-os/web test`         | Vitest (mock API handlers against the contracts)     |
 
 The root `pnpm typecheck` and `pnpm build` include this app. The root `pnpm lint` and
 `pnpm format:check` do not (the root config ignores `apps/web`); run the two commands above
