@@ -1,0 +1,191 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { AiWorkingState } from '@/components/ai/ai-working-state';
+import { usePendingAction } from '@/components/brain/use-pending-action';
+import { Button } from '@/components/ui/button';
+import { Modal } from '@/components/ui/modal';
+import { formatDateTime } from '@/lib/format';
+
+/** What to export (Week 2 Backend Plan day 12: "the filtered contacts or leads"). */
+export type ExportKind = 'contacts' | 'leads';
+
+export type ExportState =
+  | { status: 'idle' }
+  | { status: 'running' }
+  /** A short-lived signed link from the server, and when it stops working (ISO 8601). */
+  | { status: 'ready'; url: string; expiresAt: string; fileName: string }
+  | { status: 'failed'; message: string };
+
+export type ContactExportProps = {
+  /** Admin and above (Week 2 Backend Plan day 12). Hiding the button is not the check (rule 11). */
+  canExport: boolean;
+  /** "3 filters applied", or null when the list is not filtered. */
+  filterSummary: string | null;
+  state: ExportState;
+  /** Starts the export job. Throw to show a failure. */
+  onExport: (kind: ExportKind) => Promise<void>;
+  /** Clears a finished or failed export (closing the dialog). */
+  onReset: () => void;
+  business: { locale: string; timezone: string };
+};
+
+/**
+ * "Export CSV" for the contact list. The server writes the file and returns a signed link valid
+ * for a short time; the dialog shows when it expires and offers a new export after that. Exports
+ * are recorded in the activity log.
+ */
+export function ContactExport({
+  canExport,
+  filterSummary,
+  state,
+  onExport,
+  onReset,
+  business,
+}: ContactExportProps) {
+  const [open, setOpen] = useState(false);
+  const [kind, setKind] = useState<ExportKind>('contacts');
+  const start = usePendingAction();
+  const expired = useExpired(state.status === 'ready' ? state.expiresAt : null);
+
+  if (!canExport) return null;
+
+  const close = () => {
+    setOpen(false);
+    if (state.status === 'ready' || state.status === 'failed') onReset();
+  };
+
+  const scope = filterSummary ? `the list as filtered now (${filterSummary})` : 'all contacts';
+
+  return (
+    <>
+      <Button
+        onClick={() => {
+          setOpen(true);
+        }}
+      >
+        Export CSV
+      </Button>
+      <Modal
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) close();
+        }}
+        title="Export contacts"
+        description={`The file includes ${scope}. Exports are recorded in the activity log.`}
+        footer={
+          state.status === 'idle' ? (
+            <>
+              <Button variant="subtle" onClick={close}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                disabled={start.pending}
+                aria-busy={start.pending || undefined}
+                onClick={() => {
+                  void start.run(() => onExport(kind));
+                }}
+              >
+                {start.pending ? 'Starting…' : 'Export'}
+              </Button>
+            </>
+          ) : (
+            <Button onClick={close}>Close</Button>
+          )
+        }
+      >
+        {state.status === 'idle' && (
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-1 text-body font-semibold text-fg">What to export</legend>
+            {(
+              [
+                ['contacts', 'Contacts', 'Everyone in the list.'],
+                ['leads', 'Leads only', 'Only contacts with a lead status.'],
+              ] as const
+            ).map(([value, label, description]) => (
+              <label key={value} className="flex cursor-pointer items-start gap-2.5 text-body">
+                <input
+                  type="radio"
+                  name="export-kind"
+                  value={value}
+                  checked={kind === value}
+                  onChange={() => {
+                    setKind(value);
+                  }}
+                  className="mt-1 size-4 shrink-0 accent-brand"
+                />
+                <span>
+                  <span className="text-fg">{label}</span>
+                  <span className="block text-caption text-fg-subtle">{description}</span>
+                </span>
+              </label>
+            ))}
+            {start.error && (
+              <p role="alert" className="text-body text-danger-fg">
+                {start.error}
+              </p>
+            )}
+          </fieldset>
+        )}
+
+        {state.status === 'running' && (
+          <AiWorkingState
+            phase="working"
+            taskLabel="Preparing your file…"
+            statusLabel="Large lists take a little longer."
+          />
+        )}
+
+        {state.status === 'ready' &&
+          (expired ? (
+            <p role="alert" className="text-body text-fg">
+              The download link has expired. Close this and export again.
+            </p>
+          ) : (
+            <div role="status" className="flex flex-col items-start gap-2">
+              <a
+                href={state.url}
+                download={state.fileName}
+                rel="noopener noreferrer"
+                className="inline-flex h-8 items-center rounded-md bg-brand px-4 text-body font-semibold text-white hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              >
+                Download {state.fileName}
+              </a>
+              <p className="text-caption text-fg-muted">
+                The link works until {formatDateTime(state.expiresAt, business)}.
+              </p>
+            </div>
+          ))}
+
+        {state.status === 'failed' && (
+          <p role="alert" className="text-body text-danger-fg">
+            {state.message}
+          </p>
+        )}
+      </Modal>
+    </>
+  );
+}
+
+/** True once `expiresAt` has passed; re-renders at that moment. */
+function useExpired(expiresAt: string | null): boolean {
+  const [now, setNow] = useState(() => Date.now());
+  const at = expiresAt === null ? null : Date.parse(expiresAt);
+  useEffect(() => {
+    if (at === null || Number.isNaN(at)) return;
+    // Also runs at once (delay 0) for a link that has already expired when it arrives.
+    const wait = Math.max(0, at - Date.now() + 50);
+    // setTimeout's limit is about 24.8 days; a signed link lives minutes.
+    const timer = setTimeout(
+      () => {
+        setNow(Date.now());
+      },
+      Math.min(wait, 2_147_000_000),
+    );
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [at]);
+  return at !== null && !Number.isNaN(at) && now >= at;
+}

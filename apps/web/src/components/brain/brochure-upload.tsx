@@ -25,6 +25,10 @@ export type BrochureUploadProps = {
    */
   onUpload: (file: File, progress: UploadProgress) => Promise<void>;
   disabled?: boolean | undefined;
+  /** Heading of the drop area. Defaults to "Upload a brochure" (reused for contact imports). */
+  title?: string | undefined;
+  /** Accessible name of the file picker. Defaults to "Choose a brochure". */
+  pickerLabel?: string | undefined;
   className?: string | undefined;
 };
 
@@ -66,6 +70,8 @@ export function BrochureUpload({
   locale,
   onUpload,
   disabled = false,
+  title = 'Upload a brochure',
+  pickerLabel = 'Choose a brochure',
   className,
 }: BrochureUploadProps) {
   const inputId = useId();
@@ -139,7 +145,7 @@ export function BrochureUpload({
     <div className={cx('flex min-w-0 flex-col gap-3', className)}>
       <div className="flex flex-col gap-2 rounded-md border border-dashed border-stroke-strong p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <p className="text-body font-semibold text-fg">Upload a brochure</p>
+          <p className="text-body font-semibold text-fg">{title}</p>
           <p className="text-caption text-fg-subtle">
             {formatText}, up to {formatFileSize(maxBytes, locale)}.
           </p>
@@ -152,7 +158,7 @@ export function BrochureUpload({
             disabled={pickerDisabled}
             onChange={handleChange}
             className="peer sr-only"
-            aria-label="Choose a brochure"
+            aria-label={pickerLabel}
           />
           <label
             htmlFor={inputId}
