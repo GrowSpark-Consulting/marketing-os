@@ -178,3 +178,46 @@ Brain-write, upload, R2, scan or extraction contract on `main`
 - Write with AI is not offered on URL or read-only (scanned) fields (item 7).
 - "Please check" items start unticked (item 18, product decision for Raja).
 - One AI write at a time in the editor: it holds the draft-decision lock while the job runs.
+
+## 6. Day 11 handoff (17 Dec 2026)
+
+Branch `dev-b/day11-contacts` from `main` at cbcebdf (PR #22 merged).
+
+**Status: Review.** Contacts UI done and tested. Nothing is connected to an API: there is no
+contacts contract, schema or route on `main` yet (A's Week 2 day 11).
+Request: `contract-requests/contacts.md`, 25 questions.
+
+Day 10 (chat onboarding, empty dashboard) has **not** been built on the web side; it was skipped to
+start Day 11 as asked and stays open.
+
+### Done
+
+| Piece                                                                                                                                                                                                   | Files (`apps/web/src/`)                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| View model and checks: lead status (Customer needs a value in minor units), consent per channel (latest record), custom field values and definitions (D13, max 50), contact input, filters, date range | `components/contacts/contact-model.ts` (+ test)                                            |
+| Contact list: search on submit (name, phone, email), filters (lead status, source, tag, city, created from/to), table, possible-duplicate badge, Load more, empty / no-match / error / loading states  | `components/contacts/contact-list.tsx` (+ test)                                            |
+| Contact page: details, edit dialog with server field errors, soft delete with confirmation, lead status control, tags, custom fields, consent (display only), timeline, duplicate banner, read-only for Viewers | `components/contacts/contact-detail.tsx`, `lead-status-control.tsx`, `contact-tags.tsx`, `custom-field-values.tsx`, `consent-panel.tsx`, `contact-timeline.tsx`, `contact-form-dialog.tsx` (+ test) |
+| Duplicate review: pairs side by side, what matched, "Not a duplicate" (one at a time, double-click safe), no merge                                                                                     | `components/contacts/duplicate-review.tsx` (+ test)                                        |
+| Custom field settings: list, add (text, number, date, single choice with choices), delete, limit of 50                                                                                                  | `components/contacts/custom-field-settings.tsx` (+ test)                                   |
+| `formatDateTime` (business timezone)                                                                                                                                                                    | `lib/format.ts` (+ test)                                                                   |
+| `/design` demo with sample data: list with working filters, contact page (Editor and Viewer), duplicates, custom fields, loading and empty                                                               | `app/design/contacts-day11-demo.tsx`, `page.tsx`                                           |
+
+### Evidence
+
+- `pnpm test` (apps/web): **36 files, 307 tests pass** (was 31 / 263 on `main`).
+- `pnpm typecheck`, `pnpm lint` (repo), `prettier --check` (repo): clean. `pnpm build`: passes.
+- **Visual check not done**: no browser could reach the local dev server from the build machine.
+
+### Not done on Day 11 (blocked on A's contacts contract)
+
+- `endpoints.ts` contact functions, `contacts` MSW group, contract → view-model adapter,
+  `/b/{businessId}/contacts`, `/contacts/{id}`, `/contacts/duplicates` routes, the
+  "Contacts & Leads" sidebar path, and custom fields under Settings.
+- Recording consent by hand (contract item 22): the consent card is display only.
+
+### Decisions taken (to confirm)
+
+- Lead status, tags and custom field values are offered to `drafts.write`; delete to Admin and
+  above; custom field settings to `business.settings` (items 14, 17, 19).
+- "Not a duplicate" is offered to `drafts.write` (item 24).
+- The list searches on submit, not on each key.
