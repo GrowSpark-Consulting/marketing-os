@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { InfoIcon, SuccessIcon, WarningIcon } from '@/components/ui/icons';
 import { Modal } from '@/components/ui/modal';
-import type { DraftDecision } from './brain-field-row';
+import type { DraftDecision, WriteWithAiResult } from './brain-field-row';
 import { BrainItemList } from './brain-item-list';
 import {
   draftTargets,
@@ -34,6 +34,17 @@ export type BrainEditorProps = {
   onDecideDrafts: (decision: DraftDecision, targets: DraftTarget[]) => MaybePromise;
   onSaveItem: (kind: BrainItemKind, id: string | null, value: BrainItemValue) => MaybePromise;
   onDeleteItem: (kind: BrainItemKind, id: string) => MaybePromise;
+  /**
+   * "Write with AI" on a field: resolves when the AI job is done (the draft arrives in the model).
+   * Omit to hide it everywhere (for example until the Brain write contract lands).
+   */
+  onWriteFieldWithAi?:
+    | ((
+        sectionId: string,
+        key: string,
+        instruction: string | undefined,
+      ) => Promise<WriteWithAiResult>)
+    | undefined;
 };
 
 const ITEM_TITLES: Record<BrainItemKind, string> = {
@@ -252,6 +263,7 @@ export function BrainEditor({
   onDecideDrafts,
   onSaveItem,
   onDeleteItem,
+  onWriteFieldWithAi,
 }: BrainEditorProps) {
   return (
     <DraftDecisionLockProvider>
@@ -273,6 +285,10 @@ export function BrainEditor({
               onSaveField={(key, value) => onSaveField(section.id, key, value)}
               onDecideDraft={(key, decision) =>
                 onDecideDrafts(decision, [{ type: 'field', sectionId: section.id, key }])
+              }
+              onWriteWithAi={
+                onWriteFieldWithAi &&
+                ((key, instruction) => onWriteFieldWithAi(section.id, key, instruction))
               }
             />
           ))}

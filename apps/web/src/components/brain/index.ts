@@ -1,5 +1,10 @@
 export { BrainEditor, type BrainEditorProps } from './brain-editor';
-export { BrainFieldRow, type BrainFieldRowProps, type DraftDecision } from './brain-field-row';
+export {
+  BrainFieldRow,
+  type BrainFieldRowProps,
+  type DraftDecision,
+  type WriteWithAiResult,
+} from './brain-field-row';
 export { BrainItemList, type BrainItemListProps } from './brain-item-list';
 export {
   countDrafts,
@@ -7,6 +12,7 @@ export {
   isBlankValue,
   ITEM_KINDS,
   missingRequiredFields,
+  supportsWriteWithAi,
   validateBrainItem,
   type BrainEditorModel,
   type BrainField,
