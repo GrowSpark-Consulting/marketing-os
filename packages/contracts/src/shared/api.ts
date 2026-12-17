@@ -6,6 +6,11 @@
  */
 import { z } from 'zod';
 
+/**
+ * The ten error codes, fixed by decision records: the Week 1 plan's seven, SERVICE_UNAVAILABLE (D9)
+ * and the two AI codes (D14 "Error codes"). Anything else is a `details.reason` on one of these
+ * (e.g. 503 `ai_paused`, 409 `approval_not_pending`); a new code needs a decision record first.
+ */
 export const ERROR_CODES = [
   'VALIDATION_ERROR',
   'UNAUTHENTICATED',

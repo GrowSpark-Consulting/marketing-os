@@ -17,13 +17,17 @@ import {
   ValidationError,
   type ErrorReporter,
 } from '@marketing-os/core';
+import { aiRateLimitedDetailsSchema } from '@marketing-os/contracts';
 import { createDatabase, type Database } from '@marketing-os/db';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
+  aiPausedSettingSchema,
   BUSINESS_SETTING,
   createAi,
   PLATFORM_SETTING,
   type Ai,
+  type AiAllowanceLevelChange,
+  type AiPauseEvent,
   type AiRateLimitStore,
 } from './ai.js';
 import { AiAllowanceReachedError, AiConfirmRequiredError } from './errors.js';
@@ -382,6 +386,20 @@ describe('estimate, heavy-task notice and "don\'t remind me"', () => {
     await expect(asUser(a, () => limited.admit({ task: 'ai.test' }))).rejects.toThrow(
       RateLimitedError,
     );
+    // The details match the contract; a window about to end still says at least 1 second.
+    const almost = createAi({
+      database,
+      provider,
+      logger,
+      errorReporter,
+      rateLimits: { hit: () => Promise.resolve({ count: 61, resetMs: 0 }) },
+    });
+    const error = await asUser(a, () => almost.admit({ task: 'ai.test' })).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(RateLimitedError);
+    expect(aiRateLimitedDetailsSchema.parse((error as RateLimitedError).details)).toEqual({
+      reason: 'ai_user_rate_limit',
+      retryAfterSeconds: 1,
+    });
   });
 });
 
@@ -446,5 +464,89 @@ describe('tenant isolation on ai_usage', () => {
     });
     expect(rowsTwo).toEqual([]);
     expect((await asUser(one, () => ai.usage())).creditsUsed).toBe(10);
+  });
+});
+
+describe('event hooks (day 6: activity log and notifications)', () => {
+  const levels: AiAllowanceLevelChange[] = [];
+  const pausesSeen: { event: AiPauseEvent; businessId: string | undefined }[] = [];
+  const withEvents: Ai = createAi({
+    database,
+    provider,
+    logger,
+    errorReporter,
+    cacheMs: 0,
+    events: {
+      onAllowanceLevel: (change) => {
+        levels.push(change);
+        return Promise.resolve();
+      },
+      onPaused: (event) => {
+        pausesSeen.push({ event, businessId: getContext().businessId });
+        return Promise.resolve();
+      },
+    },
+  });
+
+  it('reports the call that crosses 80% and the one that crosses 100%, once each', async () => {
+    const business = await createBusiness('levels');
+    await setAllowance(business, 100);
+    await addUsage(business, 'content.everyday', 65);
+    levels.length = 0;
+    const call = () =>
+      asJob(business, () => withEvents.generateText('content.everyday', { input: 'x' }));
+    await call(); // 65 → 75: still ok
+    expect(levels).toEqual([]);
+    await call(); // 75 → 85: warning
+    await call(); // 85 → 95: still warning
+    await call(); // 95 → 105: reached
+    await call(); // medium tasks keep running at 100%: no new level
+    expect(levels.map((l) => [l.level, l.creditsUsed, l.allowanceCredits])).toEqual([
+      ['warning', 85, 100],
+      ['reached', 105, 100],
+    ]);
+    expect(levels[0]?.periodStart).toMatch(/Z$/);
+  });
+
+  it('a failing hook never fails the paid call; the team is alerted', async () => {
+    const business = await createBusiness('hook-fails');
+    await setAllowance(business, 10);
+    reports.length = 0;
+    const failing = createAi({
+      database,
+      provider,
+      logger,
+      errorReporter,
+      cacheMs: 0,
+      events: { onAllowanceLevel: () => Promise.reject(new Error('notification store down')) },
+    });
+    await expect(
+      asJob(business, () => failing.generateText('content.everyday', { input: 'x' })),
+    ).resolves.toMatchObject({ credits: 10 });
+    expect(reports.at(-1)?.tags).toMatchObject({
+      alert: 'ai_event_failed',
+      event: 'allowance_level',
+    });
+  });
+
+  it('AI paused: the hook runs once, in the business whose call paused it, which is stored', async () => {
+    const business = await createBusiness('pause-hook');
+    provider.failWith('account', 'insufficient_quota');
+    pausesSeen.length = 0;
+    await expect(
+      asJob(business, () => withEvents.generateText('content.everyday', { input: 'x' })),
+    ).rejects.toMatchObject({ details: { reason: 'ai_paused' } });
+    // A second business tries while paused: refused before the provider, no second event.
+    await expect(
+      asJob(b, () => withEvents.generateText('content.everyday', { input: 'x' })),
+    ).rejects.toMatchObject({ details: { reason: 'ai_paused' } });
+    expect(pausesSeen).toHaveLength(1);
+    expect(pausesSeen[0]).toMatchObject({
+      businessId: business.businessId,
+      event: { providerCode: 'insufficient_quota' },
+    });
+    expect(
+      aiPausedSettingSchema.parse(await database.platform.getSetting(PLATFORM_SETTING.paused)),
+    ).toMatchObject({ businessId: business.businessId, code: 'insufficient_quota' });
   });
 });

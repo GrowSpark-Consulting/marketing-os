@@ -17,6 +17,7 @@ import { jobPayloadBaseSchema, jobType } from './job-type.js';
 import { enqueueInTransaction } from './outbox.js';
 import { addJob, createQueues, producerConnection, type Queues } from './queues.js';
 import { createOutboxRelay, enqueueToQueues } from './relay.js';
+import { deliverOutbox } from './testing.js';
 import {
   asSystem,
   captureLogs,
@@ -294,11 +295,89 @@ describe('outbox and relay', () => {
       payload: { businessId, correlationId: 'req-again', key: keyA },
       correlationId: 'req-again',
       attempts: 0,
+      runAt: null,
       createdAt: new Date(),
     });
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(attempts.get(keyA)).toHaveLength(1);
   }, 30_000);
+
+  it('queues a row with runAt as a delayed job, and a past runAt at once (day 6)', async () => {
+    const future = randomUUID();
+    const past = randomUUID();
+    const runAt = new Date(Date.now() + 60_000);
+    const write = (key: string, at: Date) =>
+      asSystem(database, businessId, () =>
+        runSerializable(getContext().db, (tx) =>
+          enqueueInTransaction(tx, onceJob, { ...base(), key }, { runAt: at }),
+        ),
+      );
+    const later = await write(future, runAt);
+    const now = await write(past, new Date(Date.now() - 1000));
+    expect((await rowOf(later.outboxEventId))?.runAt?.toISOString()).toBe(runAt.toISOString());
+
+    const relay = createOutboxRelay({
+      store: scopedStore(),
+      enqueue: enqueueToQueues(queues),
+      logger: logs.logger,
+    });
+    await relay.tick();
+    expect((await rowOf(later.outboxEventId))?.sentAt).toBeInstanceOf(Date);
+    expect((await rowOf(now.outboxEventId))?.sentAt).toBeInstanceOf(Date);
+
+    const delayed = await queues.get('default').getJob(later.jobId);
+    expect(await delayed?.getState()).toBe('delayed');
+    expect(delayed?.opts.delay).toBeGreaterThan(55_000);
+    expect(delayed?.opts.delay).toBeLessThanOrEqual(60_000);
+    await waitFor('the due job', () => (attempts.get(past)?.length === 1 ? true : undefined));
+    expect(attempts.get(future)).toBeUndefined();
+    await delayed?.remove();
+  });
+
+  it('takes a job ID chosen by the caller and refuses an invalid one (day 6)', async () => {
+    const key = randomUUID();
+    const jobId = `action-${randomUUID()}`;
+    const written = await asSystem(database, businessId, () =>
+      runSerializable(getContext().db, (tx) =>
+        enqueueInTransaction(tx, onceJob, { ...base(), key }, { jobId }),
+      ),
+    );
+    expect(written.jobId).toBe(jobId);
+    expect((await rowOf(written.outboxEventId))?.jobId).toBe(jobId);
+    await expect(
+      asSystem(database, businessId, () =>
+        runSerializable(getContext().db, (tx) =>
+          enqueueInTransaction(tx, onceJob, { ...base(), key }, { jobId: 'bad:id' }),
+        ),
+      ),
+    ).rejects.toThrow(/invalid job ID/);
+  });
+
+  it('deliverOutbox (tests) leaves rows that are not due yet (day 6)', async () => {
+    const { businessId: own } = await createTestBusiness(database, 'queue-deliver');
+    const key = randomUUID();
+    const runAt = new Date(Date.now() + 60_000);
+    const event = await asSystem(database, own, () =>
+      runSerializable(getContext().db, (tx) =>
+        enqueueInTransaction(
+          tx,
+          onceJob,
+          { businessId: own, correlationId: 'req-deliver', key },
+          { runAt },
+        ),
+      ),
+    );
+    expect(await deliverOutbox(own, definitions, runtime)).toBe(0);
+    expect(attempts.get(key)).toBeUndefined();
+    expect(
+      await deliverOutbox(own, definitions, runtime, () => new Date(runAt.getTime() + 1)),
+    ).toBe(1);
+    expect(attempts.get(key)).toHaveLength(1);
+    const row = await asSystem(database, own, () =>
+      getContext().db.outboxEvent.findFirst({ where: { id: event.outboxEventId } }),
+    );
+    expect(row?.sentAt).toBeInstanceOf(Date);
+  });
 
   it('start() polls every interval and stop() waits for the running pass', async () => {
     const key = randomUUID();

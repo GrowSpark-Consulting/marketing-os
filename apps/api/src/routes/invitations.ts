@@ -32,6 +32,7 @@ import {
   newInvitationSecret,
   NotFoundError,
   parseInvitationToken,
+  recordActivity,
 } from '@marketing-os/core';
 import { runSerializable } from '@marketing-os/db';
 import type { Request, RequestHandler } from 'express';
@@ -120,6 +121,13 @@ export function createInvitationHandler(deps: RouteDependencies): RequestHandler
         userId: inviter.userId,
         invitationId: created.id,
       });
+      await recordActivity(
+        'member.invited',
+        { type: 'invitation', id: created.id },
+        null,
+        { email: created.email, role: created.role },
+        tx,
+      );
       return created;
     });
 
@@ -167,6 +175,13 @@ export function revokeInvitationHandler(deps: RouteDependencies): RequestHandler
         where: { id: invitation.id },
         data: { revokedAt: deps.now() },
       });
+      await recordActivity(
+        'invitation.revoked',
+        { type: 'invitation', id: invitation.id },
+        null,
+        { email: invitation.email, role: invitation.role },
+        tx,
+      );
     });
     sendNoContent(res);
   };
@@ -223,16 +238,28 @@ export function acceptInvitationHandler(deps: RouteDependencies): RequestHandler
       if (used.count !== 1) {
         throw conflict('invitation_used', 'This invitation has already been used.');
       }
-      if (existing === null) {
-        await tx.membership.create({
-          data: { businessId: ctx.requireBusinessId(), userId: user.userId, role: invitation.role },
-        });
-      } else {
-        await tx.membership.update({
-          where: { id: existing.id },
-          data: { status: 'active', role: invitation.role, removedAt: null },
-        });
-      }
+      const membership =
+        existing === null
+          ? await tx.membership.create({
+              data: {
+                businessId: ctx.requireBusinessId(),
+                userId: user.userId,
+                role: invitation.role,
+              },
+              select: { id: true },
+            })
+          : await tx.membership.update({
+              where: { id: existing.id },
+              data: { status: 'active', role: invitation.role, removedAt: null },
+              select: { id: true },
+            });
+      await recordActivity(
+        'invitation.accepted',
+        { type: 'invitation', id: invitation.id },
+        null,
+        { membershipId: membership.id, role: invitation.role, rejoined: existing !== null },
+        tx,
+      );
       return { id: business.id, name: business.name, slug: business.slug, role: invitation.role };
     });
 

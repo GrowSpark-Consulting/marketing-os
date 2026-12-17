@@ -56,13 +56,7 @@ describe('authenticate', () => {
       logger: createLogger({ level: 'silent' }),
       readiness: { database: () => Promise.resolve(), redis: () => Promise.resolve() },
       database: h.database,
-      accounts: {
-        signIn: undefined,
-        identity: h.database.identity,
-        rateLimits: createMemoryRateLimitStore(),
-        ai: h.ai,
-        queues: h.queues,
-      },
+      accounts: { ...h.accounts, signIn: undefined, rateLimits: createMemoryRateLimitStore() },
     });
     expectError(await request(app).get('/api/v1/me').set(auth(owner)), 503, 'SERVICE_UNAVAILABLE');
   });

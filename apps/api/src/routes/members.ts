@@ -11,7 +11,7 @@ import {
   memberSchema,
   updateMemberRequestSchema,
 } from '@marketing-os/contracts';
-import { getContext, NotFoundError } from '@marketing-os/core';
+import { getContext, NotFoundError, recordActivity } from '@marketing-os/core';
 import { runSerializable, type TenantTransaction } from '@marketing-os/db';
 import type { Request, RequestHandler } from 'express';
 import { currentRole } from '../auth/require-business.js';
@@ -80,11 +80,19 @@ export function updateMemberHandler(_deps: RouteDependencies): RequestHandler<Me
       if (member.role === 'owner' && (await otherActiveOwners(tx, member.id)) === 0) {
         throw lastOwnerError();
       }
-      return tx.membership.update({
+      const changed = await tx.membership.update({
         where: { id: member.id },
         data: { role: next },
         include: userFields,
       });
+      await recordActivity(
+        'member.role_changed',
+        { type: 'membership', id: member.id },
+        null,
+        { userId: member.userId, from: member.role, to: next },
+        tx,
+      );
+      return changed;
     });
     sendJson(res, memberSchema, toMember(updated));
   };
@@ -105,6 +113,13 @@ export function removeMemberHandler(deps: RouteDependencies): RequestHandler<Mem
         where: { id: member.id },
         data: { status: 'removed', removedAt: deps.now() },
       });
+      await recordActivity(
+        'member.removed',
+        { type: 'membership', id: member.id },
+        null,
+        { userId: member.userId, role: member.role },
+        tx,
+      );
     });
     sendNoContent(res);
   };

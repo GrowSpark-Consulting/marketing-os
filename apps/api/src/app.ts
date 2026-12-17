@@ -2,7 +2,11 @@
  * Builds the Express 5 app. Dependencies are passed in so tests can replace the database and
  * Redis checks without starting the services.
  */
-import { REQUEST_ID_HEADER } from '@marketing-os/contracts';
+import {
+  IDEMPOTENCY_KEY_HEADER,
+  IDEMPOTENT_REPLAYED_HEADER,
+  REQUEST_ID_HEADER,
+} from '@marketing-os/contracts';
 import type { Config, Logger, TenantDatabase } from '@marketing-os/core';
 import cors from 'cors';
 import express, { type Express } from 'express';
@@ -49,8 +53,8 @@ export function createApp(deps: AppDependencies): Express {
     cors({
       origin: [...deps.config.corsOrigins],
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-      allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key', REQUEST_ID_HEADER],
-      exposedHeaders: [REQUEST_ID_HEADER],
+      allowedHeaders: ['Authorization', 'Content-Type', IDEMPOTENCY_KEY_HEADER, REQUEST_ID_HEADER],
+      exposedHeaders: [REQUEST_ID_HEADER, IDEMPOTENT_REPLAYED_HEADER],
       maxAge: 600,
     }),
   );
@@ -62,6 +66,7 @@ export function createApp(deps: AppDependencies): Express {
     const routeDeps: RouteDependencies = {
       ...deps.accounts,
       database: deps.database,
+      logger: deps.logger,
       now: deps.accounts.now ?? (() => new Date()),
     };
     v1.use('/me', meRouter(routeDeps));

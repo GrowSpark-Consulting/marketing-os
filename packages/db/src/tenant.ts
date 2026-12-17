@@ -14,6 +14,8 @@
  *   lives only inside packages/db and goes through `queryRawForBusiness` (raw.ts).
  * - Business cannot be created, upserted or deleted here: creating a business happens before a
  *   business context exists (day 3), and hard delete is an explicit job (D11).
+ * - Append-only models (ActivityLog, rule 18) can be created and read, never updated or deleted,
+ *   directly or through a nested write.
  * - Sealed models (Secret: encrypted tokens, D13) are not reachable at all: not directly, not
  *   through a relation in `include` / `select` / `_count`, a relation filter or a nested write.
  *   Only the vault store (vault-store.ts, imported by packages/vault alone) builds a client that
@@ -94,12 +96,39 @@ type LifecycleMethods = '$connect' | '$disconnect' | '$on';
  * Global tables (docs/global-tables.md) are not reachable through the tenant client. Add each new
  * global model's delegate here; the runtime check rejects it regardless.
  */
-type GlobalDelegates = 'platformSetting' | 'user' | 'aiModelDefault' | 'aiFeatureTier';
+type GlobalDelegates =
+  'platformSetting' | 'user' | 'aiModelDefault' | 'aiFeatureTier' | 'userIdempotencyKey';
 /** Sealed models: only packages/vault reaches them, through the vault store (D13). */
 type SealedDelegates = 'secret';
 
 /** Models the tenant client refuses everywhere (runtime list; the type above hides the delegate). */
 export const SEALED_MODELS: ReadonlySet<string> = new Set(['Secret']);
+
+/**
+ * Append-only models (CLAUDE.md rule 18): rows can be created and read, never updated or deleted,
+ * not even through a nested write. A database trigger refuses it as well (day 6).
+ */
+export const APPEND_ONLY_MODELS: ReadonlySet<string> = new Set(['ActivityLog']);
+
+/** Operations and nested-write keys that change or remove existing rows. */
+const CHANGING_OPERATIONS = new Set([
+  'update',
+  'updateMany',
+  'updateManyAndReturn',
+  'upsert',
+  'delete',
+  'deleteMany',
+  'disconnect',
+  'set',
+]);
+
+function assertNotAppendOnly(info: ModelInfo, operation: string): void {
+  if (APPEND_ONLY_MODELS.has(info.name) && CHANGING_OPERATIONS.has(operation)) {
+    throw new TenantIsolationError(
+      `${info.name} is append-only: "${operation}" is not allowed (CLAUDE.md rule 18).`,
+    );
+  }
+}
 
 class TenantGuard {
   constructor(
@@ -288,6 +317,7 @@ class TenantGuard {
     const viaRoot = parent.kind === 'root';
     const out: PlainObject = {};
     for (const [op, value] of Object.entries(ops)) {
+      assertNotAppendOnly(target, op);
       switch (op) {
         case 'create':
           out[op] = mapItems(value, (item) => this.createData(target, item, viaRoot));
@@ -369,6 +399,7 @@ class TenantGuard {
     }
     const args: PlainObject = { ...(rawArgs ?? {}) };
     const isRoot = info.kind === 'root';
+    assertNotAppendOnly(info, operation);
 
     const checkReadExtras = () => {
       this.checkWhere(info, args.cursor);

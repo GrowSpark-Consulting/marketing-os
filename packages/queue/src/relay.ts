@@ -43,12 +43,21 @@ function isQueueName(name: string): name is QueueName {
   return (QUEUE_NAMES as readonly string[]).includes(name);
 }
 
-/** The standard enqueue: the row's queue, job name, payload and job ID. */
-export function enqueueToQueues(queues: Queues): RelayOptions['enqueue'] {
+/**
+ * The standard enqueue: the row's queue, job name, payload and job ID; a row with `runAt` in the
+ * future becomes a delayed job (BullMQ `delay`, in milliseconds from now).
+ */
+export function enqueueToQueues(
+  queues: Queues,
+  now: () => Date = () => new Date(),
+): RelayOptions['enqueue'] {
   return async (event) => {
     if (!isQueueName(event.queue)) throw new RelayError('unknown_queue');
+    const delay = event.runAt === null ? 0 : Math.max(0, event.runAt.getTime() - now().getTime());
     await withTimeout(
-      queues.get(event.queue).add(event.jobName, event.payload, { jobId: event.jobId }),
+      queues
+        .get(event.queue)
+        .add(event.jobName, event.payload, { jobId: event.jobId, ...(delay > 0 ? { delay } : {}) }),
       ADD_TIMEOUT_MS,
       'queueing an outbox event',
     );

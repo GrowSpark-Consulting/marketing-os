@@ -55,6 +55,7 @@ Precedence when sources disagree: (1) V1 Project Plan and the decisions in `docs
 - Users see credits only, never tokens, models or our cost. Our cost is stored in micro-USD (D14, the one exception to rule 16).
 
 21. AI never acts directly. Every action goes through the action gateway (permissions, autonomy level, spend limits, consent, approvals).
+    - Register each important action with `defineAction(...)` (permission, approval rule, Zod input, job) and run it only through `gateway.execute(...)` from `@marketing-os/gateway` (D16). Owner and Admin actions are self-approved; the AI's and Editors' approval-class actions wait in the Approvals inbox.
 
 ## Code quality
 
@@ -79,7 +80,7 @@ Precedence when sources disagree: (1) V1 Project Plan and the decisions in `docs
 
 pnpm workspace monorepo. Ownership follows `docs/DEV-A-EXECUTION-PLAN.md` section 0:
 
-- `apps/api`, `apps/worker`, `packages/core`, `packages/db`, `packages/vault`, `packages/ai`, `packages/queue`: Dev A.
+- `apps/api`, `apps/worker`, `packages/core`, `packages/db`, `packages/vault`, `packages/ai`, `packages/queue`, `packages/gateway`: Dev A.
 - `packages/contracts/src/shared/`: Dev A (B reviews). `packages/contracts/src/modules/<module>/`: Dev B (A reviews).
 - `packages/db/prisma/schema/a-*.prisma`: Dev A. `b-*.prisma`: Dev B. Never edit the other developer's schema files or migrations.
 - `apps/web`, `apps/sites`: Dev B. Do not edit them from Dev A's tasks.
@@ -95,7 +96,7 @@ pnpm workspace monorepo. Ownership follows `docs/DEV-A-EXECUTION-PLAN.md` sectio
 - Error codes: `VALIDATION_ERROR`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `RATE_LIMITED`, `INTERNAL`, `SERVICE_UNAVAILABLE`, `AI_ALLOWANCE_REACHED`, `AI_CONFIRM_REQUIRED`.
   `SERVICE_UNAVAILABLE` (503) means a dependency is temporarily down (database, Redis, OpenAI, Meta): retry later (D9). `INTERNAL` (500) is for bugs.
 - Every response carries `X-Request-Id`; the same ID is in logs and Sentry.
-- `Idempotency-Key` header is accepted on create and send requests.
+- `Idempotency-Key` header is accepted on create and send requests (D15): mark the route `idempotent: true`; a 2xx is replayed for 24 hours with `Idempotent-Replayed: true`, the same key for a different request is 409.
 
 ## Working in this repo
 

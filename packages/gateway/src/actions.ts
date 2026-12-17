@@ -1,0 +1,125 @@
+/**
+ * The action registry (Week 1 plan day 6): every action type declares its permission, its approval
+ * rule and its job. The gateway (gateway.ts) and the approvals service (approvals.ts) only run
+ * actions found here.
+ *
+ * - `permission`: what the actor's role needs (for the AI: the role of the member it acts for).
+ * - `needsApproval`: an approval-class action (it sends, publishes, spends or changes something
+ *   live). Drafts are not approval-class.
+ * - `input`: the Zod schema of the action's input. The validated input is what an approval stores
+ *   and what is queued on approve, re-validated then.
+ * - `job` and `toJobPayload`: the job that does the work. Payloads hold IDs and small settings only
+ *   (CLAUDE.md rule 8).
+ * - `describe`: the title, summary and detail lines the Approvals inbox shows. No secrets, tokens or
+ *   message text.
+ * - `limits`: what the business's Autopilot limits are compared with (spend, people reached, live
+ *   change).
+ * - `check`: an extra check that may refuse (throws an AppError), run on request and again on
+ *   approve, e.g. the AI allowance.
+ * - `expiresInHours`: how long an approval waits (default 72; business setting
+ *   `approvals.expiry_hours` overrides).
+ */
+import type { Permission } from '@marketing-os/contracts';
+import type { JobPayloadBase, JobPayloadSchema, JobType } from '@marketing-os/queue';
+import type { z } from 'zod';
+
+export const DEFAULT_APPROVAL_EXPIRY_HOURS = 72;
+
+/** Money in minor units with its currency (CLAUDE.md rule 16). */
+export interface Money {
+  amountMinor: number;
+  currency: string;
+}
+
+export interface ActionLimits {
+  spend?: Money;
+  peopleReached?: number;
+  changesLive?: boolean;
+}
+
+export interface ApprovalDescription {
+  title: string;
+  summary: string;
+  details: { label: string; value: string }[];
+}
+
+/** What every job payload of an action gets: the base fields and, after approval, its ID. */
+export interface ActionJobBase extends JobPayloadBase {
+  approvalId?: string;
+}
+
+export interface ActionSpec<I, S extends JobPayloadSchema> {
+  type: string;
+  permission: Permission;
+  needsApproval: boolean;
+  input: z.ZodType<I>;
+  job: JobType<S>;
+  toJobPayload(input: I, base: ActionJobBase): z.input<S>;
+  describe(input: I): ApprovalDescription;
+  limits?(input: I): ActionLimits;
+  check?(input: I): Promise<void>;
+  expiresInHours?: number;
+}
+
+/** An action with its types erased, as the registry holds it. */
+export interface ActionDefinition {
+  readonly type: string;
+  readonly permission: Permission;
+  readonly needsApproval: boolean;
+  readonly input: z.ZodType;
+  readonly job: JobType;
+  readonly expiresInHours: number;
+  toJobPayload(input: unknown, base: ActionJobBase): JobPayloadBase;
+  describe(input: unknown): ApprovalDescription;
+  limits(input: unknown): ActionLimits | undefined;
+  check(input: unknown): Promise<void>;
+}
+
+const ACTION_TYPE = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/;
+
+export function defineAction<I, S extends JobPayloadSchema>(
+  spec: ActionSpec<I, S>,
+): ActionDefinition {
+  if (!ACTION_TYPE.test(spec.type)) {
+    throw new Error(`Action type "${spec.type}" must be lower-case and dotted.`);
+  }
+  const hours = spec.expiresInHours ?? DEFAULT_APPROVAL_EXPIRY_HOURS;
+  if (!Number.isInteger(hours) || hours < 1) {
+    throw new Error(`Action ${spec.type}: expiresInHours must be a positive integer.`);
+  }
+  // The registry hands each method only input that `spec.input` produced, so the casts hold.
+  return Object.freeze({
+    type: spec.type,
+    permission: spec.permission,
+    needsApproval: spec.needsApproval,
+    input: spec.input,
+    job: spec.job,
+    expiresInHours: hours,
+    toJobPayload: (input: unknown, base: ActionJobBase) =>
+      spec.toJobPayload(input as I, base) as JobPayloadBase,
+    describe: (input: unknown) => spec.describe(input as I),
+    limits: (input: unknown) => spec.limits?.(input as I),
+    check: async (input: unknown) => {
+      await spec.check?.(input as I);
+    },
+  });
+}
+
+export interface ActionRegistry {
+  get(type: string): ActionDefinition | undefined;
+  types(): string[];
+}
+
+export function createActionRegistry(definitions: readonly ActionDefinition[]): ActionRegistry {
+  const byType = new Map<string, ActionDefinition>();
+  for (const definition of definitions) {
+    if (byType.has(definition.type)) {
+      throw new Error(`Action type "${definition.type}" is registered twice.`);
+    }
+    byType.set(definition.type, definition);
+  }
+  return {
+    get: (type) => byType.get(type),
+    types: () => [...byType.keys()],
+  };
+}

@@ -22,6 +22,9 @@
  * - 503 SERVICE_UNAVAILABLE with details.reason `ai_paused`: AI is paused for this deployment and our
  *   team has been notified (OpenAI limit or key problem). Show "AI is paused, our team has been
  *   notified". Other 503s are short outages: retry later.
+ * - 429 RATE_LIMITED with details aiRateLimitedDetailsSchema (reason `ai_user_rate_limit`,
+ *   retryAfterSeconds; also the Retry-After header): this user sent too many AI requests in a short
+ *   time. Other 429s are the API's own per-IP and per-user limits (Retry-After header only).
  */
 import { z } from 'zod';
 
@@ -84,11 +87,26 @@ export const aiEstimateSchema = z.strictObject({
   task: aiTaskNameSchema,
   taskLabel: z.string(),
   tier: aiTierSchema,
+  /** What one unit is (page, post, image, request). */
   unit: z.string(),
   units: z.int().min(1),
+  /**
+   * The most units this task takes in one request (e.g. 30 pages); more is a 400.
+   *
+   * maxUnits, creditsUsed and allowanceCredits (added 17 Dec, Dev B's request) are always sent by
+   * the API. They are optional here only until the web app's mocks include them; then required.
+   */
+  maxUnits: z.int().min(1).optional(),
   estimatedCredits: credits,
-  /** estimatedCredits as a share of the monthly allowance (same rounding as percentUsed). */
+  /**
+   * estimatedCredits as a share of the monthly allowance (same rounding as percentUsed). An
+   * allowance of 0 counts as 100%, as in GET …/ai/usage.
+   */
   percentOfAllowance: percent,
+  /** This month's credits used so far and the allowance: the same values as GET …/ai/usage. */
+  creditsUsed: credits.optional(),
+  allowanceCredits: credits.optional(),
+  /** The business's level now (not after this task), as in GET …/ai/usage. */
   level: aiAllowanceLevelSchema,
   /** Show the heavy-task notice: a heavy task, unless this user chose "don't remind me" for it. */
   requiresConfirmation: z.boolean(),
@@ -153,3 +171,11 @@ export const aiConfirmRequiredDetailsSchema = z.strictObject({
 export const aiPausedDetailsSchema = z.strictObject({ reason: z.literal('ai_paused') });
 
 export const AI_RATE_LIMITED_REASON = 'ai_user_rate_limit';
+
+/** 429 RATE_LIMITED from AI work: this user's AI requests per window (platform setting). */
+export const aiRateLimitedDetailsSchema = z.strictObject({
+  reason: z.literal(AI_RATE_LIMITED_REASON),
+  /** Seconds until the user may try again (at least 1); the Retry-After header says the same. */
+  retryAfterSeconds: z.int().min(1),
+});
+export type AiRateLimitedDetails = z.infer<typeof aiRateLimitedDetailsSchema>;

@@ -1,0 +1,137 @@
+/**
+ * The activity log (Week 1 plan day 6; CLAUDE.md rule 18; V1 plan 9.6, 9.7). Requested by Developer B
+ * for the activity page (apps/web/docs/contract-requests/approvals-notifications-activity.md, §3).
+ *
+ * GET /api/v1/businesses/{businessId}/activity  ?cursor&limit&actorType&action&entityType&entityId&from&to
+ *     → activityListSchema (any member: Owner, Admin, Editor, Viewer)
+ *
+ * - Newest first. Cursor pagination: pass `nextCursor` back as `cursor`; null means the last page.
+ *   Filters combine with AND and may change between pages only by starting again without a cursor.
+ * - `from` (inclusive) and `to` (exclusive) are ISO 8601 instants in UTC. To show "today" or a date
+ *   range in the business's timezone, convert the local midnights to UTC first (Intl or a date
+ *   library with the business `timezone` from GET /businesses/{id}); `createdAt` is UTC too.
+ * - The log is append-only: entries never change and are never deleted by the app.
+ *
+ * Errors: 400 VALIDATION_ERROR (bad filter or cursor, `from` not before `to`), 401, 404 NOT_FOUND
+ * for a business the caller does not belong to (never 403), 503 SERVICE_UNAVAILABLE.
+ */
+import { z } from 'zod';
+import { apiListSchema, paginationQuerySchema } from './api.js';
+import { actorTypeSchema } from './context.js';
+
+const isoDate = z.iso.datetime({ offset: false });
+
+/** Dotted, lower case, e.g. `member.role_changed`. */
+export const activityActionSchema = z
+  .string()
+  .max(100)
+  .regex(/^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/);
+
+/**
+ * Actions written today (more are added by later modules; show unknown actions with a generic
+ * sentence, never hide them). `metadata` per action is listed next to each one.
+ */
+export const ACTIVITY_ACTIONS = [
+  /** metadata { name, ownerMembershipId } */
+  'business.created',
+  /** metadata { changes: { <field>: { from, to } } }: name, timezone, currency, locale */
+  'business.updated',
+  /** entity invitation; metadata { email, role } */
+  'member.invited',
+  /** entity membership; metadata { userId, from, to } */
+  'member.role_changed',
+  /** entity membership; metadata { userId, role } */
+  'member.removed',
+  /** entity invitation; metadata { membershipId, role, rejoined } */
+  'invitation.accepted',
+  /** entity invitation; metadata { email, role } */
+  'invitation.revoked',
+  /** entity secret; metadata { kind, provider, externalRef, status }. Never a value. */
+  'secret.created',
+  'secret.replaced',
+  'secret.revoked',
+  'secret.status_changed',
+  /** System. metadata { level: 'warning' | 'reached', creditsUsed, allowanceCredits, periodStart } */
+  'ai.allowance_warning',
+  'ai.allowance_reached',
+  /** System. metadata { since } (AI is paused for the whole deployment; our team is alerted) */
+  'ai.paused',
+  'ai.resumed',
+  /** entity approval; metadata { actionType, expiresAt }; AI requests carry `reason` */
+  'approval.requested',
+  /** entity approval; metadata { actionType, note?, jobId? } */
+  'approval.approved',
+  'approval.rejected',
+  'approval.cancelled',
+  /** System. entity approval; metadata { actionType } */
+  'approval.expired',
+  /** entity job; metadata { actionType, approvalId?, selfApproved? } */
+  'action.queued',
+  /** metadata { actionType, reason } (refused by the gateway: permission, consent, …) */
+  'action.refused',
+  /** System, the fake broadcast's job ran. entity job; metadata { approvalId?, recipients } */
+  'test.broadcast.sent',
+] as const;
+
+export const activityEntitySchema = z.strictObject({
+  /** e.g. business, membership, invitation, secret, approval, job */
+  type: z.string(),
+  id: z.string(),
+});
+
+export const activityActorSchema = z.strictObject({
+  type: actorTypeSchema,
+  /**
+   * The signed-in user; for the AI or a job, the user it acted for (null when nobody asked, e.g. the
+   * system expiring an approval).
+   */
+  userId: z.uuid().nullable(),
+  /** The user's name, else their email; null when there is no user or they are no longer known. */
+  name: z.string().nullable(),
+});
+
+export const activityEntrySchema = z.strictObject({
+  id: z.uuid(),
+  actor: activityActorSchema,
+  action: activityActionSchema,
+  entity: activityEntitySchema.nullable(),
+  /** Why: always present for AI actions; optional otherwise. */
+  reason: z.string().nullable(),
+  /** Small, action-specific facts (see ACTIVITY_ACTIONS). Never secrets, tokens or message text. */
+  metadata: z.record(z.string(), z.json()),
+  /** The request that wrote it (same as X-Request-Id, logs and Sentry): show on support screens. */
+  requestId: z.string(),
+  createdAt: isoDate,
+});
+export type ActivityEntry = z.infer<typeof activityEntrySchema>;
+export const activityListSchema = apiListSchema(activityEntrySchema);
+export type ActivityList = z.infer<typeof activityListSchema>;
+
+export const listActivityQuerySchema = paginationQuerySchema
+  .extend({
+    /** The ID of the last entry of the previous page (nextCursor). */
+    cursor: z.uuid().optional(),
+    actorType: actorTypeSchema.optional(),
+    /** Exact action, e.g. `member.invited`. */
+    action: activityActionSchema.optional(),
+    entityType: z
+      .string()
+      .regex(/^[a-z][a-z0-9_]{0,63}$/)
+      .optional(),
+    /** Needs entityType. */
+    entityId: z.string().min(1).max(200).optional(),
+    from: isoDate.optional(),
+    to: isoDate.optional(),
+  })
+  .refine((q) => q.entityId === undefined || q.entityType !== undefined, {
+    error: 'entityId needs entityType',
+    path: ['entityId'],
+  })
+  .refine(
+    (q) => q.from === undefined || q.to === undefined || Date.parse(q.from) < Date.parse(q.to),
+    {
+      error: '`from` must be before `to`',
+      path: ['from'],
+    },
+  );
+export type ListActivityQuery = z.input<typeof listActivityQuerySchema>;

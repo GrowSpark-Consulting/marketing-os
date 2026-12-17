@@ -7,8 +7,9 @@
  * - users is a global table (docs/global-tables.md): syncUser and getUser read and write it.
  * - listBusinessesForUser reads memberships across businesses, always filtered by the user's own ID,
  *   so it can only return businesses where that user has an active membership.
- * - createBusinessWithOwner creates the tenant root, the Owner membership and the default settings
- *   in one transaction; there is no business context before the business exists.
+ * - createBusinessWithOwner creates the tenant root, the Owner membership, the default settings and
+ *   the `business.created` activity entry in one transaction; there is no business context before
+ *   the business exists.
  * - findInvitationBusinessId returns only the business ID of an invitation (by its primary key), so
  *   accepting an invitation can then run inside that business's tenant client.
  *
@@ -39,6 +40,13 @@ export interface UserBusiness {
   role: MembershipRole;
 }
 
+/** Where a business creation came from, for its activity entry (CLAUDE.md rule 18). */
+export interface CreationTrace {
+  /** The request ID (X-Request-Id). */
+  requestId: string;
+  correlationId: string;
+}
+
 export interface NewBusiness {
   name: string;
   slug: string;
@@ -63,11 +71,20 @@ export interface IdentityStore {
   getUser(userId: string): Promise<User | null>;
   /** Businesses (not soft-deleted) where the user has an active membership, oldest first. */
   listBusinessesForUser(userId: string): Promise<UserBusiness[]>;
-  /** Business + Owner membership + default settings, in one transaction. */
-  createBusinessWithOwner(userId: string, business: NewBusiness): Promise<Business>;
+  /**
+   * Business + Owner membership + default settings + the `business.created` activity entry, in one
+   * transaction. `trace` is the request that asked for it (default: a direct call, e.g. a test).
+   */
+  createBusinessWithOwner(
+    userId: string,
+    business: NewBusiness,
+    trace?: CreationTrace,
+  ): Promise<Business>;
   /** The business of an invitation, or null. Nothing else about the invitation is returned here. */
   findInvitationBusinessId(invitationId: string): Promise<string | null>;
 }
+
+const DIRECT_CALL: CreationTrace = { requestId: 'direct-call', correlationId: 'direct-call' };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -141,14 +158,29 @@ export function createIdentityStore(prisma: PrismaClient): IdentityStore {
       }));
     },
 
-    async createBusinessWithOwner(userId, input) {
+    async createBusinessWithOwner(userId, input, trace = DIRECT_CALL) {
       return prisma.$transaction(async (tx) => {
         const defaults = await tx.platformSetting.findUnique({
           where: { key: DEFAULT_BUSINESS_SETTINGS_KEY },
         });
         const business = await tx.business.create({ data: { ...input } });
-        await tx.membership.create({
+        const membership = await tx.membership.create({
           data: { businessId: business.id, userId, role: 'owner', status: 'active' },
+          select: { id: true },
+        });
+        // Rule 18: the first entry of every business's activity log, written with the business.
+        await tx.activityLog.create({
+          data: {
+            businessId: business.id,
+            actorType: 'user',
+            actorUserId: userId,
+            action: 'business.created',
+            entityType: 'business',
+            entityId: business.id,
+            requestId: trace.requestId,
+            correlationId: trace.correlationId,
+            metadata: { name: business.name, ownerMembershipId: membership.id },
+          },
         });
         const value = defaults?.value;
         if (typeof value === 'object' && value !== null && !Array.isArray(value)) {

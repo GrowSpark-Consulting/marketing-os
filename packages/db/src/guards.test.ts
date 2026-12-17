@@ -59,7 +59,13 @@ describe('schema guard', () => {
       expect.arrayContaining(['Business', 'BusinessSetting', 'FeatureFlag', 'PlatformSetting']),
     );
     expect(globals).toEqual(
-      new Set(['users', 'platform_settings', 'ai_model_defaults', 'ai_feature_tiers']),
+      new Set([
+        'users',
+        'platform_settings',
+        'ai_model_defaults',
+        'ai_feature_tiers',
+        'user_idempotency_keys',
+      ]),
     );
   });
 

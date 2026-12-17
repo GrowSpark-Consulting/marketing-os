@@ -39,6 +39,7 @@ model User {
   memberships        Membership[]
   invitationsCreated Invitation[]  @relation("InvitationInvitedBy")
   invitationsUsed    Invitation[]  @relation("InvitationAcceptedBy")
+  idempotencyKeys    UserIdempotencyKey[]
 
   @@unique([provider, providerUserId])
   @@map("users")
@@ -64,6 +65,7 @@ model Membership {
   user     User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   aiNoticePreferences AiNoticePreference[]
+  notifications       Notification[]
 
   @@unique([businessId, userId])
   // For composite foreign keys from later business tables (D12).

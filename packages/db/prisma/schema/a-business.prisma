@@ -47,6 +47,10 @@ model Business {
   outboxEvents OutboxEvent[]
   aiUsage      AiUsage[]
   aiNoticePreferences AiNoticePreference[]
+  activityLog  ActivityLog[]
+  approvals    Approval[]
+  notifications Notification[]
+  idempotencyKeys IdempotencyKey[]
 
   @@map("businesses")
 }

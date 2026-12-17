@@ -1,0 +1,70 @@
+/**
+ * @marketing-os/gateway (Week 1 plan day 6; DEV-A plan section 0 item 5): the shared activity,
+ * approval and notification services and the action gateway that every important action takes from
+ * Week 2: checked, approved when needed (V1 plan 9.7), queued and logged.
+ */
+export {
+  createActionRegistry,
+  DEFAULT_APPROVAL_EXPIRY_HOURS,
+  defineAction,
+  type ActionDefinition,
+  type ActionJobBase,
+  type ActionLimits,
+  type ActionRegistry,
+  type ActionSpec,
+  type ApprovalDescription,
+  type Money,
+} from './actions.js';
+export {
+  createApprovals,
+  type Approvals,
+  type ApprovalsOptions,
+  type ListApprovalsInput,
+} from './approvals.js';
+export { aiEventRecorder, vaultChangeRecorder, type VaultChange } from './events.js';
+export {
+  createGateway,
+  type ExecuteRequest,
+  type ExecuteResult,
+  type Gateway,
+  type GatewayOptions,
+} from './gateway.js';
+export {
+  approvalExpireHandler,
+  approvalExpireJob,
+  expireApproval,
+  type ExpireOutcome,
+} from './jobs/approval-expire.js';
+export {
+  EMAIL_ALERTS,
+  EMAIL_ALERTS_SETTING,
+  emailAlertHandler,
+  emailAlertJob,
+  type EmailAlert,
+  type EmailAlertDependencies,
+  type EmailAlertResult,
+} from './jobs/email-alert.js';
+export { testBroadcastHandler, testBroadcastJob } from './jobs/test-broadcast.js';
+export {
+  APPROVER_ROLES,
+  createNotifications,
+  notifyRoles,
+  notifyUsers,
+  type NewNotification,
+  type NotificationsService,
+  type NotificationView,
+} from './notifications.js';
+export { allowAllConsent, type ConsentCheck, type Refusal } from './policy.js';
+export {
+  APPROVAL_EXPIRY_SETTING,
+  AUTOPILOT_LIMITS_SETTING,
+  autopilotLimitsSchema,
+  type AutopilotLimits,
+} from './settings.js';
+export { asSystem, asSystemIn } from './system-context.js';
+export {
+  AI_TEST_TASK,
+  defaultActionRegistry,
+  testAiGenerationAction,
+  testBroadcastAction,
+} from './test-actions.js';

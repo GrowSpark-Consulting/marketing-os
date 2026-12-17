@@ -46,7 +46,11 @@ afterAll(async () => {
   const userIds = users.map((u) => u.id);
   await prisma.invitation.deleteMany({ where: { invitedByUserId: { in: userIds } } });
   await prisma.membership.deleteMany({ where: { userId: { in: userIds } } });
-  await prisma.business.deleteMany({ where: { id: { in: createdBusinessIds } } });
+  // Businesses keep their append-only activity log (RESTRICT, day 6): soft delete them instead.
+  await prisma.business.updateMany({
+    where: { id: { in: createdBusinessIds } },
+    data: { deletedAt: new Date() },
+  });
   await prisma.user.deleteMany({ where: { provider } });
   await prisma.$disconnect();
 });
@@ -119,6 +123,19 @@ describe('createBusinessWithOwner', () => {
         where: { businessId: business.id },
       });
       expect(settings).toMatchObject([{ key: 'test.flag', value: { on: true } }]);
+      // Day 6: the business.created activity entry is written in the same transaction.
+      const activity = await prisma.activityLog.findMany({ where: { businessId: business.id } });
+      expect(activity).toMatchObject([
+        {
+          actorType: 'user',
+          actorUserId: owner.id,
+          action: 'business.created',
+          entityType: 'business',
+          entityId: business.id,
+          requestId: 'direct-call',
+          metadata: { name: 'Owner Co', ownerMembershipId: memberships[0]?.id },
+        },
+      ]);
     } finally {
       if (previous === null) {
         await prisma.platformSetting.delete({ where: { key: DEFAULT_BUSINESS_SETTINGS_KEY } });
