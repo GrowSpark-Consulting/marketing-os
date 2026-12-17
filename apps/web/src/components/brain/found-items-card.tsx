@@ -26,6 +26,12 @@ export type FoundItem = {
   confidence: FoundItemConfidence;
   /** Long text: edited in a text area. */
   multiline?: boolean | undefined;
+  /**
+   * The value already accepted in the Brain for this field, if any. It is shown beside the found
+   * value, and the item starts unticked, so an accepted value is only replaced when the user
+   * chooses (found values are drafts and never overwrite accepted ones on their own).
+   */
+  accepted?: string | undefined;
 };
 
 export type FoundItemGroup = { id: string; title: string; items: readonly FoundItem[] };
@@ -51,21 +57,22 @@ export type FoundItemsCardProps = {
 
 type ItemState = { selected: boolean; value: string };
 
+/** High-confidence items with nothing accepted yet start ticked; the rest wait for the user. */
+const startsTicked = (item: FoundItem) => item.confidence === 'high' && item.accepted === undefined;
+
 const plural = (count: number) => `${String(count)} ${count === 1 ? 'item' : 'items'}`;
 
 /**
  * The confirm card: found items grouped, each with a tick and an editable value, "Please check" on
- * unsure items, and nothing saved until the user clicks Save. Unsure items start unticked, so a
- * value the reader was not sure about is never saved unless the user chooses it.
+ * unsure items, and nothing saved until the user clicks Save. Unsure items, and items whose field
+ * already has an accepted value, start unticked, so neither an unsure value nor a replacement of
+ * an accepted value is saved unless the user chooses it.
  */
 export function FoundItemsCard({ title, groups, canEdit, onConfirm }: FoundItemsCardProps) {
   const [items, setItems] = useState<Record<string, ItemState>>(() =>
     Object.fromEntries(
       groups.flatMap((group) =>
-        group.items.map((item) => [
-          item.id,
-          { selected: item.confidence === 'high', value: item.value },
-        ]),
+        group.items.map((item) => [item.id, { selected: startsTicked(item), value: item.value }]),
       ),
     ),
   );
@@ -237,12 +244,17 @@ function ItemRow({
 }) {
   const labelId = useId();
   const unsure = item.confidence === 'low';
+  const replaces = item.accepted !== undefined;
   const fieldProps = {
     label: item.label,
     value: state.value,
     disabled: locked,
     error,
-    hint: unsure ? 'We were not sure about this. Check it before you save.' : undefined,
+    hint: unsure
+      ? 'We were not sure about this. Check it before you save.'
+      : replaces
+        ? 'Tick it to replace what is in your Brain now.'
+        : undefined,
     // Editing a value means the user wants it: tick it.
     onChange: (event: { target: { value: string } }) => {
       onChange({ value: event.target.value, selected: true });
@@ -267,7 +279,13 @@ function ItemRow({
             {item.label}
           </span>
           {unsure && <Badge tone="warning">Please check</Badge>}
+          {replaces && <Badge>Already in your Brain</Badge>}
         </div>
+        {replaces && (
+          <p className="text-caption break-words text-fg-muted">
+            In your Brain now: <span className="text-fg">{item.accepted}</span>
+          </p>
+        )}
         {item.multiline ? <TextAreaField {...fieldProps} /> : <TextField {...fieldProps} />}
       </div>
     </li>

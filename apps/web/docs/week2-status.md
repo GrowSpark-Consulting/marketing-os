@@ -178,3 +178,149 @@ Brain-write, upload, R2, scan or extraction contract on `main`
 - Write with AI is not offered on URL or read-only (scanned) fields (item 7).
 - "Please check" items start unticked (item 18, product decision for Raja).
 - One AI write at a time in the editor: it holds the draft-decision lock while the job runs.
+
+## 6. Day 10 handoff (17 Dec 2026)
+
+Branch `dev-b/day10-chat-onboarding` from `main` at cbcebdf (PR #22 merged).
+
+**Status: Review.** UI done and tested. Nothing is connected to an API: there is no onboarding,
+question-list, scan-state or dashboard-summary contract on `main`
+(`contract-requests/onboarding-and-dashboard.md`, 27 questions). The day 8 and day 9 requests are
+still open.
+
+### Done
+
+| Piece                                                                                                                                                                                                                                                                                                                                                                                                                       | Files (`apps/web/src/`)                                                                          |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Chat onboarding: one question at a time as chat bubbles, earlier answers stay visible with Edit, server-driven current question and progress bar, plain / URL / choice (one or several chips) / describing (suggestion cards to tap or edit, plus typing) inputs, Skip on optional questions only, AI follow-up bubble, saving state, failure with the answer kept, focus moves to each new question, read-only for Viewers | `components/onboarding/onboarding-chat.tsx`, `onboarding-model.ts` (validation, URL normalising) |
+| Website scan status in the chat: "Reading your website…" for `queued`, `running`, `retrying` (shared job states), finished, and a plain-words failure that lets the chat carry on; Try again only when the parent allows it; no percentage, no time estimate, no cost notice                                                                                                                                                | `components/onboarding/website-scan-status.tsx`                                                  |
+| Confirm card reused from day 9, extended: a found value for a field that already has an accepted value shows "Already in your Brain" with the current value and starts unticked                                                                                                                                                                                                                                             | `components/brain/found-items-card.tsx` (`FoundItem.accepted`)                                   |
+| Summary card: every answer, skipped ones marked, Edit / Answer per row, Finish disabled until required questions are answered, runs once and locks, retry after failure, read-only for Viewers; optional "Connect your accounts" step (Facebook "Coming soon" until day 13)                                                                                                                                                 | `components/onboarding/onboarding-summary-card.tsx`, `onboarding-connect-step.tsx`               |
+| Empty dashboard: welcome, next-steps checklist (count from the server's items, loading, error with retry, all-done state, links hidden for Viewers), "Nothing to report yet" (no metrics, not even zeros), module links or "Coming soon"                                                                                                                                                                                    | `components/onboarding/new-business-dashboard.tsx`, `next-steps-checklist.tsx`                   |
+| `/design` demo: sample questions in the D9 order, simulated saves, suggestions (AI or starter pack), follow-up, scan → confirm card, summary, connect step, dashboard; Owner / Editor / Viewer, "Saves fail", "Scan fails", "AI unavailable"; every scan state side by side                                                                                                                                                 | `app/design/onboarding-day10-demo.tsx`, `page.tsx`                                               |
+
+### Blocked on Dev A or Raja (contract-requests/onboarding-and-dashboard.md)
+
+- Question list, wording, chips and whether D9 is decided (items 1–3, Raja).
+- Onboarding state, answer / skip / back / finish, follow-up, idempotency and role (items 4–15).
+- Suggestions route and timing (items 16–18), scan start / state / retry (items 19–24).
+- Dashboard summary and next-step items (items 25–27).
+- No endpoint, MSW group or route was added; the business home is unchanged.
+
+### Decisions taken (to confirm)
+
+- Owner, Admin and Editor can answer; Viewers see the chat read-only (item 15).
+- A found value for a field with an accepted value starts unticked (item 24, day 9 item 21).
+- The empty dashboard draws no metric tiles (item 26).
+
+### Seen in the browser (production build, `/design`)
+
+Desktop (1366 px), tablet (768 px) and mobile (375 px, in an iframe because the browser window
+could not be resized): no horizontal overflow in the Day 10 demo; no console errors. Two issues
+found and fixed (doubled "try again" in the save error; follow-up bubble now after its question).
+Fixed after review: the confirm card appearing mid-chat no longer pushes the current question down.
+`useKeepInPlace` (`components/onboarding/use-keep-in-place.ts`) keeps the input where it is on
+screen while content above it grows or shrinks (only while the input is on screen; the browser's own
+scroll anchoring is turned off for the chat so it does not correct twice), and the chat's new
+`notice` slot shows "We finished reading … · Review what we found" right above the input, which
+scrolls to and focuses the card. Measured on the production build: the input stayed at the same
+position through the scan (before: pushed down by about 975 px). Still open: the Day 8 Brain editor
+demo overflows at 375 px (its card header actions), unrelated to Day 10.
+
+## 7. Day 11 handoff (17 Dec 2026)
+
+Branch `dev-b/day11-contacts` from `main` at cbcebdf (PR #22 merged).
+
+**Status: Review.** Contacts UI done and tested. Nothing is connected to an API: there is no
+contacts contract, schema or route on `main` yet (A's Week 2 day 11).
+Request: `contract-requests/contacts.md`, 25 questions.
+
+Built in parallel with Day 10 (PR #23); `main` merged in after #23 landed.
+
+### Done
+
+| Piece                                                                                                                                                                                                           | Files (`apps/web/src/`)                                                                                                                                                                             |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| View model and checks: lead status (Customer needs a value in minor units), consent per channel (latest record), custom field values and definitions (D13, max 50), contact input, filters, date range          | `components/contacts/contact-model.ts` (+ test)                                                                                                                                                     |
+| Contact list: search on submit (name, phone, email), filters (lead status, source, tag, city, created from/to), table, possible-duplicate badge, Load more, empty / no-match / error / loading states           | `components/contacts/contact-list.tsx` (+ test)                                                                                                                                                     |
+| Contact page: details, edit dialog with server field errors, soft delete with confirmation, lead status control, tags, custom fields, consent (display only), timeline, duplicate banner, read-only for Viewers | `components/contacts/contact-detail.tsx`, `lead-status-control.tsx`, `contact-tags.tsx`, `custom-field-values.tsx`, `consent-panel.tsx`, `contact-timeline.tsx`, `contact-form-dialog.tsx` (+ test) |
+| Duplicate review: pairs side by side, what matched, "Not a duplicate" (one at a time, double-click safe), no merge                                                                                              | `components/contacts/duplicate-review.tsx` (+ test)                                                                                                                                                 |
+| Custom field settings: list, add (text, number, date, single choice with choices), delete, limit of 50                                                                                                          | `components/contacts/custom-field-settings.tsx` (+ test)                                                                                                                                            |
+| `formatDateTime` (business timezone)                                                                                                                                                                            | `lib/format.ts` (+ test)                                                                                                                                                                            |
+| `/design` demo with sample data: list with working filters, contact page (Editor and Viewer), duplicates, custom fields, loading and empty                                                                      | `app/design/contacts-day11-demo.tsx`, `page.tsx`                                                                                                                                                    |
+
+### Evidence
+
+- `pnpm test` (apps/web): **36 files, 307 tests pass** (was 31 / 263 on `main`).
+- `pnpm typecheck`, `pnpm lint` (repo), `prettier --check` (repo): clean. `pnpm build`: passes.
+- **Visual check not done**: no browser could reach the local dev server from the build machine.
+
+### Not done on Day 11 (blocked on A's contacts contract)
+
+- `endpoints.ts` contact functions, `contacts` MSW group, contract → view-model adapter,
+  `/b/{businessId}/contacts`, `/contacts/{id}`, `/contacts/duplicates` routes, the
+  "Contacts & Leads" sidebar path, and custom fields under Settings.
+- Recording consent by hand (contract item 22): the consent card is display only.
+
+### Decisions taken (to confirm)
+
+- Lead status, tags and custom field values are offered to `drafts.write`; delete to Admin and
+  above; custom field settings to `business.settings` (items 14, 17, 19).
+- "Not a duplicate" is offered to `drafts.write` (item 24).
+- The list searches on submit, not on each key.
+
+## 8. Day 12 handoff (17 Dec 2026)
+
+Branch `dev-b/day12-import-export-media` from `main` f4505fe. Scope agreed for today: **screens and
+the media proposal only; no code under `packages/` or `apps/api`.**
+
+### Contract availability on `main`
+
+- Contact import and export (A): **missing**. No import/export contract, route, R2 helper or bucket.
+  Questions: `docs/contract-requests/contacts-import-export.md`.
+- Shared R2 signing and key prefix (A, decision 0.8): **missing**. Questions:
+  `docs/contract-requests/r2-storage-conventions.md`.
+- Media library (B): contract and tables **proposed** in `docs/media-library-proposal.md`, for A's
+  review. Not built: it needs the R2 helper, an agreed place for B's routes and worker job, an image
+  library in the worker, and the media address decision (the Week 2 plan's "D10", which clashes with
+  `docs/decisions/D10-row-level-security.md`).
+
+### Built (callback-driven, sample data only in `/design`)
+
+| Piece                                                                                                                                                                       | Files (`apps/web/src/`)                                                  |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Import model: server-suggested mapping, field chosen twice, no phone or email column, missing consent answers                                                               | `components/contacts/import-model.ts` (+ test)                           |
+| Import wizard: upload with byte progress, "Reading {file}…", column mapping with sample rows, consent basis per channel (nothing preselected), summary, progress, report     | `components/contacts/import-wizard.tsx` (+ test)                         |
+| Export dialog: contacts or leads, current filters, preparing, signed link with its expiry time, expired link, Admin and above only                                         | `components/contacts/contact-export.tsx` (+ test)                        |
+| Media model: type and size check per format, tag parsing, edit checks                                                                                                      | `components/media/media-model.ts` (+ test)                               |
+| Media upload queue: several files, one at a time, progress per file, cancel, retry, refused files with the reason                                                          | `components/media/media-upload.tsx` (+ test)                             |
+| Media library: folder, tag and type filters, grid with thumbnails, preparing and failed items, details dialog (alt text, tags, folder, delete with confirmation), new folder | `components/media/media-library.tsx`, `media-details-dialog.tsx` (+ test) |
+| Brochure upload: optional title and picker label, reused for the contacts file                                                                                             | `components/brain/brochure-upload.tsx`                                   |
+| `/design` demo: role switch, simulated failures, import, export and media flows                                                                                             | `app/design/import-media-day12-demo.tsx`, `page.tsx`                     |
+
+No progress percentage or time estimate is shown for any server job; upload progress is the
+browser's own byte count.
+
+### Evidence
+
+- `pnpm test` (apps/web): **48 files, 408 tests pass** (was 42 / 363 on `main`).
+- `pnpm typecheck`, `pnpm format:check`: clean. Repo lint: clean, apart from the git-ignored local
+  folder `Marketing_OS_V32_plugin/` on the build machine, which CI never sees. `pnpm build`: passes.
+- Browser check of `/design` (production build, Chrome): import from file to report (sample errors
+  included), export to an expiring link, upload queue with a refused file, preparing → ready, save
+  and delete in the details dialog, and the Owner/Admin/Editor/Viewer controls. Nothing in the
+  card overflows at 768 or 375 px wide. No console errors. Two fixes came out of it: the consent
+  step showed its error before the user had tried to continue, and the limits line repeated "JPEG"
+  (`.jpg` and `.jpeg`). Both now have tests.
+
+### Not done on Day 12
+
+- Endpoint functions, MSW handlers, adapters and the `/b/{businessId}/media` and contacts import
+  routes (blocked on the contracts above).
+- Media API, tables, worker job and R2 setup (blocked on A's R2 conventions and review).
+
+### Decisions taken (to confirm)
+
+- Import is offered to `drafts.write`; export to Admin and above (plan).
+- Media delete is offered to Admin and above (proposal, section 7).
+- Media limits: alt text 300, 20 tags of 40 characters, folder names 60 (proposal, section 2).

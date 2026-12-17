@@ -17,8 +17,11 @@ import { AiDay5Demo } from './ai-day5-demo';
 import { AiUsageDemo } from './ai-usage-demo';
 import { BrainDay8Demo } from './brain-day8-demo';
 import { BrainDay9Demo } from './brain-day9-demo';
+import { ContactsDay11Demo } from './contacts-day11-demo';
 import { AllowanceBannerDemo } from './allowance-banner-demo';
 import { HeavyTaskDemo } from './heavy-task-demo';
+import { ImportMediaDay12Demo } from './import-media-day12-demo';
+import { OnboardingDay10Demo } from './onboarding-day10-demo';
 import { Week1Day6Demo } from './week1-day6-demo';
 import { ChipsDemo, ModalDemo, SelectDemo, TableDemo, ToastDemo } from './demos';
 import { ColourTokens, Elevation, TypeRamp } from './tokens';
@@ -191,6 +194,30 @@ export default function DesignFoundationPage() {
             description="Sample data, simulated in this page. Contracts pending: no API, AI or R2 calls."
           />
           <BrainDay9Demo />
+        </Card>
+
+        <Card id="day10-demo" className="lg:col-span-2">
+          <CardHeader
+            title="Chat onboarding, website scan, confirm card & empty dashboard (Week 2, Day 10)"
+            description="Sample questions in the D9 order, simulated in this page. Onboarding, scan and dashboard contracts pending: no API or AI calls."
+          />
+          <OnboardingDay10Demo />
+        </Card>
+
+        <Card className="lg:col-span-2">
+          <CardHeader
+            title="Contacts, lead status, consent & duplicates (Week 2, Day 11)"
+            description="Sample data, simulated in this page. Contacts contract pending: no API calls."
+          />
+          <ContactsDay11Demo />
+        </Card>
+
+        <Card id="day12-demo" className="lg:col-span-2">
+          <CardHeader
+            title="Contact import & export, media library (Week 2, Day 12)"
+            description="Sample data, simulated in this page. Import/export contract (Developer A) and R2 conventions pending; media contract proposed. No API or R2 calls."
+          />
+          <ImportMediaDay12Demo />
         </Card>
 
         <Card>

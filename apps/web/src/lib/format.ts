@@ -129,6 +129,24 @@ export function formatDate(iso: string, business: { locale: string; timezone: st
   }
 }
 
+/**
+ * A moment (date and time) in the business's timezone and locale, for timelines and consent
+ * records. Returns the NO_VALUE dash for a timestamp that is not a valid date.
+ */
+export function formatDateTime(
+  iso: string,
+  business: { locale: string; timezone: string },
+): string {
+  const date = new Date(iso);
+  if (!isValidDate(date)) return NO_VALUE;
+  const format = dateFormat(business.locale, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: business.timezone,
+  });
+  return format ? format.format(date) : date.toISOString();
+}
+
 /** Money as the API sends it: integer minor units plus an ISO 4217 code (CLAUDE.md rule 16). */
 export type Money = { amountMinor: number; currency: string };
 
