@@ -1,106 +1,117 @@
-import { expect, test, type Page } from '@playwright/test';
+import { PROTECTED_PAGE, signedInEmail } from './support/clerk';
+import {
+  e2e,
+  expect,
+  newSeatContext,
+  requires,
+  seatEmail,
+  signedInAs,
+  stagingBusinessId,
+  test,
+} from './support/fixtures';
+import {
+  API_TIMEOUT,
+  createBusiness,
+  openPendingApprovals,
+  testBusinessName,
+} from './support/pages';
 
 /**
  * Week 1 Day 7 staging smoke suite (Frontend Plan, day 7):
  * 1. Sign in
- * 2. Create business
- * 3. Invite and accept
+ * 2. Create a business
+ * 3. Invite a teammate and accept the invitation
  * 4. Approve a test item
  *
- * All credentials and staging URLs come from environment variables—never hard-code secrets or
- * staging URLs in the repository. Tests skip cleanly when staging credentials are not set.
+ * Users are the Clerk test seats from docs/staging-handoff-dev-b.md, signed in once with the email
+ * code by auth.setup.ts. Every value comes from the environment (see apps/web/.env.example); a test
+ * whose variables are missing is skipped and names them. Each test is independent: it creates what
+ * it needs or uses the seeded "[test] Staging A" (E2E_BUSINESS_ID from `pnpm staging:seed`).
  */
 
-const ownerEmail = process.env.E2E_OWNER_EMAIL;
-const ownerPassword = process.env.E2E_OWNER_PASSWORD;
-const inviteeEmail = process.env.E2E_INVITEE_EMAIL;
-const inviteePassword = process.env.E2E_INVITEE_PASSWORD;
-const invitationUrl = process.env.E2E_INVITATION_URL;
-const stagingBusinessId = process.env.E2E_BUSINESS_ID;
+test.describe('1. Sign in', () => {
+  signedInAs('owner');
 
-async function signInWithClerk(page: Page, email: string, password: string) {
-  await page.goto('/sign-in');
-  const emailInput = page.getByLabel(/email address/i);
-  await emailInput.fill(email);
-  await page.getByRole('button', { name: /^continue$/i }).click();
-
-  const passwordInput = page.getByLabel(/password/i);
-  await passwordInput.fill(password);
-  await page.getByRole('button', { name: /^continue$/i }).click();
-
-  await page.waitForURL((url) => !url.pathname.startsWith('/sign-in'), { timeout: 20_000 });
-}
-
-test.describe.serial('Week 1 staging smoke suite', () => {
-  test.skip(!ownerEmail || !ownerPassword, 'Set E2E_OWNER_EMAIL and E2E_OWNER_PASSWORD.');
-
-  test('1. Sign in and reach authenticated app', async ({ page }) => {
-    if (!ownerEmail || !ownerPassword) return;
-    await signInWithClerk(page, ownerEmail, ownerPassword);
-    await expect(page).not.toHaveURL(/\/sign-in/);
+  test('the Owner is signed in and the server accepts the session', async ({ page }) => {
+    await page.goto(PROTECTED_PAGE);
+    await expect(page).toHaveURL(new RegExp(`${PROTECTED_PAGE}$`));
+    expect(await signedInEmail(page)).toBe(seatEmail('owner'));
   });
+});
 
-  test('2. Create a business and verify business context', async ({ page }) => {
-    if (!ownerEmail || !ownerPassword) return;
-    await signInWithClerk(page, ownerEmail, ownerPassword);
+test.describe('2. Create a business', () => {
+  signedInAs('owner', { kind: 'api' });
 
-    const businessName = `Smoke Test ${Date.now()}`;
-    await page.goto('/businesses/new');
-    await page.getByLabel(/business name/i).fill(businessName);
-    await page.getByRole('button', { name: /create business/i }).click();
+  test('creating a business opens it with the Owner as its member', async ({ page }) => {
+    const name = testBusinessName('create');
+    await createBusiness(page, name);
 
-    await page.waitForURL(/\/b\/[^/]+/, { timeout: 20_000 });
-    await expect(page.getByRole('heading', { name: businessName })).toBeVisible();
+    await expect(page.getByRole('heading', { name })).toBeVisible({ timeout: API_TIMEOUT });
     await expect(page.getByRole('region', { name: 'AI usage' })).toBeVisible();
   });
+});
 
-  test('3. Invite teammate and accept invitation', async ({ page, browser }) => {
-    test.skip(
-      !ownerEmail || !ownerPassword || !inviteeEmail || !stagingBusinessId,
-      'Set E2E_OWNER_EMAIL, E2E_OWNER_PASSWORD, E2E_INVITEE_EMAIL, and E2E_BUSINESS_ID.',
-    );
-    if (!ownerEmail || !ownerPassword || !inviteeEmail || !stagingBusinessId) return;
-    await signInWithClerk(page, ownerEmail, ownerPassword);
+test.describe('3. Invite and accept', () => {
+  test.describe('invite', () => {
+    signedInAs('owner', { kind: 'api' }, { kind: 'seat', seat: 'ownerB' });
 
-    await page.goto(`/b/${stagingBusinessId}/settings/team`);
-    await page.getByRole('button', { name: /invite member/i }).click();
-    await page.getByLabel(/email/i).fill(inviteeEmail);
-    await page.getByRole('button', { name: /send invitation/i }).click();
-    await expect(page.getByText(inviteeEmail)).toBeVisible();
+    test('the Owner invites the ownerB seat as an Editor', async ({ page }) => {
+      // A new business each run, so the invitee is never already a member. Never Staging A: the
+      // ownerB seat must stay outside it for the "another business" checks.
+      const businessId = await createBusiness(page, testBusinessName('invite'));
+      const invitee = seatEmail('ownerB');
 
-    test.skip(
-      !invitationUrl || !inviteePassword,
-      'Set E2E_INVITATION_URL and E2E_INVITEE_PASSWORD to verify acceptance.',
-    );
-    if (!invitationUrl || !inviteePassword) return;
-    const inviteeContext = await browser.newContext();
-    const inviteePage = await inviteeContext.newPage();
-    try {
-      await signInWithClerk(inviteePage, inviteeEmail, inviteePassword);
-      await inviteePage.goto(invitationUrl);
-      await inviteePage.getByRole('button', { name: /accept invitation/i }).click();
-      await inviteePage.waitForURL(/\/b\/[^/]+/, { timeout: 20_000 });
-    } finally {
-      await inviteeContext.close();
-    }
+      await page.goto(`/b/${businessId}/settings/team`);
+      await page.getByRole('button', { name: 'Invite teammate' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Invite a teammate' });
+      await dialog.getByLabel('Email').fill(invitee);
+      await dialog.getByLabel('Role').selectOption('editor');
+      await dialog.getByRole('button', { name: 'Send invitation' }).click();
+
+      await expect(page.getByText(`Invitation sent to ${invitee}`)).toBeVisible({
+        timeout: API_TIMEOUT,
+      });
+      await expect(
+        page.getByRole('button', { name: `Cancel invitation to ${invitee}` }),
+      ).toBeVisible();
+    });
   });
 
-  test('4. Open Approvals inbox and approve a pending test item', async ({ page }) => {
+  test.describe('accept', () => {
+    // The token exists only in the invitation email (or the local API's log with
+    // EMAIL_PROVIDER=log); no API response returns it. Copy the link into E2E_INVITATION_URL.
+    requires({ kind: 'seat', seat: 'ownerB' }, { kind: 'api' }, { kind: 'invitation' });
+
+    test('the ownerB seat accepts the invitation link', async ({ browser }) => {
+      const context = await newSeatContext(browser, 'ownerB');
+      try {
+        const page = await context.newPage();
+        // Open the link on the app under test; the token stays in the fragment.
+        const link = new URL(e2e.invitationUrl ?? '');
+        await page.goto(`${link.pathname}${link.hash}`);
+        await page.getByRole('button', { name: 'Accept invitation' }).click();
+
+        await expect(page.getByRole('heading', { name: /^You joined / })).toBeVisible({
+          timeout: API_TIMEOUT,
+        });
+      } finally {
+        await context.close();
+      }
+    });
+  });
+});
+
+test.describe('4. Approve a test item', () => {
+  signedInAs('owner', { kind: 'api' }, { kind: 'business' });
+
+  test('the Owner approves the seeded pending approval in Staging A', async ({ page }) => {
+    const pending = await openPendingApprovals(page, stagingBusinessId());
     test.skip(
-      !ownerEmail || !ownerPassword || !stagingBusinessId,
-      'Set E2E_OWNER_EMAIL, E2E_OWNER_PASSWORD, and E2E_BUSINESS_ID.',
+      pending === 0,
+      'No pending approval in Staging A (each run approves one). Run `pnpm staging:seed` again: it creates a new one when none is pending.',
     );
-    if (!ownerEmail || !ownerPassword || !stagingBusinessId) return;
-    await signInWithClerk(page, ownerEmail, ownerPassword);
 
-    await page.goto(`/b/${stagingBusinessId}/approvals`);
-    await expect(page.getByRole('heading', { name: 'Approvals' })).toBeVisible();
-
-    const approveButton = page.getByRole('button', { name: 'Approve' }).first();
-    const hasPending = (await approveButton.count()) > 0;
-    test.skip(!hasPending, 'No pending staging test approval available to approve.');
-
-    await approveButton.click();
-    await expect(page.getByText('Approval approved')).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Approve' }).first().click();
+    await expect(page.getByText('Approval approved')).toBeVisible({ timeout: API_TIMEOUT });
   });
 });
