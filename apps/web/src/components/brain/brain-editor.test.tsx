@@ -1,8 +1,31 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { BrainEditor, type BrainEditorProps } from './brain-editor';
 import type { BrainEditorModel } from './brain-model';
+
+/** onDecideDrafts whose calls stay running until the test settles them, one by one. */
+function controlledDecisions() {
+  const calls: { resolve: () => void; reject: (error: Error) => void }[] = [];
+  const onDecideDrafts = vi.fn(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        calls.push({ resolve, reject });
+      }),
+  );
+  const settle = async (index: number, outcome: 'resolve' | 'reject') => {
+    await act(async () => {
+      const call = calls[index];
+      if (!call) throw new Error(`No decision call ${String(index)}`);
+      if (outcome === 'resolve') call.resolve();
+      else call.reject(new Error('failed'));
+      await Promise.resolve();
+    });
+  };
+  return { onDecideDrafts, settle };
+}
+
+const isDisabled = (element: HTMLElement) => (element as HTMLButtonElement).disabled;
 
 const model: BrainEditorModel = {
   sections: [
@@ -156,5 +179,122 @@ describe('BrainEditor', () => {
     expect(screen.getByText(/You can view the Business Brain/)).toBeTruthy();
     expect(screen.getByText('2 AI drafts waiting for review')).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  describe('one draft decision at a time', () => {
+    const fieldButton = (name: 'Accept' | 'Reject') =>
+      within(screen.getByRole('region', { name: 'AI draft' })).getByRole('button', { name });
+    const itemButton = (name: 'Accept' | 'Reject') =>
+      within(screen.getByRole('listitem', { name: 'SEO audit' })).getByRole('button', { name });
+
+    it.each(['Accept', 'Reject'] as const)(
+      'disables Accept all and Reject all while a field %s is running',
+      async (action) => {
+        const user = userEvent.setup();
+        const { onDecideDrafts, settle } = controlledDecisions();
+        renderEditor({ onDecideDrafts });
+
+        await user.click(fieldButton(action));
+        expect(isDisabled(screen.getByRole('button', { name: 'Accept all' }))).toBe(true);
+        expect(isDisabled(screen.getByRole('button', { name: 'Reject all' }))).toBe(true);
+        expect(isDisabled(itemButton('Accept'))).toBe(true);
+
+        await user.click(screen.getByRole('button', { name: 'Accept all' }));
+        expect(onDecideDrafts).toHaveBeenCalledTimes(1);
+        await settle(0, 'resolve');
+      },
+    );
+
+    it('disables every field and item decision while Accept all is running', async () => {
+      const user = userEvent.setup();
+      const { onDecideDrafts, settle } = controlledDecisions();
+      renderEditor({ onDecideDrafts });
+
+      await user.click(screen.getByRole('button', { name: 'Accept all' }));
+      expect(screen.getByRole('button', { name: 'Accepting…' })).toBeTruthy();
+      for (const button of [fieldButton('Accept'), fieldButton('Reject'), itemButton('Accept')]) {
+        expect(isDisabled(button)).toBe(true);
+      }
+      await user.click(fieldButton('Accept'));
+      expect(onDecideDrafts).toHaveBeenCalledTimes(1);
+      await settle(0, 'resolve');
+    });
+
+    it('disables every field and item decision while Reject all is running', async () => {
+      const user = userEvent.setup();
+      const { onDecideDrafts, settle } = controlledDecisions();
+      renderEditor({ onDecideDrafts });
+
+      await user.click(screen.getByRole('button', { name: 'Reject all' }));
+      const dialog = screen.getByRole('dialog', { name: 'Reject all 2 AI drafts?' });
+      await user.click(within(dialog).getByRole('button', { name: 'Reject all' }));
+      expect(within(dialog).getByRole('button', { name: 'Rejecting…' })).toBeTruthy();
+      expect(isDisabled(within(dialog).getByRole('button', { name: 'Cancel' }))).toBe(true);
+      for (const button of [fieldButton('Accept'), fieldButton('Reject'), itemButton('Reject')]) {
+        expect(isDisabled(button)).toBe(true);
+      }
+      expect(onDecideDrafts).toHaveBeenCalledTimes(1);
+      await settle(0, 'resolve');
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('sends one call for rapid repeated clicks on Accept all and across buttons', async () => {
+      const user = userEvent.setup();
+      const { onDecideDrafts, settle } = controlledDecisions();
+      renderEditor({ onDecideDrafts });
+
+      // Same tick: no re-render between the clicks, so only the shared lock can stop them.
+      act(() => {
+        screen.getByRole('button', { name: 'Accept all' }).click();
+        screen.getByRole('button', { name: 'Accept all' }).click();
+        fieldButton('Accept').click();
+        itemButton('Reject').click();
+      });
+      expect(onDecideDrafts).toHaveBeenCalledTimes(1);
+      expect(onDecideDrafts).toHaveBeenCalledWith('accept', [
+        { type: 'field', sectionId: 'profile', key: 'description' },
+        { type: 'item', kind: 'service', id: 's1' },
+      ]);
+      await settle(0, 'resolve');
+      await user.dblClick(fieldButton('Accept'));
+      expect(onDecideDrafts).toHaveBeenCalledTimes(2);
+      await settle(1, 'resolve');
+    });
+
+    it('makes the actions available again after success', async () => {
+      const user = userEvent.setup();
+      const { onDecideDrafts, settle } = controlledDecisions();
+      renderEditor({ onDecideDrafts });
+
+      await user.click(fieldButton('Reject'));
+      await settle(0, 'resolve');
+      for (const button of [
+        screen.getByRole('button', { name: 'Accept all' }),
+        screen.getByRole('button', { name: 'Reject all' }),
+        fieldButton('Accept'),
+        itemButton('Accept'),
+      ]) {
+        expect(isDisabled(button)).toBe(false);
+      }
+      await user.click(screen.getByRole('button', { name: 'Accept all' }));
+      expect(onDecideDrafts).toHaveBeenCalledTimes(2);
+      await settle(1, 'resolve');
+    });
+
+    it('makes the actions available again after a failure, and shows the error', async () => {
+      const user = userEvent.setup();
+      const { onDecideDrafts, settle } = controlledDecisions();
+      renderEditor({ onDecideDrafts });
+
+      await user.click(screen.getByRole('button', { name: 'Accept all' }));
+      await settle(0, 'reject');
+      expect(screen.getByRole('alert').textContent).toBe('Something went wrong. Please try again.');
+      expect(isDisabled(screen.getByRole('button', { name: 'Accept all' }))).toBe(false);
+      expect(isDisabled(fieldButton('Accept'))).toBe(false);
+
+      await user.click(itemButton('Accept'));
+      expect(onDecideDrafts).toHaveBeenCalledTimes(2);
+      await settle(1, 'resolve');
+    });
   });
 });

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { TextAreaField } from '@/components/ui/text-area-field';
 import { TextField } from '@/components/ui/text-field';
 import { isBlankValue, type BrainField, type BrainValue } from './brain-model';
+import { useDraftDecisionLock } from './draft-decision-lock';
 import { usePendingAction, type MaybePromise } from './use-pending-action';
 
 export type DraftDecision = 'accept' | 'reject';
@@ -68,11 +69,14 @@ export function BrainFieldRow({ field, canEdit, onSave, onDecideDraft }: BrainFi
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
   const save = usePendingAction();
-  const decide = usePendingAction();
+  const lock = useDraftDecisionLock();
+  const decide = usePendingAction(lock);
 
   const editable = canEdit && !field.readOnly;
   // A hand edit and a draft decision both write this field: only one runs at a time.
   const busy = save.pending || decide.pending;
+  // Accept/Reject also wait while any other draft decision in the editor runs (Accept all, ...).
+  const decisionBusy = busy || lock.busy;
   const missing = field.required && isBlankValue(field.accepted);
 
   function startEdit() {
@@ -156,7 +160,7 @@ export function BrainFieldRow({ field, canEdit, onSave, onDecideDraft }: BrainFi
           <AiDraftBadge
             draftText={draftText(field.draft)}
             readOnly={!canEdit}
-            busy={busy}
+            busy={decisionBusy}
             onAccept={() => void decide.run(() => onDecideDraft('accept'))}
             onReject={() => void decide.run(() => onDecideDraft('reject'))}
           />

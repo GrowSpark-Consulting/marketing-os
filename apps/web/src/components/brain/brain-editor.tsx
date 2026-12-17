@@ -19,6 +19,7 @@ import {
   type DraftTarget,
 } from './brain-model';
 import { BrainSectionCard } from './brain-section-card';
+import { DraftDecisionLockProvider, useDraftDecisionLock } from './draft-decision-lock';
 import { usePendingAction, type MaybePromise } from './use-pending-action';
 
 export type BrainEditorProps = {
@@ -97,7 +98,11 @@ function Summary({
   onDecideDrafts: BrainEditorProps['onDecideDrafts'];
 }) {
   const [confirmReject, setConfirmReject] = useState(false);
-  const decide = usePendingAction();
+  const [running, setRunning] = useState<DraftDecision | null>(null);
+  // Shared with every field and item row: Accept all and Reject all never overlap a single
+  // Accept or Reject, and the other way round.
+  const lock = useDraftDecisionLock();
+  const decide = usePendingAction(lock);
   const targets = draftTargets(model);
   const missing = missingRequiredFields(model);
   const sectionOf = new Map(
@@ -106,8 +111,12 @@ function Summary({
 
   function decideAll(decision: DraftDecision) {
     void decide
-      .run(() => onDecideDrafts(decision, targets))
+      .run(async () => {
+        setRunning(decision);
+        await onDecideDrafts(decision, targets);
+      })
       .then((done) => {
+        setRunning(null);
         if (done) setConfirmReject(false);
       });
   }
@@ -159,17 +168,18 @@ function Summary({
             <div className="flex shrink-0 gap-2">
               <Button
                 size="sm"
-                disabled={decide.pending}
+                disabled={lock.busy}
+                aria-busy={running === 'accept' || undefined}
                 onClick={() => {
                   decideAll('accept');
                 }}
               >
-                Accept all
+                {running === 'accept' ? 'Accepting…' : 'Accept all'}
               </Button>
               <Button
                 size="sm"
                 variant="secondary"
-                disabled={decide.pending}
+                disabled={lock.busy}
                 onClick={() => {
                   setConfirmReject(true);
                 }}
@@ -207,12 +217,13 @@ function Summary({
             </Button>
             <Button
               variant="danger"
-              disabled={decide.pending}
+              disabled={lock.busy}
+              aria-busy={running === 'reject' || undefined}
               onClick={() => {
                 decideAll('reject');
               }}
             >
-              Reject all
+              {running === 'reject' ? 'Rejecting…' : 'Reject all'}
             </Button>
           </>
         }
@@ -243,41 +254,45 @@ export function BrainEditor({
   onDeleteItem,
 }: BrainEditorProps) {
   return (
-    <div className="grid gap-4 lg:grid-cols-[12rem_minmax(0,1fr)] lg:items-start">
-      <SectionNav model={model} />
-      <div className="flex min-w-0 flex-col gap-4">
-        {!canEdit && (
-          <p className="flex items-start gap-2 text-body text-fg-subtle">
-            <InfoIcon className="mt-0.5 shrink-0" aria-hidden="true" />
-            You can view the Business Brain. Ask an Owner, Admin or Editor to change it.
-          </p>
-        )}
-        <Summary model={model} canEdit={canEdit} onDecideDrafts={onDecideDrafts} />
-        {model.sections.map((section) => (
-          <BrainSectionCard
-            key={section.id}
-            section={section}
-            canEdit={canEdit}
-            onSaveField={(key, value) => onSaveField(section.id, key, value)}
-            onDecideDraft={(key, decision) =>
-              onDecideDrafts(decision, [{ type: 'field', sectionId: section.id, key }])
-            }
-          />
-        ))}
-        {ITEM_KINDS.map((kind) => (
-          <BrainItemList
-            key={kind}
-            kind={kind}
-            items={model.items[kind]}
-            canEdit={canEdit}
-            currency={currency}
-            locale={locale}
-            onSave={(id, value) => onSaveItem(kind, id, value)}
-            onDelete={(id) => onDeleteItem(kind, id)}
-            onDecideDraft={(id, decision) => onDecideDrafts(decision, [{ type: 'item', kind, id }])}
-          />
-        ))}
+    <DraftDecisionLockProvider>
+      <div className="grid gap-4 lg:grid-cols-[12rem_minmax(0,1fr)] lg:items-start">
+        <SectionNav model={model} />
+        <div className="flex min-w-0 flex-col gap-4">
+          {!canEdit && (
+            <p className="flex items-start gap-2 text-body text-fg-subtle">
+              <InfoIcon className="mt-0.5 shrink-0" aria-hidden="true" />
+              You can view the Business Brain. Ask an Owner, Admin or Editor to change it.
+            </p>
+          )}
+          <Summary model={model} canEdit={canEdit} onDecideDrafts={onDecideDrafts} />
+          {model.sections.map((section) => (
+            <BrainSectionCard
+              key={section.id}
+              section={section}
+              canEdit={canEdit}
+              onSaveField={(key, value) => onSaveField(section.id, key, value)}
+              onDecideDraft={(key, decision) =>
+                onDecideDrafts(decision, [{ type: 'field', sectionId: section.id, key }])
+              }
+            />
+          ))}
+          {ITEM_KINDS.map((kind) => (
+            <BrainItemList
+              key={kind}
+              kind={kind}
+              items={model.items[kind]}
+              canEdit={canEdit}
+              currency={currency}
+              locale={locale}
+              onSave={(id, value) => onSaveItem(kind, id, value)}
+              onDelete={(id) => onDeleteItem(kind, id)}
+              onDecideDraft={(id, decision) =>
+                onDecideDrafts(decision, [{ type: 'item', kind, id }])
+              }
+            />
+          ))}
+        </div>
       </div>
-    </div>
+    </DraftDecisionLockProvider>
   );
 }

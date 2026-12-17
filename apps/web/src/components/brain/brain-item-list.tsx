@@ -18,6 +18,7 @@ import {
   type BrainItemKind,
   type BrainItemValue,
 } from './brain-model';
+import { useDraftDecisionLock } from './draft-decision-lock';
 import { usePendingAction, type MaybePromise } from './use-pending-action';
 
 const COPY: Record<
@@ -92,7 +93,10 @@ function ItemRow({
   onDecideDraft: BrainItemListProps['onDecideDraft'];
 }) {
   const titleId = useId();
-  const decide = usePendingAction();
+  const lock = useDraftDecisionLock();
+  const decide = usePendingAction(lock);
+  // Any draft decision in the editor (this item's, a field's, Accept all) locks the row's actions.
+  const busy = decide.pending || lock.busy;
   const meta = itemMeta(item, kind, locale);
   const isDraft = item.status === 'draft';
 
@@ -126,7 +130,7 @@ function ItemRow({
             <>
               <Button
                 size="sm"
-                disabled={decide.pending}
+                disabled={busy}
                 onClick={() => void decide.run(() => onDecideDraft(item.id, 'accept'))}
               >
                 Accept
@@ -134,7 +138,7 @@ function ItemRow({
               <Button
                 size="sm"
                 variant="secondary"
-                disabled={decide.pending}
+                disabled={busy}
                 onClick={() => void decide.run(() => onDecideDraft(item.id, 'reject'))}
               >
                 Reject
@@ -145,7 +149,7 @@ function ItemRow({
             size="sm"
             variant="subtle"
             aria-label={`Edit ${item.title}`}
-            disabled={decide.pending}
+            disabled={busy}
             onClick={onEdit}
           >
             Edit
@@ -154,7 +158,7 @@ function ItemRow({
             size="sm"
             variant="subtle"
             aria-label={`Delete ${item.title}`}
-            disabled={decide.pending}
+            disabled={busy}
             onClick={onDelete}
           >
             Delete

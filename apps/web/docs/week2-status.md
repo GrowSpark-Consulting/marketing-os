@@ -101,7 +101,7 @@ contract does not exist yet.
 | Field row: accepted value, hand edit (text, long text, URL, list one-per-line), AI draft beside the accepted value with Accept/Reject, read-only scanned fields, read-only for Viewer | `components/brain/brain-field-row.tsx` (+ test)                        |
 | Services, offers, audiences: list, add/edit dialog with validation, delete confirmation, accept/reject drafted items, empty state                                                     | `components/brain/brain-item-list.tsx` (+ test)                        |
 | Editor: section navigation with per-section draft counts, completeness summary, "N AI drafts waiting", Accept all, Reject all (confirmation), read-only notice                        | `components/brain/brain-editor.tsx`, `brain-section-card.tsx` (+ test) |
-| Double-click safe actions (ref guard) with inline errors through `describeError`                                                                                                      | `components/brain/use-pending-action.ts`                               |
+| Double-click safe actions (ref guard) with inline errors through `describeError`; one AI-draft decision at a time across the editor (field, item, Accept all, Reject all share a lock)                                                                                                      | `components/brain/use-pending-action.ts`                               |
 | Money: `formatMoney`, `parseMoneyInput`, `moneyToInputText`: integer minor units, no floats (rule 16)                                                                                 | `lib/format.ts` (+ test)                                               |
 | `TextAreaField`; `controlClassName(…, { multiline })`                                                                                                                                 | `components/ui/text-area-field.tsx`, `field.tsx`                       |
 | `AiDraftBadge` `readOnly` (draft visible, no buttons)                                                                                                                                 | `components/ai/ai-draft-badge.tsx` (+ test)                            |
@@ -109,8 +109,8 @@ contract does not exist yet.
 
 ### Evidence
 
-- `pnpm test` (apps/web): **26 files, 219 tests pass** (was 22 / 175 on `main`). New: 9 model, 12
-  field row, 9 item list, 7 editor, 7 format, 1 draft badge.
+- `pnpm test` (apps/web): **26 files, 226 tests pass** (was 22 / 175 on `main`). New: 9 model, 12
+  field row, 9 item list, 14 editor, 7 format, 1 draft badge.
 - `pnpm typecheck`, `pnpm lint`, `prettier --check`: clean. `pnpm build`: passes, `/design`
   prerendered.
 - **Visual check not done.** `next dev` on this machine fails on every page with a Turbopack panic
