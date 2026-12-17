@@ -58,9 +58,9 @@ describe('provider choice', () => {
     expect(createAiProvider('production', env).name).toBe(OPENAI_PROVIDER);
   });
 
-  it('uses the fake provider without a key only with APP_ENV=local', () => {
+  it('uses the fake provider without a key on local and staging, never in production', () => {
     expect(createAiProvider('local', {}).name).toBe(FAKE_PROVIDER);
-    expect(() => createAiProvider('staging', {})).toThrow(AiProviderConfigError);
+    expect(createAiProvider('staging', {}).name).toBe(FAKE_PROVIDER);
     expect(() => createAiProvider('production', { OPENAI_API_KEY: '' })).toThrow(
       AiProviderConfigError,
     );

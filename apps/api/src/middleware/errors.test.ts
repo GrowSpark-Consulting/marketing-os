@@ -54,6 +54,8 @@ describe('createErrorHandler', () => {
       requestId: res.headers['x-request-id'],
     });
     expect(JSON.stringify(res.body)).not.toContain('ECONNREFUSED');
+    // No stack trace in any environment (day 7 security pass): no file paths or frames.
+    expect(res.text).not.toMatch(/\bat\s|\.ts:\d+|node_modules|stack/);
     expect(captured).toHaveLength(1);
     expect(captured[0]?.requestId).toBe(res.headers['x-request-id']);
     expect(logs()).toContain('request failed');

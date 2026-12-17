@@ -1,12 +1,21 @@
 /**
  * Rate limits by user and by IP (CLAUDE.md rule 14), backed by Redis so every API instance shares
- * the counters. Fixed window per key. If the store cannot be reached the request is refused with
- * 503 (fail closed): these limits protect invitation and accept routes.
+ * the counters. Fixed window per key.
  *
- * Note: req.ip is the socket address until 'trust proxy' is set for Render (day 7 TODO).
+ * Two layers:
+ * - **General limits** on every API route (day 7): by IP before sign-in (so token checks and user
+ *   syncs are limited too), by user after it. Abuse protection, not business plans. If the store
+ *   cannot be reached they let the request through and log a warning (fail open): Redis being down
+ *   must not take the whole API down; /ready already reports it.
+ * - **Sensitive-route limits** (`rateLimit` with `RATE_LIMITS`): invitation create and accept. They
+ *   fail closed (503) when the store is down.
+ *
+ * req.ip is the client address: behind Render's load balancer the API sets Express's 'trust proxy'
+ * to TRUST_PROXY_HOPS (config), so X-Forwarded-For is read only as far as our own proxies go and a
+ * client cannot choose its own IP by sending that header.
  */
 import { RateLimitedError, ServiceUnavailableError } from '@marketing-os/core';
-import type { RequestHandler } from 'express';
+import type { Request, RequestHandler, Response } from 'express';
 import { authOf } from './auth-state.js';
 
 export interface RateLimitHit {
@@ -44,11 +53,38 @@ export const RATE_LIMITS = {
   },
 } as const satisfies Record<string, RateLimitRule>;
 
-/** Must run after authenticate. */
+/** General limits on every API route except /health and /ready (requests per minute). */
+export interface GeneralRateLimits {
+  perIpPerMinute: number;
+  perUserPerMinute: number;
+}
+
+/**
+ * Default general limits. Per IP is higher than per user because an office or mobile network can put
+ * several users behind one address.
+ */
+export const GENERAL_RATE_LIMITS: GeneralRateLimits = {
+  perIpPerMinute: 600,
+  perUserPerMinute: 300,
+};
+
+const MINUTE_MS = 60_000;
+
+function refuse(res: Response, over: readonly RateLimitHit[]): never {
+  const resetMs = Math.max(...over.map((hit) => hit.resetMs));
+  res.setHeader('Retry-After', String(Math.max(1, Math.ceil(resetMs / 1000))));
+  throw new RateLimitedError();
+}
+
+function clientIp(req: Request): string {
+  return req.ip ?? 'unknown';
+}
+
+/** Sensitive routes: per user and per IP, fail closed. Must run after authenticate. */
 export function rateLimit(store: RateLimitStore, rule: RateLimitRule): RequestHandler {
   return async (req, res, next) => {
     const { userId } = authOf(req);
-    const ip = req.ip ?? 'unknown';
+    const ip = clientIp(req);
     let hits: [RateLimitHit, RateLimitHit];
     try {
       hits = await Promise.all([
@@ -63,13 +99,40 @@ export function rateLimit(store: RateLimitStore, rule: RateLimitRule): RequestHa
       byUser.count > rule.maxPerUser ? byUser : undefined,
       byIp.count > rule.maxPerIp ? byIp : undefined,
     ].filter((hit) => hit !== undefined);
-    if (over.length > 0) {
-      const resetMs = Math.max(...over.map((hit) => hit.resetMs));
-      res.setHeader('Retry-After', String(Math.max(1, Math.ceil(resetMs / 1000))));
-      throw new RateLimitedError();
-    }
+    if (over.length > 0) refuse(res, over);
     next();
   };
+}
+
+/** One general limit (fail open). `keyOf` names the counter for this request. */
+function generalLimit(
+  store: RateLimitStore,
+  max: number,
+  keyOf: (req: Request) => string,
+): RequestHandler {
+  return async (req, res, next) => {
+    let hit: RateLimitHit;
+    try {
+      hit = await store.hit(keyOf(req), MINUTE_MS);
+    } catch (error) {
+      // Fail open (see the file comment). The error object holds no request data.
+      req.log.warn({ err: error }, 'rate-limit store unavailable; general limit skipped');
+      next();
+      return;
+    }
+    if (hit.count > max) refuse(res, [hit]);
+    next();
+  };
+}
+
+/** General limit by client IP. Runs before sign-in. */
+export function ipRateLimit(store: RateLimitStore, limits: GeneralRateLimits): RequestHandler {
+  return generalLimit(store, limits.perIpPerMinute, (req) => `rl:api:ip:${clientIp(req)}`);
+}
+
+/** General limit by signed-in user. Must run after authenticate. */
+export function userRateLimit(store: RateLimitStore, limits: GeneralRateLimits): RequestHandler {
+  return generalLimit(store, limits.perUserPerMinute, (req) => `rl:api:user:${authOf(req).userId}`);
 }
 
 /** In-memory store for tests and single-process tools. Not shared between instances. */

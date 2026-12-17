@@ -47,6 +47,8 @@ const SECRET_VALUE_PATTERNS: readonly [RegExp, string][] = [
   // Google OAuth access and refresh tokens.
   [/\bya29\.[A-Za-z0-9_-]{16,}/g, REDACTED],
   [/\b1\/\/[A-Za-z0-9_-]{20,}/g, REDACTED],
+  // Resend API keys (our email provider, day 7).
+  [/\bre_[A-Za-z0-9_]{20,}/g, REDACTED],
   // LinkedIn OAuth tokens.
   [/\bAQ[A-Za-z0-9_-]{60,}/g, REDACTED],
   // Any bearer token written into text.

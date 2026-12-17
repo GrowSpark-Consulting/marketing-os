@@ -376,6 +376,12 @@ describe('estimate, heavy-task notice and "don\'t remind me"', () => {
     await expect(
       asUser(business, () => ai.admit({ task: 'images.hero', confirmed: true })),
     ).rejects.toThrow(AiAllowanceReachedError);
+    // Week 1 exit criterion: over the allowance a heavy task is blocked while a light one still runs.
+    await expect(asUser(business, () => ai.admit({ task: 'tasks.small' }))).resolves.toMatchObject({
+      tier: 'light',
+      level: 'reached',
+      blocked: false,
+    });
   });
 
   it('counts the per-user AI rate limit when work is admitted', async () => {

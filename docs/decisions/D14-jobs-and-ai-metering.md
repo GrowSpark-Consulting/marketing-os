@@ -34,8 +34,10 @@ Implements Week 1 plan day 5 and the AI part of day 4 (with the 14 Dec changes),
   environment, validated by the config (format `sk-…`, required outside local) and **read only inside
   `packages/ai`**; the config exposes only whether it is set. Never in the database or the vault, never
   logged or sent to Sentry; the SDK's own logging is off. Clients never add AI keys.
-- **No key yet**: the fake provider (deterministic, no network) runs locally and in tests, and is refused
-  outside `APP_ENV=local`. With the key set, the OpenAI provider is used with no code change.
+- **No key yet**: the fake provider (deterministic, no network) runs locally, in tests and **on staging
+  until our key exists** (changed on day 7, 17 Dec 2026, so staging can start and run the test AI job);
+  production refuses to start without the key. With the key set, the OpenAI provider is used with no
+  code change.
 - Modules call **task names** (`content.everyday`), never models. Model per task in `ai_model_defaults`
   (global data); a business may override it in its setting `ai.model_overrides`. Model IDs were copied
   from OpenAI's models page on 16 Dec 2026; no placeholders were needed.

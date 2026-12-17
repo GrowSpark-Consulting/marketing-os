@@ -1,0 +1,460 @@
+/**
+ * The OpenAPI 3.1 document of the API (Week 1 plan day 7: "Publish the OpenAPI docs"), built from
+ * the Zod schemas in packages/contracts and the business route registry. Nothing is written by hand
+ * twice: a route's method, path and permission come from BUSINESS_ROUTES, its request and response
+ * shapes from the same contract schemas the handlers parse and send with.
+ *
+ * `BUSINESS_DOCS` is typed `Record<BusinessOperation, …>`, so a new registry route does not compile
+ * until it is documented here. The committed copy (docs/api/openapi.json) is checked by a test, so a
+ * contract change without `pnpm api:openapi` fails CI.
+ *
+ * OpenAPI 3.1 uses JSON Schema 2020-12, which is Zod 4's default `toJSONSchema` target.
+ */
+import {
+  acceptInvitationRequestSchema,
+  acceptInvitationResponseSchema,
+  actionResultSchema,
+  activityListSchema,
+  aiEstimateRequestSchema,
+  aiEstimateSchema,
+  aiReminderListSchema,
+  aiTestRequestSchema,
+  aiTestResponseSchema,
+  aiUsageSchema,
+  apiErrorSchema,
+  approvalListSchema,
+  approvalSchema,
+  approveRequestSchema,
+  businessSchema,
+  createBusinessRequestSchema,
+  createInvitationRequestSchema,
+  executeActionRequestSchema,
+  healthResponseSchema,
+  IDEMPOTENCY_KEY_HEADER,
+  invitationListSchema,
+  invitationSchema,
+  jobStatusSchema,
+  listActivityQuerySchema,
+  listApprovalsQuerySchema,
+  listInvitationsQuerySchema,
+  listMembersQuerySchema,
+  listNotificationsQuerySchema,
+  memberListSchema,
+  memberSchema,
+  meResponseSchema,
+  notificationListSchema,
+  readyResponseSchema,
+  rejectRequestSchema,
+  REQUEST_ID_HEADER,
+  unreadCountSchema,
+  updateBusinessRequestSchema,
+  updateMemberRequestSchema,
+} from '@marketing-os/contracts';
+import { z } from 'zod';
+import {
+  BUSINESS_ROUTES,
+  type BusinessOperation,
+  type BusinessRouteSpec,
+} from '../routes/business-routes.js';
+
+interface OperationDoc {
+  summary: string;
+  /** Request body schema (JSON). */
+  body?: z.ZodType;
+  /** Query string schema (an object schema). */
+  query?: z.ZodObject;
+  /** Success status and body schema; no schema = empty body (204). */
+  status: 200 | 201 | 202 | 204;
+  response?: z.ZodType;
+}
+
+const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
+  getBusiness: { summary: 'The business, with my role', status: 200, response: businessSchema },
+  updateBusiness: {
+    summary: 'Update name, timezone, currency or locale',
+    body: updateBusinessRequestSchema,
+    status: 200,
+    response: businessSchema,
+  },
+  listMembers: {
+    summary: 'Members (cursor pagination)',
+    query: listMembersQuerySchema,
+    status: 200,
+    response: memberListSchema,
+  },
+  updateMember: {
+    summary: "Change a member's role (Owner changes need a recent sign-in)",
+    body: updateMemberRequestSchema,
+    status: 200,
+    response: memberSchema,
+  },
+  removeMember: {
+    summary: 'Remove a member (soft removal; removing an Owner needs a recent sign-in)',
+    status: 204,
+  },
+  createInvitation: {
+    summary: 'Invite by email (rate-limited; inviting an Owner needs a recent sign-in)',
+    body: createInvitationRequestSchema,
+    status: 201,
+    response: invitationSchema,
+  },
+  listInvitations: {
+    summary: 'Invitations (cursor pagination, optional status filter)',
+    query: listInvitationsQuerySchema,
+    status: 200,
+    response: invitationListSchema,
+  },
+  revokeInvitation: { summary: 'Cancel an invitation (idempotent)', status: 204 },
+  getAiUsage: { summary: 'AI credits used this month', status: 200, response: aiUsageSchema },
+  estimateAi: {
+    summary: 'Estimate the credits of an AI task',
+    body: aiEstimateRequestSchema,
+    status: 200,
+    response: aiEstimateSchema,
+  },
+  listAiReminders: {
+    summary: 'Heavy-task notices I muted',
+    status: 200,
+    response: aiReminderListSchema,
+  },
+  muteAiReminder: { summary: '"Don\'t remind me" for one AI task', status: 204 },
+  unmuteAiReminder: { summary: 'Show the heavy-task notice again', status: 204 },
+  testAi: {
+    summary: 'Queue a test AI call (through the action gateway); returns the job ID',
+    body: aiTestRequestSchema,
+    status: 202,
+    response: aiTestResponseSchema,
+  },
+  getJob: {
+    summary: 'State of a background job of this business',
+    status: 200,
+    response: jobStatusSchema,
+  },
+  listActivity: {
+    summary: 'Activity log (cursor pagination, filters)',
+    query: listActivityQuerySchema,
+    status: 200,
+    response: activityListSchema,
+  },
+  executeAction: {
+    summary: 'Run an action through the gateway: queued, or waiting for approval',
+    body: executeActionRequestSchema,
+    status: 202,
+    response: actionResultSchema,
+  },
+  listApprovals: {
+    summary: 'Approvals inbox (pending first, cursor pagination)',
+    query: listApprovalsQuerySchema,
+    status: 200,
+    response: approvalListSchema,
+  },
+  getApproval: { summary: 'One approval', status: 200, response: approvalSchema },
+  approveApproval: {
+    summary: 'Approve (Owner, Admin); the action is queued exactly once',
+    body: approveRequestSchema,
+    status: 200,
+    response: approvalSchema,
+  },
+  rejectApproval: {
+    summary: 'Reject with a note (Owner, Admin)',
+    body: rejectRequestSchema,
+    status: 200,
+    response: approvalSchema,
+  },
+  cancelApproval: {
+    summary: 'Cancel (the requester, an Owner or an Admin)',
+    status: 200,
+    response: approvalSchema,
+  },
+  listNotifications: {
+    summary: 'My notifications (cursor pagination)',
+    query: listNotificationsQuerySchema,
+    status: 200,
+    response: notificationListSchema,
+  },
+  getUnreadNotificationCount: {
+    summary: 'My unread notification count',
+    status: 200,
+    response: unreadCountSchema,
+  },
+  markAllNotificationsRead: { summary: 'Mark all my notifications read', status: 204 },
+  markNotificationRead: { summary: 'Mark one notification read', status: 204 },
+};
+
+type JsonObject = Record<string, unknown>;
+
+function schemaOf(schema: z.ZodType, io: 'input' | 'output'): JsonObject {
+  const json = z.toJSONSchema(schema, { io, unrepresentable: 'any' }) as JsonObject;
+  delete json.$schema;
+  return json;
+}
+
+const ERROR_RESPONSE = { $ref: '#/components/responses/Error' };
+
+function responsesFor(doc: OperationDoc, errors: readonly number[]): JsonObject {
+  const success: JsonObject =
+    doc.response === undefined
+      ? { description: 'Done (no body)' }
+      : {
+          description: 'Success',
+          content: { 'application/json': { schema: schemaOf(doc.response, 'output') } },
+        };
+  return {
+    [String(doc.status)]: success,
+    ...Object.fromEntries(errors.map((status) => [String(status), ERROR_RESPONSE])),
+  };
+}
+
+function queryParameters(query: z.ZodObject | undefined): JsonObject[] {
+  if (query === undefined) return [];
+  const json = schemaOf(query, 'input') as { properties?: JsonObject; required?: string[] };
+  return Object.entries(json.properties ?? {}).map(([name, schema]) => ({
+    name,
+    in: 'query',
+    required: json.required?.includes(name) ?? false,
+    schema,
+  }));
+}
+
+const IDEMPOTENCY_PARAMETER = {
+  name: IDEMPOTENCY_KEY_HEADER,
+  in: 'header',
+  required: false,
+  description:
+    'Optional (D15). A 2xx is replayed for 24 hours with Idempotent-Replayed: true; the same key with a different request is 409 CONFLICT.',
+  schema: { type: 'string' },
+};
+
+/** Builds one operation object. */
+function operation(
+  id: string,
+  doc: OperationDoc,
+  extra: {
+    tags: string[];
+    description: string;
+    idempotent?: boolean;
+    pathParams: string[];
+    errors: number[];
+    secured: boolean;
+  },
+): JsonObject {
+  const parameters = [
+    ...extra.pathParams.map((name) => ({
+      name,
+      in: 'path',
+      required: true,
+      schema: name === 'task' ? { type: 'string' } : { type: 'string', format: 'uuid' },
+    })),
+    ...queryParameters(doc.query),
+    ...(extra.idempotent === true ? [IDEMPOTENCY_PARAMETER] : []),
+  ];
+  return {
+    operationId: id,
+    summary: doc.summary,
+    description: extra.description,
+    tags: extra.tags,
+    ...(extra.secured ? {} : { security: [] }),
+    ...(parameters.length > 0 ? { parameters } : {}),
+    ...(doc.body === undefined
+      ? {}
+      : {
+          requestBody: {
+            required: true,
+            content: { 'application/json': { schema: schemaOf(doc.body, 'input') } },
+          },
+        }),
+    responses: responsesFor(doc, extra.errors),
+  };
+}
+
+function tagOf(route: BusinessRouteSpec): string {
+  const first = route.path.split('/')[1] ?? '';
+  switch (first) {
+    case '':
+      return 'Businesses';
+    case 'members':
+    case 'invitations':
+      return 'Team';
+    case 'ai':
+    case 'jobs':
+      return 'AI and jobs';
+    case 'actions':
+    case 'approvals':
+      return 'Approvals';
+    case 'notifications':
+      return 'Notifications';
+    case 'activity':
+      return 'Activity log';
+    default:
+      return 'Other';
+  }
+}
+
+/** `/members/:memberId` → `/members/{memberId}`. */
+function openApiPath(path: string): string {
+  return path.replace(/:(\w+)/g, '{$1}');
+}
+
+export function buildOpenApiDocument(): JsonObject {
+  const paths: Record<string, JsonObject> = {
+    '/health': {
+      get: operation(
+        'health',
+        { summary: 'The process is up', status: 200, response: healthResponseSchema },
+        {
+          tags: ['Health'],
+          description: 'No sign-in. No dependency checks.',
+          pathParams: [],
+          errors: [],
+          secured: false,
+        },
+      ),
+    },
+    '/ready': {
+      get: operation(
+        'ready',
+        {
+          summary: 'PostgreSQL and Redis are reachable',
+          status: 200,
+          response: readyResponseSchema,
+        },
+        {
+          tags: ['Health'],
+          description:
+            'No sign-in. 503 SERVICE_UNAVAILABLE with details.checks when a dependency is down.',
+          pathParams: [],
+          errors: [503],
+          secured: false,
+        },
+      ),
+    },
+    '/me': {
+      get: operation(
+        'getMe',
+        {
+          summary: 'My profile and every business I belong to, with my role',
+          status: 200,
+          response: meResponseSchema,
+        },
+        {
+          tags: ['Me'],
+          description: 'Signed in.',
+          pathParams: [],
+          errors: [401, 429, 503],
+          secured: true,
+        },
+      ),
+    },
+    '/businesses': {
+      post: operation(
+        'createBusiness',
+        {
+          summary: 'Create a business; I become its Owner',
+          body: createBusinessRequestSchema,
+          status: 201,
+          response: businessSchema,
+        },
+        {
+          tags: ['Businesses'],
+          description: 'Signed in.',
+          idempotent: true,
+          pathParams: [],
+          errors: [400, 401, 409, 429, 503],
+          secured: true,
+        },
+      ),
+    },
+    '/invitations/accept': {
+      post: operation(
+        'acceptInvitation',
+        {
+          summary: 'Accept an invitation with the token from the email link',
+          body: acceptInvitationRequestSchema,
+          status: 200,
+          response: acceptInvitationResponseSchema,
+        },
+        {
+          tags: ['Team'],
+          description:
+            'Signed in; rate-limited. Unknown or wrong token: 404. Used, cancelled or expired: 409 with details.reason. Another email: 403 email_mismatch.',
+          idempotent: true,
+          pathParams: [],
+          errors: [400, 401, 403, 404, 409, 429, 503],
+          secured: true,
+        },
+      ),
+    },
+  };
+
+  for (const route of BUSINESS_ROUTES as readonly BusinessRouteSpec[]) {
+    const doc = BUSINESS_DOCS[route.operation as BusinessOperation];
+    const path = `/businesses/{businessId}${openApiPath(route.path)}`;
+    const pathParams = [
+      'businessId',
+      ...[...route.path.matchAll(/:(\w+)/g)].map((m) => m[1] ?? ''),
+    ];
+    const description = [
+      `Permission: \`${route.permission}\`.`,
+      route.recentLogin === true
+        ? 'Needs a sign-in within the last 10 minutes (403 reauth_required).'
+        : '',
+      'Another business, or a row of another business: 404 NOT_FOUND with no data.',
+    ]
+      .filter((line) => line !== '')
+      .join(' ');
+    paths[path] = {
+      ...paths[path],
+      [route.method.toLowerCase()]: operation(route.operation, doc, {
+        tags: [tagOf(route)],
+        description,
+        ...(route.idempotent === true ? { idempotent: true } : {}),
+        pathParams,
+        errors: [
+          ...(doc.body !== undefined || doc.query !== undefined || pathParams.length > 1
+            ? [400]
+            : []),
+          401,
+          403,
+          404,
+          409,
+          429,
+          503,
+        ],
+        secured: true,
+      }),
+    };
+  }
+
+  return {
+    openapi: '3.1.0',
+    info: {
+      title: 'Marketing OS API',
+      version: 'v1',
+      description: [
+        'Base path `/api/v1`. JSON is camelCase; dates are ISO 8601 in UTC; money is `{ amountMinor, currency }`.',
+        'Lists use cursor pagination: `?cursor=…&limit=` (default 20, max 100) and return `{ data, nextCursor }`.',
+        'Errors: `{ error: { code, message, details?, requestId } }`. Every response has `X-Request-Id`.',
+        'Generated from packages/contracts (Zod) and the route registry.',
+      ].join('\n\n'),
+    },
+    servers: [{ url: '/api/v1' }],
+    security: [{ bearer: [] }],
+    components: {
+      securitySchemes: {
+        bearer: {
+          type: 'http',
+          scheme: 'bearer',
+          description: 'Clerk session token (D1).',
+        },
+      },
+      responses: {
+        Error: {
+          description: 'Error in the one format (see ERROR_CODES)',
+          headers: { [REQUEST_ID_HEADER]: { schema: { type: 'string' } } },
+          content: { 'application/json': { schema: schemaOf(apiErrorSchema, 'output') } },
+        },
+      },
+    },
+    paths,
+  };
+}

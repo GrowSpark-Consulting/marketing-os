@@ -8,7 +8,7 @@ import type { IdentityStore, UserIdempotencyStore } from '@marketing-os/db';
 import type { Approvals, Gateway, NotificationsService } from '@marketing-os/gateway';
 import type { Queues } from '@marketing-os/queue';
 import type { Vault } from '@marketing-os/vault';
-import type { RateLimitStore } from '../auth/rate-limit.js';
+import type { GeneralRateLimits, RateLimitStore } from '../auth/rate-limit.js';
 
 export interface AccountDependencies {
   /** Undefined when sign-in is not configured (no Clerk keys locally): routes answer 503. */
@@ -17,6 +17,8 @@ export interface AccountDependencies {
   /** Idempotency-Key storage for POST /businesses and POST /invitations/accept (D15). */
   userIdempotency: UserIdempotencyStore;
   rateLimits: RateLimitStore;
+  /** General limits by IP and by user (day 7). Default: GENERAL_RATE_LIMITS; tests raise them. */
+  generalRateLimits?: GeneralRateLimits;
   /** The AI layer (usage, estimates, notice choices, admission of AI work). */
   ai: Ai;
   /** BullMQ queues: reading job states. */
@@ -40,4 +42,5 @@ export interface RouteDependencies extends AccountDependencies {
   database: TenantDatabase;
   logger: Logger;
   now: () => Date;
+  generalRateLimits: GeneralRateLimits;
 }

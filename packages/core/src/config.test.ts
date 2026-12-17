@@ -33,6 +33,7 @@ describe('loadConfig', () => {
       nodeEnv: 'development',
       appEnv: 'local',
       apiPort: 4000,
+      trustProxyHops: 0,
       logLevel: 'info',
       corsOrigins: ['http://localhost:3000', 'https://app.example.com'],
       databaseUrl: 'postgresql://user:pw@localhost:5434/marketing_os',
@@ -40,6 +41,7 @@ describe('loadConfig', () => {
       sentryDsn: undefined,
       webAppUrl: 'http://localhost:3000',
       emailProvider: 'log',
+      resend: undefined,
       openAiKeyConfigured: false,
       clerk: { secretKey: undefined, publishableKey: undefined, jwtKey: undefined },
       vaultKeyring: expect.objectContaining({ activeVersion: 'v1', versions: ['v1'] }) as unknown,
@@ -91,7 +93,7 @@ describe('loadConfig', () => {
     },
   );
 
-  it('validates OPENAI_API_KEY, requires it outside local, and never keeps or prints the value', () => {
+  it('validates OPENAI_API_KEY, requires it in production, and never keeps or prints the value', () => {
     const key = `sk-proj-${'a'.repeat(40)}`;
     const config = loadConfig({ ...validEnv, OPENAI_API_KEY: key });
     expect(config.openAiKeyConfigured).toBe(true);
@@ -100,14 +102,94 @@ describe('loadConfig', () => {
     const bad = configErrorOf({ ...validEnv, OPENAI_API_KEY: 'not-a-key-sk_live_value' });
     expect(bad.problems).toEqual(['OPENAI_API_KEY: Must be an OpenAI API key (sk-…)']);
     expect(bad.message).not.toContain('not-a-key');
-    const staging = configErrorOf({
+    const production = configErrorOf({
       ...validEnv,
       APP_ENV: 'production',
       CLERK_SECRET_KEY: 'sk_live_x',
     });
-    expect(staging.problems).toContain(
-      'OPENAI_API_KEY: Required outside local: our platform OpenAI API key',
+    expect(production.problems).toContain(
+      'OPENAI_API_KEY: Required in production: our platform OpenAI API key',
     );
+    // Staging may run on the fake provider until our key exists (day 7).
+    const staging = configErrorOf({ ...validEnv, APP_ENV: 'staging', CLERK_SECRET_KEY: 'sk_x' });
+    expect(staging.problems.some((p) => p.startsWith('OPENAI_API_KEY'))).toBe(false);
+  });
+
+  it('outside local requires NODE_ENV=production and https origins and web URL', () => {
+    const error = configErrorOf({
+      ...validEnv,
+      APP_ENV: 'staging',
+      CLERK_SECRET_KEY: 'sk_x',
+      WEB_APP_URL: 'http://app.example.com',
+    });
+    expect(error.problems).toEqual(
+      expect.arrayContaining([
+        'NODE_ENV: Must be "production" outside local',
+        'CORS_ORIGINS.0: Must be an https:// origin outside local',
+        'WEB_APP_URL: Must be an https:// URL outside local',
+      ]),
+    );
+    expect(error.problems.some((p) => p.startsWith('CORS_ORIGINS.1'))).toBe(false);
+    const fine = configErrorOf({
+      ...validEnv,
+      APP_ENV: 'staging',
+      NODE_ENV: 'production',
+      CLERK_SECRET_KEY: 'sk_x',
+      CORS_ORIGINS: 'https://app.example.com',
+      WEB_APP_URL: 'https://app.example.com',
+    });
+    expect(fine.problems).toEqual([
+      'EMAIL_PROVIDER: The log-only email sender runs only with APP_ENV=local; configure a real email sender (Resend) outside local',
+    ]);
+  });
+
+  it('reads TRUST_PROXY_HOPS (0 to 3)', () => {
+    expect(loadConfig({ ...validEnv, TRUST_PROXY_HOPS: '1' }).trustProxyHops).toBe(1);
+    expect(configErrorOf({ ...validEnv, TRUST_PROXY_HOPS: '9' }).problems[0]).toMatch(
+      /^TRUST_PROXY_HOPS:/,
+    );
+    expect(configErrorOf({ ...validEnv, TRUST_PROXY_HOPS: 'true' }).problems[0]).toMatch(
+      /^TRUST_PROXY_HOPS:/,
+    );
+  });
+
+  it('configures Resend: key and sender required, the key never printed', () => {
+    const key = `re_${'A1b2'.repeat(8)}`;
+    const config = loadConfig({
+      ...validEnv,
+      EMAIL_PROVIDER: 'resend',
+      RESEND_API_KEY: key,
+      EMAIL_FROM: 'Marketing OS <onboarding@resend.dev>',
+    });
+    expect(config.resend).toEqual({ apiKey: key, from: 'Marketing OS <onboarding@resend.dev>' });
+    expect(
+      configErrorOf({ ...validEnv, EMAIL_PROVIDER: 'resend', RESEND_API_KEY: '', EMAIL_FROM: '' })
+        .problems,
+    ).toEqual([
+      'RESEND_API_KEY: Required with EMAIL_PROVIDER=resend',
+      'EMAIL_FROM: Required with EMAIL_PROVIDER=resend',
+    ]);
+    const bad = configErrorOf({
+      ...validEnv,
+      EMAIL_PROVIDER: 'resend',
+      RESEND_API_KEY: 'not_a_key_re_secret',
+      EMAIL_FROM: 'Marketing OS <onboarding@resend.dev>\nBcc: x@y.z',
+    });
+    expect(bad.problems).toEqual([
+      'RESEND_API_KEY: Must be a Resend API key (re_…)',
+      'EMAIL_FROM: Must be an email address or "Name <address>"',
+    ]);
+    expect(bad.message).not.toContain('re_secret');
+    // Outside local, Resend satisfies the email rule.
+    const staging = configErrorOf({
+      ...validEnv,
+      APP_ENV: 'staging',
+      CLERK_SECRET_KEY: 'sk_x',
+      EMAIL_PROVIDER: 'resend',
+      RESEND_API_KEY: key,
+      EMAIL_FROM: 'onboarding@resend.dev',
+    });
+    expect(staging.problems.some((p) => p.startsWith('EMAIL_'))).toBe(false);
   });
 
   it('uses the log-only email sender locally by default', () => {

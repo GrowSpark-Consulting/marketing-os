@@ -1,0 +1,162 @@
+# Render Blueprint: Marketing OS STAGING (Week 1 plan day 7; D7, D8).
+# Render reads this file from the repository root only when the Blueprint is set up with its path:
+# Dashboard > New > Blueprint > repository > "Blueprint path": infra/render.yaml.
+# Step by step: docs/staging-runbook.md. A client instance (production) copies it with the changes
+# in infra/new-instance.md.
+#
+# - Everything in Singapore (Render has no India region; V1 plan 4.2).
+# - NO database here: PostgreSQL is Supabase, Singapore (D8). DATABASE_URL and DIRECT_URL are
+#   secrets entered in the dashboard.
+# - Secret values are never in this file: `sync: false` makes Render ask for them once, when the
+#   Blueprint is created (later syncs ignore them; change them in the dashboard). Variables without
+#   a value here are entered the same way.
+# - Each service asks for its own secrets (Render does not document copying a `sync: false` value
+#   between services), so the worker's are entered again with the same values.
+#
+# Plans (decided 17 Dec 2026): api and worker on the smallest paid instance; Key Value on FREE.
+#   !!! Key Value "free" is for STAGING ONLY: no persistence (a restart loses queued and delayed jobs)
+#   !!! and 25 MB / 50 connections. PRODUCTION must use a PAID Key Value plan with persistence
+#   !!! (plan 256mb or larger, persistenceMode journal-snapshot) and maxmemoryPolicy noeviction.
+#   !!! See infra/new-instance.md. Never copy the staging Key Value plan to production.
+
+envVarGroups:
+  # Non-secret settings shared by the API and the worker. (Render does not allow `sync: false` in a
+  # group, so secrets are on the API service below.)
+  - name: marketing-os-staging-shared
+    envVars:
+      - key: APP_ENV
+        value: staging
+      # Required outside local (config); also makes Express and libraries run in production mode.
+      # pnpm 11 still installs devDependencies during the build (checked on day 7).
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      # Render's load balancer is the one proxy in front of the API (rate limits use the client IP).
+      - key: TRUST_PROXY_HOPS
+        value: '1'
+      # Resend without a verified domain: only onboarding@resend.dev, and only to the Resend account
+      # owner's own address (docs/staging-runbook.md, "Email").
+      - key: EMAIL_PROVIDER
+        value: resend
+      - key: EMAIL_FROM
+        value: Marketing OS Staging <onboarding@resend.dev>
+      - key: VAULT_ACTIVE_KEY_VERSION
+        value: v1
+
+services:
+  - type: web
+    name: marketing-os-staging-api
+    runtime: node
+    region: singapore
+    # Smallest paid instance: always on (no spin-down) and allows the pre-deploy command.
+    plan: 0.5c-512mb
+    # Deploy only after GitHub checks (CI) pass on the Blueprint's branch.
+    autoDeployTrigger: checksPass
+    # Node from .nvmrc (24). pnpm pinned to package.json "packageManager" through npx, which needs no
+    # global install. Commands run from the repository root (no rootDir), so the start commands and
+    # the relative CA path in DATABASE_URL work from there.
+    buildCommand: >-
+      npx --yes pnpm@11.10.0 install --frozen-lockfile --prod=false &&
+      npx --yes pnpm@11.10.0 --filter "@marketing-os/api..." --filter "@marketing-os/worker..." run build
+    # Migrations run once per deploy, before the new version starts, through DIRECT_URL (session
+    # pooler). If they fail, the deploy stops and the running version stays.
+    preDeployCommand: cd packages/db && ./node_modules/.bin/prisma migrate deploy
+    startCommand: node --enable-source-maps apps/api/dist/server.js
+    healthCheckPath: /api/v1/health
+    # The web app (Vercel) and docs do not need an API redeploy.
+    buildFilter:
+      ignoredPaths:
+        - apps/web/**
+        - apps/sites/**
+        - docs/**
+        - '**/*.md'
+    envVars:
+      - fromGroup: marketing-os-staging-shared
+      # Render routes traffic to PORT (default 10000); the API listens on API_PORT.
+      - key: API_PORT
+        value: '10000'
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: marketing-os-staging-kv
+          property: connectionString
+      # Supabase transaction pooler (6543) with
+      # ?sslmode=verify-full&sslrootcert=infra/certs/supabase-root-2021-ca.crt (relative to the repo root).
+      - key: DATABASE_URL
+        sync: false
+      # Supabase session pooler (5432), for prisma migrate deploy only.
+      - key: DIRECT_URL
+        sync: false
+      # Generated with the command in packages/vault/README.md; staging only; copy in the password manager.
+      - key: VAULT_MASTER_KEYS
+        sync: false
+      - key: CLERK_SECRET_KEY
+        sync: false
+      # The Vercel staging address (https). Also Clerk's authorized parties (azp).
+      - key: CORS_ORIGINS
+        sync: false
+      # The Vercel staging address (links in invitation emails).
+      - key: WEB_APP_URL
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      # Optional on staging: empty runs the fake AI provider. Our staging OpenAI project's key.
+      - key: OPENAI_API_KEY
+        sync: false
+      # Optional: empty until the Sentry project exists.
+      - key: SENTRY_DSN
+        sync: false
+
+  - type: worker
+    name: marketing-os-staging-worker
+    runtime: node
+    region: singapore
+    plan: 0.5c-512mb
+    autoDeployTrigger: checksPass
+    buildCommand: >-
+      npx --yes pnpm@11.10.0 install --frozen-lockfile --prod=false &&
+      npx --yes pnpm@11.10.0 --filter "@marketing-os/api..." --filter "@marketing-os/worker..." run build
+    startCommand: node --enable-source-maps apps/worker/dist/server.js
+    # The worker waits up to 30 s for running jobs on shutdown.
+    maxShutdownDelaySeconds: 60
+    buildFilter:
+      ignoredPaths:
+        - apps/web/**
+        - apps/sites/**
+        - docs/**
+        - '**/*.md'
+    envVars:
+      - fromGroup: marketing-os-staging-shared
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: marketing-os-staging-kv
+          property: connectionString
+      # The same values as on the API (entered again; see the top of this file).
+      - key: DATABASE_URL
+        sync: false
+      - key: VAULT_MASTER_KEYS
+        sync: false
+      - key: CLERK_SECRET_KEY
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: WEB_APP_URL
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
+
+  - type: keyvalue
+    name: marketing-os-staging-kv
+    region: singapore
+    # STAGING ONLY (see the warning at the top). Production: plan 256mb or larger + persistence.
+    plan: free
+    # BullMQ needs noeviction: queued and delayed jobs must never be evicted (Week 1 plan day 7).
+    maxmemoryPolicy: noeviction
+    # Internal connections only (the API and worker in the same region and workspace).
+    ipAllowList: []

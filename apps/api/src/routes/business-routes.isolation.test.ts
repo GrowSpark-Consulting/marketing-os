@@ -1,7 +1,12 @@
 /**
  * Route-wide isolation for business routes (CLAUDE.md rule 4; D5). Walks BUSINESS_ROUTES, the
  * registry the router is built from, so a new business route is covered without editing this file.
- * Day 7 extends the same suite to every module's routes.
+ *
+ * CI fails if a new business route has no cross-business test (day 7):
+ * - every route mounted in the real app under /businesses/{businessId} must be in the registry (a
+ *   route added beside it, in any router, is caught by walking the app's router stack);
+ * - every ID in a route path (`:campaignId`, …) must have a row of Business B in `rowsOfB` below,
+ *   so the "another business's row" test uses a real row, not a random ID.
  *
  * For every route:
  * - no sign-in → 401;
@@ -23,6 +28,7 @@ import type {
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, expectError, type TestUser } from '../test/accounts-harness.js';
+import { mountedRoutes } from '../test/mounted-routes.js';
 import { BUSINESS_ROUTES, type BusinessRouteSpec } from './business-routes.js';
 
 const h = createHarness();
@@ -111,6 +117,41 @@ describe('business route registry', () => {
     expect(keys.length).toBeGreaterThanOrEqual(8);
     for (const route of routes) expect(route.permission).toMatch(/^[a-z]+\.[a-z]+$/);
   });
+
+  it('covers every business route mounted in the app (none is added outside the registry)', () => {
+    const prefix = '/api/v1/businesses/:businessId';
+    const mounted = mountedRoutes(h.app)
+      .filter((r) => r.path === prefix || r.path.startsWith(`${prefix}/`))
+      .map((r) => `${r.method} /businesses/{businessId}${r.path.slice(prefix.length)}`);
+    expect(mounted.length).toBeGreaterThanOrEqual(routes.length);
+    expect([...new Set(mounted)].sort()).toEqual(routes.map(label).sort());
+    // Everything else the app serves is a known non-business route.
+    const others = mountedRoutes(h.app)
+      .filter((r) => !r.path.startsWith(prefix))
+      .map((r) => `${r.method} ${r.path}`)
+      .sort();
+    expect(others).toEqual(
+      [
+        'GET /api/v1/health',
+        'GET /api/v1/ready',
+        'GET /api/v1/openapi.json',
+        'GET /api/v1/docs',
+        'GET /api/v1/me',
+        'POST /api/v1/businesses',
+        'POST /api/v1/invitations/accept',
+      ].sort(),
+    );
+  });
+
+  it('has a row of Business B for every ID in a route path', () => {
+    const params = new Set(routes.flatMap((r) => [...r.path.matchAll(/:(\w+)/g)].map((m) => m[1])));
+    for (const param of params) {
+      expect(
+        rowsOfB[param ?? ''],
+        `add a Business B row for :${param ?? ''} in beforeAll`,
+      ).toBeTypeOf('string');
+    }
+  });
 });
 
 describe.each(routes.map((r) => [label(r), r] as const))('%s', (_label, route) => {
@@ -121,6 +162,7 @@ describe.each(routes.map((r) => [label(r), r] as const))('%s', (_label, route) =
   it('a non-member gets 404 with no data, even as Owner of another business', async () => {
     const res = await send(route, url(route, businessB, rowsOfB), ownerA);
     expectError(res, 404, 'NOT_FOUND');
+    expect(Object.keys(res.body as object)).toEqual(['error']);
     const text = JSON.stringify(res.body);
     expect(text).not.toContain('Isolation B');
     expect(text).not.toContain(adminB.email);
@@ -135,6 +177,7 @@ describe.each(routes.map((r) => [label(r), r] as const))('%s', (_label, route) =
     it("another business's row ID under my business is 404 and changes nothing", async () => {
       const res = await send(route, url(route, businessA, rowsOfB), ownerA);
       expectError(res, 404, 'NOT_FOUND');
+      expect(Object.keys(res.body as object)).toEqual(['error']);
       const members = await request(h.app)
         .get(`/api/v1/businesses/${businessB}/members?limit=100`)
         .set('Authorization', `Bearer ${ownerB.token}`);

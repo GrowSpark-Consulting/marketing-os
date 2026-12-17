@@ -25,6 +25,10 @@ const envSchema = z
     APP_ENV: z.enum(['local', 'staging', 'production']).default('local'),
     API_PORT: port.default(4000),
     LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
+    // Proxies in front of the API whose X-Forwarded-For entries are trusted (Express 'trust proxy').
+    // 0 = none (local): req.ip is the socket address. Render: 1 (its load balancer), see
+    // docs/staging-runbook.md. Too high a number would let a client choose its own IP.
+    TRUST_PROXY_HOPS: z.coerce.number<string>().pipe(z.int().min(0).max(3)).default(0),
     CORS_ORIGINS: z
       .string({ error: 'Required: a comma-separated list of allowed browser origins' })
       .trim()
@@ -49,16 +53,35 @@ const envSchema = z
     CLERK_JWT_KEY: optionalString,
     // Our platform OpenAI key (V1 plan 4.3, 9.8): validated here, but the value is NOT put in the
     // Config object. Only packages/ai reads it from the environment (CLAUDE.md rule 9). Optional
-    // locally (a fake provider answers instead); required on staging and production.
+    // locally and on staging (the fake provider answers instead); required in production.
     OPENAI_API_KEY: optionalString.pipe(
       z
         .string()
         .regex(/^sk-[A-Za-z0-9_-]{20,}$/, { error: 'Must be an OpenAI API key (sk-…)' })
         .optional(),
     ),
-    // Who sends email (day 5). Only "log" exists today, and it is allowed only with APP_ENV=local,
-    // because it writes one-time links (invitation tokens) to the log. Resend comes next.
-    EMAIL_PROVIDER: z.enum(['log']).default('log'),
+    // Who sends email (day 5, Resend on day 7). "log" is allowed only with APP_ENV=local, because it
+    // writes one-time links (invitation tokens) to the log. Outside local: "resend".
+    EMAIL_PROVIDER: z.enum(['log', 'resend']).default('log'),
+    // Resend (our platform email account): the API key (a platform secret, entered in the hosting
+    // dashboard) and the sender. Without a verified domain the sender must be onboarding@resend.dev.
+    RESEND_API_KEY: optionalString.pipe(
+      z
+        .string()
+        .regex(/^re_[A-Za-z0-9_]{20,}$/, { error: 'Must be a Resend API key (re_…)' })
+        .optional(),
+    ),
+    EMAIL_FROM: optionalString.pipe(
+      z
+        .string()
+        .regex(
+          /^(?:[^<>\r\n]{1,100} <[^<>\s@]+@[^<>\s@]+\.[^<>\s@]+>|[^<>\s@]+@[^<>\s@]+\.[^<>\s@]+)$/,
+          {
+            error: 'Must be an email address or "Name <address>"',
+          },
+        )
+        .optional(),
+    ),
     // Vault master keys (D13): parsed and validated by parseVaultKeys below, which never reports a
     // value. Required in every environment, so the API and worker refuse to start without them.
     VAULT_MASTER_KEYS: z.string().optional(),
@@ -73,16 +96,44 @@ const envSchema = z
         message: 'Required outside local: the Clerk secret key',
       });
     }
-    if (env.APP_ENV !== 'local' && env.OPENAI_API_KEY === undefined) {
+    // Staging may run on the fake AI provider until our OpenAI key exists (day 7); production never.
+    if (env.APP_ENV === 'production' && env.OPENAI_API_KEY === undefined) {
       ctx.addIssue({
         code: 'custom',
         path: ['OPENAI_API_KEY'],
-        message: 'Required outside local: our platform OpenAI API key',
+        message: 'Required in production: our platform OpenAI API key',
       });
     }
-    // The log-only email sender prints invitation links: never outside a local machine. "log" is the
-    // only provider until Resend is added; then this checks EMAIL_PROVIDER === 'log' as well.
     if (env.APP_ENV !== 'local') {
+      // Express and libraries switch off development behaviour (e.g. detailed default error pages)
+      // only with NODE_ENV=production.
+      if (env.NODE_ENV !== 'production') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['NODE_ENV'],
+          message: 'Must be "production" outside local',
+        });
+      }
+      // Only HTTPS browser origins may call a hosted API (they are also Clerk's authorized parties).
+      env.CORS_ORIGINS.forEach((origin, index) => {
+        if (!origin.startsWith('https://')) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['CORS_ORIGINS', index],
+            message: 'Must be an https:// origin outside local',
+          });
+        }
+      });
+      if (!env.WEB_APP_URL.startsWith('https://')) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['WEB_APP_URL'],
+          message: 'Must be an https:// URL outside local',
+        });
+      }
+    }
+    // The log-only email sender prints invitation links: never outside a local machine.
+    if (env.APP_ENV !== 'local' && env.EMAIL_PROVIDER === 'log') {
       ctx.addIssue({
         code: 'custom',
         path: ['EMAIL_PROVIDER'],
@@ -90,19 +141,39 @@ const envSchema = z
           'The log-only email sender runs only with APP_ENV=local; configure a real email sender (Resend) outside local',
       });
     }
+    if (env.EMAIL_PROVIDER === 'resend') {
+      if (env.RESEND_API_KEY === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['RESEND_API_KEY'],
+          message: 'Required with EMAIL_PROVIDER=resend',
+        });
+      }
+      if (env.EMAIL_FROM === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['EMAIL_FROM'],
+          message: 'Required with EMAIL_PROVIDER=resend',
+        });
+      }
+    }
   });
 
 export type Config = Readonly<{
   nodeEnv: 'development' | 'test' | 'production';
   appEnv: 'local' | 'staging' | 'production';
   apiPort: number;
+  /** Proxies whose X-Forwarded-For entries are trusted (Express 'trust proxy'); 0 = none. */
+  trustProxyHops: number;
   logLevel: (typeof LOG_LEVELS)[number];
   corsOrigins: readonly string[];
   databaseUrl: string;
   redisUrl: string;
   sentryDsn: string | undefined;
   webAppUrl: string;
-  emailProvider: 'log';
+  emailProvider: 'log' | 'resend';
+  /** Set when emailProvider is "resend". The key is a platform secret: never log or return it. */
+  resend: Readonly<{ apiKey: string; from: string }> | undefined;
   /** OPENAI_API_KEY is set (the value itself is read only inside packages/ai). */
   openAiKeyConfigured: boolean;
   clerk: Readonly<{
@@ -143,6 +214,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     nodeEnv: e.NODE_ENV,
     appEnv: e.APP_ENV,
     apiPort: e.API_PORT,
+    trustProxyHops: e.TRUST_PROXY_HOPS,
     logLevel: e.LOG_LEVEL,
     corsOrigins: Object.freeze([...e.CORS_ORIGINS]),
     databaseUrl: e.DATABASE_URL,
@@ -150,6 +222,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     sentryDsn: e.SENTRY_DSN,
     webAppUrl: e.WEB_APP_URL.replace(/\/+$/, ''),
     emailProvider: e.EMAIL_PROVIDER,
+    resend:
+      e.EMAIL_PROVIDER === 'resend' && e.RESEND_API_KEY !== undefined && e.EMAIL_FROM !== undefined
+        ? Object.freeze({ apiKey: e.RESEND_API_KEY, from: e.EMAIL_FROM })
+        : undefined,
     openAiKeyConfigured: e.OPENAI_API_KEY !== undefined,
     clerk: Object.freeze({
       secretKey: e.CLERK_SECRET_KEY,

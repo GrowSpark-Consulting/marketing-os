@@ -1,9 +1,38 @@
 # D10: Row-level security (second safety layer)
 
-**Status:** Spike done, 15 Dec 2026 (day 2). **Result:** RLS works as a second layer, with the
-conditions below. **Decision:** the tenant-scoped client stays mandatory and is the enforced layer
-for V1. RLS is **not enabled** in the migrations yet; it is re-decided once the Supabase project
-exists (TODO below). This recommendation needs Raja's / the team's review.
+**Status:** Decided, 17 Dec 2026 (day 7), by Nithisha, after the Supabase project existed.
+Spike done 15 Dec 2026 (day 2).
+
+## Decision (day 7)
+
+1. **The tenant-scoped client stays the only tenant-isolation layer for V1.** Row-level security
+   policies are **not** enabled.
+2. **The app and migrations connect as Supabase's `postgres` role** (through the pooler, D8).
+3. **Supabase's Data API roles get no access to our tables.** Migration
+   `day7_revoke_data_api_grants` revokes every privilege of `anon`, `authenticated` and
+   `service_role` on the tables, sequences and functions in `public`, and changes the default
+   privileges of the migrating role so tables created later get none either. The Data API is also
+   switched off in the project (runbook). Guarded by role existence, so it is a no-op locally and in
+   CI; `data-api-grants.integration.test.ts` proves it on a database with Supabase-style grants.
+4. **Real RLS stays possible later** (Week 2 or after, not scheduled): the steps under "What adopting
+   RLS would need" below, with a dedicated runtime role.
+
+### Why not RLS now
+
+- **Supabase's roles bypass it.** Supabase's docs (Row Level Security, checked 17 Dec 2026): "On
+  Supabase the owner is `postgres`, which has `bypassrls`"; `service_role` also has `bypassrls`, and
+  the dedicated `prisma` role in Supabase's own Prisma guide is created `with … bypassrls`. Policies
+  would do nothing for any of these roles; enabling them would give false comfort.
+- **Making it work changes every query path on the day we go live.** It needs a separate runtime role
+  (not the owner, no `BYPASSRLS`, its own password in `DATABASE_URL`), `FORCE ROW LEVEL SECURITY`, a
+  policy per table, `set_config('app.current_business_id', …, true)` in a transaction around every
+  tenant query, and policies or a separate role for the deliberate cross-business paths (identity
+  store, outbox relay, vault rotation). That is a design task of its own, not a security-pass fix.
+- **The tenant client is enforced and tested**: CLAUDE.md rule 3, ESLint and import guards, the
+  tenant-isolation tests, the route-wide isolation suite over every business route, and composite
+  foreign keys (D12) in the database.
+- **The real exposure on Supabase is the Data API**, not our own role: its roles get full grants on new
+  public tables by default. That is closed by the revoke migration and by keeping the Data API off.
 
 ## What the spike tested
 
@@ -49,7 +78,7 @@ LEVEL SECURITY` so a mistake in roles fails closed.
 4. A policy per business table, added in the same migration as the table (the schema guard can check it).
 5. Raw SQL helpers and background jobs set the variable the same way.
 
-## Why not now
+## Why not at the spike (day 2)
 
 - The tenant client is already enforced (CLAUDE.md rule 3, ESLint import guard, isolation tests).
 - RLS only helps if the runtime role cannot bypass it, and on Supabase the role Prisma uses is not
@@ -58,10 +87,12 @@ LEVEL SECURITY` so a mistake in roles fails closed.
   gives false comfort.
 - It changes every query path (transactions everywhere), so it should be done once, deliberately.
 
-## TODO when the Supabase project exists (Developer A)
+## Checks on staging (Developer A)
 
-- Check which role Prisma connects with on Supabase, whether it owns the tables, and whether it has
-  `BYPASSRLS` (`SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user`).
-- Check that a dedicated runtime role (no `BYPASSRLS`, not the owner) can be created and used through
-  the Supavisor transaction pooler, and that `set_config(…, true)` behaves the same there.
-- Then decide: enable RLS (steps above) or keep the tenant client as the only layer. Update this file.
+`pnpm db:check-hosted` (day 7) prints the connected role's attributes
+(`SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user`), whether any
+Data API role still has a privilege on a table in `public`, and the `vector` extension's schema. The
+result on staging is recorded in `docs/week-1-summary.md` (Day 7).
+
+If RLS is adopted later: check that a dedicated runtime role can log in through the Supavisor
+transaction pooler (`<role>.<project-ref>`), and that `set_config(…, true)` behaves the same there.

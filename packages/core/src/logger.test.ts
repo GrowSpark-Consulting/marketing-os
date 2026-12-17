@@ -151,6 +151,7 @@ describe('scrubSecretValues (token shapes in free text, D13)', () => {
     ['OpenAI key', `using ${OPENAI_KEY} now`],
     ['OpenAI service-account key', 'sk-svcacct-ABCDEFGHIJKLMNOPQRSTUV_wxyz-0123'],
     ['Clerk secret key', 'sk_live_abcdefghijklmnop1234'],
+    ['Resend API key', 're_AbCdEfGhIjKlMnOpQrStUvWx_12'], // gitleaks:allow (fake test value)
     ['Google access token', 'ya29.a0AfB_byC7xQ2mN9pL4kR8sT1vW6yZ'],
     ['Google refresh token', 'refresh=1//0gAbCdEfGhIjKlMnOpQrStUvWxYz'],
     ['LinkedIn token', `AQ${'Vx3_k-9'.repeat(12)}`],

@@ -36,8 +36,12 @@ export const ACTIVITY_ACTIONS = [
   'business.created',
   /** metadata { changes: { <field>: { from, to } } }: name, timezone, currency, locale */
   'business.updated',
+  /** System (staging cleanup, day 7): soft-deleted. metadata { source } */
+  'business.deleted',
   /** entity invitation; metadata { email, role } */
   'member.invited',
+  /** System (staging seed, day 7). entity membership; metadata { userId, role, source } */
+  'member.added',
   /** entity membership; metadata { userId, from, to } */
   'member.role_changed',
   /** entity membership; metadata { userId, role } */

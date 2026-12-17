@@ -6,13 +6,13 @@ import { meResponseSchema } from '@marketing-os/contracts';
 import { UnauthenticatedError } from '@marketing-os/core';
 import { Router } from 'express';
 import { authOf } from '../auth/auth-state.js';
-import { authenticate } from '../auth/authenticate.js';
+import { signedIn } from '../auth/authenticate.js';
 import { sendJson } from '../http.js';
 import type { RouteDependencies } from './deps.js';
 
 export function meRouter(deps: RouteDependencies): Router {
   const router = Router();
-  router.use(authenticate(deps));
+  router.use(...signedIn(deps));
   router.get('/', async (req, res) => {
     const { userId } = authOf(req);
     const [user, businesses] = await Promise.all([
