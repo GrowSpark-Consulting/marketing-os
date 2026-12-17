@@ -32,6 +32,7 @@ import type {
   AiReminderList,
   AiUsage,
 } from '@marketing-os/contracts';
+import { AI_RATE_LIMITED_REASON } from '@marketing-os/contracts';
 import {
   ContextError,
   getContext,
@@ -392,8 +393,11 @@ export function createAi(options: AiOptions): Ai {
       tier: config.tier,
       unit: config.unit,
       units,
+      maxUnits: config.maxUnits,
       estimatedCredits,
       percentOfAllowance: percentOf(estimatedCredits, state.allowanceCredits),
+      creditsUsed: state.creditsUsed,
+      allowanceCredits: state.allowanceCredits,
       level: state.level,
       requiresConfirmation: config.tier === 'heavy' && config.showsHeavyNotice && !isMuted,
       blocked: isBlocked(config, state),
@@ -416,7 +420,10 @@ export function createAi(options: AiOptions): Ai {
     }
     if (hit.count > max) {
       throw new RateLimitedError('Too many AI requests. Try again in a few minutes.', {
-        details: { reason: 'ai_user_rate_limit', retryAfterSeconds: Math.ceil(hit.resetMs / 1000) },
+        details: {
+          reason: AI_RATE_LIMITED_REASON,
+          retryAfterSeconds: Math.max(1, Math.ceil(hit.resetMs / 1000)),
+        },
       });
     }
   }

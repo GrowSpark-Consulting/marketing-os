@@ -109,6 +109,13 @@ export function createErrorHandler(
       reporter.captureException(error, { requestId });
     }
     const { status, body } = toErrorBody(appError, requestId);
+    // A 429 that says when to retry (the AI rate limit) also sets Retry-After, like the API's own
+    // limits (auth/rate-limit.ts).
+    const retryAfter = (appError.details as { retryAfterSeconds?: unknown } | undefined)
+      ?.retryAfterSeconds;
+    if (status === 429 && typeof retryAfter === 'number' && Number.isInteger(retryAfter)) {
+      res.setHeader('Retry-After', String(Math.max(1, retryAfter)));
+    }
     res.status(status).json(body);
   };
 }

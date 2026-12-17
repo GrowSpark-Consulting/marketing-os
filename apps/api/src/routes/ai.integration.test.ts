@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   aiEstimateSchema,
+  aiRateLimitedDetailsSchema,
   aiReminderListSchema,
   aiTestResponseSchema,
   aiUsageSchema,
@@ -15,6 +16,7 @@ import {
 import { runWithContext, getContext } from '@marketing-os/core';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createMemoryRateLimitStore, type RateLimitStore } from '../auth/rate-limit.js';
 import { createHarness, expectError, type TestUser } from '../test/accounts-harness.js';
 
 const h = createHarness();
@@ -87,6 +89,12 @@ describe('POST /ai/estimate', () => {
       estimatedCredits: 500,
       tier: 'heavy',
       unit: 'page',
+      units: 5,
+      maxUnits: 30,
+      creditsUsed: 0,
+      allowanceCredits: 100_000,
+      percentOfAllowance: 0.5,
+      level: 'ok',
       requiresConfirmation: true,
       blocked: false,
     });
@@ -226,6 +234,34 @@ describe('POST /ai/test and GET /jobs/{jobId}', () => {
     }
   });
 
+  it('the per-user AI rate limit → 429 with its details and Retry-After', async () => {
+    // Its own app whose store says this user is over the AI limit (the API's own limits stay open).
+    const memory = createMemoryRateLimitStore();
+    const store: RateLimitStore = {
+      hit: (key, windowMs) =>
+        key.startsWith('rl:ai:user:')
+          ? Promise.resolve({ count: 1000, resetMs: 42_500 })
+          : memory.hit(key, windowMs),
+    };
+    const limited = createHarness({ rateLimits: store });
+    try {
+      const limitedOwner = limited.user('limited-owner');
+      const id = (await limited.createBusiness(limitedOwner, 'Limited AI Co')).id;
+      const res = await request(limited.app)
+        .post(`/api/v1/businesses/${id}/ai/test`)
+        .set(auth(limitedOwner))
+        .send({});
+      expectError(res, 429, 'RATE_LIMITED', 'ai_user_rate_limit');
+      const details = aiRateLimitedDetailsSchema.parse(
+        (res.body as { error: { details: unknown } }).error.details,
+      );
+      expect(details.retryAfterSeconds).toBe(43);
+      expect(res.headers['retry-after']).toBe('43');
+    } finally {
+      await limited.close();
+    }
+  });
+
   it('refuses with 503 ai_paused while AI is paused', async () => {
     // Its own app that sees AI as paused (the real flag is global: other test files run in parallel).
     const paused = createHarness({ aiPaused: true });
@@ -252,6 +288,38 @@ describe('POST /ai/test and GET /jobs/{jobId}', () => {
 });
 
 describe('allowance errors', () => {
+  it('an allowance of 0: the estimate and the usage both say 100% and reached', async () => {
+    const none = (await h.createBusiness(owner, 'No AI Co')).id;
+    await inBusiness(none, () =>
+      getContext().db.businessSetting.create({
+        data: { businessId: none, key: 'ai.monthly_allowance_credits', value: 0 },
+      }),
+    );
+    const usage = aiUsageSchema.parse(
+      (await request(h.app).get(url('/ai/usage', none)).set(auth(owner))).body,
+    );
+    expect(usage).toMatchObject({
+      creditsUsed: 0,
+      allowanceCredits: 0,
+      creditsRemaining: 0,
+      percentUsed: 100,
+      level: 'reached',
+    });
+    for (const task of ['content.website', 'content.everyday']) {
+      const estimate = aiEstimateSchema.parse(
+        (await request(h.app).post(url('/ai/estimate', none)).set(auth(owner)).send({ task })).body,
+      );
+      expect(estimate, task).toMatchObject({
+        percentOfAllowance: 100,
+        level: 'reached',
+        creditsUsed: 0,
+        allowanceCredits: 0,
+        // Heavy tasks are blocked; medium and light keep running.
+        blocked: task === 'content.website',
+      });
+    }
+  });
+
   it('a heavy task is blocked at 100% (estimate says blocked); the light AI test still runs', async () => {
     const full = (await h.createBusiness(owner, 'Full AI Co')).id;
     await inBusiness(full, async () => {

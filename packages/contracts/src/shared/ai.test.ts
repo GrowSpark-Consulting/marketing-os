@@ -4,6 +4,7 @@ import {
   aiConfirmRequiredDetailsSchema,
   aiEstimateRequestSchema,
   aiEstimateSchema,
+  aiRateLimitedDetailsSchema,
   aiTaskNameSchema,
   aiUsageSchema,
   jobStatusSchema,
@@ -15,8 +16,11 @@ const estimate = {
   tier: 'heavy',
   unit: 'page',
   units: 5,
+  maxUnits: 30,
   estimatedCredits: 500,
   percentOfAllowance: 0.5,
+  creditsUsed: 1200,
+  allowanceCredits: 100_000,
   level: 'ok',
   requiresConfirmation: true,
   blocked: false,
@@ -61,6 +65,26 @@ describe('AI contracts (Dev B: usage card, heavy-task notice)', () => {
     expect(aiUsageSchema.safeParse({ ...usage, inputTokens: 5 }).success).toBe(false);
     expect(aiEstimateSchema.parse(estimate)).toEqual(estimate);
     expect(aiEstimateSchema.safeParse({ ...estimate, model: 'gpt' }).success).toBe(false);
+  });
+
+  it('describes the 429 details of the AI rate limit', () => {
+    const details = { reason: 'ai_user_rate_limit', retryAfterSeconds: 30 };
+    expect(aiRateLimitedDetailsSchema.parse(details)).toEqual(details);
+    for (const bad of [
+      { ...details, retryAfterSeconds: 0 },
+      { ...details, retryAfterSeconds: 1.5 },
+      { ...details, reason: 'rate_limited' },
+      { reason: 'ai_user_rate_limit' },
+    ]) {
+      expect(aiRateLimitedDetailsSchema.safeParse(bad).success).toBe(false);
+    }
+  });
+
+  it('the estimate carries the task limit and the allowance (Dev B request)', () => {
+    const { maxUnits: _maxUnits, ...withoutMax } = estimate;
+    expect(aiEstimateSchema.safeParse(withoutMax).success).toBe(false);
+    expect(aiEstimateSchema.safeParse({ ...estimate, maxUnits: 0 }).success).toBe(false);
+    expect(aiEstimateSchema.safeParse({ ...estimate, allowanceCredits: -1 }).success).toBe(false);
   });
 
   it('describes the 428 and 402 error details', () => {

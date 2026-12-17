@@ -17,6 +17,7 @@ import {
   ValidationError,
   type ErrorReporter,
 } from '@marketing-os/core';
+import { aiRateLimitedDetailsSchema } from '@marketing-os/contracts';
 import { createDatabase, type Database } from '@marketing-os/db';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -385,6 +386,20 @@ describe('estimate, heavy-task notice and "don\'t remind me"', () => {
     await expect(asUser(a, () => limited.admit({ task: 'ai.test' }))).rejects.toThrow(
       RateLimitedError,
     );
+    // The details match the contract; a window about to end still says at least 1 second.
+    const almost = createAi({
+      database,
+      provider,
+      logger,
+      errorReporter,
+      rateLimits: { hit: () => Promise.resolve({ count: 61, resetMs: 0 }) },
+    });
+    const error = await asUser(a, () => almost.admit({ task: 'ai.test' })).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(RateLimitedError);
+    expect(aiRateLimitedDetailsSchema.parse((error as RateLimitedError).details)).toEqual({
+      reason: 'ai_user_rate_limit',
+      retryAfterSeconds: 1,
+    });
   });
 });
 
