@@ -196,6 +196,35 @@ describe('FoundItemsCard', () => {
     expect(screen.getByText(/Ask an Owner, Admin or Editor/)).toBeTruthy();
   });
 
+  it('shows the accepted value beside a found one and leaves it unticked', async () => {
+    const user = userEvent.setup();
+    const { onConfirm } = renderCard({
+      groups: [
+        {
+          id: 'about',
+          title: 'About your business',
+          items: [
+            {
+              id: 'i1',
+              label: 'Business name',
+              value: 'Smile Dental Clinic',
+              confidence: 'high',
+              accepted: 'Smile Dental',
+            },
+            { id: 'i2', label: 'Tagline', value: 'Smiles for all', confidence: 'high' },
+          ],
+        },
+      ],
+    });
+    expect(screen.getByText('Already in your Brain')).toBeTruthy();
+    expect(screen.getByText('In your Brain now:').textContent).toContain('Smile Dental');
+    expect(box('Business name').checked).toBe(false);
+    expect(box('Tagline').checked).toBe(true);
+
+    await user.click(saveButton());
+    expect(onConfirm).toHaveBeenCalledWith([{ id: 'i2', value: 'Smiles for all', edited: false }]);
+  });
+
   it('says when nothing was found', () => {
     renderCard({ groups: [] });
     expect(screen.getByText('Nothing to add was found')).toBeTruthy();

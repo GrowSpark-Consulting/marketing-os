@@ -178,3 +178,46 @@ Brain-write, upload, R2, scan or extraction contract on `main`
 - Write with AI is not offered on URL or read-only (scanned) fields (item 7).
 - "Please check" items start unticked (item 18, product decision for Raja).
 - One AI write at a time in the editor: it holds the draft-decision lock while the job runs.
+
+## 6. Day 10 handoff (17 Dec 2026)
+
+Branch `dev-b/day10-chat-onboarding` from `main` at cbcebdf (PR #22 merged).
+
+**Status: Review.** UI done and tested. Nothing is connected to an API: there is no onboarding,
+question-list, scan-state or dashboard-summary contract on `main`
+(`contract-requests/onboarding-and-dashboard.md`, 27 questions). The day 8 and day 9 requests are
+still open.
+
+### Done
+
+| Piece                                                                                                                                                                                                                                                                                                                                                                                                                       | Files (`apps/web/src/`)                                                                          |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Chat onboarding: one question at a time as chat bubbles, earlier answers stay visible with Edit, server-driven current question and progress bar, plain / URL / choice (one or several chips) / describing (suggestion cards to tap or edit, plus typing) inputs, Skip on optional questions only, AI follow-up bubble, saving state, failure with the answer kept, focus moves to each new question, read-only for Viewers | `components/onboarding/onboarding-chat.tsx`, `onboarding-model.ts` (validation, URL normalising) |
+| Website scan status in the chat: "Reading your website…" for `queued`, `running`, `retrying` (shared job states), finished, and a plain-words failure that lets the chat carry on; Try again only when the parent allows it; no percentage, no time estimate, no cost notice                                                                                                                                                | `components/onboarding/website-scan-status.tsx`                                                  |
+| Confirm card reused from day 9, extended: a found value for a field that already has an accepted value shows "Already in your Brain" with the current value and starts unticked                                                                                                                                                                                                                                             | `components/brain/found-items-card.tsx` (`FoundItem.accepted`)                                   |
+| Summary card: every answer, skipped ones marked, Edit / Answer per row, Finish disabled until required questions are answered, runs once and locks, retry after failure, read-only for Viewers; optional "Connect your accounts" step (Facebook "Coming soon" until day 13)                                                                                                                                                 | `components/onboarding/onboarding-summary-card.tsx`, `onboarding-connect-step.tsx`               |
+| Empty dashboard: welcome, next-steps checklist (count from the server's items, loading, error with retry, all-done state, links hidden for Viewers), "Nothing to report yet" (no metrics, not even zeros), module links or "Coming soon"                                                                                                                                                                                    | `components/onboarding/new-business-dashboard.tsx`, `next-steps-checklist.tsx`                   |
+| `/design` demo: sample questions in the D9 order, simulated saves, suggestions (AI or starter pack), follow-up, scan → confirm card, summary, connect step, dashboard; Owner / Editor / Viewer, "Saves fail", "Scan fails", "AI unavailable"; every scan state side by side                                                                                                                                                 | `app/design/onboarding-day10-demo.tsx`, `page.tsx`                                               |
+
+### Blocked on Dev A or Raja (contract-requests/onboarding-and-dashboard.md)
+
+- Question list, wording, chips and whether D9 is decided (items 1–3, Raja).
+- Onboarding state, answer / skip / back / finish, follow-up, idempotency and role (items 4–15).
+- Suggestions route and timing (items 16–18), scan start / state / retry (items 19–24).
+- Dashboard summary and next-step items (items 25–27).
+- No endpoint, MSW group or route was added; the business home is unchanged.
+
+### Decisions taken (to confirm)
+
+- Owner, Admin and Editor can answer; Viewers see the chat read-only (item 15).
+- A found value for a field with an accepted value starts unticked (item 24, day 9 item 21).
+- The empty dashboard draws no metric tiles (item 26).
+
+### Seen in the browser (production build, `/design`)
+
+Desktop (1366 px), tablet (768 px) and mobile (375 px, in an iframe because the browser window
+could not be resized): no horizontal overflow in the Day 10 demo; no console errors. Two issues
+found and fixed (doubled "try again" in the save error; follow-up bubble now after its question).
+Still open: when the confirm card appears mid-chat it pushes the current question down
+(by design, the card is in the chat; consider scrolling the composer back into view when wired);
+the Day 8 Brain editor demo overflows at 375 px (its card header actions), unrelated to Day 10.
