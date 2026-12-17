@@ -21,7 +21,7 @@ Postgres (D8); the Render Blueprint has no database.
 | Vault key             | staging key                                                   | a **new** key per instance (`packages/vault/README.md`), in the password manager; never reused                                                                            |
 | Sentry                | optional                                                      | **required**: `SENTRY_DSN` set, alert rules on                                                                                                                            |
 | API and worker plans  | `0.5c-512mb`                                                  | at least `0.5c-512mb`; size per client load                                                                                                                               |
-| Branch / deploys      | `day-7-staging`, then `main`                                  | `main` only, `autoDeployTrigger: checksPass`                                                                                                                              |
+| Branch / deploys      | `main`, `autoDeployTrigger: checksPass`                       | `main` only, `autoDeployTrigger: checksPass`                                                                                                                              |
 | Test data             | `pnpm staging:seed`                                           | **none** (the scripts refuse `APP_ENV=production`)                                                                                                                        |
 
 ## Steps

@@ -13,15 +13,36 @@ list at the end becomes the client-instance script in Week 2 (`infra/new-instanc
   Development instance, Resend without a domain, fake AI until our OpenAI key exists.
   **Production never copies these** (see `infra/new-instance.md`).
 
+## Status (17 Dec 2026)
+
+| Step                                | Status                                                                                                      |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| 1 Supabase                          | **Done**: Singapore, Data API off, pgvector in `extensions`, SSL enforced, CA fingerprint verified (1.4)    |
+| 2 Vault key                         | Not yet: generate it when step 6 starts (it is only ever pasted into Render)                                |
+| 3 Resend                            | **Done**: sending-access key created, in the password manager                                               |
+| 4 Clerk                             | **Done**: Development instance keys; the 5 test users (4.4) created                                         |
+| 5 Vercel                            | **Done**: `marketing-os-staging` deployed at `https://marketing-os-staging-ten.vercel.app`                  |
+| 6 Render, 7 Vercel API URL, 8 smoke | **Pending: Render card.** We cannot add a payment method to Render yet; planned for the week of 21 Dec 2026 |
+| 9 Sentry                            | After step 8 passes                                                                                         |
+
+> **Pending: Render card.** Until Render has a payment method, staging has no API, worker or Key
+> Value. The web app loads and sign-in works, but every API call fails (the API address does not
+> exist yet). Steps 6–8 below are written and ready; start at step 2 (vault key), then step 6.
+> Pull request #26 is merged first, so the Blueprint deploys from **`main`**.
+
 **Names used below** (change them only if a name is taken, then use yours everywhere):
 
-| What             | Name                          | Address                                                   |
-| ---------------- | ----------------------------- | --------------------------------------------------------- |
-| Supabase project | `marketing-os-staging`        | (exists)                                                  |
-| Vercel project   | `marketing-os-staging`        | `https://marketing-os-staging.vercel.app` = **WEB URL**   |
-| Render API       | `marketing-os-staging-api`    | `https://marketing-os-staging-api.onrender.com` = **API** |
-| Render worker    | `marketing-os-staging-worker` | (no address)                                              |
-| Render Key Value | `marketing-os-staging-kv`     | internal only                                             |
+| What             | Name                          | Address                                                     |
+| ---------------- | ----------------------------- | ----------------------------------------------------------- |
+| Supabase project | `marketing-os-staging`        | (exists)                                                    |
+| Vercel project   | `marketing-os-staging`        | `https://marketing-os-staging-ten.vercel.app` = **WEB URL** |
+| Render API       | `marketing-os-staging-api`    | `https://marketing-os-staging-api.onrender.com` = **API**   |
+| Render worker    | `marketing-os-staging-worker` | (no address)                                                |
+| Render Key Value | `marketing-os-staging-kv`     | internal only                                               |
+
+The WEB URL has **`-ten`** at the end: Vercel gave that address because
+`marketing-os-staging.vercel.app` was already taken. Use the `-ten` address everywhere
+(`CORS_ORIGINS`, `WEB_APP_URL`, Clerk). The API address is a plan until Render creates it (6.6).
 
 Order: **1 Supabase → 2 vault key → 3 Resend → 4 Clerk → 5 Vercel → 6 Render → 7 Vercel API URL → 8 smoke test**.
 Vercel comes before Render because the API needs the web address (CORS and Clerk's authorized
@@ -117,7 +138,7 @@ It goes into Render in step 6 as `RESEND_API_KEY`.
 4.2 **Allowed origins / authorized parties.** Clerk's docs have no dashboard setting for this; the
 check is in our API: it accepts a session token only if its `azp` (the page that minted it) is in
 `CORS_ORIGINS`. So `CORS_ORIGINS` on Render must be exactly the **WEB URL**
-(`https://marketing-os-staging.vercel.app`, no trailing slash). Add more origins comma-separated,
+(`https://marketing-os-staging-ten.vercel.app`, no trailing slash). Add more origins comma-separated,
 e.g. `http://localhost:3000` is **not** allowed on staging (https only).
 
 4.3 Development instances allow up to 100 users and work on `*.vercel.app` (Clerk docs: production
@@ -158,20 +179,21 @@ workspace root; `apps/web`'s build script builds the contracts first).
 | `NEXT_PUBLIC_API_MOCKS`              | empty                                                                                                                            |
 
 5.4 Deploy. Note the production address of the project (Settings > Domains): this is the **WEB
-URL**. If it is not `https://marketing-os-staging.vercel.app`, use the real one in step 6.
+URL**. Done 17 Dec 2026: `https://marketing-os-staging-ten.vercel.app` (Vercel added `-ten`
+because `marketing-os-staging.vercel.app` was taken).
 
 5.5 Deployment Protection: leave Vercel's default (protects preview deployments only). The WEB URL
 must open without a Vercel login.
 
-## 6. Render (API, worker, Key Value) from the Blueprint
+## 6. Render (API, worker, Key Value) from the Blueprint (pending: Render card)
 
-Before: the pull request's CI must be green (the services deploy only when checks pass).
+Before: a payment method on the Render account (paid API and worker plans), and step 2 done.
+`main` must have green CI (the services deploy only when checks pass).
 
 6.1 Render > **New > Blueprint** > connect GitHub > repository `marketing-os`.
 
-6.2 **Branch**: `day-7-staging` for this first deploy (switch to `main` after the pull request is
-merged: Blueprint > Settings > Branch). **Blueprint path: `infra/render.yaml`**. Blueprint name
-`marketing-os-staging`.
+6.2 **Branch: `main`** (Week 1 plan: "Deploy staging from main"). **Blueprint path:
+`infra/render.yaml`**. Blueprint name `marketing-os-staging`.
 
 6.3 Render lists: web service `marketing-os-staging-api`, background worker
 `marketing-os-staging-worker`, Key Value `marketing-os-staging-kv`, environment group
@@ -180,17 +202,17 @@ merged: Blueprint > Settings > Branch). **Blueprint path: `infra/render.yaml`**.
 
 6.4 Render asks for every `sync: false` variable, **on both the API and the worker** (same values):
 
-| Variable            | Value (where it comes from)                                           | Empty allowed? |
-| ------------------- | --------------------------------------------------------------------- | -------------- |
-| `DATABASE_URL`      | Step 1.6, transaction pooler string                                   | no             |
-| `DIRECT_URL`        | Step 1.6, session pooler string (API only)                            | no             |
-| `VAULT_MASTER_KEYS` | Step 2                                                                | no             |
-| `CLERK_SECRET_KEY`  | Step 4.1                                                              | no             |
-| `CORS_ORIGINS`      | WEB URL from step 5.4, e.g. `https://marketing-os-staging.vercel.app` | no             |
-| `WEB_APP_URL`       | the same WEB URL (links in invitation emails)                         | no             |
-| `RESEND_API_KEY`    | Step 3.1                                                              | no             |
-| `OPENAI_API_KEY`    | Our **staging** OpenAI project's key, when it exists                  | yes: fake AI   |
-| `SENTRY_DSN`        | Leave empty until the Sentry project exists (section 9)               | yes            |
+| Variable            | Value (where it comes from)                                          | Empty allowed? |
+| ------------------- | -------------------------------------------------------------------- | -------------- |
+| `DATABASE_URL`      | Step 1.6, transaction pooler string                                  | no             |
+| `DIRECT_URL`        | Step 1.6, session pooler string (API only)                           | no             |
+| `VAULT_MASTER_KEYS` | Step 2                                                               | no             |
+| `CLERK_SECRET_KEY`  | Step 4.1                                                             | no             |
+| `CORS_ORIGINS`      | WEB URL from step 5.4: `https://marketing-os-staging-ten.vercel.app` | no             |
+| `WEB_APP_URL`       | the same WEB URL (links in invitation emails)                        | no             |
+| `RESEND_API_KEY`    | Step 3.1                                                             | no             |
+| `OPENAI_API_KEY`    | Our **staging** OpenAI project's key, when it exists                 | yes: fake AI   |
+| `SENTRY_DSN`        | Leave empty until the Sentry project exists (section 9)              | yes            |
 
 Set by the file, nothing to enter: `APP_ENV=staging`, `NODE_ENV=production`, `LOG_LEVEL=info`,
 `TRUST_PROXY_HOPS=1`, `EMAIL_PROVIDER=resend`, `EMAIL_FROM`, `VAULT_ACTIVE_KEY_VERSION=v1`,
@@ -210,13 +232,13 @@ it is the **API** address for steps 7 and 8.
 6.7 Later changes to a `sync: false` value: the service's **Environment** tab (Blueprint syncs ignore
 them). Change it on both services.
 
-## 7. Vercel: final API address
+## 7. Vercel: final API address (pending: Render card)
 
 7.1 Only if the API address differs from step 5.3: Vercel > project > Settings > Environment
 Variables > `NEXT_PUBLIC_API_URL` = the API address > **Redeploy** (`NEXT_PUBLIC_*` values are
 built into the app).
 
-## 8. Smoke test
+## 8. Smoke test (pending: Render card)
 
 Developer A runs 8.1–8.3 from a terminal; 8.4 needs the API service's **Shell** tab on Render.
 
@@ -269,8 +291,8 @@ Also check `clientIp` on "request completed" lines is your own public IP, not Re
 ## 9. Sentry (later)
 
 Staging starts without `SENTRY_DSN` (errors are only in Render's logs). **Create the Sentry project
-right after this smoke test passes and before Week 2's Meta work** (Week 1 exit criterion "Sentry
-events from both the API and the worker" waits for it): one project `marketing-os-backend`
+right after this smoke test passes and before Week 2's Meta work** (the Week 1 plan's Day 7 task
+asks for "Sentry events from both the API and the worker" on staging): one project `marketing-os-backend`
 (platform Node.js), environments come from `APP_ENV`. Put its DSN into `SENTRY_DSN` on the API and
 the worker (Environment tab), redeploy both, and add the alert rules from `docs/week-1-summary.md`
 (`alert=ai_account`, `ai_configuration`, `ai_usage_not_recorded`).

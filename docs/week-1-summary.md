@@ -1,7 +1,7 @@
 # Week 1 summary
 
 Living document for Week 1 (Week 1 Backend Plan). Day 7 finishes it; Week 2 starts from the open
-items at the bottom. Last updated: **17 Dec 2026, Day 6 (gateway, approvals, notifications)** (Developer A).
+items at the bottom. Last updated: **17 Dec 2026, Day 7 (security pass, staging files; deploy pending: Render card)** (Developer A).
 
 ## Day 1: done
 
@@ -391,6 +391,77 @@ database: yes, each one is a test (below).
   replay, reuse, failed request not stored, per user, invalid key, user store on `POST /businesses`;
   the AI 429 details and `Retry-After`; the isolation suite walks real approval and notification IDs.
 
+## Day 7: done in the repository; staging deploy pending: Render card
+
+Goal (Week 1 plan, day 7): prove the foundation is safe, put it on staging, hand the API to the
+frontend developer, check every exit criterion. Pull request #26.
+
+| Day 7 task                                                                 | Status                                                                                                                                                                                       |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Route-wide isolation suite; CI fails on a business route without a test    | Done: walks the mounted Express routes, must equal the route registry; every `:param` needs a row of Business B; 404 bodies hold only `error`                                                |
+| Security pass                                                              | Done: helmet headers, CORS allow-list from config, `Cache-Control: no-store`, rate limits per IP and per user, no stack traces outside local, `trust proxy`, `pnpm audit` and gitleaks in CI |
+| `infra/render.yaml` Blueprint, Singapore                                   | Done (file): paid API with `/api/v1/health` and pre-deploy `prisma migrate deploy`, worker, Key Value `noeviction`, `sync: false` secrets. **PostgreSQL is Supabase, not Render (D8)**       |
+| Deploy staging from `main`; vector, migrations, `/ready`, AI job, Sentry   | **Pending: Render card** (week of 21 Dec 2026). `pnpm db:check-hosted` checks vector, migrations and grants; Sentry after the smoke test                                                     |
+| One-command deploy check: every manual step listed                         | Done: `docs/staging-runbook.md` (manual-steps table) and `infra/new-instance.md`                                                                                                             |
+| Publish OpenAPI on staging, test users, walk Developer B through section 8 | OpenAPI: done in the repo (`docs/api/openapi.json`, `/api/v1/docs` locally); on staging **pending: Render card**. Test users: done in Clerk. Handoff: `docs/staging-handoff-dev-b.md`        |
+| `docs/week-1-summary.md`                                                   | This section                                                                                                                                                                                 |
+
+**Done outside the repository (17 Dec 2026, Nithisha):**
+
+- Supabase `marketing-os-staging` (Singapore): Data API off, pgvector in `extensions`, SSL
+  enforced, CA fingerprint checked against `infra/certs/supabase-root-2021-ca.crt`.
+- Vercel `marketing-os-staging` deployed at **`https://marketing-os-staging-ten.vercel.app`** (the
+  address without `-ten` was taken).
+- Clerk Development instance: the 5 test users (`mos-…+clerk_test@example.com`, code `424242`).
+- Resend: sending-access API key (no verified domain yet).
+
+**Full-history secret scan (17 Dec 2026, repository temporarily public):** gitleaks v8.30.1 over all
+76 non-merge commits on every branch (local and `origin`): **no leaks**. Without `.gitleaksignore`
+it reports exactly the 20 reviewed fake test tokens listed there, and nothing else. No `.env` file
+was ever committed (only the two `.env.example` files).
+
+### Decisions made on day 7
+
+- **D10 decided**: the tenant client stays the only tenant layer; the app connects as `postgres`;
+  a migration revokes every Data API role grant (`anon`, `authenticated`, `service_role`); Data API
+  off; real RLS later.
+- **D8 connection strings**: `DATABASE_URL` = transaction pooler 6543 with `sslmode=verify-full` and
+  the committed Supabase CA; `DIRECT_URL` = session pooler 5432; no `pgbouncer=true`.
+- Fake AI provider allowed on staging until our OpenAI key exists (D14 updated); production refuses it.
+- Email on staging and production must be Resend (`EMAIL_PROVIDER=resend`); log-only only on local.
+- General rate limits (600 per IP, 300 per user, per minute) fail open when Redis is down; the
+  invitation limits still fail closed.
+- `/api/v1/docs` and `/openapi.json` are off when `APP_ENV=production`.
+- New activity actions `member.added` and `business.deleted` (system, staging test data only).
+- Staging cleanup is a soft delete (`deletedAt`, status `suspended`) of `[test]` businesses only.
+- The worker has its own copies of the `sync: false` secrets (Render does not document copying them).
+- `effect` overridden to 3.22.6 (high ReDoS advisory in Prisma 7.10.1's pinned version).
+- Staging uses the **free Key Value (no persistence)**; production must use a paid one with
+  persistence and `noeviction` (`infra/new-instance.md`).
+
+### Tests (day 7)
+
+- Isolation guard (mutation-tested with a rogue route), security headers, no stack in 500s, IP and
+  user rate limits, trust proxy, Data API grant revoke against a throwaway database, Resend sender
+  (2xx, 4xx final, 429/5xx retried, network error), config rules for staging, OpenAPI drift against
+  the committed file, staging seed and cleanup (refuses anything but local or `--confirm staging`).
+
+## Week 1 status (exit criteria, Week 1 plan section 2)
+
+**Verdict: everything that runs in the repository is done; the live staging criteria are pending:
+Render card, planned for the week of 21 Dec 2026.** Week 2 starts by finishing them.
+
+| Exit criterion                                                                                   | Status                                                                                                                                                                |
+| ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Repository with CI that blocks merges on lint, type, test or migration failures                  | ✓ CI runs all of these plus format, build, `pnpm audit` and gitleaks. "Blocks" is our rule, not GitHub's (no branch protection on our plan, D3)                       |
+| Staging API, worker, PostgreSQL and Redis running on Render in Singapore from one Blueprint file | **Pending: Render card**, week of 21 Dec 2026. Blueprint ready; PostgreSQL is Supabase Singapore (D8), done and checked                                               |
+| Sign-in works; a user can create a business, invite a member and change roles                    | ✓ locally and in tests (Clerk). **On staging: pending: Render card** (the web app's sign-in already works on Vercel)                                                  |
+| Every business-owned table has a business ID, and the isolation suite passes for every endpoint  | ✓ schema guard test and the route-wide isolation suite                                                                                                                |
+| The OpenAI key is read only from the server environment and never appears anywhere               | ✓ only `packages/ai` reads it; redaction and leak tests. Our key does not exist yet                                                                                   |
+| A queued AI job runs on the worker with our key and records usage in credits per business        | ✓ with the fake provider (tests; heavy blocked over the allowance, light still runs). With our real key: when the OpenAI key exists. On staging: pending: Render card |
+| Approvals, notifications and the activity log exist and are written by the action gateway        | ✓ (day 6)                                                                                                                                                             |
+| OpenAPI documentation is published for the frontend developer                                    | ✓ in the repo (`docs/api/openapi.json`, generated from the contracts, CI checks drift). Staging URL `/api/v1/docs`: pending: Render card                              |
+
 ## Decisions
 
 | #   | Decision                                                                                          | Record                                  |
@@ -404,7 +475,7 @@ database: yes, each one is a test (below).
 | D7  | Environments: local, staging, production                                                          | `D7-environments.md`                    |
 | D8  | Database on **Supabase Postgres (Singapore)**; Redis on Render Key Value (Singapore)              | `D8-database-and-redis-hosting.md`      |
 | D9  | New error code `SERVICE_UNAVAILABLE` (503) for dependency outages                                 | `D9-service-unavailable-error-code.md`  |
-| D10 | Row-level security: spike result; not enabled yet, tenant client mandatory                        | `D10-row-level-security.md`             |
+| D10 | Row-level security: tenant client only, Data API grants revoked, real RLS later (decided day 7)   | `D10-row-level-security.md`             |
 | D11 | Foreign-key delete rule per table, RESTRICT for history; hard delete is an explicit job           | `D11-delete-rules.md`                   |
 | D12 | Composite foreign keys `(business_id, parent_id)` between business-owned tables                   | `D12-composite-foreign-keys.md`         |
 | D13 | Secrets vault: envelope encryption, master keys in the environment, sealed `secrets` table        | `D13-secrets-vault.md`                  |
@@ -435,31 +506,32 @@ PostgreSQL **5434** and Redis **6380** on 127.0.0.1. On the Day 1 machine, 5432 
 
 ## Open items and TODOs
 
-| Item                                                                                                                                                   | Needs                        | Owner           | When                |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------- | --------------- | ------------------- |
-| Render account; `infra/render.yaml` Blueprint (API, worker, Key Value with `noeviction`, **no database**)                                              | Render account (Singapore)   | A               | Day 7               |
-| Vercel projects (web app, customer sites)                                                                                                              | Vercel Pro account           | B               | Day 7 / Week 2      |
-| Sentry project and DSNs (API and worker), alert rules                                                                                                  | Sentry account               | A               | Before day 7        |
-| Supabase staging project (Singapore): enable `vector` (check the `extensions` schema vs our `CREATE EXTENSION`), PITR for production                   | Supabase account             | A               | Day 7 (staging)     |
-| Supabase connection strings: confirm the transaction pooler (6543) with `@prisma/adapter-pg` (`pgbouncer=true`?), and `SET LOCAL` through it (D8)      | Supabase account             | A               | Before staging      |
-| RLS: check the role Prisma uses on Supabase (owner? `BYPASSRLS`?), then enable RLS or keep the tenant client only (D10)                                | Supabase account             | A               | Before staging      |
-| `trust proxy` for Render's load balancer (rate limits key on `req.ip`), general rate limiting, `pnpm audit`, secret scanner (gitleaks) in CI           | —                            | A               | Day 7 security pass |
-| V1 plan update: sections 4.1 and 4.2 still say Render Postgres (D8); error codes now include `SERVICE_UNAVAILABLE` (D9)                                | Plan owner                   | Raja / Nithisha | This week           |
-| Clerk keys in local `.env`; Clerk Dashboard: email + Google only, email verification on, reverification window 10 minutes; run `pnpm auth:clerk-check` | Clerk Development instance   | Nithisha        | Day 3/4             |
-| Real email sender (Resend) for invitation emails: staging and production refuse to start without one (D14)                                             | Resend account               | A               | Before staging      |
-| Index for "my businesses" (`memberships.user_id`): not added, because rule 2 wants `business_id` first in every index; fine at current scale           | Decision if it gets slow     | A               | Later               |
-| Move to Prisma 8 when it is stable                                                                                                                     | —                            | A               | Later               |
-| Vault keys on Render: a separate `VAULT_MASTER_KEYS` per environment and client instance, copy in the team password manager                            | Render account               | A               | Day 7 (staging)     |
-| Move to TypeScript 7 when typescript-eslint supports it                                                                                                | —                            | A               | Later               |
-| `OPENAI_API_KEY` (our platform key) locally and on staging/production; then `pnpm ai:quality-test` and Raja's review of `docs/ai-quality/`             | OpenAI account (our billing) | Nithisha / Raja | When the key exists |
-| Sentry alert rules for `alert=ai_account` (AI paused), `ai_configuration`, `ai_usage_not_recorded`                                                     | Sentry project               | A               | Before day 7        |
-| Daily OpenAI cost check against `ai_usage` (needs an OpenAI admin key for the usage API) and a team usage report                                       | OpenAI admin key             | A               | Week 2              |
-| Clean-up job for expired idempotency keys (D15)                                                                                                        | Scheduled task registry      | A               | Week 2              |
-| Hard-delete path for `activity_log` (rule 19): the trigger blocks DELETE, so the hard-delete job needs a controlled bypass                             | Hard-delete job design       | A               | Week 2              |
-| Consent check in the gateway (refuse messages to contacts without consent; a no-op until contacts exist)                                               | Contacts (Week 2)            | A               | Week 2              |
-| Approval emails: one per approval now; a digest of several later. AI paused notifies only the business whose call caused the pause                     | —                            | A               | Later               |
-| Delayed jobs (approval expiry) rely on Redis keeping them (`noeviction`); approve refuses expired approvals anyway                                     | Render Key Value             | A               | Day 7 (staging)     |
-| Outbox: partial index on unsent rows and a retention job for sent rows                                                                                 | —                            | A               | When volume grows   |
+| Item                                                                                                                                                                  | Needs                        | Owner           | When                 |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | --------------- | -------------------- |
+| **Pending: Render card.** Render payment method, then deploy `infra/render.yaml` from `main` (runbook steps 2, 6–8)                                                   | Render card                  | A / Nithisha    | Week of 21 Dec 2026  |
+| Vercel: web app done (`https://marketing-os-staging-ten.vercel.app`, 17 Dec); customer sites project                                                                  | Vercel Pro account           | B               | Week 2               |
+| Sentry project and DSN (API and worker), Sentry events from both on staging (Day 7 task), alert rules                                                                 | Sentry account, staging live | A               | After the smoke test |
+| Supabase **production**: Pro plan + PITR add-on (staging project done 17 Dec: Data API off, `vector` in `extensions`, SSL enforced, CA checked)                       | Supabase Pro                 | A               | Before production    |
+| `DIRECT_URL` uses `sslmode=require` (encrypted, certificate not verified) for the Prisma CLI; switch to `verify-full` once the schema engine reads `sslrootcert` (D8) | Prisma check                 | A               | Week 2               |
+| Real row-level security (D10: tenant client only for now; Data API grants revoked)                                                                                    | Decision when we add RLS     | A               | Later (D10)          |
+| Confirm on the first Render deploy: pre-deploy sees the env vars, `clientIp` is the caller (`TRUST_PROXY_HOPS=1`), the `npx pnpm@11.10.0` build                       | Render live                  | A               | Week of 21 Dec 2026  |
+| V1 plan update: sections 4.1 and 4.2 still say Render Postgres (D8); error codes now include `SERVICE_UNAVAILABLE` (D9)                                               | Plan owner                   | Raja / Nithisha | This week            |
+| Clerk keys in local `.env`; Clerk Dashboard: email + Google only, email verification on, reverification window 10 minutes; run `pnpm auth:clerk-check`                | Clerk Development instance   | Nithisha        | Day 3/4              |
+| Verified GrowSpark domain in Resend (staging can only email the Resend account owner from `onboarding@resend.dev`); then only `EMAIL_FROM` changes                    | DNS access                   | A / Raja        | Before production    |
+| Index for "my businesses" (`memberships.user_id`): not added, because rule 2 wants `business_id` first in every index; fine at current scale                          | Decision if it gets slow     | A               | Later                |
+| Move to Prisma 8 when it is stable                                                                                                                                    | —                            | A               | Later                |
+| Vault keys on Render: generate the staging key at runbook step 2 (README command), API and worker; a new key per environment and client instance                      | Render card                  | Nithisha        | Week of 21 Dec 2026  |
+| Move to TypeScript 7 when typescript-eslint supports it                                                                                                               | —                            | A               | Later                |
+| `OPENAI_API_KEY` (our platform key) locally and on staging/production; then `pnpm ai:quality-test` and Raja's review of `docs/ai-quality/`                            | OpenAI account (our billing) | Nithisha / Raja | When the key exists  |
+| Sentry alert rules for `alert=ai_account` (AI paused), `ai_configuration`, `ai_usage_not_recorded`                                                                    | Sentry project               | A               | Before day 7         |
+| Daily OpenAI cost check against `ai_usage` (needs an OpenAI admin key for the usage API) and a team usage report                                                      | OpenAI admin key             | A               | Week 2               |
+| Clean-up job for expired idempotency keys (D15)                                                                                                                       | Scheduled task registry      | A               | Week 2               |
+| Hard-delete path for `activity_log` (rule 19): the trigger blocks DELETE, so the hard-delete job needs a controlled bypass                                            | Hard-delete job design       | A               | Week 2               |
+| Consent check in the gateway (refuse messages to contacts without consent; a no-op until contacts exist)                                                              | Contacts (Week 2)            | A               | Week 2               |
+| Approval emails: one per approval now; a digest of several later. AI paused notifies only the business whose call caused the pause                                    | —                            | A               | Later                |
+| Delayed jobs (approval expiry) rely on Redis keeping them (`noeviction`, set in `render.yaml`); production Key Value must be paid with persistence                    | Render Key Value             | A               | With the deploy      |
+| Outbox: partial index on unsent rows and a retention job for sent rows                                                                                                | —                            | A               | When volume grows    |
+| Dev B's Playwright smoke suite signs in with a password; the staging test users sign in with email code `424242` (no password)                                        | Dev B                        | B               | Week of 21 Dec 2026  |
 
 ---
 
