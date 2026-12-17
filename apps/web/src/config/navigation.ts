@@ -27,7 +27,7 @@ export type NavItem = {
   label: string;
   icon: NavIcon;
   /** Below /b/{businessId}; '' is the business home. Omitted: not built yet. */
-  path?: '' | '/settings' | '/settings/team';
+  path?: '' | '/approvals' | '/activity' | '/settings' | '/settings/team';
   /** Active only on this exact path (not on the pages below it). */
   exact?: boolean;
 };
@@ -40,8 +40,8 @@ export const NAVIGATION: readonly NavGroup[] = [
     items: [
       { label: 'Overview', icon: 'overview', path: '', exact: true },
       { label: 'My Tasks', icon: 'tasks' },
-      { label: 'Approvals', icon: 'approvals' },
-      { label: 'Activity', icon: 'activity' },
+      { label: 'Approvals', icon: 'approvals', path: '/approvals' },
+      { label: 'Activity', icon: 'activity', path: '/activity' },
     ],
   },
   {

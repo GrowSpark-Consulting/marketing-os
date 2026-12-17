@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { aiRateLimitRetryAfter, ApiRequestError, describeError, isAiPaused } from './errors';
+import {
+  aiRateLimitRetryAfter,
+  ApiRequestError,
+  approvalConflict,
+  describeError,
+  isAiPaused,
+} from './errors';
 
 const error = (status: number, code: ApiRequestError['code'], details?: unknown) =>
   new ApiRequestError({ status, code, message: code, details, requestId: 'req-1' });
@@ -24,7 +30,22 @@ describe('AI errors', () => {
     expect(
       aiRateLimitRetryAfter(error(429, 'RATE_LIMITED', { reason: 'ai_user_rate_limit' })),
     ).toBe(null);
+    expect(
+      aiRateLimitRetryAfter(
+        error(429, 'RATE_LIMITED', { reason: 'ai_user_rate_limit', retryAfterSeconds: 0 }),
+      ),
+    ).toBe(null);
     expect(aiRateLimitRetryAfter(error(429, 'RATE_LIMITED'))).toBeUndefined();
+  });
+
+  it('handles approval conflict reasons and unknown conflict reasons generically', () => {
+    const expired = error(409, 'CONFLICT', { reason: 'approval_expired', status: 'expired' });
+    expect(approvalConflict(expired)).toEqual({ reason: 'approval_expired', status: 'expired' });
+    expect(describeError(expired)).toContain('expired');
+
+    const unknown = error(409, 'CONFLICT', { reason: 'future_conflict_reason' });
+    expect(approvalConflict(unknown)).toBeUndefined();
+    expect(describeError(unknown)).toContain('changed');
   });
 
   it('explains the allowance and confirmation errors', () => {

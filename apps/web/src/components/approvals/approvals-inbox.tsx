@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorIcon, InboxIcon } from '@/components/ui/icons';
 import { PageHeader } from '@/components/ui/page-header';
+import { Select } from '@/components/ui/select';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { TextField } from '@/components/ui/text-field';
 import { cx } from '@/lib/cx';
@@ -27,9 +28,17 @@ export type ApprovalItem = {
   statusTone?: BadgeTone | undefined;
   /** Optional expanded details. */
   details?: string | undefined;
+  /** Structured key/value facts from the API (never stored action input). */
+  metaLines?: readonly { label: string; value: string }[] | undefined;
+  reason?: string | null | undefined;
+  decisionNote?: string | null | undefined;
   requestedBy?: string | undefined;
   /** ISO 8601 timestamp. Formatted using `business` when provided. */
   createdAt?: string | undefined;
+  /** Whether the current member may approve/reject (UI comfort only; API enforces). */
+  canDecide?: boolean | undefined;
+  /** Whether the current member may cancel (UI comfort only; API enforces). */
+  canCancel?: boolean | undefined;
 };
 
 export type ApprovalsInboxState =
@@ -50,6 +59,10 @@ export type ApprovalsInboxProps = {
   itemError?: { id: string; message: string } | null | undefined;
   onApprove?: ((id: string) => void) | undefined;
   onReject?: ((id: string, note: string) => void) | undefined;
+  onCancel?: ((id: string) => void) | undefined;
+  statusFilter?: string | undefined;
+  statusOptions?: readonly { value: string; label: string }[] | undefined;
+  onStatusFilterChange?: ((value: string) => void) | undefined;
   onRetry?: (() => void) | undefined;
   hasMore?: boolean | undefined;
   loadingMore?: boolean | undefined;
@@ -72,6 +85,10 @@ export function ApprovalsInbox({
   itemError = null,
   onApprove,
   onReject,
+  onCancel,
+  statusFilter = '',
+  statusOptions,
+  onStatusFilterChange,
   onRetry,
   hasMore = false,
   loadingMore = false,
@@ -97,7 +114,31 @@ export function ApprovalsInbox({
 
   return (
     <section aria-labelledby={headingId} className={cx('flex min-w-0 flex-col gap-6', className)}>
-      <PageHeader title={<span id={headingId}>{title}</span>} description={description} />
+      <PageHeader
+        title={<span id={headingId}>{title}</span>}
+        description={description}
+        actions={
+          statusOptions &&
+          statusOptions.length > 0 &&
+          onStatusFilterChange && (
+            <div className="w-full sm:w-48">
+              <Select
+                label="Filter by status"
+                value={statusFilter}
+                onChange={(event) => {
+                  onStatusFilterChange(event.target.value);
+                }}
+              >
+                {statusOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )
+        }
+      />
 
       {state.status === 'loading' && (
         <SkeletonGroup label="Loading approvals…">
@@ -157,6 +198,7 @@ export function ApprovalsInbox({
               errorMessage={itemError?.id === item.id ? itemError.message : undefined}
               onApprove={onApprove}
               onReject={onReject}
+              onCancel={onCancel}
             />
           ))}
         </ul>
@@ -181,6 +223,7 @@ function ApprovalRow({
   errorMessage,
   onApprove,
   onReject,
+  onCancel,
 }: {
   item: ApprovalItem;
   business?: { locale: string; timezone: string } | null | undefined;
@@ -189,6 +232,7 @@ function ApprovalRow({
   errorMessage?: string | undefined;
   onApprove?: ((id: string) => void) | undefined;
   onReject?: ((id: string, note: string) => void) | undefined;
+  onCancel?: ((id: string) => void) | undefined;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [rejecting, setRejecting] = useState(false);
@@ -221,6 +265,12 @@ function ApprovalRow({
             </div>
 
             <p className="mt-1 text-body text-fg-muted">{item.summary}</p>
+            {item.reason && (
+              <p className="mt-1 text-caption text-fg-subtle">Reason: {item.reason}</p>
+            )}
+            {item.decisionNote && (
+              <p className="mt-1 text-caption text-fg-muted">Decision note: {item.decisionNote}</p>
+            )}
 
             {(item.requestedBy || timestamp) && (
               <p className="mt-1.5 text-caption text-fg-subtle">
@@ -230,7 +280,7 @@ function ApprovalRow({
               </p>
             )}
 
-            {item.details && (
+            {(item.details || (item.metaLines && item.metaLines.length > 0)) && (
               <div className="mt-2">
                 <Button
                   size="sm"
@@ -243,17 +293,27 @@ function ApprovalRow({
                   {expanded ? 'Hide details' : 'View details'}
                 </Button>
                 {expanded && (
-                  <p className="mt-2 rounded-md bg-surface-subtle p-3 text-body whitespace-pre-wrap text-fg">
-                    {item.details}
-                  </p>
+                  <div className="mt-2 flex flex-col gap-1.5 rounded-md bg-surface-subtle p-3 text-body text-fg">
+                    {item.details && <p className="whitespace-pre-wrap">{item.details}</p>}
+                    {item.metaLines && item.metaLines.length > 0 && (
+                      <dl className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                        {item.metaLines.map((line) => (
+                          <div key={`${line.label}-${line.value}`} className="text-caption">
+                            <dt className="inline font-semibold text-fg-muted">{line.label}: </dt>
+                            <dd className="inline text-fg">{line.value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    )}
+                  </div>
                 )}
               </div>
             )}
           </div>
 
-          {item.isPending && (onApprove || onReject) && (
+          {item.isPending && (onApprove || onReject || onCancel) && (
             <div className="flex shrink-0 flex-wrap items-center gap-2">
-              {onApprove && (
+              {item.canDecide !== false && onApprove && (
                 <Button
                   size="sm"
                   variant="primary"
@@ -267,7 +327,7 @@ function ApprovalRow({
                   {isSubmitting ? 'Submitting…' : 'Approve'}
                 </Button>
               )}
-              {onReject && !rejecting && (
+              {item.canDecide !== false && onReject && !rejecting && (
                 <Button
                   size="sm"
                   variant="danger"
@@ -278,6 +338,19 @@ function ApprovalRow({
                   }}
                 >
                   Reject
+                </Button>
+              )}
+              {item.canCancel && onCancel && !rejecting && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={isSubmitting}
+                  onClick={() => {
+                    if (isSubmitting) return;
+                    onCancel(item.id);
+                  }}
+                >
+                  Cancel request
                 </Button>
               )}
             </div>

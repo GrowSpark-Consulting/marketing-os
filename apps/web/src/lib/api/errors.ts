@@ -3,12 +3,17 @@ import {
   aiAllowanceReachedDetailsSchema,
   aiConfirmRequiredDetailsSchema,
   aiPausedDetailsSchema,
+  aiRateLimitedDetailsSchema,
+  approvalConflictDetailsSchema,
   conflictReasonSchema,
   forbiddenReasonSchema,
+  idempotencyConflictReasonSchema,
   type AiEstimate,
+  type ApprovalConflictReason,
   type ConflictReason,
   type ErrorCode,
   type ForbiddenReason,
+  type IdempotencyConflictReason,
 } from '@marketing-os/contracts';
 
 /** The API's error codes, plus two the client raises itself. */
@@ -61,6 +66,19 @@ export function conflictReason(error: unknown): ConflictReason | undefined {
   return parsed.success ? parsed.data : undefined;
 }
 
+/** 409 CONFLICT details from approve, reject or cancel routes. */
+export function approvalConflict(error: unknown) {
+  if (!(error instanceof ApiRequestError) || error.code !== 'CONFLICT') return undefined;
+  const parsed = approvalConflictDetailsSchema.safeParse(error.details);
+  return parsed.success ? parsed.data : undefined;
+}
+
+export function idempotencyConflictReason(error: unknown): IdempotencyConflictReason | undefined {
+  if (!(error instanceof ApiRequestError) || error.code !== 'CONFLICT') return undefined;
+  const parsed = idempotencyConflictReasonSchema.safeParse(reasonOf(error));
+  return parsed.success ? parsed.data : undefined;
+}
+
 export function isNotFound(error: unknown): boolean {
   return error instanceof ApiRequestError && error.code === 'NOT_FOUND';
 }
@@ -78,16 +96,14 @@ export function isAiPaused(error: unknown): boolean {
 
 /**
  * 429 with details.reason `ai_user_rate_limit`: this user started too many AI requests. Returns the
- * seconds to wait (null when the API sent none), or undefined for any other error.
+ * seconds to wait (null when details do not match aiRateLimitedDetailsSchema), or undefined for any
+ * other error.
  */
 export function aiRateLimitRetryAfter(error: unknown): number | null | undefined {
   if (!(error instanceof ApiRequestError) || error.code !== 'RATE_LIMITED') return undefined;
   if (reasonOf(error) !== AI_RATE_LIMITED_REASON) return undefined;
-  const details = error.details as { retryAfterSeconds?: unknown };
-  const seconds = details.retryAfterSeconds;
-  return typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0
-    ? Math.ceil(seconds)
-    : null;
+  const parsed = aiRateLimitedDetailsSchema.safeParse(error.details);
+  return parsed.success ? parsed.data.retryAfterSeconds : null;
 }
 
 /** 402 AI_ALLOWANCE_REACHED: a heavy task at 100% of the monthly allowance. */
@@ -122,6 +138,18 @@ const CONFLICT_MESSAGES: Record<ConflictReason, string> = {
   concurrent_change: 'Someone else changed this at the same time. Please try again.',
 };
 
+const APPROVAL_CONFLICT_MESSAGES: Record<ApprovalConflictReason, string> = {
+  approval_not_pending: 'This approval has already been decided.',
+  approval_expired: 'This approval has expired and can no longer be approved.',
+  action_no_longer_allowed:
+    'This action is no longer allowed. Please reject the approval with a note.',
+};
+
+const IDEMPOTENCY_CONFLICT_MESSAGES: Record<IdempotencyConflictReason, string> = {
+  idempotency_key_reused: 'This request key was already used for a different action.',
+  idempotency_request_in_progress: 'This request is still running. Please wait a moment.',
+};
+
 const FORBIDDEN_MESSAGES: Record<ForbiddenReason, string> = {
   reauth_required: 'Please confirm it is you to continue.',
   role_not_allowed: 'Your role does not allow this change.',
@@ -130,8 +158,15 @@ const FORBIDDEN_MESSAGES: Record<ForbiddenReason, string> = {
 
 /** A sentence for a toast or an inline error. Unexpected errors include the request ID. */
 export function describeError(error: unknown): string {
+  const approval = approvalConflict(error);
+  if (approval) return APPROVAL_CONFLICT_MESSAGES[approval.reason];
+  const idempotency = idempotencyConflictReason(error);
+  if (idempotency) return IDEMPOTENCY_CONFLICT_MESSAGES[idempotency];
   const conflict = conflictReason(error);
   if (conflict) return CONFLICT_MESSAGES[conflict];
+  if (error instanceof ApiRequestError && error.code === 'CONFLICT') {
+    return 'This action could not be completed because the item changed. Please refresh and try again.';
+  }
   const forbidden = forbiddenReason(error);
   if (forbidden) return FORBIDDEN_MESSAGES[forbidden];
   if (isAiPaused(error)) return 'AI is paused, our team has been notified.';

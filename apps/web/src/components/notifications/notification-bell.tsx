@@ -35,6 +35,8 @@ export type NotificationBellProps = {
   markingIds?: readonly string[] | undefined;
   onOpenNotification?: ((item: NotificationItem) => void) | undefined;
   onMarkAsRead?: ((id: string) => void) | undefined;
+  onMarkAllRead?: (() => void) | undefined;
+  markingAll?: boolean | undefined;
   onRetry?: (() => void) | undefined;
   className?: string | undefined;
 };
@@ -50,6 +52,8 @@ export function NotificationBell({
   markingIds = [],
   onOpenNotification,
   onMarkAsRead,
+  onMarkAllRead,
+  markingAll = false,
   onRetry,
   className,
 }: NotificationBellProps) {
@@ -118,11 +122,26 @@ export function NotificationBell({
         >
           <div className="mb-2 flex items-center justify-between gap-2 border-b border-stroke pb-2">
             <h2 className="text-body font-semibold text-fg">Notifications</h2>
-            {unreadCount > 0 && (
-              <span className="text-caption font-semibold text-brand-fg tabular-nums">
-                {unreadCount} unread
-              </span>
-            )}
+            <div className="flex items-center gap-2">
+              {unreadCount > 0 && (
+                <span className="text-caption font-semibold text-brand-fg tabular-nums">
+                  {unreadCount} unread
+                </span>
+              )}
+              {unreadCount > 0 && onMarkAllRead && (
+                <Button
+                  size="sm"
+                  variant="subtle"
+                  disabled={markingAll}
+                  onClick={() => {
+                    if (markingAll) return;
+                    onMarkAllRead();
+                  }}
+                >
+                  {markingAll ? 'Saving…' : 'Mark all read'}
+                </Button>
+              )}
+            </div>
           </div>
 
           {state.status === 'loading' && (
