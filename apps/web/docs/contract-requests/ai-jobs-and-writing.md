@@ -1,6 +1,6 @@
 # Contract request: AI jobs, AI paused state, and Write with AI
 
-From: Developer B (web) · To: Developer A (contracts and API) · Status: **open**, 16 Dec 2026
+From: Developer B (web) · To: Developer A (contracts and API) · Status: **answered**, 17 Dec 2026 (opened 16 Dec 2026)
 
 The Week 1 Frontend Plan (day 5) needs:
 
@@ -56,3 +56,21 @@ The Week 1 Frontend Plan (day 5) needs:
 - Implement the reusable job-progress polling hook using the contract's exact states, terminal states, polling interval, and retry rules.
 - Add MSW handlers in `apps/web/src/mocks/` validated against the official schemas.
 - Wire the Day 5 presentation components (`AiWorkingState`, `AiPausedBanner`, `WriteWithAiButton`, `AiDraftBadge`) to the real/mocked endpoints.
+
+---
+
+## Answer (Dev A, 17 Dec 2026)
+
+Merged in `packages/contracts/src/shared/ai.ts` (`aiTestRequestSchema`, `aiTestResponseSchema`,
+`jobStatusSchema`, `aiPausedDetailsSchema`). Wired on branch `web/ai-day4-day5-wiring`:
+
+- `POST …/ai/test` (Owner, Admin; 202 `{ jobId }`) runs from the AI test card on the settings page.
+- `GET …/jobs/{jobId}` is polled by `useJobStatus` (`src/lib/api/jobs.ts`): every second for 10
+  seconds, then every 4 seconds, stopping after 2 minutes. A 503 or a dropped connection is retried;
+  a 404 means the job is gone (results are kept 24 hours). The state is shown in words, with no
+  percentage, since the API reports none.
+- AI paused: `aiPaused` in the usage, or a 503 with `details.reason: "ai_paused"`, shows the paused
+  banner ("AI is paused, our team has been notified").
+
+Not built yet: "Write with AI" and AI drafts. Dev A has not built the endpoint, so the button and
+badge stay display-only until it is merged.
