@@ -1,6 +1,11 @@
 import {
+  AI_RATE_LIMITED_REASON,
+  aiAllowanceReachedDetailsSchema,
+  aiConfirmRequiredDetailsSchema,
+  aiPausedDetailsSchema,
   conflictReasonSchema,
   forbiddenReasonSchema,
+  type AiEstimate,
   type ConflictReason,
   type ErrorCode,
   type ForbiddenReason,
@@ -60,6 +65,53 @@ export function isNotFound(error: unknown): boolean {
   return error instanceof ApiRequestError && error.code === 'NOT_FOUND';
 }
 
+// ---- AI errors (contracts shared/ai.ts) ------------------------------------------------------------
+
+/** 503 with details.reason `ai_paused`: AI is paused for this deployment, our team is notified. */
+export function isAiPaused(error: unknown): boolean {
+  return (
+    error instanceof ApiRequestError &&
+    error.code === 'SERVICE_UNAVAILABLE' &&
+    aiPausedDetailsSchema.safeParse(error.details).success
+  );
+}
+
+/**
+ * 429 with details.reason `ai_user_rate_limit`: this user started too many AI requests. Returns the
+ * seconds to wait (null when the API sent none), or undefined for any other error.
+ */
+export function aiRateLimitRetryAfter(error: unknown): number | null | undefined {
+  if (!(error instanceof ApiRequestError) || error.code !== 'RATE_LIMITED') return undefined;
+  if (reasonOf(error) !== AI_RATE_LIMITED_REASON) return undefined;
+  const details = error.details as { retryAfterSeconds?: unknown };
+  const seconds = details.retryAfterSeconds;
+  return typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0
+    ? Math.ceil(seconds)
+    : null;
+}
+
+/** 402 AI_ALLOWANCE_REACHED: a heavy task at 100% of the monthly allowance. */
+export function aiAllowanceReached(error: unknown) {
+  if (!(error instanceof ApiRequestError) || error.code !== 'AI_ALLOWANCE_REACHED')
+    return undefined;
+  const parsed = aiAllowanceReachedDetailsSchema.safeParse(error.details);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** 428 AI_CONFIRM_REQUIRED: the estimate to show in the heavy-task notice before sending again. */
+export function aiConfirmEstimate(error: unknown): AiEstimate | undefined {
+  if (!(error instanceof ApiRequestError) || error.code !== 'AI_CONFIRM_REQUIRED') return undefined;
+  const parsed = aiConfirmRequiredDetailsSchema.safeParse(error.details);
+  return parsed.success ? parsed.data.estimate : undefined;
+}
+
+function waitText(seconds: number | null): string {
+  if (seconds === null) return 'in a few minutes';
+  if (seconds < 60) return seconds <= 1 ? 'in a second' : `in ${String(seconds)} seconds`;
+  const minutes = Math.ceil(seconds / 60);
+  return minutes === 1 ? 'in a minute' : `in ${String(minutes)} minutes`;
+}
+
 const CONFLICT_MESSAGES: Record<ConflictReason, string> = {
   last_owner: 'A business needs at least one Owner. Make someone else an Owner first.',
   already_member: 'This person is already a member of the business.',
@@ -82,8 +134,17 @@ export function describeError(error: unknown): string {
   if (conflict) return CONFLICT_MESSAGES[conflict];
   const forbidden = forbiddenReason(error);
   if (forbidden) return FORBIDDEN_MESSAGES[forbidden];
+  if (isAiPaused(error)) return 'AI is paused, our team has been notified.';
+  const aiRetryAfter = aiRateLimitRetryAfter(error);
+  if (aiRetryAfter !== undefined) {
+    return `You have started a lot of AI requests. Try again ${waitText(aiRetryAfter)}.`;
+  }
   if (error instanceof ApiRequestError) {
     switch (error.code) {
+      case 'AI_ALLOWANCE_REACHED':
+        return 'Your monthly AI allowance is used up, so heavy AI tasks are paused until it resets.';
+      case 'AI_CONFIRM_REQUIRED':
+        return 'This AI task uses more credits. Confirm the estimate to continue.';
       case 'UNAUTHENTICATED':
         return 'Your session has ended or your email is not verified. Sign in again to continue.';
       case 'NETWORK_ERROR':

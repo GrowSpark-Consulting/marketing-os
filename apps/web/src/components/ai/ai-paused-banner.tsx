@@ -51,7 +51,8 @@ export function AiPausedBanner({ status, unavailableMessage, className }: AiPaus
       title="AI is paused, our team has been notified"
       className={className}
     >
-      AI features are temporarily paused for this business.
+      AI features are paused for now, so AI drafts and AI tasks cannot start. There is nothing you
+      need to change.
     </AiMessage>
   );
 }
