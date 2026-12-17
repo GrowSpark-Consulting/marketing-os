@@ -2,15 +2,26 @@
 
 import { useState, type SubmitEvent } from 'react';
 import { AiDraftBadge } from '@/components/ai/ai-draft-badge';
+import { AiWorkingState } from '@/components/ai/ai-working-state';
+import { WriteWithAiButton } from '@/components/ai/write-with-ai-button';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { TextAreaField } from '@/components/ui/text-area-field';
 import { TextField } from '@/components/ui/text-field';
-import { isBlankValue, type BrainField, type BrainValue } from './brain-model';
+import { isBlankValue, supportsWriteWithAi, type BrainField, type BrainValue } from './brain-model';
 import { useDraftDecisionLock } from './draft-decision-lock';
 import { usePendingAction, type MaybePromise } from './use-pending-action';
 
 export type DraftDecision = 'accept' | 'reject';
+
+/**
+ * What "Write with AI" produced: a new draft on the field (the parent puts it in `field.draft`), or
+ * nothing to write. A UI result, not an API shape (contract-requests/brain-ai-and-brochure.md).
+ */
+export type WriteWithAiResult = 'drafted' | 'empty';
+
+/** Quick instructions in the Write with AI panel (Week 2 Backend Plan, day 9 examples). */
+const AI_INSTRUCTIONS = ['Shorter', 'More formal'] as const;
 
 export type BrainFieldRowProps = {
   field: BrainField;
@@ -20,6 +31,12 @@ export type BrainFieldRowProps = {
   onSave: (value: BrainValue) => MaybePromise;
   /** Accept or reject this field's pending AI draft. */
   onDecideDraft: (decision: DraftDecision) => MaybePromise;
+  /**
+   * Ask the AI for a draft of this field, with an optional instruction. Resolves when the job is
+   * done; the draft then arrives in `field.draft`. Omit it to hide "Write with AI". A thrown error
+   * is shown with Try again.
+   */
+  onWriteWithAi?: ((instruction: string | undefined) => Promise<WriteWithAiResult>) | undefined;
 };
 
 function toEditText(value: BrainValue | null): string {
@@ -65,16 +82,28 @@ function draftText(value: BrainValue): string {
  * accepted value. The draft never replaces the accepted value until the user clicks Accept
  * (Week 2 exit gate: "AI drafts are visibly unaccepted until confirmed").
  */
-export function BrainFieldRow({ field, canEdit, onSave, onDecideDraft }: BrainFieldRowProps) {
+export function BrainFieldRow({
+  field,
+  canEdit,
+  onSave,
+  onDecideDraft,
+  onWriteWithAi,
+}: BrainFieldRowProps) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
   const save = usePendingAction();
   const lock = useDraftDecisionLock();
   const decide = usePendingAction(lock);
+  // Writing a draft shares the editor's draft lock: no Accept, Reject or Accept all can act on
+  // this field's draft while a new one is being written, and only one AI write runs at a time.
+  const ai = usePendingAction(lock);
+  const [aiEmpty, setAiEmpty] = useState(false);
+  const [lastInstruction, setLastInstruction] = useState<string | undefined>(undefined);
 
   const editable = canEdit && !field.readOnly;
-  // A hand edit and a draft decision both write this field: only one runs at a time.
-  const busy = save.pending || decide.pending;
+  const offersAi = editable && onWriteWithAi !== undefined && supportsWriteWithAi(field);
+  // A hand edit, a draft decision and an AI write all touch this field: one runs at a time.
+  const busy = save.pending || decide.pending || ai.pending;
   // Accept/Reject also wait while any other draft decision in the editor runs (Accept all, ...).
   const decisionBusy = busy || lock.busy;
   const missing = field.required && isBlankValue(field.accepted);
@@ -83,6 +112,20 @@ export function BrainFieldRow({ field, canEdit, onSave, onDecideDraft }: BrainFi
     setText(toEditText(field.accepted));
     save.clearError();
     setEditing(true);
+  }
+
+  function writeWithAi(instruction: string | undefined) {
+    if (!onWriteWithAi) return;
+    setLastInstruction(instruction);
+    setAiEmpty(false);
+    let result: WriteWithAiResult = 'drafted';
+    void ai
+      .run(async () => {
+        result = await onWriteWithAi(instruction);
+      })
+      .then((done) => {
+        if (done) setAiEmpty(result === 'empty');
+      });
   }
 
   async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
@@ -142,7 +185,7 @@ export function BrainFieldRow({ field, canEdit, onSave, onDecideDraft }: BrainFi
             </div>
             <ValueView value={field.accepted} />
           </div>
-          {editable && (
+          {editable && !ai.pending && (
             <Button
               size="sm"
               variant="subtle"
@@ -153,6 +196,36 @@ export function BrainFieldRow({ field, canEdit, onSave, onDecideDraft }: BrainFi
             </Button>
           )}
         </div>
+      )}
+
+      {offersAi && !editing && (
+        <WriteWithAiButton
+          working={ai.pending}
+          disabled={busy || lock.busy}
+          instructions={AI_INSTRUCTIONS}
+          onRequestDraft={writeWithAi}
+        />
+      )}
+      {ai.pending && <AiWorkingState phase="working" taskLabel={`Writing ${field.label}…`} />}
+      {ai.error && !ai.pending && (
+        <AiWorkingState
+          phase="failed"
+          taskLabel={`Could not write ${field.label}`}
+          errorMessage={ai.error}
+          onRetry={
+            lock.busy
+              ? undefined
+              : () => {
+                  writeWithAi(lastInstruction);
+                }
+          }
+        />
+      )}
+      {aiEmpty && (
+        <p role="status" className="text-caption text-fg-subtle">
+          The AI could not write anything for {field.label}. Add more details to your Brain, then
+          try again.
+        </p>
       )}
 
       {field.draft !== null && (

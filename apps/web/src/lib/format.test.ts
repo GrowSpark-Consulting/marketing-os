@@ -3,6 +3,7 @@ import {
   formatCalendarDay,
   formatCredits,
   formatDateRange,
+  formatFileSize,
   formatMoney,
   formatPercent,
   moneyToInputText,
@@ -148,5 +149,19 @@ describe('moneyToInputText', () => {
     expect(
       parseMoneyInput(moneyToInputText({ amountMinor: 2500050, currency: 'INR' }), 'INR'),
     ).toEqual({ ok: true, amountMinor: 2500050 });
+  });
+});
+
+describe('formatFileSize', () => {
+  it('uses bytes, KB or MB in the locale', () => {
+    expect(formatFileSize(512, 'en-IN')).toBe('512 bytes');
+    expect(formatFileSize(1536, 'en-IN')).toBe('1.5 kB');
+    expect(formatFileSize(10 * 1024 * 1024, 'en-IN')).toBe('10 MB');
+    expect(formatFileSize(2_621_440, 'de-DE')).toBe('2,5 MB');
+  });
+
+  it('shows a dash for a negative or non-finite size', () => {
+    expect(formatFileSize(-1, 'en-IN')).toBe(NO_VALUE);
+    expect(formatFileSize(Number.NaN, 'en-IN')).toBe(NO_VALUE);
   });
 });

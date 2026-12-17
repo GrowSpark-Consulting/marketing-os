@@ -1,5 +1,10 @@
 export { BrainEditor, type BrainEditorProps } from './brain-editor';
-export { BrainFieldRow, type BrainFieldRowProps, type DraftDecision } from './brain-field-row';
+export {
+  BrainFieldRow,
+  type BrainFieldRowProps,
+  type DraftDecision,
+  type WriteWithAiResult,
+} from './brain-field-row';
 export { BrainItemList, type BrainItemListProps } from './brain-item-list';
 export {
   countDrafts,
@@ -7,6 +12,7 @@ export {
   isBlankValue,
   ITEM_KINDS,
   missingRequiredFields,
+  supportsWriteWithAi,
   validateBrainItem,
   type BrainEditorModel,
   type BrainField,
@@ -20,3 +26,17 @@ export {
   type DraftTarget,
 } from './brain-model';
 export { BrainSectionCard, type BrainSectionCardProps } from './brain-section-card';
+export {
+  BrochureUpload,
+  type BrochureFormat,
+  type BrochureUploadProps,
+  type UploadProgress,
+} from './brochure-upload';
+export {
+  FoundItemsCard,
+  type ConfirmedFoundItem,
+  type FoundItem,
+  type FoundItemConfidence,
+  type FoundItemGroup,
+  type FoundItemsCardProps,
+} from './found-items-card';

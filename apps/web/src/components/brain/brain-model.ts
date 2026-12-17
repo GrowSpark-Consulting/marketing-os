@@ -150,3 +150,12 @@ export function validateBrainItem(kind: BrainItemKind, input: BrainItemInput): B
 
   return Object.keys(errors).length > 0 ? { ok: false, errors } : { ok: true, value };
 }
+
+/**
+ * Fields that offer "Write with AI": not read-only (scanned) fields, and not URL fields, which are
+ * read from the website by pattern and never guessed by AI (Week 2 Backend Plan, day 9). Pending
+ * Dev A confirmation (contract-requests/brain-ai-and-brochure.md, item 7).
+ */
+export function supportsWriteWithAi(field: BrainField): boolean {
+  return !field.readOnly && field.kind !== 'url';
+}
