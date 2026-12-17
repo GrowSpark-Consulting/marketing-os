@@ -20,6 +20,7 @@ import { BrainDay9Demo } from './brain-day9-demo';
 import { ContactsDay11Demo } from './contacts-day11-demo';
 import { AllowanceBannerDemo } from './allowance-banner-demo';
 import { HeavyTaskDemo } from './heavy-task-demo';
+import { ImportMediaDay12Demo } from './import-media-day12-demo';
 import { OnboardingDay10Demo } from './onboarding-day10-demo';
 import { Week1Day6Demo } from './week1-day6-demo';
 import { ChipsDemo, ModalDemo, SelectDemo, TableDemo, ToastDemo } from './demos';
@@ -209,6 +210,14 @@ export default function DesignFoundationPage() {
             description="Sample data, simulated in this page. Contacts contract pending: no API calls."
           />
           <ContactsDay11Demo />
+        </Card>
+
+        <Card id="day12-demo" className="lg:col-span-2">
+          <CardHeader
+            title="Contact import & export, media library (Week 2, Day 12)"
+            description="Sample data, simulated in this page. Import/export contract (Developer A) and R2 conventions pending; media contract proposed. No API or R2 calls."
+          />
+          <ImportMediaDay12Demo />
         </Card>
 
         <Card>
