@@ -26,3 +26,17 @@ export {
   type DraftTarget,
 } from './brain-model';
 export { BrainSectionCard, type BrainSectionCardProps } from './brain-section-card';
+export {
+  BrochureUpload,
+  type BrochureFormat,
+  type BrochureUploadProps,
+  type UploadProgress,
+} from './brochure-upload';
+export {
+  FoundItemsCard,
+  type ConfirmedFoundItem,
+  type FoundItem,
+  type FoundItemConfidence,
+  type FoundItemGroup,
+  type FoundItemsCardProps,
+} from './found-items-card';
