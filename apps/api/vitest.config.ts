@@ -15,5 +15,8 @@ export default defineConfig({
     // Integration tests need DATABASE_URL and REDIS_URL: from the shell or CI, else the root .env.
     env: loadEnv('test', repoRoot, ''),
     testTimeout: 15_000,
+    // Set-up hooks create businesses and invite members through the API (invite, email, accept);
+    // with every test file running at once on a busy machine that can pass the default 10 s.
+    hookTimeout: 30_000,
   },
 });

@@ -8,11 +8,18 @@
  * - a signed-in user who is not a member of {businessId} → 404 with no data, for every role the
  *   user has elsewhere, also with a valid body;
  * - an unknown and a malformed business ID → 404;
- * - for routes with an ID below the business (member, invitation, job): the ID of another
- *   business's row → 404, and that row is unchanged. (`:task` names an AI task, not a row.)
+ * - for routes with an ID below the business (member, invitation, job, approval, notification): the
+ *   ID of another business's row → 404, and that row is unchanged. (`:task` names an AI task, not a
+ *   row.)
  */
 import { randomUUID } from 'node:crypto';
-import type { InvitationResponse, Member } from '@marketing-os/contracts';
+import type {
+  ActionResult,
+  Approval,
+  InvitationResponse,
+  Member,
+  NotificationList,
+} from '@marketing-os/contracts';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, expectError, type TestUser } from '../test/accounts-harness.js';
@@ -22,6 +29,7 @@ const h = createHarness();
 const ownerA = h.user('owner-a');
 const ownerB = h.user('owner-b');
 const adminB = h.user('admin-b');
+const editorB = h.user('editor-b');
 let businessA: string;
 let businessB: string;
 /** IDs of rows in Business B, used against Business A's URL. */
@@ -73,6 +81,22 @@ beforeAll(async () => {
   expect(jobB.status, JSON.stringify(jobB.body)).toBe(202);
   rowsOfB.jobId = (jobB.body as { jobId: string }).jobId;
   rowsOfB.task = 'content.website';
+  // Day 6: an Editor's request waiting for approval, and the Owner's notification about it.
+  await h.addMember(businessB, ownerB, editorB, 'editor');
+  const actionB = await request(h.app)
+    .post(`/api/v1/businesses/${businessB}/actions`)
+    .set('Authorization', `Bearer ${editorB.token}`)
+    .send({ type: 'test.broadcast', input: { recipients: 3 } });
+  expect(actionB.status, JSON.stringify(actionB.body)).toBe(202);
+  const result = actionB.body as ActionResult;
+  if (result.outcome !== 'pending_approval') throw new Error('expected an approval');
+  rowsOfB.approvalId = result.approval.id;
+  const notificationsB = await request(h.app)
+    .get(`/api/v1/businesses/${businessB}/notifications`)
+    .set('Authorization', `Bearer ${ownerB.token}`);
+  const notificationB = (notificationsB.body as NotificationList).data[0];
+  if (notificationB === undefined) throw new Error('expected a notification');
+  rowsOfB.notificationId = notificationB.id;
 });
 
 afterAll(() => h.close());
@@ -122,6 +146,16 @@ describe.each(routes.map((r) => [label(r), r] as const))('%s', (_label, route) =
         .set('Authorization', `Bearer ${ownerB.token}`);
       expect((invitations.body as { data: InvitationResponse[] }).data.map((i) => i.id)).toContain(
         rowsOfB.invitationId,
+      );
+      const approval = await request(h.app)
+        .get(`/api/v1/businesses/${businessB}/approvals/${rowsOfB.approvalId ?? ''}`)
+        .set('Authorization', `Bearer ${ownerB.token}`);
+      expect((approval.body as Approval).status).toBe('pending');
+      const unread = await request(h.app)
+        .get(`/api/v1/businesses/${businessB}/notifications?unread=true`)
+        .set('Authorization', `Bearer ${ownerB.token}`);
+      expect((unread.body as NotificationList).data.map((n) => n.id)).toContain(
+        rowsOfB.notificationId,
       );
     });
   }
