@@ -16,6 +16,7 @@ import {
 import { AiDay5Demo } from './ai-day5-demo';
 import { AiUsageDemo } from './ai-usage-demo';
 import { BrainDay8Demo } from './brain-day8-demo';
+import { BrainDay9Demo } from './brain-day9-demo';
 import { AllowanceBannerDemo } from './allowance-banner-demo';
 import { HeavyTaskDemo } from './heavy-task-demo';
 import { Week1Day6Demo } from './week1-day6-demo';
@@ -182,6 +183,14 @@ export default function DesignFoundationPage() {
             description="Display-only editor with sample data; changes stay in this page. Brain contract pending, no API calls."
           />
           <BrainDay8Demo />
+        </Card>
+
+        <Card className="lg:col-span-2">
+          <CardHeader
+            title="Write with AI, brochure upload & confirm card (Week 2, Day 9)"
+            description="Sample data, simulated in this page. Contracts pending: no API, AI or R2 calls."
+          />
+          <BrainDay9Demo />
         </Card>
 
         <Card>
