@@ -15,6 +15,11 @@ export type AiDraftBadgeProps = {
   rejectLabel?: string;
   /** Disables Accept/Reject while the parent applies or discards the draft. */
   busy?: boolean | undefined;
+  /**
+   * Shows the draft without Accept/Reject (a member who cannot edit drafts). Hiding the buttons is
+   * not the security check; the API checks the role (CLAUDE.md rule 11).
+   */
+  readOnly?: boolean | undefined;
   className?: string | undefined;
 };
 
@@ -30,6 +35,7 @@ export function AiDraftBadge({
   acceptLabel = 'Accept',
   rejectLabel = 'Reject',
   busy = false,
+  readOnly = false,
   className,
 }: AiDraftBadgeProps) {
   const regionLabelId = useId();
@@ -47,14 +53,16 @@ export function AiDraftBadge({
         <Badge id={regionLabelId} tone="brand">
           {label}
         </Badge>
-        <div className="flex items-center gap-2">
-          <Button size="sm" variant="primary" disabled={busy} onClick={onAccept}>
-            {acceptLabel}
-          </Button>
-          <Button size="sm" variant="secondary" disabled={busy} onClick={onReject}>
-            {rejectLabel}
-          </Button>
-        </div>
+        {!readOnly && (
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="primary" disabled={busy} onClick={onAccept}>
+              {acceptLabel}
+            </Button>
+            <Button size="sm" variant="secondary" disabled={busy} onClick={onReject}>
+              {rejectLabel}
+            </Button>
+          </div>
+        )}
       </div>
 
       <p className="text-body whitespace-pre-wrap break-words text-fg">{draftText}</p>

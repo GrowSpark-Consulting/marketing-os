@@ -56,6 +56,7 @@ export {
   type TableHeadProps,
   type TableProps,
 } from './table';
+export { TextAreaField, type TextAreaFieldProps } from './text-area-field';
 export { TextField, type TextFieldProps } from './text-field';
 export {
   ToastProvider,

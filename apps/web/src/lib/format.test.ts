@@ -3,8 +3,11 @@ import {
   formatCalendarDay,
   formatCredits,
   formatDateRange,
+  formatMoney,
   formatPercent,
+  moneyToInputText,
   NO_VALUE,
+  parseMoneyInput,
 } from './format';
 
 describe('formatCredits', () => {
@@ -97,5 +100,53 @@ describe('formatCalendarDay', () => {
     expect(formatCalendarDay('2026-02-31', 'en-IN')).toBeNull();
     expect(formatCalendarDay('2026-12-01T00:00:00Z', 'en-IN')).toBeNull();
     expect(formatCalendarDay('', 'en-IN')).toBeNull();
+  });
+});
+
+describe('formatMoney', () => {
+  it('formats minor units in the currency, without float maths', () => {
+    expect(formatMoney({ amountMinor: 150000, currency: 'INR' }, 'en-IN')).toBe('₹1,500.00');
+    expect(formatMoney({ amountMinor: 123456789, currency: 'INR' }, 'en-IN')).toBe('₹12,34,567.89');
+    expect(formatMoney({ amountMinor: 5, currency: 'USD' }, 'en-US')).toBe('$0.05');
+    expect(formatMoney({ amountMinor: 500, currency: 'JPY' }, 'en-US')).toBe('¥500');
+  });
+
+  it('keeps precision above the float-safe range', () => {
+    expect(formatMoney({ amountMinor: Number.MAX_SAFE_INTEGER, currency: 'USD' }, 'en-US')).toBe(
+      '$90,071,992,547,409.91',
+    );
+  });
+
+  it('shows a dash for a non-integer amount or unknown currency', () => {
+    expect(formatMoney({ amountMinor: 1.5, currency: 'INR' }, 'en-IN')).toBe(NO_VALUE);
+    expect(formatMoney({ amountMinor: 100, currency: 'NOPE' }, 'en-IN')).toBe(NO_VALUE);
+  });
+});
+
+describe('parseMoneyInput', () => {
+  it('turns typed major units into integer minor units', () => {
+    expect(parseMoneyInput('1500', 'INR')).toEqual({ ok: true, amountMinor: 150000 });
+    expect(parseMoneyInput(' 1,500.5 ', 'INR')).toEqual({ ok: true, amountMinor: 150050 });
+    expect(parseMoneyInput('0.07', 'USD')).toEqual({ ok: true, amountMinor: 7 });
+    expect(parseMoneyInput('500', 'JPY')).toEqual({ ok: true, amountMinor: 500 });
+  });
+
+  it('refuses more decimals than the currency has, negatives and text', () => {
+    expect(parseMoneyInput('1.234', 'INR').ok).toBe(false);
+    expect(parseMoneyInput('5.5', 'JPY').ok).toBe(false);
+    expect(parseMoneyInput('-10', 'INR').ok).toBe(false);
+    expect(parseMoneyInput('ten', 'INR').ok).toBe(false);
+    expect(parseMoneyInput('', 'INR').ok).toBe(false);
+  });
+});
+
+describe('moneyToInputText', () => {
+  it('round-trips with parseMoneyInput', () => {
+    expect(moneyToInputText({ amountMinor: 150000, currency: 'INR' })).toBe('1500.00');
+    expect(moneyToInputText({ amountMinor: 7, currency: 'USD' })).toBe('0.07');
+    expect(moneyToInputText({ amountMinor: 500, currency: 'JPY' })).toBe('500');
+    expect(
+      parseMoneyInput(moneyToInputText({ amountMinor: 2500050, currency: 'INR' }), 'INR'),
+    ).toEqual({ ok: true, amountMinor: 2500050 });
   });
 });

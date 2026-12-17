@@ -41,15 +41,17 @@ export function useField({
 }
 
 /**
- * Border, focus and disabled styles shared by text inputs and selects.
+ * Border, focus and disabled styles shared by text inputs, text areas and selects. `multiline`
+ * swaps the fixed 32px height for a resizable text-area height.
  * Figma "Input" (32px high; Rest, Focus, Filled, Error, Disabled): padding 6×10, radius 4,
  * color/border edge, color/error when invalid, color/bg when disabled. color/border alone is
  * 1.5:1 on white, so the bottom edge uses color/text2 (Fluent's own input pattern) to give the
  * 3:1 that WCAG 1.4.11 needs to see the field.
  */
-export function controlClassName(hasError: boolean): string {
+export function controlClassName(hasError: boolean, { multiline = false } = {}): string {
   return cx(
-    'h-8 w-full rounded-md border bg-surface text-body text-fg transition-colors duration-100',
+    multiline ? 'min-h-20 resize-y py-1.5' : 'h-8',
+    'w-full rounded-md border bg-surface text-body text-fg transition-colors duration-100',
     'hover:border-stroke-hover focus-visible:outline-1 focus-visible:outline-offset-0',
     'disabled:cursor-not-allowed disabled:border-stroke disabled:bg-canvas disabled:text-fg-disabled',
     hasError
