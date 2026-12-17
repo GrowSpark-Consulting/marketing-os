@@ -170,7 +170,7 @@ function assertNotLastOwner(db: MockDb, member: MockMembership): void {
  * A create or send repeated with the same Idempotency-Key gets the first response again instead of
  * a second record (API conventions in CLAUDE.md).
  */
-async function idempotent(
+export async function idempotent(
   request: Request,
   auth: Auth,
   db: MockDb,

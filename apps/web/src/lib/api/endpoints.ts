@@ -4,12 +4,22 @@
  */
 import {
   acceptInvitationResponseSchema,
+  activityListSchema,
   aiEstimateSchema,
   aiReminderListSchema,
   aiTestResponseSchema,
   aiUsageSchema,
+  approvalListSchema,
+  approvalSchema,
   jobStatusSchema,
+  notificationListSchema,
+  unreadCountSchema,
   type AiEstimateRequest,
+  type ApproveRequest,
+  type ListActivityQuery,
+  type ListApprovalsQuery,
+  type ListNotificationsQuery,
+  type RejectRequest,
   businessSchema,
   invitationListSchema,
   invitationSchema,
@@ -190,6 +200,112 @@ export function createEndpoints(getToken: GetToken) {
         method: 'GET',
         path: `${businessPath(businessId)}/jobs/${encodeURIComponent(jobId)}`,
         schema: jobStatusSchema,
+        ...(signal ? { signal } : {}),
+      }),
+
+    // ---- Approvals (contracts shared/approvals.ts; Week 1 plan day 6) -----------------------------
+
+    listApprovals: (businessId: string, query: ListApprovalsQuery = {}, signal?: AbortSignal) =>
+      apiRequest(getToken, {
+        method: 'GET',
+        path: `${businessPath(businessId)}/approvals`,
+        query,
+        schema: approvalListSchema,
+        ...(signal ? { signal } : {}),
+      }),
+
+    getApproval: (businessId: string, approvalId: string, signal?: AbortSignal) =>
+      apiRequest(getToken, {
+        method: 'GET',
+        path: `${businessPath(businessId)}/approvals/${encodeURIComponent(approvalId)}`,
+        schema: approvalSchema,
+        ...(signal ? { signal } : {}),
+      }),
+
+    approveApproval: (
+      businessId: string,
+      approvalId: string,
+      body: ApproveRequest,
+      idempotencyKey: string,
+    ) =>
+      apiRequest(getToken, {
+        method: 'POST',
+        path: `${businessPath(businessId)}/approvals/${encodeURIComponent(approvalId)}/approve`,
+        body,
+        schema: approvalSchema,
+        idempotencyKey,
+      }),
+
+    rejectApproval: (
+      businessId: string,
+      approvalId: string,
+      body: RejectRequest,
+      idempotencyKey: string,
+    ) =>
+      apiRequest(getToken, {
+        method: 'POST',
+        path: `${businessPath(businessId)}/approvals/${encodeURIComponent(approvalId)}/reject`,
+        body,
+        schema: approvalSchema,
+        idempotencyKey,
+      }),
+
+    cancelApproval: (businessId: string, approvalId: string, idempotencyKey: string) =>
+      apiRequest(getToken, {
+        method: 'POST',
+        path: `${businessPath(businessId)}/approvals/${encodeURIComponent(approvalId)}/cancel`,
+        schema: approvalSchema,
+        idempotencyKey,
+      }),
+
+    // ---- Notifications (contracts shared/notifications.ts; Week 1 plan day 6) ---------------------
+
+    listNotifications: (
+      businessId: string,
+      query: ListNotificationsQuery = {},
+      signal?: AbortSignal,
+    ) =>
+      apiRequest(getToken, {
+        method: 'GET',
+        path: `${businessPath(businessId)}/notifications`,
+        query: {
+          ...query,
+          ...(query.unread === undefined ? {} : { unread: query.unread }),
+        },
+        schema: notificationListSchema,
+        ...(signal ? { signal } : {}),
+      }),
+
+    getUnreadNotificationCount: (businessId: string, signal?: AbortSignal) =>
+      apiRequest(getToken, {
+        method: 'GET',
+        path: `${businessPath(businessId)}/notifications/unread-count`,
+        schema: unreadCountSchema,
+        ...(signal ? { signal } : {}),
+      }),
+
+    markNotificationRead: (businessId: string, notificationId: string) =>
+      apiRequest(getToken, {
+        method: 'POST',
+        path: `${businessPath(businessId)}/notifications/${encodeURIComponent(notificationId)}/read`,
+        schema: undefined,
+      }),
+
+    markAllNotificationsRead: (businessId: string) =>
+      apiRequest(getToken, {
+        method: 'POST',
+        path: `${businessPath(businessId)}/notifications/read-all`,
+        schema: undefined,
+      }),
+
+    // ---- Activity (contracts shared/activity.ts; Week 1 plan day 6) -------------------------------
+
+    listActivity: (businessId: string, query: ListActivityQuery = {}, signal?: AbortSignal) =>
+      apiRequest(getToken, {
+        method: 'GET',
+        path: `${businessPath(businessId)}/activity`,
+        query,
+        schema: activityListSchema,
         ...(signal ? { signal } : {}),
       }),
   };

@@ -192,3 +192,20 @@ export function moneyToInputText(money: Money): string {
   if (digits === undefined || !Number.isSafeInteger(money.amountMinor)) return '';
   return minorToDecimal(money.amountMinor, digits);
 }
+
+/** A file size in the locale: "512 bytes", "1.5 kB", "10 MB" (1 kB = 1024 bytes, as file pickers show). */
+export function formatFileSize(bytes: number, locale: string): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return NO_VALUE;
+  const [unit, value] =
+    bytes >= 1024 * 1024
+      ? (['megabyte', bytes / (1024 * 1024)] as const)
+      : bytes >= 1024
+        ? (['kilobyte', bytes / 1024] as const)
+        : (['byte', bytes] as const);
+  return numberFormat(locale, {
+    style: 'unit',
+    unit,
+    unitDisplay: unit === 'byte' ? 'long' : 'short',
+    maximumFractionDigits: 1,
+  }).format(value);
+}

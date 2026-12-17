@@ -21,6 +21,9 @@ export type ActivityItem = {
   actorLabel?: string | undefined;
   targetLabel?: string | undefined;
   detail?: string | undefined;
+  reason?: string | null | undefined;
+  metadataText?: string | undefined;
+  requestId?: string | undefined;
   /** ISO 8601 timestamp from the server. */
   createdAt: string;
 };
@@ -164,8 +167,21 @@ export function ActivityLog({
                         <span className="font-medium text-fg"> — {item.targetLabel}</span>
                       )}
                     </p>
+                    {item.reason && (
+                      <p className="mt-0.5 text-caption text-fg-muted">Reason: {item.reason}</p>
+                    )}
                     {item.detail && (
                       <p className="mt-0.5 text-caption text-fg-muted">{item.detail}</p>
+                    )}
+                    {item.metadataText && (
+                      <p className="mt-0.5 font-mono text-caption text-fg-subtle">
+                        {item.metadataText}
+                      </p>
+                    )}
+                    {item.requestId && (
+                      <p className="mt-0.5 font-mono text-caption text-fg-subtle">
+                        Request ID: {item.requestId}
+                      </p>
                     )}
                   </div>
                   <time

@@ -298,8 +298,11 @@ function estimateFor(
     tier: config.tier,
     unit: config.unit,
     units,
+    maxUnits: config.maxUnits,
     estimatedCredits,
     percentOfAllowance: percentOf(estimatedCredits, allowance.allowanceCredits),
+    creditsUsed: allowance.creditsUsed,
+    allowanceCredits: allowance.allowanceCredits,
     level: allowance.level,
     requiresConfirmation:
       config.tier === 'heavy' &&
@@ -357,14 +360,16 @@ function admit(
   state.starts[userId] = recent;
   if (recent.length > RATE_LIMIT.max) {
     const oldest = recent[0] ?? now;
+    const retryAfterSeconds = Math.max(1, Math.ceil((oldest + RATE_LIMIT.windowMs - now) / 1000));
     throw new MockApiError(
       429,
       'RATE_LIMITED',
       'Too many AI requests. Try again in a few minutes.',
       {
         reason: AI_RATE_LIMITED_REASON,
-        retryAfterSeconds: Math.ceil((oldest + RATE_LIMIT.windowMs - now) / 1000),
+        retryAfterSeconds,
       },
+      { 'Retry-After': String(retryAfterSeconds) },
     );
   }
 }

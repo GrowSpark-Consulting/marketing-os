@@ -95,17 +95,17 @@ contract does not exist yet.
 
 ### Done
 
-| Piece                                                                                                                                                                                 | Files (`apps/web/src/`)                                                |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Brain view model: fields with accepted value + separate AI draft; items draft/accepted; draft targets; missing required fields; item validation                                       | `components/brain/brain-model.ts` (+ test)                             |
-| Field row: accepted value, hand edit (text, long text, URL, list one-per-line), AI draft beside the accepted value with Accept/Reject, read-only scanned fields, read-only for Viewer | `components/brain/brain-field-row.tsx` (+ test)                        |
-| Services, offers, audiences: list, add/edit dialog with validation, delete confirmation, accept/reject drafted items, empty state                                                     | `components/brain/brain-item-list.tsx` (+ test)                        |
-| Editor: section navigation with per-section draft counts, completeness summary, "N AI drafts waiting", Accept all, Reject all (confirmation), read-only notice                        | `components/brain/brain-editor.tsx`, `brain-section-card.tsx` (+ test) |
-| Double-click safe actions (ref guard) with inline errors through `describeError`; one AI-draft decision at a time across the editor (field, item, Accept all, Reject all share a lock)                                                                                                      | `components/brain/use-pending-action.ts`                               |
-| Money: `formatMoney`, `parseMoneyInput`, `moneyToInputText`: integer minor units, no floats (rule 16)                                                                                 | `lib/format.ts` (+ test)                                               |
-| `TextAreaField`; `controlClassName(…, { multiline })`                                                                                                                                 | `components/ui/text-area-field.tsx`, `field.tsx`                       |
-| `AiDraftBadge` `readOnly` (draft visible, no buttons)                                                                                                                                 | `components/ai/ai-draft-badge.tsx` (+ test)                            |
-| `/design` demo with an Editor/Viewer switch, sample data in local state                                                                                                               | `app/design/brain-day8-demo.tsx`, `page.tsx`                           |
+| Piece                                                                                                                                                                                  | Files (`apps/web/src/`)                                                |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Brain view model: fields with accepted value + separate AI draft; items draft/accepted; draft targets; missing required fields; item validation                                        | `components/brain/brain-model.ts` (+ test)                             |
+| Field row: accepted value, hand edit (text, long text, URL, list one-per-line), AI draft beside the accepted value with Accept/Reject, read-only scanned fields, read-only for Viewer  | `components/brain/brain-field-row.tsx` (+ test)                        |
+| Services, offers, audiences: list, add/edit dialog with validation, delete confirmation, accept/reject drafted items, empty state                                                      | `components/brain/brain-item-list.tsx` (+ test)                        |
+| Editor: section navigation with per-section draft counts, completeness summary, "N AI drafts waiting", Accept all, Reject all (confirmation), read-only notice                         | `components/brain/brain-editor.tsx`, `brain-section-card.tsx` (+ test) |
+| Double-click safe actions (ref guard) with inline errors through `describeError`; one AI-draft decision at a time across the editor (field, item, Accept all, Reject all share a lock) | `components/brain/use-pending-action.ts`                               |
+| Money: `formatMoney`, `parseMoneyInput`, `moneyToInputText`: integer minor units, no floats (rule 16)                                                                                  | `lib/format.ts` (+ test)                                               |
+| `TextAreaField`; `controlClassName(…, { multiline })`                                                                                                                                  | `components/ui/text-area-field.tsx`, `field.tsx`                       |
+| `AiDraftBadge` `readOnly` (draft visible, no buttons)                                                                                                                                  | `components/ai/ai-draft-badge.tsx` (+ test)                            |
+| `/design` demo with an Editor/Viewer switch, sample data in local state                                                                                                                | `app/design/brain-day8-demo.tsx`, `page.tsx`                           |
 
 ### Evidence
 
@@ -145,3 +145,36 @@ contract does not exist yet.
 2. When A merges the Brain contract: endpoints, MSW group, adapter (+ tests), route, nav path.
 3. Day 9: Write with AI per Brain field (reuse `WriteWithAiButton` + `useAiTask`), brochure upload,
    confirm card. Needs the day 9 contracts; send a contract request first.
+
+## 5. Day 9 handoff (17 Dec 2026)
+
+Branch `dev-b/day9-brain-ai-brochure` from `main` at 8814196 (PR #20 merged).
+
+**Status: Review.** UI done and tested. Nothing is connected to an API: there is still no Brain,
+Brain-write, upload, R2, scan or extraction contract on `main`
+(`contract-requests/brain-ai-and-brochure.md`, 23 questions; `brain.md` still open).
+
+### Done
+
+| Piece                                                                                                                                                                                                                                                                                                                                                                 | Files (`apps/web/src/`)                                                                                                        |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Write with AI on text, long-text and list fields (not URL or read-only): optional instruction, `AiWorkingState` while writing, failure with Try again (same instruction), "nothing to write" result; the draft appears beside the accepted value through `AiDraftBadge`; hidden while hand-editing; shares the draft-decision lock with Accept, Reject and Accept all | `components/brain/brain-field-row.tsx`, `brain-section-card.tsx`, `brain-editor.tsx`, `brain-model.ts` (`supportsWriteWithAi`) |
+| Brochure upload: formats and size limit as props, client check before upload, file name, size, real progress only, cancel (AbortSignal), failure and retry of the same file, one upload at a time; the parent owns signing and the direct R2 upload                                                                                                                   | `components/brain/brochure-upload.tsx`, `lib/format.ts` (`formatFileSize`)                                                     |
+| Confirm card: grouped found items, tick and inline edit per item, "Please check" on unsure items (unticked by default), editing ticks an item, empty ticked values refused, Save sends only ticked items, runs once and locks after success, retry after failure, read-only for Viewers, empty state                                                                  | `components/brain/found-items-card.tsx`                                                                                        |
+| `/design` demo, labelled sample data, simulated in the page: Write with AI, failure switches, upload progress, "Reading your brochure…", confirm card                                                                                                                                                                                                                 | `app/design/brain-day9-demo.tsx`, `page.tsx`                                                                                   |
+
+### Blocked on Dev A (contract-requests/brain-ai-and-brochure.md)
+
+- Brain write route, job result and empty-result semantics (items 1–8): the `onWriteFieldWithAi`
+  callback is ready for `useAiTask` + `pollJob`.
+- R2 signing, accepted formats and size, completion and extraction job (items 9–14): `onUpload` is
+  ready for the signed upload.
+- Found-items shape, groups, default tick, confirm body and idempotency (items 15–23): the confirm
+  card needs one adapter.
+- No endpoint, MSW group or route was added.
+
+### Decisions taken (to confirm)
+
+- Write with AI is not offered on URL or read-only (scanned) fields (item 7).
+- "Please check" items start unticked (item 18, product decision for Raja).
+- One AI write at a time in the editor: it holds the draft-decision lock while the job runs.

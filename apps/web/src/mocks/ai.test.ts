@@ -83,8 +83,11 @@ describe('mock AI API', () => {
     expect(dental).toMatchObject({
       taskLabel: 'Website builder',
       tier: 'heavy',
+      maxUnits: 30,
       estimatedCredits: 300,
       percentOfAllowance: 30,
+      creditsUsed: 820,
+      allowanceCredits: 1000,
       requiresConfirmation: true,
       blocked: false,
     });
