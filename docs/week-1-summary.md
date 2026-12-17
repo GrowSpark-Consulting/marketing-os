@@ -362,7 +362,8 @@ database: yes, each one is a test (below).
   (`apps/web/docs/contract-requests/approvals-notifications-activity.md`): `shared/approvals.ts`,
   `shared/notifications.ts`, `shared/actions.ts`, `shared/activity.ts`, `shared/idempotency.ts`.
 - AI contract: `aiRateLimitedDetailsSchema` (429); `POST ai/estimate` adds `maxUnits`, `creditsUsed`
-  and `allowanceCredits`; an allowance of 0 reads 100 % / `reached` in both the estimate and usage.
+  and `allowanceCredits` (always sent; optional in the schema until the web app's mocks include them,
+  then required); an allowance of 0 reads 100 % / `reached` in both the estimate and usage.
 - Review of Dev B's PRs #6–#15 (merged with green CI, no reviews): no code to fix. #13–#15 changed a
   shared doc and root config (`.gitignore`) without Dev A's review; #14 committed the frontend plan
   PDF and `apps/web/AGENTS.md` (removed in #15, still in history, no secrets). Suggested: use the

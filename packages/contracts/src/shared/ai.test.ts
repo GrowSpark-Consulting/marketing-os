@@ -81,8 +81,9 @@ describe('AI contracts (Dev B: usage card, heavy-task notice)', () => {
   });
 
   it('the estimate carries the task limit and the allowance (Dev B request)', () => {
+    // Optional until the web app's mocks send them; the API always does (ai.integration.test.ts).
     const { maxUnits: _maxUnits, ...withoutMax } = estimate;
-    expect(aiEstimateSchema.safeParse(withoutMax).success).toBe(false);
+    expect(aiEstimateSchema.parse(withoutMax)).toEqual(withoutMax);
     expect(aiEstimateSchema.safeParse({ ...estimate, maxUnits: 0 }).success).toBe(false);
     expect(aiEstimateSchema.safeParse({ ...estimate, allowanceCredits: -1 }).success).toBe(false);
   });

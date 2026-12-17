@@ -90,8 +90,13 @@ export const aiEstimateSchema = z.strictObject({
   /** What one unit is (page, post, image, request). */
   unit: z.string(),
   units: z.int().min(1),
-  /** The most units this task takes in one request (e.g. 30 pages); more is a 400. */
-  maxUnits: z.int().min(1),
+  /**
+   * The most units this task takes in one request (e.g. 30 pages); more is a 400.
+   *
+   * maxUnits, creditsUsed and allowanceCredits (added 17 Dec, Dev B's request) are always sent by
+   * the API. They are optional here only until the web app's mocks include them; then required.
+   */
+  maxUnits: z.int().min(1).optional(),
   estimatedCredits: credits,
   /**
    * estimatedCredits as a share of the monthly allowance (same rounding as percentUsed). An
@@ -99,8 +104,8 @@ export const aiEstimateSchema = z.strictObject({
    */
   percentOfAllowance: percent,
   /** This month's credits used so far and the allowance: the same values as GET …/ai/usage. */
-  creditsUsed: credits,
-  allowanceCredits: credits,
+  creditsUsed: credits.optional(),
+  allowanceCredits: credits.optional(),
   /** The business's level now (not after this task), as in GET …/ai/usage. */
   level: aiAllowanceLevelSchema,
   /** Show the heavy-task notice: a heavy task, unless this user chose "don't remind me" for it. */
