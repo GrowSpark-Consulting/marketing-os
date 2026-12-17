@@ -218,6 +218,11 @@ still open.
 Desktop (1366 px), tablet (768 px) and mobile (375 px, in an iframe because the browser window
 could not be resized): no horizontal overflow in the Day 10 demo; no console errors. Two issues
 found and fixed (doubled "try again" in the save error; follow-up bubble now after its question).
-Still open: when the confirm card appears mid-chat it pushes the current question down
-(by design, the card is in the chat; consider scrolling the composer back into view when wired);
-the Day 8 Brain editor demo overflows at 375 px (its card header actions), unrelated to Day 10.
+Fixed after review: the confirm card appearing mid-chat no longer pushes the current question down.
+`useKeepInPlace` (`components/onboarding/use-keep-in-place.ts`) keeps the input where it is on
+screen while content above it grows or shrinks (only while the input is on screen; the browser's own
+scroll anchoring is turned off for the chat so it does not correct twice), and the chat's new
+`notice` slot shows "We finished reading … · Review what we found" right above the input, which
+scrolls to and focuses the card. Measured on the production build: the input stayed at the same
+position through the scan (before: pushed down by about 975 px). Still open: the Day 8 Brain editor
+demo overflows at 375 px (its card header actions), unrelated to Day 10.

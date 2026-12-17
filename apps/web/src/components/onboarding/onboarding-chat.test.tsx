@@ -303,6 +303,17 @@ describe('OnboardingChat', () => {
     expect(screen.getByText('Reading your website…')).toBeTruthy();
   });
 
+  it('shows a notice in the chat, right above the input', () => {
+    renderChat({
+      answers: { website: { status: 'answered', value: 'https://a.in/', source: 'typed' } },
+      currentQuestionId: 'industry',
+      notice: <p>We finished reading a.in.</p>,
+    });
+    const log = screen.getByRole('log');
+    const items = log.querySelectorAll(':scope > li');
+    expect(items[items.length - 1]?.textContent).toBe('We finished reading a.in.');
+  });
+
   it('is read-only for a Viewer', () => {
     renderChat({
       canEdit: false,

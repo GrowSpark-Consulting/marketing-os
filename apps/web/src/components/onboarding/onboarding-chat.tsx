@@ -20,6 +20,7 @@ import {
   type OnboardingProgress,
   type OnboardingQuestion,
 } from './onboarding-model';
+import { useKeepInPlace } from './use-keep-in-place';
 
 /**
  * Suggestions for the current describing question (GET …/onboarding/suggestions/{questionId}).
@@ -46,6 +47,11 @@ export type OnboardingChatProps = {
    * and, when it is ready, the confirm card. The chat keeps asking while it runs.
    */
   after?: Readonly<Record<string, ReactNode>> | undefined;
+  /**
+   * A short note right above the input, for something that happened higher up in the chat while
+   * the user kept answering ("We finished reading your website", with a link to the confirm card).
+   */
+  notice?: ReactNode;
   /** Shown at the end of the chat once there is no current question: the summary card. */
   summary?: ReactNode;
   /** `drafts.write`. Hiding the composer is not the security check (rule 11). */
@@ -78,6 +84,7 @@ export function OnboardingChat({
   suggestions,
   followUp,
   after,
+  notice,
   summary,
   canEdit,
   onAnswer,
@@ -97,11 +104,18 @@ export function OnboardingChat({
   const [focusComposer, setFocusComposer] = useState(false);
   if (!focusComposer && currentQuestionId !== firstQuestionId) setFocusComposer(true);
 
+  // Content that appears or grows above the input (the confirm card, new bubbles) must not push
+  // the question being answered down the page.
+  const logRef = useRef<HTMLOListElement>(null);
+  const inputAreaRef = useRef<HTMLDivElement>(null);
+  useKeepInPlace(inputAreaRef, logRef);
+
   return (
-    <div className={cx('flex min-w-0 flex-col gap-4', className)}>
+    // overflow-anchor: none: useKeepInPlace does the anchoring, so the browser must not as well.
+    <div className={cx('flex min-w-0 flex-col gap-4 [overflow-anchor:none]', className)}>
       <ProgressBar progress={progress} />
 
-      <ol role="log" aria-label="Onboarding chat" className="flex flex-col gap-3">
+      <ol ref={logRef} role="log" aria-label="Onboarding chat" className="flex flex-col gap-3">
         {history.map((question) => {
           const answer = answers[question.id];
           if (!answer) return null;
@@ -134,38 +148,42 @@ export function OnboardingChat({
             {followUp && <AssistantBubble>{followUp}</AssistantBubble>}
           </li>
         )}
+
+        {notice !== undefined && notice !== null && notice !== false && <li>{notice}</li>}
       </ol>
 
-      {current ? (
-        canEdit ? (
-          <Composer
-            key={current.id}
-            question={current}
-            previous={answers[current.id]}
-            suggestions={current.kind === 'describing' ? suggestions : undefined}
-            autoFocus={focusComposer}
-            pending={action.pending}
-            error={action.error}
-            onAnswer={(value, source) => action.run(() => onAnswer(current.id, value, source))}
-            onSkip={() => action.run(() => onSkip(current.id))}
-          />
+      <div ref={inputAreaRef} className="flex flex-col gap-4">
+        {current ? (
+          canEdit ? (
+            <Composer
+              key={current.id}
+              question={current}
+              previous={answers[current.id]}
+              suggestions={current.kind === 'describing' ? suggestions : undefined}
+              autoFocus={focusComposer}
+              pending={action.pending}
+              error={action.error}
+              onAnswer={(value, source) => action.run(() => onAnswer(current.id, value, source))}
+              onSkip={() => action.run(() => onSkip(current.id))}
+            />
+          ) : (
+            <p className="flex items-start gap-2 text-body text-fg-subtle">
+              <InfoIcon className="mt-0.5 shrink-0" aria-hidden="true" />
+              You can read the answers so far. Ask an Owner, Admin or Editor to answer the next
+              question.
+            </p>
+          )
         ) : (
-          <p className="flex items-start gap-2 text-body text-fg-subtle">
-            <InfoIcon className="mt-0.5 shrink-0" aria-hidden="true" />
-            You can read the answers so far. Ask an Owner, Admin or Editor to answer the next
-            question.
-          </p>
-        )
-      ) : (
-        summary
-      )}
+          summary
+        )}
 
-      {/* Errors from Edit (the composer shows its own Send and Skip errors). */}
-      {!current && action.error && (
-        <p role="alert" className="text-caption text-danger-fg">
-          {action.error}
-        </p>
-      )}
+        {/* Errors from Edit (the composer shows its own Send and Skip errors). */}
+        {!current && action.error && (
+          <p role="alert" className="text-caption text-danger-fg">
+            {action.error}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
