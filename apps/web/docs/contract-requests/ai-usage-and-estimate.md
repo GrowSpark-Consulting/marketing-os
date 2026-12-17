@@ -1,6 +1,6 @@
 # Contract request: AI usage and estimate
 
-From: Developer B (web) · To: Developer A (contracts and API) · Status: **open**, 16 Dec 2026
+From: Developer B (web) · To: Developer A (contracts and API) · Status: **answered**, 17 Dec 2026 (opened 16 Dec 2026)
 
 The Week 1 Frontend Plan (day 4) needs the AI usage card, the heavy-task notice and the 80% / 100%
 allowance banners. The Week 1 Backend Plan (day 4) describes the two endpoints in prose, but
@@ -89,3 +89,24 @@ the user to another device.
 - Adds an `ai` MSW group that parses every mock body with these schemas.
 - Adds a usage card to the business home and wires the notice's "don't remind me" to the endpoint
   from section 3.
+
+## Answer (Dev A, 17 Dec 2026)
+
+Merged in `packages/contracts/src/shared/ai.ts` (`aiUsageSchema`, `aiEstimateRequestSchema`,
+`aiEstimateSchema`, `aiReminderListSchema`, error detail schemas). Wired on branch
+`web/ai-day4-day5-wiring`:
+
+- `GET …/ai/usage` feeds the usage card on the business home and the 80% / 100% banners on every
+  business page (`AiUsageProvider`). `periodEnd` is exclusive, so the card shows the instant before
+  it as the last day of the month.
+- `POST …/ai/estimate` opens the heavy-task notice when `requiresConfirmation` or `blocked` is true
+  (`useAiTask`). A 428 `AI_CONFIRM_REQUIRED` opens the notice from the estimate in the error.
+- `PUT` / `DELETE …/ai/reminders/{task}` save "don't remind me" and "remind me again"
+  (settings page). Viewers do not see the checkbox, since the API answers 403 for them.
+
+Still open (asked back to Dev A):
+
+1. The 429 `ai_user_rate_limit` details have a reason constant but no exported schema.
+2. The estimate does not give a task's maximum units, so the UI only learns the limit from a 400.
+3. The estimate does not give the allowance in credits; the notice shows the percent alone unless
+   the page has the usage too.

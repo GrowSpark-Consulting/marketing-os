@@ -17,7 +17,7 @@ export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhos
 export type GetToken = () => Promise<string | null>;
 
 export type RequestOptions<S extends Schema<unknown> | undefined> = {
-  method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   /** Path below /api/v1, starting with "/". */
   path: string;
   query?: Record<string, string | number | undefined>;

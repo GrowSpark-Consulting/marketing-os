@@ -67,7 +67,7 @@ const RECENT_LOGIN_MINUTES = 10;
 
 // ---- Sign-in ---------------------------------------------------------------------------------------
 
-type Auth = { userId: string; lastSignInAt: number | null };
+export type Auth = { userId: string; lastSignInAt: number | null };
 
 /** Decodes (does not verify) the JWT payload, for `iat` and `fva`. */
 function claimsOf(token: string): { iat?: unknown; fva?: unknown } {
@@ -92,7 +92,7 @@ function lastSignInAt(token: string): number | null {
   return ages.length === 0 ? null : iat * 1000 - Math.min(...ages) * 60_000;
 }
 
-function authenticate(request: Request, db: MockDb): Auth {
+export function authenticate(request: Request, db: MockDb): Auth {
   const header = request.headers.get('Authorization') ?? '';
   const token = /^Bearer (\S+)$/.exec(header)?.[1];
   if (token === undefined) throw unauthenticated();
@@ -117,7 +117,7 @@ function assertRecentLogin(auth: Auth): void {
 type BusinessContext = { business: MockBusiness; role: Role };
 
 /** The business and the user's role in it; 404 for anything else (CLAUDE.md rule 4). */
-function requireBusiness(db: MockDb, auth: Auth, businessId: string): BusinessContext {
+export function requireBusiness(db: MockDb, auth: Auth, businessId: string): BusinessContext {
   if (!UUID.test(businessId)) throw notFound();
   const business = db.businesses.find((b) => b.id === businessId);
   const membership = db.memberships.find(
@@ -127,7 +127,7 @@ function requireBusiness(db: MockDb, auth: Auth, businessId: string): BusinessCo
   return { business, role: membership.role };
 }
 
-function requirePermission(role: Role, permission: Permission): void {
+export function requirePermission(role: Role, permission: Permission): void {
   if (!hasPermission(role, permission)) {
     throw forbidden('Your role does not allow this.', 'role_not_allowed');
   }

@@ -131,7 +131,9 @@ export function BusinessNav({ businessId }: { businessId: string }) {
             key={group.label}
             aria-labelledby={headingId}
             // Collapsed: a thin rule between groups stands in for the headings.
-            className={collapsed ? 'border-t border-stroke pt-4 first:border-t-0 first:pt-0' : undefined}
+            className={
+              collapsed ? 'border-t border-stroke pt-4 first:border-t-0 first:pt-0' : undefined
+            }
           >
             <h2
               id={headingId}
