@@ -71,4 +71,11 @@ describe('AiDraftBadge', () => {
     expect(screen.getByRole('button', { name: 'Accept' })).toHaveProperty('disabled', true);
     expect(screen.getByRole('button', { name: 'Reject' })).toHaveProperty('disabled', true);
   });
+
+  it('shows the draft without Accept and Reject when read-only', () => {
+    render(<AiDraftBadge draftText="Draft text" onAccept={vi.fn()} onReject={vi.fn()} readOnly />);
+    expect(screen.getByRole('region', { name: 'AI draft' })).toBeTruthy();
+    expect(screen.getByText('Draft text')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
 });

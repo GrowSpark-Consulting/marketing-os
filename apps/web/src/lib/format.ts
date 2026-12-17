@@ -128,3 +128,60 @@ export function formatDate(iso: string, business: { locale: string; timezone: st
     return new Date(iso).toISOString().slice(0, 10);
   }
 }
+
+/** Money as the API sends it: integer minor units plus an ISO 4217 code (CLAUDE.md rule 16). */
+export type Money = { amountMinor: number; currency: string };
+
+/** Decimal places of a currency (INR 2, JPY 0), or undefined for an unknown code. */
+export function currencyDigits(currency: string): number | undefined {
+  try {
+    return new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions()
+      .maximumFractionDigits;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Minor units as an exact decimal string ("150000", 2 → "1500.00"), never through a float. */
+function minorToDecimal(amountMinor: number, digits: number): string {
+  const sign = amountMinor < 0 ? '-' : '';
+  const units = BigInt(Math.abs(amountMinor))
+    .toString()
+    .padStart(digits + 1, '0');
+  if (digits === 0) return sign + units;
+  return `${sign}${units.slice(0, -digits)}.${units.slice(-digits)}`;
+}
+
+/** Money in the business locale (150000 INR → "₹1,500.00"). A dash for bad data. */
+export function formatMoney(money: Money, locale: string): string {
+  const digits = currencyDigits(money.currency);
+  if (digits === undefined || !Number.isSafeInteger(money.amountMinor)) return NO_VALUE;
+  const decimal = minorToDecimal(money.amountMinor, digits);
+  // Intl formats a decimal string exactly (no float rounding); the cast is the typed overload
+  // TypeScript's lib does not list yet (Intl.NumberFormat v3, Node 24 and every current browser).
+  return numberFormat(locale, { style: 'currency', currency: money.currency }).format(
+    decimal as unknown as number,
+  );
+}
+
+export type ParsedMoney =
+  | { ok: true; amountMinor: number }
+  | { ok: false; reason: 'empty' | 'invalid' | 'too_many_decimals' };
+
+/**
+ * A typed price in major units ("1,500.50") to integer minor units for the currency. Commas and
+ * spaces are ignored; negatives, text and extra decimals are refused. String maths only, no floats.
+ */
+export function parseMoneyInput(text: string, currency: string): ParsedMoney {
+  const cleaned = text.replace(/[\s,]/g, '');
+  if (cleaned === '') return { ok: false, reason: 'empty' };
+  const match = /^(\d+)(?:\.(\d*))?$/.exec(cleaned);
+  const digits = currencyDigits(currency);
+  if (!match || digits === undefined) return { ok: false, reason: 'invalid' };
+  const whole = match[1] ?? '0';
+  const fraction = match[2] ?? '';
+  if (fraction.length > digits) return { ok: false, reason: 'too_many_decimals' };
+  const amountMinor = Number(BigInt(whole + fraction.padEnd(digits, '0')));
+  if (!Number.isSafeInteger(amountMinor)) return { ok: false, reason: 'invalid' };
+  return { ok: true, amountMinor };
+}
