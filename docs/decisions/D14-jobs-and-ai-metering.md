@@ -84,7 +84,8 @@ DEV-A plan (section 4) and this record:
 
 Both are final for a job (never retried). **No other AI code exists**: AI paused is `SERVICE_UNAVAILABLE`
 (503) with `details.reason = "ai_paused"`, and the per-user AI rate limit is `RATE_LIMITED` (429) with
-`details.reason = "ai_user_rate_limit"`. New situations get a `details.reason` on an existing code;
+`details.reason = "ai_user_rate_limit"` (details `aiRateLimitedDetailsSchema`: also
+`retryAfterSeconds` ≥ 1, the same value as the `Retry-After` header; added 17 Dec). New situations get a `details.reason` on an existing code;
 a new code needs a decision record like D9 and this section. The list lives in `ERROR_CODES`
 (`packages/contracts/src/shared/api.ts`) and in CLAUDE.md "API conventions"; a contracts test pins it.
 

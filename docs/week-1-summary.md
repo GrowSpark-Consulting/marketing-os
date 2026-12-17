@@ -1,7 +1,7 @@
 # Week 1 summary
 
 Living document for Week 1 (Week 1 Backend Plan). Day 7 finishes it; Week 2 starts from the open
-items at the bottom. Last updated: **16 Dec 2026, Day 4 (vault)** (Developer A).
+items at the bottom. Last updated: **17 Dec 2026, Day 6 (gateway, approvals, notifications)** (Developer A).
 
 ## Day 1: done
 
@@ -315,6 +315,81 @@ calls wait for the key).
   business → 404, paused → 503 `ai_paused`, no tokens / models / cost in responses; the route-wide
   isolation suite covers all new routes (including another business's job ID).
 
+## Day 6: done (activity log, action gateway, approvals, notifications, idempotency)
+
+Goal (Week 1 plan, day 6): the single path every important action will take from Week 2: checked,
+approved when needed (V1 plan 9.7), queued and logged. Decisions **D15** (idempotency) and **D16**
+(gateway and approvals). New package `packages/gateway` (Dev A).
+
+| Day 6 task                                                                                     | Status                                                                                                                                            | Where                                                             |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `recordActivity(action, entity, reason, metadata)`, actor from the context                     | Done; an AI entry needs a reason (CHECK)                                                                                                          | `packages/core/src/activity.ts`                                   |
+| Trigger blocks UPDATE and DELETE on `activity_log`                                             | Done: UPDATE, DELETE and TRUNCATE, raw SQL included; the tenant client refuses them too (`APPEND_ONLY_MODELS`)                                    | migration `day6_activity_log`                                     |
+| Entries for days 3–5                                                                           | Done: business created/updated, member invited/role changed/removed, invitation accepted/revoked, secret changes, AI allowance 80/100 %, AI pause | routes, `packages/gateway/src/events.ts`                          |
+| `GET …/activity` with paging and filters, all roles                                            | Done: `actorType`, `action`, `entityType` + `entityId`, `from` (inclusive) / `to` (exclusive)                                                     | `apps/api/src/routes/activity.ts`, contracts `shared/activity.ts` |
+| `gateway.execute`: permission → autonomy → limits → consent → approval or queue → log          | Done (D16); refusals logged as `action.refused`; AI without a reason refused                                                                      | `packages/gateway/src/gateway.ts`, `policy.ts`                    |
+| Action registry: `test.ai_generation`, fake `test.broadcast`                                   | Done; `POST …/ai/test` now goes through the gateway; `POST …/actions` runs either                                                                 | `packages/gateway/src/test-actions.ts`                            |
+| Approvals API: list (pending first), view, approve, reject with a note; re-check; double click | Done; conditional update from `pending`, job `action-<approvalId>`; cancel by requester, Owner or Admin                                           | `packages/gateway/src/approvals.ts`, `routes/approvals.ts`        |
+| Expiry job                                                                                     | Done: delayed job through the outbox (`outbox_events.run_at` → BullMQ `delay`); approve refuses expired approvals too                             | `packages/gateway/src/jobs/approval-expire.ts`                    |
+| Notifications: list, unread count, mark one / all read                                         | Done; for approval requests and decisions, AI allowance 80 % / 100 % (once a month), AI paused; links are in-app paths only (CHECK)               | `packages/gateway/src/notifications.ts`                           |
+| Optional email alert that only links into the app                                              | Done: `approvals_pending` to Owners and Admins (setting `notifications.email_alerts`), vault changes to Owners                                    | `packages/gateway/src/jobs/email-alert.ts`                        |
+| `Idempotency-Key`: stored response 24 h, different body → CONFLICT                             | Done (D15): business and user stores, 2xx only, 409 `idempotency_key_reused` / `idempotency_request_in_progress`                                  | `packages/db/src/idempotency.ts`, `middleware/idempotency.ts`     |
+
+**Done when**: an Editor's fake broadcast becomes a pending approval; an Admin approves it and the job
+runs exactly once, even with two approve clicks; a Viewer cannot approve; an AI action without a
+reason is refused; every step appears in the activity log; editing a log row is blocked by the
+database: yes, each one is a test (below).
+
+### Decisions made on day 6 (D15, D16)
+
+- **D15 Idempotency:** keys per business and user in `idempotency_keys`; the user routes that run
+  before a business exists use the new global table `user_idempotency_keys`. Only 2xx stored, 24 h.
+- **D16 Gateway:** Owner and Admin actions are self-approved; the AI's and Editors' approval-class
+  actions wait for approval. Manual and Assist → approval; Autopilot only within
+  `gateway.autopilot_limits` (not set → like Assist). Expiry 72 h, per action, overridden by
+  `approvals.expiry_hours`. The AI never decides, never requests `business.owner` actions and must
+  act for a member; the system may request approval-class actions but never runs them directly.
+- Approve and reject check `approvals.decide` in the service as well as in the API route.
+- Error codes stay at ten (recorded in D14): AI paused is 503 `ai_paused`, the AI rate limit is 429
+  `ai_user_rate_limit` (with `retryAfterSeconds` and `Retry-After`).
+- New conflict reasons are separate enums (`APPROVAL_CONFLICT_REASONS`, `IDEMPOTENCY_CONFLICT_REASONS`)
+  so the web app's typed message maps keep compiling; the web app should show unknown reasons
+  generically.
+
+### Dev B's requests answered on day 6
+
+- Approvals, notifications and activity contracts
+  (`apps/web/docs/contract-requests/approvals-notifications-activity.md`): `shared/approvals.ts`,
+  `shared/notifications.ts`, `shared/actions.ts`, `shared/activity.ts`, `shared/idempotency.ts`.
+- AI contract: `aiRateLimitedDetailsSchema` (429); `POST ai/estimate` adds `maxUnits`, `creditsUsed`
+  and `allowanceCredits`; an allowance of 0 reads 100 % / `reached` in both the estimate and usage.
+- Review of Dev B's PRs #6–#15 (merged with green CI, no reviews): no code to fix. #13–#15 changed a
+  shared doc and root config (`.gitignore`) without Dev A's review; #14 committed the frontend plan
+  PDF and `apps/web/AGENTS.md` (removed in #15, still in history, no secrets). Suggested: use the
+  contract types instead of display-only copies, handle unknown conflict reasons generically, note the
+  invitation token's short stay in `sessionStorage` (XSS exposure).
+
+### Tests (day 6)
+
+- Gateway (`packages/gateway`, real PostgreSQL): the Done-when list above; Owners and Admins notified
+  (in-app and email, link only); two approve clicks one after the other and at the same time queue one
+  job; Viewer and Editor cannot approve; AI and system never decide; AI refused without a reason,
+  without a member, for an Owner-only action; Manual, Assist, Autopilot with and without limits
+  (people, spend, currency, live change, malformed setting); self-approval; system requests; expiry on
+  approve and by the delayed job; expiry hours per action and by setting; reject, cancel rules;
+  re-check on approve (requester lost the role, a check now refuses); pending-first paging; another
+  business's approval → not found; the full activity trail.
+- Activity log: trigger refuses UPDATE / DELETE / TRUNCATE (raw SQL too), CHECKs, tenant client
+  refuses changes (also nested), RESTRICT on business delete; entries written by every Day 3 route;
+  `GET …/activity` filters, paging, every role, 404 for another business.
+- Database: approvals CHECKs, notification link and entity CHECKs, composite foreign key to the
+  recipient, dedupe; both idempotency stores (claim, replay, mismatch, in progress, release, lock
+  takeover, 24 h expiry, per business and per user).
+- Queue: `runAt` becomes a delayed BullMQ job, caller-chosen job IDs, `deliverOutbox` waits for due rows.
+- API: every new route with success, invalid input, wrong role and another business; Idempotency-Key
+  replay, reuse, failed request not stored, per user, invalid key, user store on `POST /businesses`;
+  the AI 429 details and `Retry-After`; the isolation suite walks real approval and notification IDs.
+
 ## Decisions
 
 | #   | Decision                                                                                          | Record                                  |
@@ -333,6 +408,8 @@ calls wait for the key).
 | D12 | Composite foreign keys `(business_id, parent_id)` between business-owned tables                   | `D12-composite-foreign-keys.md`         |
 | D13 | Secrets vault: envelope encryption, master keys in the environment, sealed `secrets` table        | `D13-secrets-vault.md`                  |
 | D14 | Jobs and outbox; AI on our OpenAI key, credits, allowance, cost in micro-USD, pause on key errors | `D14-jobs-and-ai-metering.md`           |
+| D15 | Idempotency-Key: per business and user, global table for user routes, 2xx stored 24 h             | `D15-idempotency-keys.md`               |
+| D16 | Action gateway and approvals: self-approval, autonomy and limits, expiry, safe approve, AI rules  | `D16-action-gateway-and-approvals.md`   |
 
 ## Version pins and why
 
@@ -369,17 +446,18 @@ PostgreSQL **5434** and Redis **6380** on 127.0.0.1. On the Day 1 machine, 5432 
 | V1 plan update: sections 4.1 and 4.2 still say Render Postgres (D8); error codes now include `SERVICE_UNAVAILABLE` (D9)                                | Plan owner                   | Raja / Nithisha | This week           |
 | Clerk keys in local `.env`; Clerk Dashboard: email + Google only, email verification on, reverification window 10 minutes; run `pnpm auth:clerk-check` | Clerk Development instance   | Nithisha        | Day 3/4             |
 | Real email sender (Resend) for invitation emails: staging and production refuse to start without one (D14)                                             | Resend account               | A               | Before staging      |
-| `Idempotency-Key` on `POST /businesses` and `POST /invitations` (table `idempotency_keys`)                                                             | —                            | A               | Day 6               |
-| Activity log entries for business, member and invitation changes (rule 18)                                                                             | —                            | A               | Day 6               |
 | Index for "my businesses" (`memberships.user_id`): not added, because rule 2 wants `business_id` first in every index; fine at current scale           | Decision if it gets slow     | A               | Later               |
 | Move to Prisma 8 when it is stable                                                                                                                     | —                            | A               | Later               |
 | Vault keys on Render: a separate `VAULT_MASTER_KEYS` per environment and client instance, copy in the team password manager                            | Render account               | A               | Day 7 (staging)     |
-| Activity entry and Owner email alert for every secret add, replace and revoke (vault `onChange`, through the outbox)                                   | Activity log (day 6)         | A               | Day 6               |
 | Move to TypeScript 7 when typescript-eslint supports it                                                                                                | —                            | A               | Later               |
 | `OPENAI_API_KEY` (our platform key) locally and on staging/production; then `pnpm ai:quality-test` and Raja's review of `docs/ai-quality/`             | OpenAI account (our billing) | Nithisha / Raja | When the key exists |
 | Sentry alert rules for `alert=ai_account` (AI paused), `ai_configuration`, `ai_usage_not_recorded`                                                     | Sentry project               | A               | Before day 7        |
 | Daily OpenAI cost check against `ai_usage` (needs an OpenAI admin key for the usage API) and a team usage report                                       | OpenAI admin key             | A               | Week 2              |
-| 80 % allowance notification to Owners (in-app / email)                                                                                                 | Notifications (day 6)        | A               | Day 6               |
+| Clean-up job for expired idempotency keys (D15)                                                                                                        | Scheduled task registry      | A               | Week 2              |
+| Hard-delete path for `activity_log` (rule 19): the trigger blocks DELETE, so the hard-delete job needs a controlled bypass                             | Hard-delete job design       | A               | Week 2              |
+| Consent check in the gateway (refuse messages to contacts without consent; a no-op until contacts exist)                                               | Contacts (Week 2)            | A               | Week 2              |
+| Approval emails: one per approval now; a digest of several later. AI paused notifies only the business whose call caused the pause                     | —                            | A               | Later               |
+| Delayed jobs (approval expiry) rely on Redis keeping them (`noeviction`); approve refuses expired approvals anyway                                     | Render Key Value             | A               | Day 7 (staging)     |
 | Outbox: partial index on unsent rows and a retention job for sent rows                                                                                 | —                            | A               | When volume grows   |
 
 ---
