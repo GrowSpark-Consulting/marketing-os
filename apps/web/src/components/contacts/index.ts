@@ -52,3 +52,23 @@ export {
 } from './duplicate-review';
 export { LeadStatusBadge } from './lead-status-badge';
 export { LeadStatusControl, type LeadStatusControlProps } from './lead-status-control';
+export {
+  ContactExport,
+  type ContactExportProps,
+  type ExportKind,
+  type ExportState,
+} from './contact-export';
+export {
+  initialMapping,
+  mappingProblems,
+  missingConsent,
+  type ConsentBasisOption,
+  type ConsentChoice,
+  type ImportColumn,
+  type ImportField,
+  type ImportMapping,
+  type ImportPreview,
+  type ImportReport,
+  type ImportRun,
+} from './import-model';
+export { ImportWizard, type ImportPreviewState, type ImportWizardProps } from './import-wizard';
