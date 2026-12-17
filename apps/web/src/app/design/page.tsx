@@ -17,6 +17,7 @@ import { AiDay5Demo } from './ai-day5-demo';
 import { AiUsageDemo } from './ai-usage-demo';
 import { BrainDay8Demo } from './brain-day8-demo';
 import { BrainDay9Demo } from './brain-day9-demo';
+import { ContactsDay11Demo } from './contacts-day11-demo';
 import { AllowanceBannerDemo } from './allowance-banner-demo';
 import { HeavyTaskDemo } from './heavy-task-demo';
 import { OnboardingDay10Demo } from './onboarding-day10-demo';
@@ -200,6 +201,14 @@ export default function DesignFoundationPage() {
             description="Sample questions in the D9 order, simulated in this page. Onboarding, scan and dashboard contracts pending: no API or AI calls."
           />
           <OnboardingDay10Demo />
+        </Card>
+
+        <Card className="lg:col-span-2">
+          <CardHeader
+            title="Contacts, lead status, consent & duplicates (Week 2, Day 11)"
+            description="Sample data, simulated in this page. Contacts contract pending: no API calls."
+          />
+          <ContactsDay11Demo />
         </Card>
 
         <Card>

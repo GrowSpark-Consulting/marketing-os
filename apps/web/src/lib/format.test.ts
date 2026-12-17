@@ -3,6 +3,7 @@ import {
   formatCalendarDay,
   formatCredits,
   formatDateRange,
+  formatDateTime,
   formatFileSize,
   formatMoney,
   formatPercent,
@@ -163,5 +164,21 @@ describe('formatFileSize', () => {
   it('shows a dash for a negative or non-finite size', () => {
     expect(formatFileSize(-1, 'en-IN')).toBe(NO_VALUE);
     expect(formatFileSize(Number.NaN, 'en-IN')).toBe(NO_VALUE);
+  });
+});
+
+describe('formatDateTime', () => {
+  it('shows the date and time in the business timezone', () => {
+    const business = { locale: 'en-IN', timezone: 'Asia/Kolkata' };
+    // 18:30 UTC is midnight the next day in India.
+    const text = formatDateTime('2026-12-16T18:30:00Z', business);
+    expect(text).toContain('17 Dec 2026');
+    expect(text).toMatch(/12:00\s?am/i);
+  });
+
+  it('shows a dash for a timestamp that is not a date', () => {
+    expect(formatDateTime('not a date', { locale: 'en-IN', timezone: 'Asia/Kolkata' })).toBe(
+      NO_VALUE,
+    );
   });
 });
