@@ -193,4 +193,65 @@ describe('BrainFieldRow', () => {
     expect(screen.getByText('WordPress')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Edit/ })).toBeNull();
   });
+
+  it('locks Accept and Reject while a hand edit of the same field is saving', async () => {
+    const user = userEvent.setup();
+    const request = deferred();
+    const onDecideDraft = vi.fn();
+    render(
+      <BrainFieldRow
+        field={{ ...tagline, draft: 'AI tagline' }}
+        canEdit
+        onSave={() => request.promise}
+        onDecideDraft={onDecideDraft}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Edit Tagline' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    const accept = screen.getByRole('button', { name: 'Accept' });
+    expect((accept as HTMLButtonElement).disabled).toBe(true);
+    await user.click(accept);
+    expect(onDecideDraft).not.toHaveBeenCalled();
+    request.resolve();
+  });
+
+  it('locks Save while the draft decision for the same field is running', async () => {
+    const user = userEvent.setup();
+    const request = deferred();
+    const onSave = vi.fn();
+    render(
+      <BrainFieldRow
+        field={{ ...tagline, draft: 'AI tagline' }}
+        canEdit
+        onSave={onSave}
+        onDecideDraft={() => request.promise}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Edit Tagline' }));
+    await user.click(screen.getByRole('button', { name: 'Accept' }));
+    const save = screen.getByRole('button', { name: 'Save' });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    request.resolve();
+  });
+
+  it('shows repeated list entries without dropping any', () => {
+    render(
+      <BrainFieldRow
+        field={{
+          key: 'areas',
+          label: 'Areas served',
+          kind: 'list',
+          required: false,
+          accepted: ['Chennai', 'Chennai'],
+          draft: null,
+        }}
+        canEdit={false}
+        onSave={vi.fn()}
+        onDecideDraft={vi.fn()}
+      />,
+    );
+    expect(screen.getAllByText('Chennai')).toHaveLength(2);
+  });
 });

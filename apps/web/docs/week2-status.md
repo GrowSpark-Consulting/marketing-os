@@ -109,7 +109,7 @@ contract does not exist yet.
 
 ### Evidence
 
-- `pnpm test` (apps/web): **26 files, 216 tests pass** (was 22 / 175 on `main`). New: 9 model, 9
+- `pnpm test` (apps/web): **26 files, 219 tests pass** (was 22 / 175 on `main`). New: 9 model, 12
   field row, 9 item list, 7 editor, 7 format, 1 draft badge.
 - `pnpm typecheck`, `pnpm lint`, `prettier --check`: clean. `pnpm build`: passes, `/design`
   prerendered.

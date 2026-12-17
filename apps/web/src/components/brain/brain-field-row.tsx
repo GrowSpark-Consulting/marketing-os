@@ -45,8 +45,9 @@ function ValueView({ value }: { value: BrainValue | null }) {
   }
   return (
     <ul className="flex flex-wrap gap-1.5" aria-label="Values">
-      {value?.map((entry) => (
-        <li key={entry}>
+      {value?.map((entry, index) => (
+        // Entries may repeat ("Chennai" twice), so the position is part of the key.
+        <li key={`${String(index)}-${entry}`}>
           <Badge>{entry}</Badge>
         </li>
       ))}
@@ -70,6 +71,8 @@ export function BrainFieldRow({ field, canEdit, onSave, onDecideDraft }: BrainFi
   const decide = usePendingAction();
 
   const editable = canEdit && !field.readOnly;
+  // A hand edit and a draft decision both write this field: only one runs at a time.
+  const busy = save.pending || decide.pending;
   const missing = field.required && isBlankValue(field.accepted);
 
   function startEdit() {
@@ -89,7 +92,7 @@ export function BrainFieldRow({ field, canEdit, onSave, onDecideDraft }: BrainFi
     hint: field.kind === 'list' ? 'One per line.' : field.hint,
     error: save.error ?? undefined,
     value: text,
-    disabled: save.pending,
+    disabled: busy,
     onChange: (event: { target: { value: string } }) => {
       setText(event.target.value);
     },
@@ -110,13 +113,13 @@ export function BrainFieldRow({ field, canEdit, onSave, onDecideDraft }: BrainFi
             </p>
           )}
           <div className="flex items-center gap-2">
-            <Button size="sm" type="submit" disabled={save.pending}>
+            <Button size="sm" type="submit" disabled={busy}>
               {save.pending ? 'Saving…' : 'Save'}
             </Button>
             <Button
               size="sm"
               variant="secondary"
-              disabled={save.pending}
+              disabled={busy}
               onClick={() => {
                 setEditing(false);
               }}
@@ -153,7 +156,7 @@ export function BrainFieldRow({ field, canEdit, onSave, onDecideDraft }: BrainFi
           <AiDraftBadge
             draftText={draftText(field.draft)}
             readOnly={!canEdit}
-            busy={decide.pending}
+            busy={busy}
             onAccept={() => void decide.run(() => onDecideDraft('accept'))}
             onReject={() => void decide.run(() => onDecideDraft('reject'))}
           />
