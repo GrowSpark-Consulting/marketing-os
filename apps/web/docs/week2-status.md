@@ -268,3 +268,59 @@ Built in parallel with Day 10 (PR #23); `main` merged in after #23 landed.
   above; custom field settings to `business.settings` (items 14, 17, 19).
 - "Not a duplicate" is offered to `drafts.write` (item 24).
 - The list searches on submit, not on each key.
+
+## 8. Day 12 handoff (17 Dec 2026)
+
+Branch `dev-b/day12-import-export-media` from `main` f4505fe. Scope agreed for today: **screens and
+the media proposal only; no code under `packages/` or `apps/api`.**
+
+### Contract availability on `main`
+
+- Contact import and export (A): **missing**. No import/export contract, route, R2 helper or bucket.
+  Questions: `docs/contract-requests/contacts-import-export.md`.
+- Shared R2 signing and key prefix (A, decision 0.8): **missing**. Questions:
+  `docs/contract-requests/r2-storage-conventions.md`.
+- Media library (B): contract and tables **proposed** in `docs/media-library-proposal.md`, for A's
+  review. Not built: it needs the R2 helper, an agreed place for B's routes and worker job, an image
+  library in the worker, and the media address decision (the Week 2 plan's "D10", which clashes with
+  `docs/decisions/D10-row-level-security.md`).
+
+### Built (callback-driven, sample data only in `/design`)
+
+| Piece                                                                                                                                                                       | Files (`apps/web/src/`)                                                  |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Import model: server-suggested mapping, field chosen twice, no phone or email column, missing consent answers                                                               | `components/contacts/import-model.ts` (+ test)                           |
+| Import wizard: upload with byte progress, "Reading {file}…", column mapping with sample rows, consent basis per channel (nothing preselected), summary, progress, report     | `components/contacts/import-wizard.tsx` (+ test)                         |
+| Export dialog: contacts or leads, current filters, preparing, signed link with its expiry time, expired link, Admin and above only                                         | `components/contacts/contact-export.tsx` (+ test)                        |
+| Media model: type and size check per format, tag parsing, edit checks                                                                                                      | `components/media/media-model.ts` (+ test)                               |
+| Media upload queue: several files, one at a time, progress per file, cancel, retry, refused files with the reason                                                          | `components/media/media-upload.tsx` (+ test)                             |
+| Media library: folder, tag and type filters, grid with thumbnails, preparing and failed items, details dialog (alt text, tags, folder, delete with confirmation), new folder | `components/media/media-library.tsx`, `media-details-dialog.tsx` (+ test) |
+| Brochure upload: optional title and picker label, reused for the contacts file                                                                                             | `components/brain/brochure-upload.tsx`                                   |
+| `/design` demo: role switch, simulated failures, import, export and media flows                                                                                             | `app/design/import-media-day12-demo.tsx`, `page.tsx`                     |
+
+No progress percentage or time estimate is shown for any server job; upload progress is the
+browser's own byte count.
+
+### Evidence
+
+- `pnpm test` (apps/web): **48 files, 408 tests pass** (was 42 / 363 on `main`).
+- `pnpm typecheck`, `pnpm format:check`: clean. Repo lint: clean, apart from the git-ignored local
+  folder `Marketing_OS_V32_plugin/` on the build machine, which CI never sees. `pnpm build`: passes.
+- Browser check of `/design` (production build, Chrome): import from file to report (sample errors
+  included), export to an expiring link, upload queue with a refused file, preparing → ready, save
+  and delete in the details dialog, and the Owner/Admin/Editor/Viewer controls. Nothing in the
+  card overflows at 768 or 375 px wide. No console errors. Two fixes came out of it: the consent
+  step showed its error before the user had tried to continue, and the limits line repeated "JPEG"
+  (`.jpg` and `.jpeg`). Both now have tests.
+
+### Not done on Day 12
+
+- Endpoint functions, MSW handlers, adapters and the `/b/{businessId}/media` and contacts import
+  routes (blocked on the contracts above).
+- Media API, tables, worker job and R2 setup (blocked on A's R2 conventions and review).
+
+### Decisions taken (to confirm)
+
+- Import is offered to `drafts.write`; export to Admin and above (plan).
+- Media delete is offered to Admin and above (proposal, section 7).
+- Media limits: alt text 300, 20 tags of 40 characters, folder names 60 (proposal, section 2).
