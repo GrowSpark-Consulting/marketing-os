@@ -33,6 +33,7 @@ describe('loadConfig', () => {
       nodeEnv: 'development',
       appEnv: 'local',
       apiPort: 4000,
+      trustProxyHops: 0,
       logLevel: 'info',
       corsOrigins: ['http://localhost:3000', 'https://app.example.com'],
       databaseUrl: 'postgresql://user:pw@localhost:5434/marketing_os',
@@ -91,7 +92,7 @@ describe('loadConfig', () => {
     },
   );
 
-  it('validates OPENAI_API_KEY, requires it outside local, and never keeps or prints the value', () => {
+  it('validates OPENAI_API_KEY, requires it in production, and never keeps or prints the value', () => {
     const key = `sk-proj-${'a'.repeat(40)}`;
     const config = loadConfig({ ...validEnv, OPENAI_API_KEY: key });
     expect(config.openAiKeyConfigured).toBe(true);
@@ -100,13 +101,52 @@ describe('loadConfig', () => {
     const bad = configErrorOf({ ...validEnv, OPENAI_API_KEY: 'not-a-key-sk_live_value' });
     expect(bad.problems).toEqual(['OPENAI_API_KEY: Must be an OpenAI API key (sk-…)']);
     expect(bad.message).not.toContain('not-a-key');
-    const staging = configErrorOf({
+    const production = configErrorOf({
       ...validEnv,
       APP_ENV: 'production',
       CLERK_SECRET_KEY: 'sk_live_x',
     });
-    expect(staging.problems).toContain(
-      'OPENAI_API_KEY: Required outside local: our platform OpenAI API key',
+    expect(production.problems).toContain(
+      'OPENAI_API_KEY: Required in production: our platform OpenAI API key',
+    );
+    // Staging may run on the fake provider until our key exists (day 7).
+    const staging = configErrorOf({ ...validEnv, APP_ENV: 'staging', CLERK_SECRET_KEY: 'sk_x' });
+    expect(staging.problems.some((p) => p.startsWith('OPENAI_API_KEY'))).toBe(false);
+  });
+
+  it('outside local requires NODE_ENV=production and https origins and web URL', () => {
+    const error = configErrorOf({
+      ...validEnv,
+      APP_ENV: 'staging',
+      CLERK_SECRET_KEY: 'sk_x',
+      WEB_APP_URL: 'http://app.example.com',
+    });
+    expect(error.problems).toEqual(
+      expect.arrayContaining([
+        'NODE_ENV: Must be "production" outside local',
+        'CORS_ORIGINS.0: Must be an https:// origin outside local',
+        'WEB_APP_URL: Must be an https:// URL outside local',
+      ]),
+    );
+    expect(error.problems.some((p) => p.startsWith('CORS_ORIGINS.1'))).toBe(false);
+    const fine = configErrorOf({
+      ...validEnv,
+      APP_ENV: 'staging',
+      NODE_ENV: 'production',
+      CLERK_SECRET_KEY: 'sk_x',
+      CORS_ORIGINS: 'https://app.example.com',
+      WEB_APP_URL: 'https://app.example.com',
+    });
+    expect(fine.problems.filter((p) => !p.startsWith('EMAIL_PROVIDER'))).toEqual([]);
+  });
+
+  it('reads TRUST_PROXY_HOPS (0 to 3)', () => {
+    expect(loadConfig({ ...validEnv, TRUST_PROXY_HOPS: '1' }).trustProxyHops).toBe(1);
+    expect(configErrorOf({ ...validEnv, TRUST_PROXY_HOPS: '9' }).problems[0]).toMatch(
+      /^TRUST_PROXY_HOPS:/,
+    );
+    expect(configErrorOf({ ...validEnv, TRUST_PROXY_HOPS: 'true' }).problems[0]).toMatch(
+      /^TRUST_PROXY_HOPS:/,
     );
   });
 

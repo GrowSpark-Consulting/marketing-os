@@ -33,29 +33,50 @@ Prisma 7 removed `directUrl` from the schema. The setup is:
 pooled URL, so a missing `DIRECT_URL` fails loudly instead of migrating through the pooler.
 `DIRECT_URL` is read only by the Prisma CLI, not by the app config.
 
-**TODOs when the Supabase project exists:**
+### Supabase connection strings (decided day 7, 17 Dec 2026)
 
-- **Transaction pooler and `pgbouncer=true`:** the Prisma 7 Supabase guide was not available
-  (404) and the older page predates driver adapters. `@prisma/adapter-pg` does not cache prepared
-  statements unless a `statementNameGenerator` is set, which is what a transaction pooler needs,
-  but confirm against Supabase with a real query load before staging goes live. Also check how
-  `SET LOCAL` (RLS, D10) behaves through the transaction pooler.
-- **`vector` extension schema:** the first migration runs `CREATE EXTENSION IF NOT EXISTS vector`,
-  which installs into `public`. Supabase installs extensions into the `extensions` schema by
-  convention; re-check this statement (and whether the extension must be enabled from the dashboard
-  first) before the first `migrate deploy` to Supabase.
-- **Database role:** re-check the row-level-security result (D10) with the role Prisma uses on Supabase.
+Checked against Supabase's current docs ("Connecting to Postgres", "Prisma", "Connection
+management") and our installed `@prisma/adapter-pg` 7.10.1, `pg` 8.23.1, `pg-connection-string` 2.14.1.
+
+| Variable       | Supabase connection                                                  | Why                                                                                                                                                                                                                                   |
+| -------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL` | **Transaction pooler**, port **6543**, user `postgres.<project-ref>` | Shares a small number of server connections between the API and worker pools. Safe for us: `adapter-pg` sends unnamed statements (no prepared-statement cache unless a `statementNameGenerator` is set), and we keep no session state |
+| `DIRECT_URL`   | **Session pooler**, port **5432** on the pooler host, same user      | Migrations need a session. The direct host `db.<ref>.supabase.co` is **IPv6 only** without the paid IPv4 add-on, and Render connects over IPv4; the shared pooler is IPv4 on every plan                                               |
+
+- **No `pgbouncer=true`.** It is a flag for Prisma's old Rust query engine; with the `adapter-pg`
+  driver adapter the statements are already unnamed, so it does nothing (Supabase's own Prisma guide
+  still shows it for the old engine).
+- **TLS, app (`DATABASE_URL`)**: `sslmode=verify-full&sslrootcert=<path to infra/certs/supabase-root-2021-ca.crt>`.
+  `pg-connection-string` 2.x treats `sslmode=require` as `verify-full` anyway, and Supabase's
+  certificate is signed by its own root CA, so the CA file is required; it is public and committed
+  (`infra/certs/`, with its fingerprint to compare against the dashboard's download). Never
+  `sslmode=no-verify`.
+- **TLS, migrations (`DIRECT_URL`)**: `sslmode=require` (encrypted). Verifying the certificate in
+  Prisma's schema engine is checked on staging (open item in `docs/week-1-summary.md`).
+- **Session state through the transaction pooler**: we use none (no session `SET`, advisory locks,
+  `LISTEN`/`NOTIFY`, temporary tables or `WITH HOLD` cursors; checked by search on day 7). Serializable
+  and interactive transactions are fine: each runs on one server connection. If RLS is adopted later
+  (D10), `set_config(…, true)` / `SET LOCAL` inside the transaction is the only safe form.
+- **Database role**: the app and migrations both use `postgres` (through the pooler as
+  `postgres.<ref>`) for now. It owns the tables and has `BYPASSRLS`; see D10.
+- **Pool sizes**: each process opens at most 10 connections (`poolMax`); Supabase's pool size (per
+  role, Database settings) limits the server side.
+- **`vector`**: on Supabase it is enabled from the dashboard into the `extensions` schema (Supabase's
+  convention), **before** the first `migrate deploy`. Our first migration runs `CREATE EXTENSION IF NOT
+EXISTS vector`; the extension name is database-wide, so this is a no-op there and the extension stays
+  in `extensions`. No column uses `vector` yet; the unqualified type name resolves through the
+  `search_path` (Supabase's default includes `extensions`). The staging check script
+  (`pnpm db:check-hosted`) confirms the schema, the search path and a `vector` cast. On a new Supabase
+  project, never let the migration create it in `public` (Supabase advisor 0014).
 
 ## Consequences and follow-ups
 
-- **Day 2:** check the current Prisma and Supabase docs for connection strings. Supabase offers pooled
-  and direct connections; Prisma migrations may need a direct URL. Record the result here.
-- **Day 2 row-level-security spike:** test PostgreSQL RLS (server-side, `SET` per transaction) with
-  the database role Prisma uses on Supabase, instead of Render's database user. Whatever the result,
-  the tenant-scoped client stays mandatory.
+- **Day 2 / Day 7:** connection strings checked and decided (above).
 - **Day 7:** the Render Blueprint (`infra/render.yaml`) declares the API, the worker and Key Value,
-  but **no database**. `DATABASE_URL` is a secret set in the Render dashboard. Confirm the `vector`
-  extension is enabled on the Supabase project.
-- **Backups:** confirm Supabase point-in-time recovery for production (the plan requires PITR).
-- **V1 plan:** sections 4.2 (tech stack, hosting plan) and 4.1 still say Render Postgres; the plan
-  owner should update them. Tracked in `docs/week-1-summary.md`.
+  but **no database**. `DATABASE_URL` and `DIRECT_URL` are secrets set in the Render dashboard
+  (`docs/staging-runbook.md`).
+- **Row-level security:** decided on day 7 (D10): tenant client only; Data API roles' grants revoked.
+- **Backups:** Supabase point-in-time recovery is a paid add-on (Pro plan and above). Staging is a free
+  project without it; production needs Pro + PITR (`infra/new-instance.md`).
+- **V1 plan:** updated by the plan owner: section 4.2 (tech stack and hosting plan) says Supabase in
+  Singapore (V1 plan section 13, item 11). Nothing left to change.

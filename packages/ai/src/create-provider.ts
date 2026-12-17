@@ -1,7 +1,8 @@
 /**
  * Picks the provider for this process: OpenAI when our platform key is set; otherwise the fake
- * provider, but only with APP_ENV=local (tests run as local). Outside local the config already refuses to start
- * without OPENAI_API_KEY (packages/core config.ts); this is the second lock.
+ * provider, but only with APP_ENV=local or staging (tests run as local; staging until our OpenAI key
+ * exists, day 7). In production the config already refuses to start without OPENAI_API_KEY
+ * (packages/core config.ts); this is the second lock.
  */
 import type { Config } from '@marketing-os/core';
 import { createFakeProvider } from './fake-provider.js';
@@ -20,8 +21,8 @@ export function createAiProvider(
   env: NodeJS.ProcessEnv = process.env,
 ): AiProvider {
   if (openAiKeyConfigured(env)) return createOpenAiProvider({ apiKey: env['OPENAI_API_KEY'] });
-  if (appEnv === 'local') return createFakeProvider();
+  if (appEnv === 'local' || appEnv === 'staging') return createFakeProvider();
   throw new AiProviderConfigError(
-    'OPENAI_API_KEY is required outside local: the fake AI provider runs only with APP_ENV=local.',
+    'OPENAI_API_KEY is required in production: the fake AI provider runs only on local and staging.',
   );
 }

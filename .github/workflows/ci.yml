@@ -77,6 +77,11 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      # Known vulnerabilities in dependencies (day 7 security pass). High and critical fail the build;
+      # fix by upgrading, or by an override in pnpm-workspace.yaml with the advisory ID and a reason.
+      - name: Audit dependencies
+        run: pnpm audit --audit-level high
+
       # The service database starts empty, so this proves every migration applies in order.
       # A throwaway vault master key for this run only (D13): generated here, never stored.
       - name: Generate a vault master key for the tests
@@ -104,3 +109,23 @@ jobs:
 
       - name: Build
         run: pnpm run build
+
+  secrets:
+    # Secret scanner (day 7): every commit in the history, so a secret committed and then deleted is
+    # still found. Reviewed false positives (fake tokens in leak tests) are listed by fingerprint in
+    # .gitleaksignore. Runs the official image pinned by digest; no licence or token needed.
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out (full history)
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Scan the git history
+        run: >-
+          docker run --rm -v "$PWD:/repo"
+          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git /repo --redact --no-banner --verbose --exit-code 1

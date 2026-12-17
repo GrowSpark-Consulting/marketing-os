@@ -12,6 +12,7 @@ import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import type { ErrorReporter } from '@marketing-os/core';
+import { GENERAL_RATE_LIMITS, ipRateLimit } from './auth/rate-limit.js';
 import { requestContext } from './middleware/context.js';
 import { createErrorHandler, notFoundHandler } from './middleware/errors.js';
 import { requestLogger } from './middleware/request-logger.js';
@@ -24,7 +25,7 @@ import { meRouter } from './routes/me.js';
 export const JSON_BODY_LIMIT = '1mb';
 
 export interface AppDependencies {
-  config: Pick<Config, 'corsOrigins'>;
+  config: Pick<Config, 'corsOrigins'> & Partial<Pick<Config, 'trustProxyHops'>>;
   logger: Logger;
   readiness: ReadinessDependencies;
   /** Hands out tenant-scoped clients for the request context (`getContext().db`). */
@@ -42,7 +43,11 @@ export function createApp(deps: AppDependencies): Express {
   const app = express();
 
   app.disable('x-powered-by');
-  // TODO(day 7): set 'trust proxy' for Render's load balancer together with rate limiting.
+  // Behind Render's load balancer (day 7): trust exactly TRUST_PROXY_HOPS proxies, so req.ip is the
+  // address our own proxy saw, never a value the client put first in X-Forwarded-For. 0 (local, and
+  // the default) trusts nothing: req.ip is the socket address.
+  const trustProxyHops = deps.config.trustProxyHops ?? 0;
+  if (trustProxyHops > 0) app.set('trust proxy', trustProxyHops);
 
   // First, so every response (including errors and CORS preflights) has X-Request-Id.
   app.use(requestLogger(deps.logger));
@@ -61,6 +66,12 @@ export function createApp(deps: AppDependencies): Express {
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
 
   const v1 = express.Router();
+  // API responses are per user and often private: never stored by browsers or shared caches.
+  v1.use((_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
+  // Health and readiness first: Render polls them, so they are not rate-limited.
   v1.use(healthRouter({ readiness: deps.readiness }));
   if (deps.accounts !== undefined) {
     const routeDeps: RouteDependencies = {
@@ -68,7 +79,10 @@ export function createApp(deps: AppDependencies): Express {
       database: deps.database,
       logger: deps.logger,
       now: deps.accounts.now ?? (() => new Date()),
+      generalRateLimits: deps.accounts.generalRateLimits ?? GENERAL_RATE_LIMITS,
     };
+    // General limit by IP before anything else (CLAUDE.md rule 14); by user after sign-in (signedIn).
+    v1.use(ipRateLimit(routeDeps.rateLimits, routeDeps.generalRateLimits));
     v1.use('/me', meRouter(routeDeps));
     v1.use('/businesses', businessesRouter(routeDeps));
     v1.use('/invitations', invitationsRouter(routeDeps));

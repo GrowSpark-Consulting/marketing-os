@@ -14,6 +14,7 @@ import {
 import type { IdentityStore } from '@marketing-os/db';
 import type { RequestHandler } from 'express';
 import { setAuth } from './auth-state.js';
+import { userRateLimit, type GeneralRateLimits, type RateLimitStore } from './rate-limit.js';
 
 const BEARER = /^Bearer ([A-Za-z0-9._~+/=-]+)$/;
 /** Session tokens are JWTs of a few kilobytes at most. */
@@ -50,4 +51,17 @@ export function authenticate(deps: AuthenticateDependencies): RequestHandler {
     });
     next();
   };
+}
+
+/**
+ * Sign-in followed by the general per-user rate limit (day 7). Every router that needs a signed-in
+ * user uses this, so no signed-in route is left without a per-user limit.
+ */
+export function signedIn(
+  deps: AuthenticateDependencies & {
+    rateLimits: RateLimitStore;
+    generalRateLimits: GeneralRateLimits;
+  },
+): RequestHandler[] {
+  return [authenticate(deps), userRateLimit(deps.rateLimits, deps.generalRateLimits)];
 }

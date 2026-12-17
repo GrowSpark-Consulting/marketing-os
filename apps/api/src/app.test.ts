@@ -133,6 +133,12 @@ describe('security headers and CORS', () => {
     const res = await request(setup().app).get('/api/v1/health');
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(res.headers['x-powered-by']).toBeUndefined();
+    // Day 7 security pass: the headers a hosted API must send.
+    expect(res.headers['strict-transport-security']).toMatch(/max-age=\d{8}/);
+    expect(res.headers['content-security-policy']).toContain("default-src 'self'");
+    expect(res.headers['x-frame-options']).toBe('SAMEORIGIN');
+    expect(res.headers['referrer-policy']).toBe('no-referrer');
+    expect(res.headers['cache-control']).toBe('no-store');
   });
 
   it('allows a listed origin and exposes X-Request-Id', async () => {

@@ -202,8 +202,12 @@ describe('outbox and relay', () => {
     const mine = new Set([businessId, otherBusinessId]);
     return {
       ...store,
+      // Read every pending row, not a first page: a local database collects unsent rows from other
+      // test files (the API harness never runs the relay), and this test's rows are the newest.
       listPending: async (limit) =>
-        (await store.listPending(1000)).filter((row) => mine.has(row.businessId)).slice(0, limit),
+        (await store.listPending(1_000_000))
+          .filter((row) => mine.has(row.businessId))
+          .slice(0, limit),
     };
   }
 

@@ -45,6 +45,9 @@ export function requestLogger(logger: Logger) {
     },
     // req.log lines carry only the request ID, not a full copy of the request.
     quietReqLogger: true,
+    // The client address as the API sees it after 'trust proxy' (TRUST_PROXY_HOPS): the address rate
+    // limits use. Set only on the "request completed" line.
+    customProps: (req) => ({ clientIp: (req as Request).ip }),
     customLogLevel: (_req, res, err) => {
       if (err !== undefined || res.statusCode >= 500) return 'error';
       if (res.statusCode >= 400) return 'warn';

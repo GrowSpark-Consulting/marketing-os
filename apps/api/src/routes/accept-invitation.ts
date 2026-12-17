@@ -3,7 +3,7 @@
  * Idempotency-Key (D15).
  */
 import { Router } from 'express';
-import { authenticate } from '../auth/authenticate.js';
+import { signedIn } from '../auth/authenticate.js';
 import { RATE_LIMITS, rateLimit } from '../auth/rate-limit.js';
 import { userIdempotency } from '../middleware/idempotency.js';
 import type { RouteDependencies } from './deps.js';
@@ -13,7 +13,7 @@ export function invitationsRouter(deps: RouteDependencies): Router {
   const router = Router();
   router.post(
     '/accept',
-    authenticate(deps),
+    ...signedIn(deps),
     rateLimit(deps.rateLimits, RATE_LIMITS.invitationAccept),
     userIdempotency(deps.userIdempotency, deps.now, deps.logger),
     acceptInvitationHandler(deps),

@@ -15,7 +15,7 @@
  */
 import type { Permission } from '@marketing-os/contracts';
 import { Router, type RequestHandler } from 'express';
-import { authenticate } from '../auth/authenticate.js';
+import { signedIn } from '../auth/authenticate.js';
 import { RATE_LIMITS, rateLimit } from '../auth/rate-limit.js';
 import { requireBusiness } from '../auth/require-business.js';
 import { requirePermission } from '../auth/require-permission.js';
@@ -273,7 +273,7 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
 /** Router for /api/v1/businesses. */
 export function businessesRouter(deps: RouteDependencies): Router {
   const router = Router();
-  router.use(authenticate(deps));
+  router.use(...signedIn(deps));
   router.post(
     '/',
     userIdempotency(deps.userIdempotency, deps.now, deps.logger),

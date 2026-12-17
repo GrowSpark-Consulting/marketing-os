@@ -45,7 +45,11 @@ import { deliverOutbox } from '@marketing-os/queue/testing';
 import request from 'supertest';
 import { expect } from 'vitest';
 import { createApp } from '../app.js';
-import { createMemoryRateLimitStore, type RateLimitStore } from '../auth/rate-limit.js';
+import {
+  createMemoryRateLimitStore,
+  type GeneralRateLimits,
+  type RateLimitStore,
+} from '../auth/rate-limit.js';
 import type { AccountDependencies } from '../routes/deps.js';
 
 export function requireEnv(name: string): string {
@@ -101,6 +105,13 @@ export interface Harness {
 
 export interface HarnessOptions {
   rateLimits?: RateLimitStore;
+  /**
+   * General limits by IP and user (day 7). Default: high enough that no test suite reaches them
+   * (every request in a test comes from one IP); the rate-limit tests set small ones.
+   */
+  generalRateLimits?: GeneralRateLimits;
+  /** Express 'trust proxy' hops (TRUST_PROXY_HOPS). Default 0. */
+  trustProxyHops?: number;
   /**
    * This harness's AI layer sees AI as paused (platform setting `ai.paused`) without writing the
    * real, global setting, which test files running in parallel would see.
@@ -194,9 +205,13 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     approvals: createApprovals({ database, actions, now: () => clock.now }),
     notifications: createNotifications(() => clock.now),
     now: () => clock.now,
+    generalRateLimits: options.generalRateLimits ?? {
+      perIpPerMinute: 1_000_000,
+      perUserPerMinute: 1_000_000,
+    },
   };
   const app = createApp({
-    config: { corsOrigins: ['http://localhost:3000'] },
+    config: { corsOrigins: ['http://localhost:3000'], trustProxyHops: options.trustProxyHops ?? 0 },
     logger,
     readiness: { database: () => Promise.resolve(), redis: () => Promise.resolve() },
     database: trackingDatabase,
