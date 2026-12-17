@@ -7,6 +7,8 @@ import {
   type UpdateBusinessRequest,
 } from '@marketing-os/contracts';
 import { useState, type SubmitEvent } from 'react';
+import { AiRemindersCard } from '@/components/ai/ai-reminders-card';
+import { AiTestCard } from '@/components/ai/ai-test-card';
 import { useBusiness } from '@/components/business/business-context';
 import {
   BusinessFields,
@@ -114,7 +116,11 @@ function SettingsForm({ business, onSaved }: { business: BusinessResponse; onSav
   );
 }
 
-/** Business settings (Frontend Plan, day 5): name, timezone, currency, locale. Owner and Admin. */
+/**
+ * Business settings (Frontend Plan, day 5): name, timezone, currency, locale (Owner and Admin).
+ * Below: the AI credit notices the member turned off (every role sees their own; Viewers cannot
+ * change them) and the AI test (Owner and Admin, Week 1 day 5).
+ */
 export function BusinessSettingsForm() {
   const { business, reload } = useBusiness();
   return (
@@ -125,6 +131,15 @@ export function BusinessSettingsForm() {
       />
       {/* A saved change reloads the business; the key resets the form to the saved values. */}
       <SettingsForm key={business.updatedAt} business={business} onSaved={reload} />
+      <AiRemindersCard
+        businessId={business.id}
+        business={business}
+        canChange={hasPermission(business.role, 'drafts.write')}
+        className="mt-6"
+      />
+      {hasPermission(business.role, 'business.settings') && (
+        <AiTestCard businessId={business.id} locale={business.locale} className="mt-6" />
+      )}
     </div>
   );
 }

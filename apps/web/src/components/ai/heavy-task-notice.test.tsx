@@ -157,10 +157,10 @@ describe('HeavyTaskNotice', () => {
     expect(onRetryEstimate).toHaveBeenCalledTimes(1);
   });
 
-  it('shows "Not available" for the share when allowance information is missing', () => {
+  it("shows the server's share even when allowance information is missing", () => {
     renderNotice({ allowance: null });
     expect(figure('Estimated credits')).toBe('1,200 credits');
-    expect(figure('Share of monthly allowance')).toBe('Not available');
+    expect(figure('Share of monthly allowance')).toBe('12%');
     expect(continueButton()).toHaveProperty('disabled', false);
   });
 
@@ -188,6 +188,24 @@ describe('HeavyTaskNotice', () => {
   it('explains a used-up allowance but leaves the decision to the API', () => {
     renderNotice({ allowance: { allowanceCredits: 10000, level: 'reached' } });
     expect(within(dialog()).getByText('Your monthly AI allowance is used up')).toBeTruthy();
+    expect(continueButton()).toHaveProperty('disabled', false);
+  });
+
+  it('disables Continue and the reminder box when the server says the task is blocked', () => {
+    renderNotice({
+      estimate: ok({ estimatedCredits: 1200, percentOfAllowance: 12, blocked: true }),
+      allowance: { allowanceCredits: 10000, level: 'reached' },
+    });
+    expect(
+      within(dialog()).getByText('Heavy AI tasks like this one are paused', { exact: false }),
+    ).toBeTruthy();
+    expect(continueButton()).toHaveProperty('disabled', true);
+    expect(checkbox()).toHaveProperty('disabled', true);
+  });
+
+  it('hides "Don’t remind me" when the role cannot save it', () => {
+    renderNotice({ allowDontRemind: false });
+    expect(within(dialog()).queryByRole('checkbox')).toBeNull();
     expect(continueButton()).toHaveProperty('disabled', false);
   });
 

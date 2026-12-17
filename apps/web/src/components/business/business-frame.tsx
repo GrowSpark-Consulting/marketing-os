@@ -4,6 +4,7 @@ import { UserButton } from '@clerk/nextjs';
 import type { MeResponse } from '@marketing-os/contracts';
 import Link from 'next/link';
 import { useMemo, type ReactNode } from 'react';
+import { AiUsageProvider } from '@/components/ai/ai-usage-context';
 import { AppShell } from '@/components/shell/app-shell';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -140,7 +141,9 @@ export function BusinessFrame({
   return (
     <BusinessProvider value={value}>
       <AppShell nav={nav} topBarEnd={topBar}>
-        {children}
+        <AiUsageProvider businessId={businessId} locale={value.business.locale}>
+          {children}
+        </AiUsageProvider>
       </AppShell>
     </BusinessProvider>
   );

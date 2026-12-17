@@ -27,3 +27,14 @@ export { AiWorkingState, type AiWorkingPhase, type AiWorkingStateProps } from '.
 export { AiPausedBanner, type AiPausedBannerProps, type AiPausedStatus } from './ai-paused-banner';
 export { WriteWithAiButton, type WriteWithAiButtonProps } from './write-with-ai-button';
 export { AiDraftBadge, type AiDraftBadgeProps } from './ai-draft-badge';
+export {
+  toAiPausedStatus,
+  toAiUsage,
+  toAiUsageState,
+  toHeavyTaskAllowance,
+  toHeavyTaskEstimate,
+} from './adapters';
+export { AiUsageProvider, useAiUsage, type AiUsageContextValue } from './ai-usage-context';
+export { useAiTask, type StartAiTask } from './use-ai-task';
+export { AiTestCard } from './ai-test-card';
+export { AiRemindersCard } from './ai-reminders-card';

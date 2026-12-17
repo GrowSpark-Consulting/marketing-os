@@ -14,13 +14,18 @@ import { Credits } from './credits';
 import { finiteOrNull, knownLevel } from './usage';
 
 /**
- * The server's estimate for one heavy task (Week 1 Backend Plan, day 4: the estimate endpoint).
- * Display-only: an adapter maps Dev A's response to this once the contract exists.
+ * The server's estimate for one heavy task (POST …/ai/estimate, contracts shared/ai.ts). Display
+ * props: `toHeavyTaskEstimate` in ./adapters maps the API response to this.
  */
 export type HeavyTaskEstimate = {
   estimatedCredits: number | null;
   /** The share of the monthly allowance this task would use, in percent, from the server. */
   percentOfAllowance: number | null;
+  /**
+   * The server says the task cannot run now (a heavy task at the `reached` level). Continue is
+   * disabled. The API still makes the decision: this only saves a request that would be refused.
+   */
+  blocked?: boolean | null | undefined;
 };
 
 /** The business's allowance as the server reports it; used for context only, never to block. */
@@ -32,7 +37,7 @@ export type HeavyTaskAllowance = {
 export type HeavyTaskChoice = {
   /**
    * The user ticked "Don't remind me for this task". Intent only: this component does not save
-   * it anywhere. The parent sends it to the API once Dev A's endpoint exists.
+   * it. The parent saves it on the server (PUT …/ai/reminders/{task}).
    */
   dontRemind: boolean;
 };
@@ -57,6 +62,11 @@ export type HeavyTaskNoticeProps = {
   /** Cancel, the close button, Escape or a click outside. Nothing runs. */
   onCancel: () => void;
   continueLabel?: string;
+  /**
+   * Show "Don't remind me for this task". False for roles the API does not let save the choice
+   * (Viewers: the reminders endpoint needs drafts.write). Default true.
+   */
+  allowDontRemind?: boolean | undefined;
 };
 
 /** A usable estimate: a finite, non-negative number of credits from the server. */
@@ -69,14 +79,15 @@ export function validEstimatedCredits(
 
 type Share = { kind: 'percent'; percent: number } | { kind: 'no-allowance' } | { kind: 'unknown' };
 
-/** What to say about the share of the allowance. The percentage is the server's, never worked out. */
+/**
+ * What to say about the share of the allowance. The percentage is the server's, never worked out;
+ * a known allowance of 0 is said in words (the server reports it as 100%).
+ */
 function shareOf(
   estimate: HeavyTaskEstimate,
   allowance: HeavyTaskAllowance | null | undefined,
 ): Share {
-  const allowanceCredits = finiteOrNull(allowance?.allowanceCredits);
-  if (allowanceCredits === 0) return { kind: 'no-allowance' };
-  if (allowanceCredits === null) return { kind: 'unknown' };
+  if (finiteOrNull(allowance?.allowanceCredits) === 0) return { kind: 'no-allowance' };
   const percent = finiteOrNull(estimate.percentOfAllowance);
   return percent !== null && percent >= 0 ? { kind: 'percent', percent } : { kind: 'unknown' };
 }
@@ -100,6 +111,7 @@ export function HeavyTaskNotice({
   onContinue,
   onCancel,
   continueLabel = 'Continue',
+  allowDontRemind = true,
 }: HeavyTaskNoticeProps) {
   const checkboxId = useId();
   const [dontRemind, setDontRemind] = useState(false);
@@ -115,7 +127,8 @@ export function HeavyTaskNotice({
   }
 
   const credits = estimate.status === 'success' ? validEstimatedCredits(estimate.data) : null;
-  const canContinue = credits !== null && !chosen;
+  const blocked = estimate.status === 'success' && estimate.data.blocked === true;
+  const canContinue = credits !== null && !blocked && !chosen;
 
   function handleContinue() {
     if (!canContinue) return;
@@ -187,31 +200,39 @@ export function HeavyTaskNotice({
             />
           ))}
 
-        {knownLevel(allowance?.level) === 'reached' && (
-          <AiMessage tone="warning" title="Your monthly AI allowance is used up">
-            Heavy AI tasks may be blocked until the allowance resets, so this task may not run.
+        {blocked ? (
+          <AiMessage tone="danger" title="Your monthly AI allowance is used up">
+            Heavy AI tasks like this one are paused until the allowance resets next month.
           </AiMessage>
+        ) : (
+          knownLevel(allowance?.level) === 'reached' && (
+            <AiMessage tone="warning" title="Your monthly AI allowance is used up">
+              Heavy AI tasks may be blocked until the allowance resets, so this task may not run.
+            </AiMessage>
+          )
         )}
 
-        <div className="flex items-start gap-2">
-          <input
-            id={checkboxId}
-            type="checkbox"
-            checked={dontRemind}
-            // Nothing to continue without an estimate, so nothing to remember either.
-            disabled={credits === null}
-            onChange={(event) => {
-              setDontRemind(event.target.checked);
-            }}
-            className="mt-0.5 size-4 shrink-0 accent-brand disabled:opacity-50"
-          />
-          <label
-            htmlFor={checkboxId}
-            className={cx('text-body', credits === null ? 'text-fg-disabled' : 'text-fg')}
-          >
-            Don’t remind me for this task
-          </label>
-        </div>
+        {allowDontRemind && (
+          <div className="flex items-start gap-2">
+            <input
+              id={checkboxId}
+              type="checkbox"
+              checked={dontRemind}
+              // Nothing to continue without an estimate, so nothing to remember either.
+              disabled={!canContinue}
+              onChange={(event) => {
+                setDontRemind(event.target.checked);
+              }}
+              className="mt-0.5 size-4 shrink-0 accent-brand disabled:opacity-50"
+            />
+            <label
+              htmlFor={checkboxId}
+              className={cx('text-body', canContinue ? 'text-fg' : 'text-fg-disabled')}
+            >
+              Don’t remind me for this task
+            </label>
+          </div>
+        )}
       </div>
     </Modal>
   );
