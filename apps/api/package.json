@@ -9,7 +9,10 @@
     "start": "node --env-file-if-exists=../../.env dist/server.js",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "api:openapi": "tsx --conditions=@marketing-os/source scripts/openapi.ts",
+    "staging:seed": "tsx --conditions=@marketing-os/source --env-file-if-exists=../../.env scripts/staging-seed.ts",
+    "staging:cleanup": "tsx --conditions=@marketing-os/source --env-file-if-exists=../../.env scripts/staging-cleanup.ts"
   },
   "dependencies": {
     "@marketing-os/ai": "workspace:*",

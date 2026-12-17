@@ -41,6 +41,7 @@ describe('loadConfig', () => {
       sentryDsn: undefined,
       webAppUrl: 'http://localhost:3000',
       emailProvider: 'log',
+      resend: undefined,
       openAiKeyConfigured: false,
       clerk: { secretKey: undefined, publishableKey: undefined, jwtKey: undefined },
       vaultKeyring: expect.objectContaining({ activeVersion: 'v1', versions: ['v1'] }) as unknown,
@@ -137,7 +138,9 @@ describe('loadConfig', () => {
       CORS_ORIGINS: 'https://app.example.com',
       WEB_APP_URL: 'https://app.example.com',
     });
-    expect(fine.problems.filter((p) => !p.startsWith('EMAIL_PROVIDER'))).toEqual([]);
+    expect(fine.problems).toEqual([
+      'EMAIL_PROVIDER: The log-only email sender runs only with APP_ENV=local; configure a real email sender (Resend) outside local',
+    ]);
   });
 
   it('reads TRUST_PROXY_HOPS (0 to 3)', () => {
@@ -148,6 +151,45 @@ describe('loadConfig', () => {
     expect(configErrorOf({ ...validEnv, TRUST_PROXY_HOPS: 'true' }).problems[0]).toMatch(
       /^TRUST_PROXY_HOPS:/,
     );
+  });
+
+  it('configures Resend: key and sender required, the key never printed', () => {
+    const key = `re_${'A1b2'.repeat(8)}`;
+    const config = loadConfig({
+      ...validEnv,
+      EMAIL_PROVIDER: 'resend',
+      RESEND_API_KEY: key,
+      EMAIL_FROM: 'Marketing OS <onboarding@resend.dev>',
+    });
+    expect(config.resend).toEqual({ apiKey: key, from: 'Marketing OS <onboarding@resend.dev>' });
+    expect(
+      configErrorOf({ ...validEnv, EMAIL_PROVIDER: 'resend', RESEND_API_KEY: '', EMAIL_FROM: '' })
+        .problems,
+    ).toEqual([
+      'RESEND_API_KEY: Required with EMAIL_PROVIDER=resend',
+      'EMAIL_FROM: Required with EMAIL_PROVIDER=resend',
+    ]);
+    const bad = configErrorOf({
+      ...validEnv,
+      EMAIL_PROVIDER: 'resend',
+      RESEND_API_KEY: 'not_a_key_re_secret',
+      EMAIL_FROM: 'Marketing OS <onboarding@resend.dev>\nBcc: x@y.z',
+    });
+    expect(bad.problems).toEqual([
+      'RESEND_API_KEY: Must be a Resend API key (re_…)',
+      'EMAIL_FROM: Must be an email address or "Name <address>"',
+    ]);
+    expect(bad.message).not.toContain('re_secret');
+    // Outside local, Resend satisfies the email rule.
+    const staging = configErrorOf({
+      ...validEnv,
+      APP_ENV: 'staging',
+      CLERK_SECRET_KEY: 'sk_x',
+      EMAIL_PROVIDER: 'resend',
+      RESEND_API_KEY: key,
+      EMAIL_FROM: 'onboarding@resend.dev',
+    });
+    expect(staging.problems.some((p) => p.startsWith('EMAIL_'))).toBe(false);
   });
 
   it('uses the log-only email sender locally by default', () => {

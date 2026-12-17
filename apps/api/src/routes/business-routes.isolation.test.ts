@@ -134,6 +134,8 @@ describe('business route registry', () => {
       [
         'GET /api/v1/health',
         'GET /api/v1/ready',
+        'GET /api/v1/openapi.json',
+        'GET /api/v1/docs',
         'GET /api/v1/me',
         'POST /api/v1/businesses',
         'POST /api/v1/invitations/accept',

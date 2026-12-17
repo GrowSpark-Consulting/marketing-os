@@ -109,6 +109,8 @@ const app = createApp({
   errorReporter,
   readiness: { database: () => databaseProbe.check(), redis: () => redis.check() },
   database,
+  // OpenAPI docs for the frontend developer on local and staging (day 7); not in production.
+  apiDocs: config.appEnv !== 'production',
   accounts: {
     signIn,
     identity: database.identity,

@@ -8,6 +8,11 @@ export {
   type ClerkUserProfile,
 } from './clerk.js';
 export {
+  createClerkDirectory,
+  type ClerkDirectory,
+  type ClerkDirectoryUser,
+} from './clerk-directory.js';
+export {
   createTestSignIn,
   TEST_PROVIDER,
   type TestSignIn,

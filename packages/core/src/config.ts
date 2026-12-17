@@ -60,9 +60,28 @@ const envSchema = z
         .regex(/^sk-[A-Za-z0-9_-]{20,}$/, { error: 'Must be an OpenAI API key (sk-…)' })
         .optional(),
     ),
-    // Who sends email (day 5). Only "log" exists today, and it is allowed only with APP_ENV=local,
-    // because it writes one-time links (invitation tokens) to the log. Resend comes next.
-    EMAIL_PROVIDER: z.enum(['log']).default('log'),
+    // Who sends email (day 5, Resend on day 7). "log" is allowed only with APP_ENV=local, because it
+    // writes one-time links (invitation tokens) to the log. Outside local: "resend".
+    EMAIL_PROVIDER: z.enum(['log', 'resend']).default('log'),
+    // Resend (our platform email account): the API key (a platform secret, entered in the hosting
+    // dashboard) and the sender. Without a verified domain the sender must be onboarding@resend.dev.
+    RESEND_API_KEY: optionalString.pipe(
+      z
+        .string()
+        .regex(/^re_[A-Za-z0-9_]{20,}$/, { error: 'Must be a Resend API key (re_…)' })
+        .optional(),
+    ),
+    EMAIL_FROM: optionalString.pipe(
+      z
+        .string()
+        .regex(
+          /^(?:[^<>\r\n]{1,100} <[^<>\s@]+@[^<>\s@]+\.[^<>\s@]+>|[^<>\s@]+@[^<>\s@]+\.[^<>\s@]+)$/,
+          {
+            error: 'Must be an email address or "Name <address>"',
+          },
+        )
+        .optional(),
+    ),
     // Vault master keys (D13): parsed and validated by parseVaultKeys below, which never reports a
     // value. Required in every environment, so the API and worker refuse to start without them.
     VAULT_MASTER_KEYS: z.string().optional(),
@@ -113,15 +132,30 @@ const envSchema = z
         });
       }
     }
-    // The log-only email sender prints invitation links: never outside a local machine. "log" is the
-    // only provider until Resend is added; then this checks EMAIL_PROVIDER === 'log' as well.
-    if (env.APP_ENV !== 'local') {
+    // The log-only email sender prints invitation links: never outside a local machine.
+    if (env.APP_ENV !== 'local' && env.EMAIL_PROVIDER === 'log') {
       ctx.addIssue({
         code: 'custom',
         path: ['EMAIL_PROVIDER'],
         message:
           'The log-only email sender runs only with APP_ENV=local; configure a real email sender (Resend) outside local',
       });
+    }
+    if (env.EMAIL_PROVIDER === 'resend') {
+      if (env.RESEND_API_KEY === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['RESEND_API_KEY'],
+          message: 'Required with EMAIL_PROVIDER=resend',
+        });
+      }
+      if (env.EMAIL_FROM === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['EMAIL_FROM'],
+          message: 'Required with EMAIL_PROVIDER=resend',
+        });
+      }
     }
   });
 
@@ -137,7 +171,9 @@ export type Config = Readonly<{
   redisUrl: string;
   sentryDsn: string | undefined;
   webAppUrl: string;
-  emailProvider: 'log';
+  emailProvider: 'log' | 'resend';
+  /** Set when emailProvider is "resend". The key is a platform secret: never log or return it. */
+  resend: Readonly<{ apiKey: string; from: string }> | undefined;
   /** OPENAI_API_KEY is set (the value itself is read only inside packages/ai). */
   openAiKeyConfigured: boolean;
   clerk: Readonly<{
@@ -186,6 +222,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     sentryDsn: e.SENTRY_DSN,
     webAppUrl: e.WEB_APP_URL.replace(/\/+$/, ''),
     emailProvider: e.EMAIL_PROVIDER,
+    resend:
+      e.EMAIL_PROVIDER === 'resend' && e.RESEND_API_KEY !== undefined && e.EMAIL_FROM !== undefined
+        ? Object.freeze({ apiKey: e.RESEND_API_KEY, from: e.EMAIL_FROM })
+        : undefined,
     openAiKeyConfigured: e.OPENAI_API_KEY !== undefined,
     clerk: Object.freeze({
       secretKey: e.CLERK_SECRET_KEY,

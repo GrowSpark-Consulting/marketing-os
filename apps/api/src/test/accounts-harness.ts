@@ -212,6 +212,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
   };
   const app = createApp({
     config: { corsOrigins: ['http://localhost:3000'], trustProxyHops: options.trustProxyHops ?? 0 },
+    apiDocs: true,
     logger,
     readiness: { database: () => Promise.resolve(), redis: () => Promise.resolve() },
     database: trackingDatabase,

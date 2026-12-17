@@ -84,6 +84,7 @@ const definitions = jobDefinitions({
     provider: config.emailProvider,
     logger,
     appEnv: config.appEnv,
+    ...(config.resend === undefined ? {} : { resend: config.resend }),
   }),
   webAppUrl: config.webAppUrl,
   ai,

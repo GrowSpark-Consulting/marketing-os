@@ -18,6 +18,7 @@ import { createErrorHandler, notFoundHandler } from './middleware/errors.js';
 import { requestLogger } from './middleware/request-logger.js';
 import { invitationsRouter } from './routes/accept-invitation.js';
 import { businessesRouter } from './routes/business-routes.js';
+import { docsRouter } from './routes/docs.js';
 import type { AccountDependencies, RouteDependencies } from './routes/deps.js';
 import { healthRouter, type ReadinessDependencies } from './routes/health.js';
 import { meRouter } from './routes/me.js';
@@ -37,6 +38,8 @@ export interface AppDependencies {
    * health and middleware may leave them out, and then those routes are not mounted.
    */
   accounts?: AccountDependencies;
+  /** Serve /api/v1/openapi.json and /api/v1/docs (local and staging; not production). */
+  apiDocs?: boolean;
 }
 
 export function createApp(deps: AppDependencies): Express {
@@ -83,6 +86,7 @@ export function createApp(deps: AppDependencies): Express {
     };
     // General limit by IP before anything else (CLAUDE.md rule 14); by user after sign-in (signedIn).
     v1.use(ipRateLimit(routeDeps.rateLimits, routeDeps.generalRateLimits));
+    if (deps.apiDocs === true) v1.use(docsRouter());
     v1.use('/me', meRouter(routeDeps));
     v1.use('/businesses', businessesRouter(routeDeps));
     v1.use('/invitations', invitationsRouter(routeDeps));
