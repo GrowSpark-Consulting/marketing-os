@@ -9,9 +9,9 @@ import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { cx } from '@/lib/cx';
 
 /**
- * One "next step" on the empty dashboard (GET …/dashboard/summary, Week 2 Backend Plan day 10:
- * skipped onboarding questions and setup tasks). UI type; the item shape is pending Dev A
- * (contract-requests/onboarding-and-dashboard.md).
+ * One "next step" on the empty dashboard (GET …/dashboard/summary, shared/dashboard.ts: skipped
+ * onboarding questions and setup tasks). UI type; `toNextSteps` (onboarding-adapter.ts) maps the
+ * contract's steps here.
  */
 export type NextStep = {
   id: string;

@@ -1,4 +1,5 @@
 import type { Route } from 'next';
+import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardHeader } from '@/components/ui/card';
@@ -22,6 +23,10 @@ export type NewBusinessDashboardProps = {
   canAct: boolean;
   /** h1 on the dashboard page; h2 when shown inside another page (the /design review). */
   headingLevel?: 'h1' | 'h2' | undefined;
+  /** False while onboarding is still in progress (a Viewer's dashboard). Default true. */
+  setupFinished?: boolean | undefined;
+  /** The metrics, once something has happened; omitted: "Nothing to report yet". */
+  results?: ReactNode;
 };
 
 /**
@@ -35,6 +40,8 @@ export function NewBusinessDashboard({
   modules,
   canAct,
   headingLevel = 'h1',
+  setupFinished = true,
+  results,
 }: NewBusinessDashboardProps) {
   const Heading = headingLevel;
   return (
@@ -42,8 +49,9 @@ export function NewBusinessDashboard({
       <header className="flex flex-col gap-1">
         <Heading className="text-title-2 font-semibold text-fg">Welcome, {businessName}</Heading>
         <p className="max-w-prose text-body text-fg-subtle">
-          Your Business Brain is set up. Start with the next steps below; results appear here once
-          your first campaign, post or page is live.
+          {setupFinished
+            ? 'Your Business Brain is set up. Start with the next steps below; results appear here once your first campaign, post or page is live.'
+            : 'Setting up this business is not finished yet. The next steps below show what is left; results appear here once your first campaign, post or page is live.'}
         </p>
       </header>
 
@@ -51,12 +59,14 @@ export function NewBusinessDashboard({
         <NextStepsChecklist state={nextSteps} canAct={canAct} className="lg:col-span-2" />
         <Card>
           <CardHeader title="Results" />
-          <EmptyState
-            className="py-6"
-            icon={<ChartIcon />}
-            title="Nothing to report yet"
-            description="Leads, campaigns and website visits show up here after you start. Nothing has run yet."
-          />
+          {results ?? (
+            <EmptyState
+              className="py-6"
+              icon={<ChartIcon />}
+              title="Nothing to report yet"
+              description="Leads, campaigns and website visits show up here after you start. Nothing has run yet."
+            />
+          )}
         </Card>
       </div>
 

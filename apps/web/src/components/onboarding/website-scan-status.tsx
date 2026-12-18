@@ -7,9 +7,9 @@ export type WebsiteScanStatusProps = {
   /** The address being read, as the user sees it ("smiledental.in"). */
   site: string;
   /**
-   * The scan's state as the server reports it. These are the shared job states
-   * (contracts shared/ai.ts); which of them the scan reports is pending Dev A
-   * (contract-requests/onboarding-and-dashboard.md).
+   * The scan's state as the server reports it: the website scan reports queued, running,
+   * completed or failed (WEBSITE_SCAN_STATES, shared/onboarding.ts); `retrying` is kept for the
+   * shared job states (shared/ai.ts).
    */
   state: JobState;
   /**
