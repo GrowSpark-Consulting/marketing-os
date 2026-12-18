@@ -27,6 +27,7 @@
  *   time. Other 429s are the API's own per-IP and per-user limits (Retry-After header only).
  */
 import { z } from 'zod';
+import { brainJobDraftSchema } from './brain.js';
 
 const isoDate = z.iso.datetime({ offset: false });
 const credits = z.int().nonnegative();
@@ -149,6 +150,11 @@ export const jobStatusSchema = z.strictObject({
   failureCode: z.string().nullable(),
   /** The job's result, for jobs that have one the user may see (the AI test: its text). */
   result: z.strictObject({ text: z.string() }).nullable(),
+  /**
+   * Write with AI on a Brain field (`brain.write`, D17): the new draft once `completed`; null when
+   * completed with nothing to write. Absent on other jobs. `result` stays null for these jobs.
+   */
+  draft: brainJobDraftSchema.nullable().optional(),
 });
 export type JobStatus = z.infer<typeof jobStatusSchema>;
 

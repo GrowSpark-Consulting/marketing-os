@@ -1,0 +1,266 @@
+# Week 2 contract answers (Developer A → Developer B)
+
+18 Dec 2026, day 8. Answers to `apps/web/docs/contract-requests/` (brain, brain-ai-and-brochure,
+onboarding-and-dashboard, contacts, contacts-import-export, r2-storage-conventions) and the review of
+`apps/web/docs/media-library-proposal.md`. Item numbers match the request docs. The contracts are the
+source of truth: `packages/contracts/src/shared/` (route list and rules in each file's header).
+Decisions: D17 Brain, D18 onboarding, D19 contacts, D20 storage, D21 media address, D22 media ownership.
+
+Endpoints are not built yet (Brain day 8, scan/Write with AI/brochure day 9, onboarding day 10,
+contacts day 11, import/export day 12). Build MSW mocks that parse fixtures with these schemas.
+
+## brain.md → `shared/brain.ts`, D17
+
+1. Fields are data: `BRAIN_FIELDS` (key `section.name`, type, label, limits, choices) and
+   `BRAIN_FIELD_VALUE_SCHEMAS`. Types: text, longText, list, choice, multiChoice, url, phone (E.164),
+   email, openingHours, colors, boolean. Sections: `BRAIN_SECTIONS`.
+2. Accepted `value` and pending `draft` are separate; each has source/updatedAt/updatedBy (`draft` has
+   its own `id`, `instruction`, `createdAt`).
+3. Labels and section order are data in the contract.
+4. `schemaVersion` (1) is returned; unknown version → show read-only and ask to reload.
+5. `website.*` fields are read-only (scan only); PATCH refuses them (`field_read_only`).
+6. One `PATCH …/brain` with `{ fields: { key: value | null } }` (only changed fields). Saved as
+   accepted, `source: person`.
+7. A hand edit discards the field's pending draft.
+8. Last write wins per field. Drafts are decided by ID, so a replaced draft is 409 `draft_superseded`.
+9. Limits are in the schemas; `VALIDATION_ERROR` `details.issues[].path` = `['fields', '<key>', …]`.
+10. `GET/POST …/brain/{services|offers|audiences}`, `PATCH/DELETE …/{id}`, `POST …/{id}/restore`.
+    Paginated `{ data, nextCursor }`, oldest first, not inside the Brain.
+11. Service: name, description, `price` (Money or null), `priceNote` ("Price on request"). Offer: title,
+    description, `startsOn`/`endsOn` (`YYYY-MM-DD`, business timezone, inclusive, nullable).
+    Audience: name, description.
+12. Whole item is `draft` or `accepted`; editing a draft item accepts it.
+13. Soft delete, restore within 30 days.
+14. `POST …/brain/drafts/accept` and `/reject`, body `{ all: true }` or
+    `{ fieldDrafts?: draftId[], items?: itemId[] }`.
+15. Response `{ decidedCount, brain, acceptedItems, rejectedItemIds }`.
+16. Idempotency-Key accepted; re-deciding the same way succeeds and changes nothing.
+17. Yes, one activity entry per field or item.
+18. `GET …/brain/completeness`: required/recommended counts, `percent`, `missingRequired`,
+    `missingRecommended`. A field with only a draft counts as missing.
+19. Read: any member. PATCH, items, accept/reject: `drafts.write` (Owner, Admin, Editor).
+20. Confirmed: 404 for another business, 403 for Viewer, 400, 409, 503.
+
+## brain-ai-and-brochure.md → `shared/brain.ts`, `shared/brain-sources.ts`, `shared/storage.ts`
+
+1. `POST …/brain/fields/{fieldKey}/write` (key like `profile.tagline`), body
+   `{ instruction?: ≤200, confirmed? }` → 202 `{ jobId }`.
+2. Not on items in V1 (fields only).
+3. The job status gains optional `draft: { fieldKey, draftId, value } | null`; `result.text` is
+   unchanged. The draft is also on `GET …/brain`.
+4. Nothing to write = `completed` with `draft: null` (show "Add more about your business first").
+5. One AI write per field at a time (409 `ai_write_in_progress` + `jobId`); a finished write replaces
+   the pending draft.
+6. Task `brain.write`, light: no notice.
+7. Only fields with `aiWritable: true`: no name, links, phone, email, testimonials, brand or scanned
+   fields.
+8. `drafts.write`.
+9. `POST …/brain/brochures` `{ fileName, contentType, sizeBytes }` → 201
+   `{ brochure, upload: SignedUpload }` (url, method PUT, headers, expiresAt). No key is ever returned.
+10. `BROCHURE_FILE_TYPES` (PDF, DOCX, TXT; 10 MB) is data in the contract.
+11. `POST …/brain/brochures/{id}/complete` → 202 brochure with `jobId`.
+12. Yes, CORS allows the web app's origins (local, staging, production; previews when we know their
+    pattern). Set up on day 12.
+13. Too large or wrong declared type: 400 at step 1 (`sizeBytes`/`contentType`/`fileName` path).
+    After upload: `failureReason` `upload_missing`, `wrong_type` (real bytes), `no_text` (scanned PDF),
+    `password_protected`, `extraction_failed`, `upload_expired`. All need a new upload. Expired link:
+    storage answers 403, so ask for a new link (POST again).
+14. `DELETE …/brain/brochures/{id}` cancels or removes (deletes the file); uploads not completed in an
+    hour are cleaned up.
+15. Same item shape and card, own routes: `GET …/brochures/{id}/found-items`, `POST …/{id}/confirm`.
+16. Groups are fixed in the contract (`FOUND_ITEM_GROUPS`, ordered, with labels).
+17. `foundItemSchema`: id, group, target (field key or new item kind), label, typed `value` (the
+    field's shape, or the item's create body), confidence, source (page URL or file name),
+    `currentValue`, `selected`. `foundItemValueSchema(target)` validates edits.
+18. Default tick (`selected`): high confidence and empty field only. "Please check" items start unticked.
+19. `{ items: [{ id, value? }] }`, ticked only, value only when edited; errors at
+    `['items', index, 'value', …]`.
+20. Idempotency-Key accepted; a second confirm (new key) is 409 `already_confirmed`.
+21. Shown, with `currentValue`, unticked; confirming it overwrites the accepted value.
+22. `{ savedFields, savedItems, brain }`.
+23. `drafts.write`.
+
+## onboarding-and-dashboard.md → `shared/onboarding.ts`, `shared/dashboard.ts`, D18
+
+1. The order is decided (D18); wording, chips and budget ranges are draft data until Raja confirms.
+2. Yes: city after industry, "what makes you different" after "what you sell", phone last.
+3. Draft wording is in `ONBOARDING_QUESTIONS` and the Brain choice lists; changing it needs no code.
+4. `OnboardingQuestion`: id, kind (`plain | url | choice | describing`), prompt, shortLabel,
+   brainField, required, multiple, options, maxChoices, maxLength, placeholder, suggestions. Website is
+   its own `url` kind.
+5. State: status, `questionOrder`, `currentQuestionId`, answers (value, given, answeredAt, answeredBy),
+   `skippedQuestionIds`, `progress { done, total }`, `followUp`, `scan`. `total` grows by one when the
+   Instagram question is added.
+6. Instagram is in `questionOrder` only after the website is skipped.
+7. After finish GET still returns the state (`finished`). Redirect Owner/Admin/Editor to the chat
+   while `in_progress`; Viewers see the dashboard.
+8. `{ questionId, value: string | string[], given }`. The server normalises the URL (adds `https://`).
+   Response: the new state.
+9. `VALIDATION_ERROR` on `['value']` (`invalid_option`, `invalid_url`, …). An unreachable website is
+   reported by the scan, not the answer.
+10. Idempotency-Key on answers, skip, back, finish. A second finish returns the same state.
+11. 409 `question_required`.
+12. `{ questionId }` makes it current, later answers kept; after re-answering, the next unanswered
+    question (or the summary).
+13. `followUp: { questionId, text }` in the response; same question stays current; the first answer is
+    saved; answering again replaces it; skip keeps the first answer.
+14. 409 `required_missing` with `details.questionIds`. Scan card confirmation not needed.
+15. `drafts.write`; Viewers read-only.
+16. `{ questionId, items: string[] (≤4), from: 'ai' | 'starter_pack' }`.
+17. Synchronous (a few seconds). No extra UI limit.
+18. Confirmed: never `AI_CONFIRM_REQUIRED` or allowance errors (starter pack instead).
+19. Answering the website question starts it.
+20. `scan` inside GET …/onboarding (`queued | running | completed | failed`); the card from
+    GET …/onboarding/scan. No percentage.
+21. `WEBSITE_SCAN_FAILURE_REASONS`: unreachable, timeout, blocked_by_robots, address_refused,
+    too_large, no_content, scan_failed.
+22. `POST …/onboarding/scan/retry` when `canRetry` (at most 3 scans).
+23. Yes: a new URL cancels the running scan; the old card disappears.
+24. `currentValue` is in each found item.
+25. `nextStepSchema`: id, kind, label, description, done, target (route key), questionId, permission.
+    Kinds: finish_onboarding, answer_question (one per skipped question), confirm_scan,
+    review_brain_drafts, connect_facebook, import_contacts, create_first_campaign.
+26. `hasActivity` plus metrics (contacts, newLeadsThisMonth, customersThisMonth, revenueThisMonth,
+    adSpendThisMonth): all zero for a new business. Fields are only added later.
+27. Viewers read it. Each step carries its `permission`, so hide or disable steps.
+
+## contacts.md → `shared/contacts.ts`, D19
+
+1. `?q&tag&source&leadStatus&city&createdFrom&createdTo&cursor&limit`. Dates are `YYYY-MM-DD` in the
+   business timezone, both inclusive. `tag`, `source`, `leadStatus` can repeat (OR); `tag` is the tag ID.
+2. Yes, phones typed with spaces or +91 are normalised before matching; `q` ≥ 2 characters.
+3. Newest first only.
+4. Row: `contactListItemSchema`, with `hasOpenDuplicate`.
+5. `GET …/contacts/tags` (paginated, `q` prefix filter, with counts).
+6. `manual, import, form, ad_lead, whatsapp, email` (use `whatsapp` where the view model says `chat`).
+7. Separate `GET …/contacts/{id}/timeline`, newest first, `{ type, actor, reason, data, occurredAt }`.
+   The web builds the sentence from `type` (`CONTACT_TIMELINE_TYPES`); unknown types: generic sentence.
+8. Yes, `actor` (user name, AI or system).
+9. 404 for both.
+10. `{ name?, phone?, email?, city?, tags?, customFields? }`; a phone or an email is required.
+11. Yes: `VALIDATION_ERROR`, `details.issues[{ path: ['phone'], code: 'invalid_phone', message }]`.
+12. The save response's `hasOpenDuplicate` is already true.
+13. Yes, on create.
+14. `DELETE …/contacts/{id}` with new permission `contacts.delete` (Owner, Admin);
+    `POST …/{id}/restore` within 30 days (same permission).
+15. `PUT …/contacts/{id}/lead-status` `{ status, customerValue? }`.
+16. Required for customer, refused otherwise; business currency; 0 allowed; cleared when the status
+    moves on (the timeline keeps it).
+17. Yes, `drafts.write`.
+18. The whole tag list in the contact PATCH (`tags: string[]`, ≤20, ≤50 chars, case-insensitive,
+    created when new). Rename/delete a tag: `PATCH/DELETE …/contacts/tags/{tagId}` (Owner, Admin).
+19. `GET/POST …/contacts/fields`, `PATCH/DELETE …/contacts/fields/{fieldId}` with `business.settings`.
+    Delete archives (values kept, hidden). Rename yes; type never changes; choices editable by ID;
+    removing a used choice is 409 `choice_in_use`.
+20. `customFields: { [fieldId]: value | null }`: text ≤500, number as JSON number, date `YYYY-MM-DD`,
+    single choice as the choice ID; `null` clears.
+21. Latest per channel on the contact (`consent.whatsapp`, `consent.email`); history at
+    `GET …/contacts/{id}/consents`. Shape: status, source, wording, ipAddress, recordedAt, recordedBy.
+22. Yes: `POST …/contacts/{id}/consents` `{ channel, status, wording }` (`drafts.write`; wording
+    required).
+23. `GET …/contacts/duplicates?status=open`: both contacts as list rows, `matchedOn`, dates.
+24. `POST …/contacts/duplicates/{id}/dismiss` (`drafts.write`). Stays dismissed for the values that
+    matched; a new match on another value creates a new flag.
+25. `GET …/contacts/duplicates/count` → `{ open }`.
+
+View-model decisions: all confirmed (labels, "No consent recorded", search on submit, no merge button).
+
+## contacts-import-export.md → `shared/contact-imports.ts`, D19
+
+1. (b) one call: `POST …/contacts/imports` returns `{ import, upload }`; then
+   `POST …/imports/{id}/complete` starts the preview job.
+2. `.csv` (`text/csv`, or `application/vnd.ms-excel` with a `.csv` name) and `.xlsx`; no `.xls`.
+   20 MB checked when signing; 50,000 rows checked in the preview job → `too_many_rows`.
+3. Poll `GET …/imports/{id}` every 2 s. Statuses: uploading, reading, preview_ready, importing,
+   completed, failed, cancelled. Failure reasons: `CONTACT_IMPORT_FAILURE_REASONS`.
+4. Yes: `preview { sheetName, columns { index, header }, rows (≤20), totalRows, fields,
+suggestedMapping }`. Empty headers get "Column C". First sheet.
+5. In the preview (`fields`), including custom fields as `custom:{fieldId}` and `tags`
+   (comma-separated).
+6. Same rules enforced (`field_mapped_twice` on `['mapping', i, 'field']`, `identifier_missing`); no
+   name column required.
+7. WhatsApp and email only.
+8. `CONSENT_BASIS_OPTIONS`: `consented` (needs a note: how and when), `not_consented`, `unknown`;
+   the last two mean no messages. Wording: Raja to confirm.
+9. `POST …/imports/{id}/start` `{ mapping, consent: { whatsapp, email } }`, Idempotency-Key accepted.
+10. `drafts.write` (Owner, Admin, Editor).
+11. Yes, `counts.processedRows` while importing.
+12. `counts { totalRows, processedRows, created, updated, duplicates, failed }`. A row matching one
+    existing contact updates it (empty fields filled only, never overwritten).
+13. `POST …/imports/{id}/error-report-link` → `{ url, fileName, expiresAt }`, CSV, 15 minutes.
+    Show when `hasErrorReport`.
+14. Nothing is written for no-consent options.
+15. Once per import (start and end) in the activity log; one timeline event per contact.
+16. Body = the list's filters as JSON (`contactFiltersSchema`); no kind: "Leads" is the preset
+    `LEADS_PRESET` (status new or contacted).
+17. `CONTACT_EXPORT_COLUMNS` (English headers) then custom fields; tags and consent included.
+18. Poll `GET …/exports/{id}`, then `POST …/exports/{id}/link` → `{ url, fileName, expiresAt }`,
+    exactly 15 minutes.
+19. A new link can be made while the file exists (24 h, `fileExpiresAt`); after that, a new export
+    (409 `export_expired`).
+20. New permission `contacts.export` (Owner, Admin), 403 for others, logged with filters and row count.
+21. Yes, tab and carriage return too; cells that are only a number or an E.164 phone are left as they
+    are (`neutraliseCsvCell`).
+22. 100,000 rows; above → failed `too_many_rows` (narrow the filters).
+23. 400 (with paths), 401, 403, 404, 409 `invalid_state`/`export_expired`, 503; a failed job has a
+    `failureReason`.
+24. Yes, `POST …/imports/{id}/cancel` (optional for the UI).
+
+## r2-storage-conventions.md → `packages/storage`, `shared/storage.ts`, D20, D21, D22
+
+1. New `packages/storage` (A). Interface `Storage`: createUpload, confirmUpload, createDownload,
+   publicUrl, head, readHead (first bytes), read, write, copy, delete, deleteObject. Implementation
+   on day 12.
+2. Yes: it adds `businesses/{businessId}/` from the context itself and checks every key
+   (`assertKeyInBusiness`); another business's key → 404.
+3. Presigned PUT with a signed Content-Length (fixed size). R2 has no presigned POST policy.
+4. Yes, Content-Type is signed; the real type is checked from the first bytes.
+5. Upload and private download links: 15 minutes.
+6. Environment only, read only in the package: `STORAGE_ENDPOINT`, `STORAGE_REGION`,
+   `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`, `STORAGE_PUBLIC_BUCKET`,
+   `STORAGE_PRIVATE_BUCKET`, `STORAGE_PUBLIC_BASE_URL` (in `.env.example` on day 12).
+7. One pattern: `businesses/{businessId}/{area}/{objectId}/{name}`. Your layout fits:
+   `media/{mediaId}/original.jpg`, `media/{mediaId}/thumb-320.webp`.
+8. Agreed: never the user's file name.
+9. One pair per environment and client instance (`<instance>-<env>-media-public`,
+   `<instance>-<env>-files-private`). Locally: MinIO in `infra/docker-compose.yml` (day 12).
+10. Your list is right; A sets it, written in `infra/` on day 12.
+11. D21: `media.<platform-domain>` in production; the R2 temporary public address on staging until the
+    domain exists. A owns it, day 12.
+12. Full URLs from the server.
+13. Yes: `apps/api/src/modules/media/` is yours (D22); A's registry imports your routes (one line).
+14. Yes: `apps/worker/src/jobs/media/`, `jobType` + `defineJob`.
+15. `sharp` allowed (allowBuilds with a reason); no `ffmpeg` in V1.
+16. Agreed: soft delete at once, objects removed by a scheduled job after 30 days, "delete my data"
+    at once.
+17. Yes, both buckets, by A's business hard-delete job.
+
+## media-library-proposal.md: review
+
+**Must fix**
+
+1. **Upload to the private bucket first.** Unchecked bytes must not be publicly reachable: upload to
+   area `media-incoming` (private); after the real-type check the worker writes the original and
+   thumbnails to `media` (public) and deletes the incoming object. A failed check never touches the
+   public bucket.
+2. **Use the shared shapes:** `upload` is `signedUploadSchema`; build the request with
+   `uploadRequestSchema(MEDIA_FILE_TYPES)` (your own `FileTypeRule[]` list in the module contract).
+3. **No raw-SQL indexes.** CI runs `prisma migrate diff --exit-code`; indexes Prisma cannot describe
+   (the `lower(name)` unique, the GIN on `tags`) show as drift. Store a lower-cased `nameKey` column with
+   `@@unique([businessId, nameKey])`, and drop the GIN index for V1 (tag filtering within one business is
+   small; `business_id` must stay first, which a plain GIN cannot do). CHECK constraints in the
+   migration SQL are fine.
+4. **`sizeBytes Int`, not `BigInt`** (200 MB fits; BigInt breaks JSON responses).
+5. **Delete permission:** use the new key `media.delete` (Owner, Admin), not `business.settings`.
+6. **Strip image metadata** (EXIF, GPS) when writing the public copy: sharp's default output drops it;
+   do not call `withMetadata()`.
+
+**Fine as proposed**
+
+Flow and statuses; limits (now D22); routes and the `MediaAsset` shape (with `url`/`thumbnailUrl`
+from `storage.publicUrl`, never keys); `Cascade` from `Business` for media tables (content, not
+history; objects removed by the hard-delete job); composite key to folders with `Restrict`; tags as a
+`text[]` column; one folder level; `createdByUserId` without a foreign key (same as A's tables);
+`media.process` with IDs-only payload and 3 retries; clean-up through `scheduleTask` (rule 8);
+activity entries; tests list; the back-relations: you add the two lines in `a-business.prisma` in your
+media PR, A reviews (D22).

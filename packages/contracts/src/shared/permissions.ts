@@ -11,8 +11,13 @@
  * | members.manage      | Invite and remove members, change roles below Owner      | ✓     | ✓     |        |        |
  * | business.settings   | Business settings, limits and autonomy level             | ✓     | ✓     |        |        |
  * | business.owner      | Connected accounts, delete business, transfer ownership  | ✓ (with re-login)              |
+ * | contacts.delete     | Delete (soft) and restore contacts (Week 2 plan day 11)  | ✓     | ✓     |        |        |
+ * | contacts.export     | Export contacts or leads to CSV (logged; D19)            | ✓     | ✓     |        |        |
+ * | media.delete        | Delete media library files (D22)                         | ✓     | ✓     |        |        |
  *
  * `business.owner` actions also need a recent sign-in (requireRecentLogin, CLAUDE.md rule 12).
+ * The last three (18 Dec 2026, D19, D22) are Admin-and-above actions on shared business data that
+ * are not "settings": a key of their own keeps each check readable and lets the rule change alone.
  */
 import { z } from 'zod';
 import { ROLES, type Role } from './context.js';
@@ -24,6 +29,9 @@ export const PERMISSIONS = [
   'members.manage',
   'business.settings',
   'business.owner',
+  'contacts.delete',
+  'contacts.export',
+  'media.delete',
 ] as const;
 export const permissionSchema = z.enum(PERMISSIONS);
 export type Permission = z.infer<typeof permissionSchema>;
@@ -36,6 +44,9 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = O
     'approvals.decide',
     'members.manage',
     'business.settings',
+    'contacts.delete',
+    'contacts.export',
+    'media.delete',
   ] as const),
   editor: Object.freeze(['business.read', 'drafts.write'] as const),
   viewer: Object.freeze(['business.read'] as const),

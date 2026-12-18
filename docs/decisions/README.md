@@ -21,3 +21,13 @@ when a decision changes, update the file (with the date) and note it in the week
 | [D14](D14-jobs-and-ai-metering.md)         | Jobs and outbox (tokens minted at send time); AI on our OpenAI key, credits (1 = $0.001), allowance, cost in micro-USD, pause on key errors               | Decided                       | 16 Dec 2026 |
 | [D15](D15-idempotency-keys.md)             | Idempotency-Key: per business and user (`idempotency_keys`), global `user_idempotency_keys` for user routes; 2xx stored 24 h; 409 on reuse or in progress | Decided, implemented on day 6 | 16 Dec 2026 |
 | [D16](D16-action-gateway-and-approvals.md) | Action gateway and approvals: self-approval for Owner/Admin, autonomy and Autopilot limits, expiry 72 h (setting), safe approve, AI and system rules      | Decided, implemented on day 6 | 16 Dec 2026 |
+| [D17](D17-business-brain.md)               | Business Brain: fields as data, accepted value and AI draft kept apart, accept/reject by draft ID, Write with AI rules (Week 2 plan "D8")                 | Decided                       | 18 Dec 2026 |
+| [D18](D18-chat-onboarding.md)              | Chat onboarding: scripted questions as data, server-side progress, website scan and confirm card, empty dashboard (Week 2 plan "D9"; wording: Raja)       | Decided (wording pending)     | 18 Dec 2026 |
+| [D19](D19-contacts.md)                     | Contacts: consent per channel, lead status, duplicates flagged never merged, custom fields (Week 2 plan "D13"), import and export, new permission keys    | Decided                       | 18 Dec 2026 |
+| [D20](D20-file-storage.md)                 | File storage: `packages/storage`, server-chosen keys under `businesses/{businessId}/`, public and private buckets, signed PUT/GET, MinIO locally          | Decided, implemented day 12   | 18 Dec 2026 |
+| [D21](D21-media-public-address.md)         | Media public address: `media.<platform-domain>` on R2; temporary R2 public address on staging (Week 2 plan "D10")                                         | Decided                       | 18 Dec 2026 |
+| [D22](D22-media-library-ownership.md)      | Media library: Dev B's folders in apps/api and apps/worker, back-relations rule, sharp allowed, no ffmpeg in V1                                           | Decided                       | 18 Dec 2026 |
+
+The Week 2 Backend Plan numbers its own decisions D8–D13; the repo had already used D8–D16. Mapping:
+plan D8 → D17, plan D9 → D18, plan D10 → D21, plan D13 → D19; plan D11 and D12 (Meta) get repo numbers
+on day 13.
