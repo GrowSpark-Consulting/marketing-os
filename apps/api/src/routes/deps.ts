@@ -35,7 +35,10 @@ export interface AccountDependencies {
    * activity log and the Owners' email alert (day 6).
    */
   vault?: Vault;
-  /** Object storage for media uploads/downloads (day 12). Defaults to unavailable in tests. */
+  /**
+   * Object storage (packages/storage, D20): brochure uploads (day 9), the media library (day 12) and
+   * later files. Without it (or without STORAGE_ENDPOINT) file routes answer 503.
+   */
   storage?: Storage;
   /** Clock, for tests. Default: the system clock. */
   now?: () => Date;

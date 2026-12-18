@@ -15,6 +15,10 @@
  * retried with exponential backoff (5 attempts, queues.ts). An AppError for a client-side problem
  * (4xx: not found, allowance reached, invalid input) is final: retrying cannot change it.
  *
+ * Scheduled tasks (rule 8): a job queued by scheduleTask has a scheduled_tasks row (queue_job_id =
+ * the job ID). Its status follows the run: `running` at the start, `done` when finished, `failed` with
+ * the error code when it will not be retried again. These updates never fail a finished job.
+ *
  * What BullMQ stores as the failure reason is only an error code (e.g. SERVICE_UNAVAILABLE), never a
  * message, so no provider text or customer data ends up in Redis.
  */
@@ -37,6 +41,12 @@ export interface JobHandlerArgs<P> {
   jobId: string;
   /** 1 for the first run. */
   attempt: number;
+  /**
+   * Whether a failure with this error will be retried: false on the last attempt and for errors
+   * that are final (4xx AppError, unrecoverable). A handler uses it to record a final failure on its
+   * own rows (e.g. a scan's `failed` state) before rethrowing.
+   */
+  willRetry: (error: unknown) => boolean;
   /** Child logger with the job's IDs. Metadata only: never log prompts or customer data. */
   logger: Logger;
   ctx: ExecutionContext;
@@ -112,6 +122,20 @@ function isExpectedOutage(error: unknown): boolean {
     (error instanceof AppError && error.code === 'SERVICE_UNAVAILABLE') ||
     classifyDatabaseError(error) === 'unavailable'
   );
+}
+
+type ScheduledTaskUpdate = Parameters<ExecutionContext['db']['scheduledTask']['updateMany']>[0];
+
+/**
+ * Keeps the scheduled-task registry row of this job (if any; scheduleTask) in step. The registry
+ * only mirrors the job for Module 6, so a failed update is logged and never fails the job itself.
+ */
+async function updateScheduledTask(logger: Logger, update: ScheduledTaskUpdate): Promise<void> {
+  try {
+    await getContext().db.scheduledTask.updateMany(update);
+  } catch (error) {
+    logger.warn({ err: error }, 'scheduled task status not updated');
+  }
 }
 
 /**
@@ -191,16 +215,36 @@ export async function runJob<S extends JobPayloadSchema, R>(
     async () => {
       logger.info('job started');
       try {
+        await updateScheduledTask(logger, {
+          where: { queueJobId: run.id, status: { in: ['scheduled', 'running'] } },
+          data: { status: 'running', lastRunAt: new Date() },
+        });
         const result = await definition.handler({
           payload,
           jobId: run.id,
           attempt,
+          willRetry: (error: unknown) => !isFinal(error) && attempt < run.maxAttempts,
           logger,
           ctx: getContext(),
         });
         logger.info({ outcome: 'completed', durationMs: Date.now() - started }, 'job completed');
+        await updateScheduledTask(logger, {
+          where: { queueJobId: run.id, status: 'running' },
+          data: { status: 'done', lastResult: 'succeeded', nextRunAt: null, failureReason: null },
+        });
         return result;
       } catch (error) {
+        if (isFinal(error) || attempt >= run.maxAttempts) {
+          await updateScheduledTask(logger, {
+            where: { queueJobId: run.id, status: 'running' },
+            data: {
+              status: 'failed',
+              lastResult: 'failed',
+              nextRunAt: null,
+              failureReason: failureCode(error),
+            },
+          });
+        }
         return fail(error);
       }
     },

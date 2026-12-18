@@ -36,15 +36,21 @@ import {
   createApprovals,
   createGateway,
   createNotifications,
-  defaultActionRegistry,
   emailAlertHandler,
   testBroadcastHandler,
 } from '@marketing-os/gateway';
 import { createQueues, invitationEmailHandler, type Queues } from '@marketing-os/queue';
+import {
+  createS3Storage,
+  createUnavailableStorage,
+  storageConfigFromEnv,
+  type Storage,
+} from '@marketing-os/storage';
 import { deliverOutbox } from '@marketing-os/queue/testing';
 import request from 'supertest';
 import { expect } from 'vitest';
 import { createApp } from '../app.js';
+import { apiActionRegistry } from '../services/actions.js';
 import {
   createMemoryRateLimitStore,
   type GeneralRateLimits,
@@ -85,6 +91,8 @@ export interface Harness {
   aiProvider: FakeProvider;
   /** Real BullMQ queues on the local Redis, under a prefix of this run (no worker consumes them). */
   queues: Queues;
+  /** The app's object storage. */
+  storage: Storage;
   /** What the app was built with (for tests that build a second app). */
   accounts: AccountDependencies;
   user(label: string): TestUser;
@@ -117,6 +125,14 @@ export interface HarnessOptions {
    * real, global setting, which test files running in parallel would see.
    */
   aiPaused?: boolean;
+  /** Object storage. Default: MinIO from STORAGE_* (`pnpm infra:up`), else every call is 503. */
+  storage?: Storage;
+}
+
+/** The test storage: the local MinIO when configured (CI configures it). */
+export function testStorage(): Storage {
+  const config = storageConfigFromEnv(process.env);
+  return config === undefined ? createUnavailableStorage() : createS3Storage({ config });
 }
 
 export function createHarness(options: HarnessOptions = {}): Harness {
@@ -192,7 +208,8 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     rateLimits,
     now: () => clock.now,
   });
-  const actions = defaultActionRegistry(ai);
+  const actions = apiActionRegistry({ ai, queues, now: () => clock.now });
+  const storage = options.storage ?? testStorage();
 
   const accounts: AccountDependencies = {
     signIn: signIn.adapter,
@@ -201,6 +218,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     rateLimits,
     ai,
     queues,
+    storage,
     gateway: createGateway({ actions, now: () => clock.now }),
     approvals: createApprovals({ database, actions, now: () => clock.now }),
     notifications: createNotifications(() => clock.now),
@@ -251,6 +269,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     ai,
     aiProvider,
     queues,
+    storage,
     accounts,
     user,
     async createBusiness(owner, name = `Business ${run}`) {

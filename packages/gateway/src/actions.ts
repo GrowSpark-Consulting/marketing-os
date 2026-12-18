@@ -16,10 +16,14 @@
  *   change).
  * - `check`: an extra check that may refuse (throws an AppError), run on request and again on
  *   approve, e.g. the AI allowance.
+ * - `inTransaction`: runs in the transaction that queues the job, right after it is queued (day 9):
+ *   rows that must exist exactly when the job does, e.g. the Write with AI lock. Throwing (e.g. a
+ *   409) rolls the job back too.
  * - `expiresInHours`: how long an approval waits (default 72; business setting
  *   `approvals.expiry_hours` overrides).
  */
 import type { Permission } from '@marketing-os/contracts';
+import type { TenantTransaction } from '@marketing-os/db';
 import type { JobPayloadBase, JobPayloadSchema, JobType } from '@marketing-os/queue';
 import type { z } from 'zod';
 
@@ -58,6 +62,7 @@ export interface ActionSpec<I, S extends JobPayloadSchema> {
   describe(input: I): ApprovalDescription;
   limits?(input: I): ActionLimits;
   check?(input: I): Promise<void>;
+  inTransaction?(tx: TenantTransaction, input: I, jobId: string): Promise<void>;
   expiresInHours?: number;
 }
 
@@ -73,6 +78,7 @@ export interface ActionDefinition {
   describe(input: unknown): ApprovalDescription;
   limits(input: unknown): ActionLimits | undefined;
   check(input: unknown): Promise<void>;
+  inTransaction(tx: TenantTransaction, input: unknown, jobId: string): Promise<void>;
 }
 
 const ACTION_TYPE = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/;
@@ -101,6 +107,9 @@ export function defineAction<I, S extends JobPayloadSchema>(
     limits: (input: unknown) => spec.limits?.(input as I),
     check: async (input: unknown) => {
       await spec.check?.(input as I);
+    },
+    inTransaction: async (tx: TenantTransaction, input: unknown, jobId: string) => {
+      await spec.inTransaction?.(tx, input as I, jobId);
     },
   });
 }

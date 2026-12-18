@@ -1,8 +1,9 @@
 import type { Ai } from '@marketing-os/ai';
 import type { BrainMemoryStore } from '@marketing-os/db';
+import type { SafeFetcher } from '@marketing-os/core/fetch';
+import type { Storage } from '@marketing-os/storage';
 import { createLogEmailSender, createLogger } from '@marketing-os/core';
 import { definitionsByName } from '@marketing-os/queue';
-import type { Storage } from '@marketing-os/storage';
 import { describe, expect, it } from 'vitest';
 import { jobDefinitions } from './jobs.js';
 
@@ -12,6 +13,7 @@ describe('worker job definitions', () => {
     webAppUrl: 'http://localhost:3000',
     ai: {} as Ai,
     brainMemory: {} as BrainMemoryStore,
+    fetcher: {} as SafeFetcher,
     storage: {} as Storage,
   });
 
@@ -24,6 +26,11 @@ describe('worker job definitions', () => {
       'test.broadcast',
       'approvals.expire',
       'brain.changed',
+      'brain.website_scan',
+      'brain.draft',
+      'brain.write',
+      'brain.brochure_extract',
+      'brain.brochure_cleanup',
       'media.process',
     ]);
     for (const definition of definitions) {

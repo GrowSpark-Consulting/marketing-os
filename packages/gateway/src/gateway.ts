@@ -157,6 +157,7 @@ export function createGateway(options: GatewayOptions): Gateway {
           ...(ctx.userId === undefined ? {} : { userId: ctx.userId }),
         }),
       );
+      await action.inTransaction(tx, input, jobId);
       await recordActivity(
         'action.queued',
         { type: 'job', id: jobId },

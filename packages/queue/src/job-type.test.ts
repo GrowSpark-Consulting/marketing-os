@@ -1,7 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { isValidJobId, jobPayloadBaseSchema, jobType } from './job-type.js';
+import {
+  BACKGROUND_PRIORITY,
+  isValidJobId,
+  jobPayloadBaseSchema,
+  jobPriority,
+  jobType,
+} from './job-type.js';
+import { brainChangedJob } from './jobs/brain-changed.js';
+import {
+  brainBrochureExtractJob,
+  brainDraftJob,
+  brainWebsiteScanJob,
+  brainWriteJob,
+} from './jobs/brain-sources.js';
 import { DEFAULT_JOB_OPTIONS, jobIdFor } from './queues.js';
 
 const base = { businessId: randomUUID(), correlationId: 'req-12345678' };
@@ -88,5 +101,47 @@ describe('default job options', () => {
       removeOnComplete: { age: 86_400, count: 10_000 },
       removeOnFail: { age: 2_592_000 },
     });
+  });
+});
+
+describe('day 9 Brain job types', () => {
+  const base = { businessId: '0195d2a8-7f3b-7c1e-9a4b-123456789abc', correlationId: 'corr-1' };
+  const id = '0195d2a8-7f3b-7c1e-9a4b-abcdefabcdef';
+
+  it('derive their job IDs from the row, so the same work is queued once', () => {
+    expect(jobIdFor(brainWebsiteScanJob, { ...base, scanId: id })).toBe(`brain-scan-${id}`);
+    expect(jobIdFor(brainBrochureExtractJob, { ...base, brochureId: id })).toBe(
+      `brain-brochure-${id}`,
+    );
+    expect(jobIdFor(brainDraftJob, { ...base, brochureId: id })).toBe(`brain-draft-${id}`);
+    expect(jobIdFor(brainWriteJob, { ...base, writeId: id })).toBe(`brain-write-${id}`);
+  });
+
+  it('brain.draft needs exactly one of scanId and brochureId; payloads hold IDs only', () => {
+    expect(brainDraftJob.schema.safeParse({ ...base, scanId: id }).success).toBe(true);
+    expect(brainDraftJob.schema.safeParse(base).success).toBe(false);
+    expect(brainDraftJob.schema.safeParse({ ...base, scanId: id, brochureId: id }).success).toBe(
+      false,
+    );
+    expect(brainWriteJob.schema.safeParse({ ...base, writeId: id, instruction: 'x' }).success).toBe(
+      false,
+    );
+  });
+
+  it('background AI work is prioritized below Write with AI (no priority runs first)', () => {
+    expect(jobPriority(brainDraftJob.name)).toBe(BACKGROUND_PRIORITY);
+    expect(jobPriority(brainChangedJob.name)).toBe(BACKGROUND_PRIORITY);
+    expect(jobPriority(brainWriteJob.name)).toBe(0);
+    expect(jobPriority('never.defined')).toBe(0);
+  });
+
+  it('refuses an out-of-range priority', () => {
+    const schema = jobPayloadBaseSchema;
+    expect(() =>
+      jobType({ name: 'x.bad', queue: 'ai', actor: 'ai', schema, priority: -1 }),
+    ).toThrow('priority');
+    expect(() =>
+      jobType({ name: 'x.bad', queue: 'ai', actor: 'ai', schema, priority: 2_097_152 }),
+    ).toThrow('priority');
   });
 });

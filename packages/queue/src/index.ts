@@ -16,8 +16,10 @@ export {
   type JobRuntime,
 } from './define-job.js';
 export {
+  BACKGROUND_PRIORITY,
   isValidJobId,
   jobPayloadBaseSchema,
+  jobPriority,
   jobType,
   QUEUE_NAMES,
   type JobActor,
@@ -28,6 +30,16 @@ export {
 } from './job-type.js';
 export { aiTestJob, type AiTestResult } from './jobs/ai-test.js';
 export { brainChangedJob } from './jobs/brain-changed.js';
+export {
+  BROCHURE_UPLOAD_EXPIRY_MS,
+  brainBrochureCleanupJob,
+  brainBrochureExtractJob,
+  brainDraftJob,
+  brainWebsiteScanJob,
+  brainWriteJob,
+  type BrainDraftResult,
+  type BrainWriteResult,
+} from './jobs/brain-sources.js';
 export {
   mediaProcessJob,
   mediaProcessPayloadSchema,
@@ -40,6 +52,7 @@ export {
   type InvitationEmailResult,
 } from './jobs/invitation-email.js';
 export { enqueueInTransaction, type EnqueueOptions, type OutboxWriter } from './outbox.js';
+export { scheduleTask, type ScheduleTaskOptions, type ScheduleWriter } from './schedule.js';
 export {
   ADD_TIMEOUT_MS,
   addJob,

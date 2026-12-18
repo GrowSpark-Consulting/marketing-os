@@ -3,7 +3,12 @@ import { defaultServerConditions, loadEnv } from 'vite';
 import { defineConfig } from 'vitest/config';
 
 // Resolve workspace packages to their TypeScript source (see the "@marketing-os/source" export condition).
-const conditions = ['@marketing-os/source', ...defaultServerConditions];
+// Without `module`: the AWS SDK's `module` build (dist-es, used through packages/storage) has
+// extensionless imports Node cannot load; Node itself picks the SDK's `node` (CommonJS) build.
+const conditions = [
+  '@marketing-os/source',
+  ...defaultServerConditions.filter((condition) => condition !== 'module'),
+];
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 
 export default defineConfig({

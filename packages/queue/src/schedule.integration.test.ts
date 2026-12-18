@@ -1,0 +1,154 @@
+/**
+ * scheduleTask (rule 8): the scheduled_tasks row and the delayed outbox job are written together,
+ * and runJob keeps the row's status in step with the run.
+ */
+import { randomUUID } from 'node:crypto';
+import { getContext, NotFoundError, ServiceUnavailableError } from '@marketing-os/core';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { defineJob, runJob } from './define-job.js';
+import { jobPayloadBaseSchema, jobType } from './job-type.js';
+import { scheduleTask } from './schedule.js';
+import {
+  asSystem,
+  captureLogs,
+  createTestBusiness,
+  recordingReporter,
+  testDatabase,
+} from './test/support.js';
+
+const database = testDatabase();
+let businessId: string;
+
+beforeAll(async () => {
+  ({ businessId } = await createTestBusiness(database, 'schedule'));
+});
+afterAll(() => database.close());
+
+const cleanupJob = jobType({
+  name: 'test.scheduled_cleanup',
+  queue: 'default',
+  actor: 'system',
+  schema: jobPayloadBaseSchema.extend({ rowId: z.uuid() }),
+});
+
+async function schedule(runAt: Date) {
+  return asSystem(database, businessId, () =>
+    getContext().db.$transaction((tx) =>
+      scheduleTask(
+        tx,
+        cleanupJob,
+        { businessId, correlationId: 'corr-schedule', rowId: randomUUID() },
+        { runAt, module: 'brain', title: 'Remove an unfinished upload' },
+      ),
+    ),
+  );
+}
+
+const taskRow = (taskId: string) =>
+  asSystem(database, businessId, () =>
+    getContext().db.scheduledTask.findFirst({ where: { id: taskId } }),
+  );
+
+function runOnce(jobId: string, data: unknown, handler: () => Promise<unknown>, attemptsMade = 0) {
+  return runJob(
+    defineJob(cleanupJob, handler),
+    { id: jobId, name: cleanupJob.name, data, attemptsMade, maxAttempts: 3 },
+    { database, logger: captureLogs().logger, errorReporter: recordingReporter() },
+  );
+}
+
+describe('scheduleTask', () => {
+  it('records the task and queues the delayed job in the same transaction', async () => {
+    const runAt = new Date(Date.now() + 60 * 60_000);
+    const { taskId, jobId } = await schedule(runAt);
+    const [task, outbox] = await asSystem(database, businessId, () =>
+      Promise.all([
+        getContext().db.scheduledTask.findFirst({ where: { id: taskId } }),
+        getContext().db.outboxEvent.findFirst({ where: { jobId } }),
+      ]),
+    );
+    expect(task).toMatchObject({
+      module: 'brain',
+      kind: 'test.scheduled_cleanup',
+      title: 'Remove an unfinished upload',
+      status: 'scheduled',
+      runAt,
+      nextRunAt: runAt,
+      timezone: 'Asia/Kolkata',
+      createdByType: 'system',
+      queueJobId: jobId,
+    });
+    expect(outbox).toMatchObject({ jobName: 'test.scheduled_cleanup', runAt });
+    expect(outbox?.payload).toEqual(task?.payload);
+  });
+
+  it('writes nothing when the transaction rolls back', async () => {
+    let jobId = '';
+    await expect(
+      asSystem(database, businessId, () =>
+        getContext().db.$transaction(async (tx) => {
+          ({ jobId } = await scheduleTask(
+            tx,
+            cleanupJob,
+            { businessId, correlationId: 'corr-schedule', rowId: randomUUID() },
+            { runAt: new Date(), module: 'brain', title: 'Rolled back' },
+          ));
+          throw new Error('roll back');
+        }),
+      ),
+    ).rejects.toThrow('roll back');
+    const rows = await asSystem(database, businessId, () =>
+      Promise.all([
+        getContext().db.scheduledTask.count({ where: { queueJobId: jobId } }),
+        getContext().db.outboxEvent.count({ where: { jobId } }),
+      ]),
+    );
+    expect(rows).toEqual([0, 0]);
+  });
+
+  it('runJob marks the task running, then done', async () => {
+    const { taskId, jobId } = await schedule(new Date());
+    const outbox = await asSystem(database, businessId, () =>
+      getContext().db.outboxEvent.findFirst({ where: { jobId } }),
+    );
+    let during: string | undefined;
+    await runOnce(jobId, outbox?.payload, async () => {
+      during = (await taskRow(taskId))?.status;
+      return { ok: true };
+    });
+    expect(during).toBe('running');
+    expect(await taskRow(taskId)).toMatchObject({
+      status: 'done',
+      lastResult: 'succeeded',
+      nextRunAt: null,
+      lastRunAt: expect.any(Date) as Date,
+    });
+  });
+
+  it('stays running while a retry is coming; failed with the code on the last attempt', async () => {
+    const { taskId, jobId } = await schedule(new Date());
+    const outbox = await asSystem(database, businessId, () =>
+      getContext().db.outboxEvent.findFirst({ where: { jobId } }),
+    );
+    const outage = () => Promise.reject(new ServiceUnavailableError());
+    await expect(runOnce(jobId, outbox?.payload, outage)).rejects.toThrow();
+    expect((await taskRow(taskId))?.status).toBe('running');
+    await expect(runOnce(jobId, outbox?.payload, outage, 2)).rejects.toThrow();
+    expect(await taskRow(taskId)).toMatchObject({
+      status: 'failed',
+      lastResult: 'failed',
+      failureReason: 'SERVICE_UNAVAILABLE',
+    });
+
+    // A final (4xx) error fails it at once.
+    const second = await schedule(new Date());
+    const secondOutbox = await asSystem(database, businessId, () =>
+      getContext().db.outboxEvent.findFirst({ where: { jobId: second.jobId } }),
+    );
+    await expect(
+      runOnce(second.jobId, secondOutbox?.payload, () => Promise.reject(new NotFoundError())),
+    ).rejects.toThrow();
+    expect((await taskRow(second.taskId))?.failureReason).toBe('NOT_FOUND');
+  });
+});

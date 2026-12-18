@@ -12,12 +12,25 @@ export interface ProviderUsage {
   audioSeconds: number;
 }
 
+/**
+ * Structured output (day 9): the answer must be JSON matching `schema`, a JSON Schema in the subset
+ * OpenAI's strict mode accepts (every property required, `additionalProperties: false`, optional
+ * values as `type: [..., 'null']`). The caller still validates the answer with Zod.
+ */
+export interface JsonOutputSchema {
+  /** Letters, digits, `_` and `-`, at most 64 characters. */
+  name: string;
+  schema: Record<string, unknown>;
+}
+
 export interface TextRequest {
   model: string;
   /** System-level instructions (our prompt template). */
   instructions?: string | undefined;
   input: string;
   maxOutputTokens?: number | undefined;
+  /** When set, the text is JSON matching this schema (structured output). */
+  jsonSchema?: JsonOutputSchema | undefined;
 }
 
 export interface TextResult {

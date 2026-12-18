@@ -54,7 +54,7 @@ import {
   AiProviderError,
 } from './errors.js';
 import { daysSoFar, monthPeriod, type Period } from './period.js';
-import type { AiProvider, ProviderUsage } from './provider.js';
+import type { AiProvider, JsonOutputSchema, ProviderUsage } from './provider.js';
 
 /** Platform settings (global, data). */
 export const PLATFORM_SETTING = {
@@ -153,6 +153,11 @@ export interface GenerateTextInput extends CallOptions {
   maxOutputTokens?: number | undefined;
 }
 
+/** Structured output (day 9): see JsonOutputSchema (provider.ts). */
+export interface GenerateJsonInput extends GenerateTextInput {
+  schema: JsonOutputSchema;
+}
+
 export interface GenerateImageInput extends CallOptions {
   prompt: string;
   /** Images to generate; each is one unit. Default 1. */
@@ -179,6 +184,12 @@ export interface AdmitInput {
 
 export interface Ai {
   generateText(task: string, input: GenerateTextInput): Promise<{ text: string; credits: number }>;
+  /**
+   * A text task whose answer is JSON matching `input.schema` (the model's structured output).
+   * `json` is the parsed answer, or undefined when the text is not JSON. The answer is untrusted:
+   * validate it with Zod. Metered like generateText (one unit).
+   */
+  generateJson(task: string, input: GenerateJsonInput): Promise<{ json: unknown; credits: number }>;
   generateImage(
     task: string,
     input: GenerateImageInput,
@@ -235,6 +246,15 @@ interface AllowanceState {
 }
 
 /** Percent with one decimal, rounded down. An allowance of 0 counts as 100% used. */
+/** The parsed structured answer, or undefined when the text is not JSON. */
+export function parseJsonAnswer(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
 export function percentOf(part: number, whole: number): number {
   if (whole <= 0) return 100;
   return Math.floor((part * 1000) / whole) / 10;
@@ -648,6 +668,19 @@ export function createAi(options: AiOptions): Ai {
           maxOutputTokens: input.maxOutputTokens,
         }),
       );
+    },
+
+    generateJson(task, input) {
+      return metered(task, 'text', 1, input, async (model) => {
+        const result = await provider.generateText({
+          model,
+          input: input.input,
+          instructions: input.instructions,
+          maxOutputTokens: input.maxOutputTokens,
+          jsonSchema: input.schema,
+        });
+        return { json: parseJsonAnswer(result.text), usage: result.usage };
+      });
     },
 
     generateImage(task, input) {

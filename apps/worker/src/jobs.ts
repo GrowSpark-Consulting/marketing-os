@@ -9,17 +9,27 @@ import {
   testBroadcastHandler,
 } from '@marketing-os/gateway';
 import type { BrainMemoryStore } from '@marketing-os/db';
+import type { SafeFetcher } from '@marketing-os/core/fetch';
 import { invitationEmailHandler, type InvitationEmailDependencies } from '@marketing-os/queue';
 import type { Storage } from '@marketing-os/storage';
 import { aiTestHandler } from './jobs/ai-test.js';
 import { brainChangedHandler } from './jobs/brain-changed.js';
+import {
+  brainBrochureCleanupHandler,
+  brainBrochureExtractHandler,
+} from './jobs/brain/brochure-extract.js';
+import { brainDraftHandler } from './jobs/brain/draft.js';
+import { brainWebsiteScanHandler } from './jobs/brain/website-scan.js';
+import { brainWriteHandler } from './jobs/brain/write.js';
 import { mediaProcessHandler } from './jobs/media/process.js';
 
 export interface WorkerDependencies extends InvitationEmailDependencies {
   ai: Ai;
   /** Search memory of the Business Brain (brain_chunks). */
   brainMemory: BrainMemoryStore;
-  /** Object storage for media processing. */
+  /** The safe website reader's fetcher (packages/core/fetch), for the website scan (day 9). */
+  fetcher: SafeFetcher;
+  /** Object storage (packages/storage): brochures (day 9) and media processing (day 12). */
   storage: Storage;
 }
 
@@ -31,6 +41,11 @@ export function jobDefinitions(deps: WorkerDependencies) {
     testBroadcastHandler,
     approvalExpireHandler(),
     brainChangedHandler({ ai: deps.ai, brainMemory: deps.brainMemory }),
+    brainWebsiteScanHandler({ fetcher: deps.fetcher }),
+    brainDraftHandler({ ai: deps.ai }),
+    brainWriteHandler({ ai: deps.ai }),
+    brainBrochureExtractHandler({ storage: deps.storage }),
+    brainBrochureCleanupHandler({ storage: deps.storage }),
     mediaProcessHandler({ storage: deps.storage }),
   ];
 }

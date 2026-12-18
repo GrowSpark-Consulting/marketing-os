@@ -3,6 +3,7 @@ export {
   BUSINESS_SETTING,
   createAi,
   levelOf,
+  parseJsonAnswer,
   percentOf,
   PLATFORM_SETTING,
   WARNING_PERCENT,
@@ -17,6 +18,7 @@ export {
   type CallOptions,
   type EmbedInput,
   type GenerateImageInput,
+  type GenerateJsonInput,
   type GenerateTextInput,
   type TranscribeInput,
 } from './ai.js';
@@ -35,11 +37,36 @@ export {
   FAKE_EMBEDDING_DIMENSIONS,
   FAKE_PROVIDER,
   fakeEmbedding,
+  fakeJsonAnswer,
   type FakeProvider,
 } from './fake-provider.js';
 export { mapOpenAiError, OPENAI_PROVIDER, openAiKeyConfigured } from './openai-provider.js';
 export { daysSoFar, localDate, monthPeriod, zonedMidnight, type Period } from './period.js';
-export type { AiProvider, ProviderUsage } from './provider.js';
+export type { AiProvider, JsonOutputSchema, ProviderUsage } from './provider.js';
+export {
+  AI_SCAN_FIELD_KEYS,
+  BRAIN_DRAFT_OUTPUT_SCHEMA,
+  BRAIN_EXTRACT_TASK,
+  BRAIN_SCAN_TASK,
+  BRAIN_WRITE_TASK,
+  currencyDigits,
+  DRAFT_INPUT_MAX_CHARS,
+  DRAFT_MAX_ITEMS,
+  draftFoundItems,
+  draftInput,
+  isAiWritable,
+  neutraliseMarkers,
+  readDraftAnswer,
+  toMinorUnits,
+  writeBrainField,
+  type BrainDraftTask,
+  type DraftFoundItemsInput,
+  type DraftFoundItemsResult,
+  type DraftSource,
+  type FoundCandidate,
+  type FoundConfidence,
+  type WriteBrainFieldInput,
+} from './brain-draft.js';
 export {
   BRAIN_CHUNK_MAX_CHARS,
   BRAIN_MEMORY_TASK,

@@ -14,9 +14,8 @@
  *   user has elsewhere, also with a valid body;
  * - an unknown and a malformed business ID → 404;
  * - for routes with an ID below the business (member, invitation, job, approval, notification, Brain
- *   service, offer, audience): the
- *   ID of another business's row → 404, and that row is unchanged. (`:task` names an AI task, not a
- *   row.)
+ *   service, offer, audience, brochure): the ID of another business's row → 404, and that row is
+ *   unchanged. (`:task` names an AI task and `:fieldKey` a Brain field, not rows.)
  */
 import { randomUUID } from 'node:crypto';
 import type {
@@ -88,6 +87,8 @@ beforeAll(async () => {
   expect(jobB.status, JSON.stringify(jobB.body)).toBe(202);
   rowsOfB.jobId = (jobB.body as { jobId: string }).jobId;
   rowsOfB.task = 'content.website';
+  // Day 9: `:fieldKey` names a Brain field (Write with AI), not a row.
+  rowsOfB.fieldKey = 'profile.tagline';
   // Day 6: an Editor's request waiting for approval, and the Owner's notification about it.
   await h.addMember(businessB, ownerB, editorB, 'editor');
   const actionB = await request(h.app)
@@ -117,6 +118,13 @@ beforeAll(async () => {
     expect(item.status, JSON.stringify(item.body)).toBe(201);
     rowsOfB[param] = (item.body as { id: string }).id;
   }
+  // Day 9: a brochure upload started in Business B.
+  const brochure = await request(h.app)
+    .post(`/api/v1/businesses/${businessB}/brain/brochures`)
+    .set('Authorization', `Bearer ${ownerB.token}`)
+    .send({ fileName: 'B brochure.pdf', contentType: 'application/pdf', sizeBytes: 1024 });
+  expect(brochure.status, JSON.stringify(brochure.body)).toBe(201);
+  rowsOfB.brochureId = (brochure.body as { brochure: { id: string } }).brochure.id;
   // Day 12: one media asset in Business B.
   const mediaB = await h.database.forBusiness(businessB).mediaAsset.create({
     data: {
@@ -227,6 +235,10 @@ describe.each(routes.map((r) => [label(r), r] as const))('%s', (_label, route) =
       expect((unread.body as NotificationList).data.map((n) => n.id)).toContain(
         rowsOfB.notificationId,
       );
+      const brochure = await request(h.app)
+        .get(`/api/v1/businesses/${businessB}/brain/brochures/${rowsOfB.brochureId ?? ''}`)
+        .set('Authorization', `Bearer ${ownerB.token}`);
+      expect(brochure.body).toMatchObject({ status: 'uploading', fileName: 'B brochure.pdf' });
       for (const [path, param, label] of [
         ['services', 'serviceId', 'name'],
         ['offers', 'offerId', 'title'],

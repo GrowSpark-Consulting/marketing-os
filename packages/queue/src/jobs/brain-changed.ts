@@ -8,11 +8,13 @@
  * The payload holds IDs only: the job reads the Brain itself, so a run always embeds the latest
  * accepted state, and an extra run costs nothing when nothing changed.
  */
-import { jobPayloadBaseSchema, jobType } from '../job-type.js';
+import { BACKGROUND_PRIORITY, jobPayloadBaseSchema, jobType } from '../job-type.js';
 
 export const brainChangedJob = jobType({
   name: 'brain.changed',
   queue: 'ai',
   actor: 'system',
+  // Background: never ahead of Write with AI (day 9).
+  priority: BACKGROUND_PRIORITY,
   schema: jobPayloadBaseSchema,
 });

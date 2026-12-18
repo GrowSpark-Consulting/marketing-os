@@ -19,10 +19,11 @@ import {
   loadConfig,
   type Config,
 } from '@marketing-os/core';
+import { createSafeFetcher } from '@marketing-os/core/fetch';
+import { createStorageFromEnv } from '@marketing-os/storage';
 import { createDatabase } from '@marketing-os/db';
 import { aiEventRecorder } from '@marketing-os/gateway';
 import { createOutboxRelayStore } from '@marketing-os/db/outbox-relay';
-import { createStorageFromEnv } from '@marketing-os/storage';
 import {
   createOutboxRelay,
   createQueues,
@@ -80,6 +81,7 @@ const ai = createAi({
   events: aiEventRecorder(database),
 });
 
+const fetcher = createSafeFetcher();
 const definitions = jobDefinitions({
   email: createEmailSender({
     provider: config.emailProvider,
@@ -90,6 +92,9 @@ const definitions = jobDefinitions({
   webAppUrl: config.webAppUrl,
   ai,
   brainMemory: database.brainMemory,
+  // The safe website reader (day 9): public addresses only, limits per page (packages/core/fetch).
+  fetcher,
+  // Object storage (D20): brochures and media; every call is 503 when STORAGE_ENDPOINT is empty.
   storage: createStorageFromEnv(logger),
 });
 const workers = startWorkers({ redisUrl: config.redisUrl, definitions, runtime });
@@ -123,6 +128,7 @@ function shutdown(reason: string, exitCode: number): Promise<void> {
     await workers.close();
     const results = await Promise.allSettled([
       queues.close(),
+      fetcher.close(),
       database.close(),
       errorReporter.close(),
     ]);
