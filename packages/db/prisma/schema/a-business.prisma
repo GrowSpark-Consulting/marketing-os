@@ -51,6 +51,7 @@ model Business {
   approvals    Approval[]
   notifications Notification[]
   idempotencyKeys IdempotencyKey[]
+  scheduledTasks ScheduledTask[]
 
   @@map("businesses")
 }
