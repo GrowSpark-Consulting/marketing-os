@@ -13,6 +13,7 @@ export const MOCK_GROUPS = [
   'notifications',
   'activity',
   'brain',
+  'contact-imports',
   'contacts',
   'onboarding',
   'dashboard',
