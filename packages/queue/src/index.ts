@@ -29,6 +29,11 @@ export {
 export { aiTestJob, type AiTestResult } from './jobs/ai-test.js';
 export { brainChangedJob } from './jobs/brain-changed.js';
 export {
+  mediaProcessJob,
+  mediaProcessPayloadSchema,
+  type MediaProcessPayload,
+} from './jobs/media-process.js';
+export {
   invitationEmailHandler,
   invitationEmailJob,
   type InvitationEmailDependencies,

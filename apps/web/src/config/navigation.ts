@@ -27,7 +27,15 @@ export type NavItem = {
   label: string;
   icon: NavIcon;
   /** Below /b/{businessId}; '' is the business home. Omitted: not built yet. */
-  path?: '' | '/approvals' | '/activity' | '/brain' | '/contacts' | '/settings' | '/settings/team';
+  path?:
+    | ''
+    | '/approvals'
+    | '/activity'
+    | '/brain'
+    | '/contacts'
+    | '/media'
+    | '/settings'
+    | '/settings/team';
   /** Active only on this exact path (not on the pages below it). */
   exact?: boolean;
 };
@@ -54,7 +62,7 @@ export const NAVIGATION: readonly NavGroup[] = [
       { label: 'Social Media', icon: 'calendar' },
       { label: 'WhatsApp', icon: 'chat' },
       { label: 'Email', icon: 'mail' },
-      { label: 'Media Library', icon: 'image' },
+      { label: 'Media Library', icon: 'image', path: '/media' },
     ],
   },
   {

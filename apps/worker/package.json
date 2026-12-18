@@ -18,6 +18,9 @@
     "@marketing-os/core": "workspace:*",
     "@marketing-os/db": "workspace:*",
     "@marketing-os/gateway": "workspace:*",
-    "@marketing-os/queue": "workspace:*"
+    "@marketing-os/queue": "workspace:*",
+    "@marketing-os/storage": "workspace:*",
+    "file-type": "^22.3.0",
+    "sharp": "^0.35.6"
   }
 }

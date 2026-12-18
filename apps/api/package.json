@@ -21,6 +21,7 @@
     "@marketing-os/db": "workspace:*",
     "@marketing-os/gateway": "workspace:*",
     "@marketing-os/queue": "workspace:*",
+    "@marketing-os/storage": "workspace:*",
     "@marketing-os/vault": "workspace:*",
     "cors": "~2.8.6",
     "express": "~5.3.0",

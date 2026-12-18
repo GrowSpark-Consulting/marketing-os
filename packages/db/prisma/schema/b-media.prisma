@@ -1,0 +1,72 @@
+// Developer B: media library folders and assets (Week 2 plan day 12; D22).
+
+enum MediaKind {
+  image
+  video
+
+  @@map("media_kind")
+}
+
+enum MediaStatus {
+  uploading
+  processing
+  ready
+  failed
+
+  @@map("media_status")
+}
+
+model MediaFolder {
+  businessId String   @map("business_id") @db.Uuid
+  id         String   @id @default(uuid(7)) @db.Uuid
+  name       String   @db.VarChar(60)
+  /// Lower-cased trimmed name for case-insensitive uniqueness without a raw-SQL index.
+  nameKey    String   @map("name_key") @db.VarChar(60)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): folders are business content, removed with the business.
+  business Business     @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  assets   MediaAsset[]
+
+  @@unique([businessId, id])
+  @@unique([businessId, nameKey])
+  @@index([businessId, createdAt])
+  @@map("media_folders")
+}
+
+model MediaAsset {
+  businessId      String      @map("business_id") @db.Uuid
+  id              String      @id @default(uuid(7)) @db.Uuid
+  folderId        String?     @map("folder_id") @db.Uuid
+  kind            MediaKind
+  status          MediaStatus @default(uploading)
+  fileName        String      @map("file_name") @db.VarChar(255)
+  contentType     String      @map("content_type") @db.VarChar(100)
+  sizeBytes       Int         @map("size_bytes")
+  /// Server-chosen key under businesses/{businessId}/; never returned by the API.
+  storageKey      String      @map("storage_key") @db.VarChar(500)
+  thumbnailKey    String?     @map("thumbnail_key") @db.VarChar(500)
+  width           Int?
+  height          Int?
+  durationMs      Int?        @map("duration_ms")
+  altText         String      @default("") @map("alt_text") @db.VarChar(300)
+  tags            String[]    @default([]) @db.VarChar(40)
+  failureReason   String?     @map("failure_reason") @db.VarChar(300)
+  /// Who uploaded. Not a foreign key (users are global; history keeps the ID).
+  createdByUserId String?     @map("created_by_user_id") @db.Uuid
+  deletedAt       DateTime?   @map("deleted_at") @db.Timestamptz(3)
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): media is business content; objects are removed by the business hard-delete job.
+  business Business     @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  // Composite key (D12): deleting a folder is refused while it holds items (Restrict, never SetNull).
+  folder   MediaFolder? @relation(fields: [businessId, folderId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([businessId, id])
+  @@index([businessId, deletedAt, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([businessId, folderId])
+  @@index([businessId, kind])
+  @@map("media_assets")
+}

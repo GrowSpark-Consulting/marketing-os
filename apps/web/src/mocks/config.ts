@@ -15,6 +15,7 @@ export const MOCK_GROUPS = [
   'brain',
   'contact-imports',
   'contacts',
+  'media',
   'onboarding',
   'dashboard',
 ] as const;

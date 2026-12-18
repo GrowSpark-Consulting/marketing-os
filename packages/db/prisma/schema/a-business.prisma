@@ -58,6 +58,8 @@ model Business {
   brainOffers    BrainOffer[]
   brainAudiences BrainAudience[]
   brainChunks    BrainChunk[]
+  mediaFolders   MediaFolder[]
+  mediaAssets    MediaAsset[]
 
   @@map("businesses")
 }
