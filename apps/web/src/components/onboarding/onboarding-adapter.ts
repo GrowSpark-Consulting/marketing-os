@@ -140,7 +140,7 @@ const TARGET_PATHS: Readonly<Record<ContractNextStep['target'], string | null>> 
   onboarding: '/onboarding',
   brain: '/brain',
   connected_accounts: null,
-  contacts_import: null,
+  contacts_import: '/contacts/import',
   meta_campaign_new: null,
 };
 
