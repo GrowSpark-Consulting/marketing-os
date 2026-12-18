@@ -23,3 +23,5 @@ e27448c68eec0a3cf16bfdac54f7f176a0f1bdfb:apps/api/src/infra/sentry.test.ts:gener
 e27448c68eec0a3cf16bfdac54f7f176a0f1bdfb:packages/core/src/logger.test.ts:generic-api-key:20
 636e3dcf9cd852eb1234a95ef2126a0ecf09870c:apps/api/src/infra/sentry.test.ts:generic-api-key:6
 207ee77babedfa95a9295bea0dbdccbed29800c9:packages/core/src/logger.test.ts:generic-api-key:20
+# Day 9: a doc comment ("The storage the API and worker use: … STORAGE_* variables"), not a secret.
+8ab60fc45283eaf31ea7df7208d232052bd0d987:packages/storage/src/index.ts:generic-api-key:12
