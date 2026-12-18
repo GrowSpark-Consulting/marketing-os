@@ -21,6 +21,9 @@ describe('permission map (D2)', () => {
         'approvals.decide',
         'members.manage',
         'business.settings',
+        'contacts.delete',
+        'contacts.export',
+        'media.delete',
       ],
       editor: ['business.read', 'drafts.write'],
       viewer: ['business.read'],
@@ -28,6 +31,11 @@ describe('permission map (D2)', () => {
     expect(hasPermission('viewer', 'drafts.write')).toBe(false);
     expect(hasPermission('admin', 'business.owner')).toBe(false);
     expect(hasPermission('owner', 'business.owner')).toBe(true);
+    for (const permission of ['contacts.delete', 'contacts.export', 'media.delete'] as const) {
+      expect(hasPermission('admin', permission)).toBe(true);
+      expect(hasPermission('editor', permission)).toBe(false);
+      expect(hasPermission('viewer', permission)).toBe(false);
+    }
   });
 
   it('ranks Owner > Admin > Editor > Viewer', () => {

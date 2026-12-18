@@ -39,6 +39,11 @@ Precedence when sources disagree: (1) V1 Project Plan and the decisions in `docs
 13. Webhooks: verify the signature and store the event ID so a repeat is ignored.
 14. Rate-limit by IP and by user. No secrets in the repository; only .env.example.
 
+- Files go only through `packages/storage` (D20): keys are chosen by the server under `businesses/{businessId}/`
+  from the context, never contain the user's file name and are never returned by an API; uploads are signed PUTs
+  with type and size checked first, and the real type is checked from the file's first bytes. Only
+  `packages/storage` talks to object storage or reads its credentials.
+
 ## Data
 
 15. Timestamps are timestamptz in UTC. Each business has a timezone (default Asia/Kolkata) used for display and scheduling.
@@ -67,14 +72,15 @@ Precedence when sources disagree: (1) V1 Project Plan and the decisions in `docs
 
 ## Role permissions (D2)
 
-| Action                                                  | Owner             | Admin | Editor | Viewer |
-| ------------------------------------------------------- | ----------------- | ----- | ------ | ------ |
-| See everything in the business                          | ✓                 | ✓     | ✓      | ✓      |
-| Create and edit drafts (ads, pages, posts, messages)    | ✓                 | ✓     | ✓      |        |
-| Approve items in the Approvals inbox (V1 plan 9.7)      | ✓                 | ✓     |        |        |
-| Invite and remove members, change roles below Owner     | ✓                 | ✓     |        |        |
-| Business settings, limits and autonomy level            | ✓                 | ✓     |        |        |
-| Connected accounts, delete business, transfer ownership | ✓ (with re-login) |       |        |        |
+| Action                                                    | Owner             | Admin | Editor | Viewer |
+| --------------------------------------------------------- | ----------------- | ----- | ------ | ------ |
+| See everything in the business                            | ✓                 | ✓     | ✓      | ✓      |
+| Create and edit drafts (ads, pages, posts, messages)      | ✓                 | ✓     | ✓      |        |
+| Approve items in the Approvals inbox (V1 plan 9.7)        | ✓                 | ✓     |        |        |
+| Invite and remove members, change roles below Owner       | ✓                 | ✓     |        |        |
+| Business settings, limits and autonomy level              | ✓                 | ✓     |        |        |
+| Connected accounts, delete business, transfer ownership   | ✓ (with re-login) |       |        |        |
+| Delete contacts, export contacts, delete media (D19, D22) | ✓                 | ✓     |        |        |
 
 ## Repository and ownership
 
@@ -84,6 +90,11 @@ pnpm workspace monorepo. Ownership follows `docs/DEV-A-EXECUTION-PLAN.md` sectio
 - `packages/contracts/src/shared/`: Dev A (B reviews). `packages/contracts/src/modules/<module>/`: Dev B (A reviews).
 - `packages/db/prisma/schema/a-*.prisma`: Dev A. `b-*.prisma`: Dev B. Never edit the other developer's schema files or migrations.
 - `apps/web`, `apps/sites`: Dev B. Do not edit them from Dev A's tasks.
+- Media library (D22): Dev B owns `apps/api/src/modules/media/`, `apps/worker/src/jobs/media/`,
+  `packages/db/prisma/schema/b-media.prisma` and `packages/contracts/src/modules/media/`; A's registries import
+  B's routes and jobs (one line, A reviews). `packages/storage`: Dev A.
+- Back-relations on `Business` for B's tables: Dev B adds those lines in `a-business.prisma` in her own pull request,
+  with A's review. That is the only edit B makes in an `a-*.prisma` file.
 - `infra/`, root config and CI: both review.
 
 ## API conventions (frontend builds against these)
@@ -105,5 +116,6 @@ pnpm workspace monorepo. Ownership follows `docs/DEV-A-EXECUTION-PLAN.md` sectio
 - Local PostgreSQL and Redis run in Docker from `infra/docker-compose.yml` on host ports 5434 and 6380.
 - Schema change: edit your own `a-*.prisma` / `b-*.prisma`, then `pnpm db:migrate --name <change>` (local only). CI applies all migrations to an empty database and fails on drift. `DATABASE_URL` is the app's (pooled) connection, `DIRECT_URL` the Prisma CLI's (D8).
 - Use the current official docs for the installed version of each tool; do not guess APIs from memory.
+- `sharp` may be added to the worker for media thumbnails (`allowBuilds` with the reason in the PR); no `ffmpeg` in V1 (D22).
 - pnpm installs only versions at least one day old (`minimumReleaseAge`). Never add `minimumReleaseAgeExclude`
   entries or approve dependency build scripts (`allowBuilds`) without a reason in the pull request.

@@ -1,0 +1,25 @@
+{
+  "name": "@marketing-os/storage",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Object storage for business files (R2; MinIO locally): server-chosen keys under businesses/{businessId}/, signed uploads and downloads",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@marketing-os/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@marketing-os/contracts": "workspace:*"
+  }
+}
