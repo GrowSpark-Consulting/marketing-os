@@ -465,3 +465,44 @@ The question wording, chips and budget ranges are used as they are in the contra
 
 - The onboarding, scan and dashboard routes (Week 2 days 9–10). When they merge, remove the
   `onboarding` and `dashboard` groups from `NEXT_PUBLIC_API_MOCKS` and re-run the page tests.
+
+## 9. Contacts integration (18 Dec 2026)
+
+Branch `dev-b/week2-contacts`, from `main` at 878c535. (Section 8, onboarding, merged as #34; merged into this branch.)
+
+**Status: built against the merged contracts (#31) and mocks.** Developer A's contacts routes
+are not on `main` yet (Week 2 day 11), so the screens run on the `contacts` mock group until they
+are.
+
+### Built
+
+| Piece                                                                                                                                                                         | Files (`apps/web/src/`)                                               |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Endpoints: contacts, lead status, delete and restore, timeline, notes, consent, tags, custom fields, duplicates (Idempotency-Key where the contract asks)                     | `lib/api/endpoints-contacts.ts`                                       |
+| Contract ↔ view model: single-choice values (choice ID ↔ label), archived fields hidden, tag names → IDs for the filter, changed-only edits, server phone/email errors on the field, one sentence per timeline event (unknown types never hidden) | `components/contacts/contacts-adapter.ts` (+ test)                    |
+| View model: sources are the contract's (`whatsapp`, `email` instead of `chat`); a `note` timeline kind                                                                         | `components/contacts/contact-model.ts`                                |
+| Record consent by hand with the wording (D19) and add a note, on the contact page (Owner, Admin, Editor)                                                                        | `components/contacts/record-consent-form.tsx`, `add-note-form.tsx` (+ tests in `contact-detail.test.tsx`) |
+| Pages: `/contacts` (filters, pages, duplicate count, Add contact, Undo after delete), `/contacts/{id}`, `/contacts/duplicates`, `/contacts/fields`; "Contacts & Leads" sidebar path | `app/b/[businessId]/contacts/` (+ `contacts-pages.test.tsx`)          |
+| `contacts` MSW group: filters, cursor pages, phone normalising, duplicate flags (a dismissed pair stays dismissed for the same values), 30-day restore, 404 for other businesses and deleted contacts, roles | `mocks/contacts.ts`, `mocks/contacts-state.ts` (+ `contacts.test.ts`) |
+
+Delete and Undo need `contacts.delete` (Owner, Admin); custom fields need `business.settings`.
+The API checks every permission again.
+
+### Not built yet
+
+- Erase ("delete my data", Owner + recent sign-in, a job).
+- Renaming or deleting tags, and editing a custom field (rename, reorder, choices): the routes
+  are in `endpoints-contacts.ts`, the screens are not.
+- The consent history list (`GET …/consents`) and the "Leads" preset in the list.
+- Import and export: the next PR.
+
+### Evidence
+
+- apps/web: `pnpm typecheck`, `pnpm lint`, prettier: clean; `pnpm vitest run`: **63 files, 542 tests pass** (with #34 merged in); `pnpm build` passes (four contacts routes).
+- Not checked in a browser or on staging: the Render API is not live yet.
+
+### Open with Developer A
+
+- The contacts routes (Week 2 day 11). When they merge, remove `contacts` from
+  `NEXT_PUBLIC_API_MOCKS` and re-run the page tests.
+- The mock normalises Indian numbers only; the API uses the business's country.
