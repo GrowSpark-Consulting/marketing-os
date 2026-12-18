@@ -426,3 +426,42 @@ run on the mocks. They call routes that arrive in Developer A's Day 9 PR, togeth
 - Onboarding wording, chips and budgets (D18) and the consent-basis wording (D19) stay draft until
   Raja confirms.
 - Day 9: Write with AI and brochure routes; storage for signed uploads.
+
+## 8. Onboarding and dashboard integration (18 Dec 2026)
+
+Branch `dev-b/week2-onboarding-dashboard`, from `main` at 878c535 (#33 merged).
+
+**Status: built against the merged contracts (#31) and mocks.** Developer A's onboarding,
+scan and dashboard routes are not on `main` yet (Week 2 days 9–10), so the screens run on the
+`onboarding` and `dashboard` mock groups until they are.
+
+### Built
+
+| Piece                                                                                                                                                                                         | Files (`apps/web/src/`)                                                          |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Endpoints: state, answer, skip, back, suggestions, finish, scan, scan confirm, scan retry, dashboard summary (Idempotency-Key on every change)                                                 | `lib/api/endpoints-onboarding.ts`                                                |
+| Contract → chat view model: questions from `ONBOARDING_QUESTIONS` in the server's order (unknown question → "reload"), answers and skips, answer sources, follow-up, 409 `required_missing` text | `components/onboarding/onboarding-adapter.ts` (+ test)                           |
+| `/b/{businessId}/onboarding`: the chat, suggestions, website scan status and confirm card under the website answer, summary card, finish → connect step → dashboard; Viewers read-only       | `app/b/[businessId]/onboarding/` (+ test)                                        |
+| Business home: dashboard summary; Owners, Admins and Editors are sent to the chat while onboarding is in progress, Viewers see the dashboard; metrics only when `hasActivity`                   | `app/b/[businessId]/business-home.tsx` (+ test), `components/onboarding/dashboard-metrics.tsx` |
+| Next steps link only when the member has the step's `permission` and the screen exists (Connected Accounts, contacts import and Meta campaigns are not built yet)                               | `toNextSteps` in `onboarding-adapter.ts`                                         |
+| `onboarding` and `dashboard` MSW groups: answers saved into the Brain, one follow-up, Instagram only without a website, scan with `brain.scan` job, three scans at most, finish rules, 404 and 403 | `mocks/onboarding.ts`, `mocks/dashboard.ts` (+ `onboarding.test.ts`)             |
+
+The question wording, chips and budget ranges are used as they are in the contract and stay
+**draft until Raja confirms** (D18); nothing in the web app copies them.
+
+### Mock-only choices (to check against Developer A's routes)
+
+- A describing answer under 25 characters gets the follow-up.
+- Skipping a question that is already answered (after Back) keeps the answer.
+- The scan "fails" for hosts containing `unreachable`, `blocked` or `empty` and for IP addresses.
+
+### Evidence
+
+- apps/web: `pnpm typecheck`, `pnpm lint`, prettier: clean; `pnpm vitest run`: **60 files, 516
+  tests pass**; `pnpm build` passes (route `/b/[businessId]/onboarding`).
+- Not checked in a browser or on staging: the Render API is not live yet.
+
+### Open with Developer A
+
+- The onboarding, scan and dashboard routes (Week 2 days 9–10). When they merge, remove the
+  `onboarding` and `dashboard` groups from `NEXT_PUBLIC_API_MOCKS` and re-run the page tests.
