@@ -25,6 +25,14 @@ export {
 } from './platform.js';
 export type { AiUsageStore, DailyCredits } from './ai-usage.js';
 export {
+  BRAIN_EMBEDDING_DIMENSIONS,
+  BrainMemoryError,
+  type BrainChunkHash,
+  type BrainChunkMatch,
+  type BrainMemoryStore,
+  type NewBrainChunk,
+} from './brain-memory.js';
+export {
   businessIdempotencyStore,
   IDEMPOTENCY_LOCK_MS,
   IDEMPOTENCY_TTL_MS,
@@ -37,6 +45,11 @@ export { runSerializable, type TenantTransaction } from './transactions.js';
 // Model types and enums only: never the PrismaClient class or the generated client module.
 export type {
   ActivityLog,
+  BrainAudience,
+  BrainDraft,
+  BrainOffer,
+  BrainService,
+  BusinessBrain,
   AiUsage,
   Approval,
   Business,
@@ -54,6 +67,9 @@ export {
   AiTier,
   ApprovalStatus,
   AutonomyLevel,
+  BrainDraftStatus,
+  BrainItemStatus,
+  BrainSource,
   BusinessStatus,
   MembershipRole,
   MembershipStatus,

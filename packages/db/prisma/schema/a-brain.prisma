@@ -1,0 +1,181 @@
+// Developer A: the Business Brain and its search memory (Week 2 plan day 8; D17). Contract:
+// packages/contracts/src/shared/brain.ts. Brain content belongs to the business: ON DELETE CASCADE
+// from businesses (D11: no history here; the activity log keeps what changed). Day-to-day deletes of
+// items are soft (deleted_at); the hard-delete job removes the rest.
+
+/// Who wrote an accepted value or item (D17).
+enum BrainSource {
+  person
+  ai
+
+  @@map("brain_source")
+}
+
+/// A draft field value: pending until a person accepts or rejects it; superseded when a newer draft
+/// or a hand edit replaces it (never accepted unseen).
+enum BrainDraftStatus {
+  pending
+  accepted
+  rejected
+  superseded
+
+  @@map("brain_draft_status")
+}
+
+enum BrainItemStatus {
+  accepted
+  draft
+
+  @@map("brain_item_status")
+}
+
+/// One per business: the accepted Brain field values. `fields` maps each field key (contracts
+/// BRAIN_FIELDS, `section.name`) to { value, source, updatedAt, updatedByType, updatedByUserId }.
+/// Only accepted values live here; drafts are in brain_drafts. Written in serializable transactions
+/// (read, change some keys, write), so two edits to different fields never lose each other.
+model BusinessBrain {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  businessId    String   @map("business_id") @db.Uuid
+  schemaVersion Int      @default(1) @map("schema_version")
+  fields        Json     @default("{}")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): Brain content means nothing without its business; no history here.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([businessId])
+  @@map("business_brain")
+}
+
+/// AI drafts of Brain fields (Write with AI, day 9). At most one pending draft per field: partial
+/// unique index brain_drafts_one_pending_per_field in the migration SQL. Accept copies the value
+/// into business_brain.
+model BrainDraft {
+  id              String           @id @default(uuid(7)) @db.Uuid
+  businessId      String           @map("business_id") @db.Uuid
+  fieldKey        String           @map("field_key") @db.VarChar(64)
+  value           Json
+  /// Write with AI's instruction, e.g. "shorter".
+  instruction     String?          @db.VarChar(200)
+  status          BrainDraftStatus @default(pending)
+  createdByType   ActorType        @map("created_by_type")
+  /// The user the AI wrote it for. Not a foreign key (D11).
+  createdByUserId String?          @map("created_by_user_id") @db.Uuid
+  /// The Write with AI job that produced it.
+  jobId           String?          @map("job_id") @db.VarChar(200)
+  decidedAt       DateTime?        @map("decided_at") @db.Timestamptz(3)
+  decidedByUserId String?          @map("decided_by_user_id") @db.Uuid
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): drafts are Brain content, not history (the activity log records decisions).
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([businessId, status, fieldKey])
+  @@map("brain_drafts")
+}
+
+/// Services the business sells, with an optional price (minor units + currency, CLAUDE.md rule 16).
+model BrainService {
+  id               String          @id @default(uuid(7)) @db.Uuid
+  businessId       String          @map("business_id") @db.Uuid
+  status           BrainItemStatus @default(accepted)
+  source           BrainSource     @default(person)
+  name             String          @db.VarChar(100)
+  description      String?         @db.VarChar(1000)
+  priceAmountMinor BigInt?         @map("price_amount_minor")
+  priceCurrency    String?         @map("price_currency") @db.Char(3)
+  priceNote        String?         @map("price_note") @db.VarChar(100)
+  updatedByType    ActorType       @map("updated_by_type")
+  /// Not a foreign key (D11).
+  updatedByUserId  String?         @map("updated_by_user_id") @db.Uuid
+  /// Soft delete for undo (rule 19); restorable for 30 days.
+  deletedAt        DateTime?       @map("deleted_at") @db.Timestamptz(3)
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): Brain content.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  // The list: oldest first, cursor on id (UUID v7 follows creation time).
+  @@index([businessId, deletedAt, id])
+  @@unique([businessId, id])
+  @@map("brain_services")
+}
+
+/// Offers with optional start and end dates (calendar dates in the business timezone, inclusive).
+model BrainOffer {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  businessId      String          @map("business_id") @db.Uuid
+  status          BrainItemStatus @default(accepted)
+  source          BrainSource     @default(person)
+  title           String          @db.VarChar(100)
+  description     String?         @db.VarChar(1000)
+  startsOn        DateTime?       @map("starts_on") @db.Date
+  endsOn          DateTime?       @map("ends_on") @db.Date
+  updatedByType   ActorType       @map("updated_by_type")
+  /// Not a foreign key (D11).
+  updatedByUserId String?         @map("updated_by_user_id") @db.Uuid
+  deletedAt       DateTime?       @map("deleted_at") @db.Timestamptz(3)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): Brain content.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([businessId, deletedAt, id])
+  @@unique([businessId, id])
+  @@map("brain_offers")
+}
+
+/// Target audiences the modules reuse (ads, posts, messages).
+model BrainAudience {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  businessId      String          @map("business_id") @db.Uuid
+  status          BrainItemStatus @default(accepted)
+  source          BrainSource     @default(person)
+  name            String          @db.VarChar(100)
+  description     String?         @db.VarChar(1000)
+  updatedByType   ActorType       @map("updated_by_type")
+  /// Not a foreign key (D11).
+  updatedByUserId String?         @map("updated_by_user_id") @db.Uuid
+  deletedAt       DateTime?       @map("deleted_at") @db.Timestamptz(3)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): Brain content.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([businessId, deletedAt, id])
+  @@unique([businessId, id])
+  @@map("brain_audiences")
+}
+
+/// Search memory: pieces of ACCEPTED Brain text with their embedding (pgvector, in the `extensions`
+/// schema), rebuilt by the `brain.changed` job. Drafts are never here. Written and searched only with
+/// raw SQL inside packages/db (brain-memory.ts), always filtered by business_id. No vector index:
+/// search is exact over one business's chunks (D17; Prisma cannot describe an HNSW index, so one
+/// added by hand would show as drift).
+model BrainChunk {
+  id          String                                  @id @default(uuid(7)) @db.Uuid
+  businessId  String                                  @map("business_id") @db.Uuid
+  /// What the text came from: a field key (`profile.description`) or an item (`service:<id>`).
+  sourceKey   String                                  @map("source_key") @db.VarChar(100)
+  /// Order of the piece within its source.
+  position    Int
+  content     String
+  /// SHA-256 of `content`: unchanged text is not embedded again.
+  contentHash String                                  @map("content_hash") @db.Char(64)
+  /// The embedding model (from ai_model_defaults); a model change re-embeds everything.
+  model       String                                  @db.VarChar(100)
+  embedding   Unsupported("extensions.vector(1536)")
+  createdAt   DateTime                                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime                                @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): derived data, rebuilt from the Brain.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([businessId, sourceKey])
+  @@map("brain_chunks")
+}

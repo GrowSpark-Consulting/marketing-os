@@ -3,6 +3,7 @@
  * clients, so code outside packages/db never holds the raw client (CLAUDE.md rule 3).
  */
 import { createAiUsageStore, type AiUsageStore } from './ai-usage.js';
+import { createBrainMemoryStore, type BrainMemoryStore } from './brain-memory.js';
 import { createPrismaClient, type PrismaClient, type PrismaClientOptions } from './client.js';
 import { createIdentityStore, type IdentityStore } from './identity.js';
 import { createUserIdempotencyStore, type UserIdempotencyStore } from './idempotency.js';
@@ -18,6 +19,8 @@ export interface Database {
   platform: PlatformStore;
   /** AI usage totals by local day for one business (ai-usage.ts). */
   aiUsage: AiUsageStore;
+  /** Brain search memory: chunk inserts and vector search for one business (brain-memory.ts). */
+  brainMemory: BrainMemoryStore;
   /** Idempotency-Key storage for routes that run before any business exists (D15). */
   userIdempotency: UserIdempotencyStore;
   close(): Promise<void>;
@@ -45,6 +48,7 @@ export function createDatabase(options: DatabaseOptions): Database {
     identity: createIdentityStore(prisma),
     platform: createPlatformStore(prisma),
     aiUsage: createAiUsageStore(prisma),
+    brainMemory: createBrainMemoryStore(prisma),
     userIdempotency: createUserIdempotencyStore(prisma),
     close: () => prisma.$disconnect(),
   });

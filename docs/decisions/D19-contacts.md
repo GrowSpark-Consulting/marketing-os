@@ -34,4 +34,5 @@ until Raja confirms**.
    (row number and reason only) via a 15-minute signed link.
 8. **Export:** CSV in the private bucket, 15-minute signed links, file kept 24 hours, at most
    100,000 rows. Formula cells (`=`, `+`, `-`, `@`, tab, carriage return) get a leading apostrophe,
-   except cells that are only a number or an E.164 phone, which cannot hold a formula.
+   except cells that strictly match a plain number (`^\d+(\.\d+)?$`) or `^\+\d{6,15}$` (an E.164
+   phone), which cannot hold a formula. Anything else (`+1+cmd`, `-1+2`, `=1`, `@x`) gets it.

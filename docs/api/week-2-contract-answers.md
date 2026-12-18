@@ -199,8 +199,9 @@ suggestedMapping }`. Empty headers get "Column C". First sheet.
 19. A new link can be made while the file exists (24 h, `fileExpiresAt`); after that, a new export
     (409 `export_expired`).
 20. New permission `contacts.export` (Owner, Admin), 403 for others, logged with filters and row count.
-21. Yes, tab and carriage return too; cells that are only a number or an E.164 phone are left as they
-    are (`neutraliseCsvCell`).
+21. Yes, tab and carriage return too. Only cells that strictly match a plain number
+    (`^\d+(\.\d+)?$`) or `^\+\d{6,15}$` are left as they are (`neutraliseCsvCell`); `+1+cmd`,
+    `-1+2`, `=1` and `@x` get the apostrophe.
 22. 100,000 rows; above → failed `too_many_rows` (narrow the filters).
 23. 400 (with paths), 401, 403, 404, 409 `invalid_state`/`export_expired`, 503; a failed job has a
     `failureReason`.

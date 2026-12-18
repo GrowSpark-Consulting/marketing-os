@@ -22,6 +22,32 @@ function approxTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
 }
 
+/** Same size as text-embedding-3-small, so fake vectors fit the brain_chunks column. */
+export const FAKE_EMBEDDING_DIMENSIONS = 1536;
+
+/**
+ * A deterministic embedding: each lower-cased word adds 1 to a bucket chosen by its hash, then the
+ * vector is normalised. Texts sharing words are close (cosine), so search tests are meaningful.
+ */
+export function fakeEmbedding(text: string): number[] {
+  const vector = new Array<number>(FAKE_EMBEDDING_DIMENSIONS).fill(0);
+  const words = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  for (const word of words) {
+    let hash = 2166136261;
+    for (let i = 0; i < word.length; i += 1) {
+      hash = Math.imul(hash ^ word.charCodeAt(i), 16777619) >>> 0;
+    }
+    const index = hash % FAKE_EMBEDDING_DIMENSIONS;
+    vector[index] = (vector[index] ?? 0) + 1;
+  }
+  const norm = Math.hypot(...vector);
+  if (norm === 0) {
+    vector[0] = 1;
+    return vector;
+  }
+  return vector.map((value) => value / norm);
+}
+
 export function createFakeProvider(): FakeProvider {
   const calls: FakeProvider['calls'] = [];
   let failure:
@@ -81,7 +107,7 @@ export function createFakeProvider(): FakeProvider {
     embed(request) {
       record('embed', request.model);
       return Promise.resolve({
-        vectors: request.input.map((text) => [text.length % 7, 0.5, 0.25]),
+        vectors: request.input.map((text) => fakeEmbedding(text)),
         usage: { ...NO_USAGE, inputTokens: request.input.reduce((n, t) => n + approxTokens(t), 0) },
       });
     },

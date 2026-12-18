@@ -36,6 +36,18 @@ function isHttpLikeError(error: unknown): error is HttpLikeError {
   );
 }
 
+/**
+ * The issue code clients see. A contract's custom check names its reason in `params.reason` (e.g.
+ * `field_read_only`, `file_too_large`): that reason is the code, not Zod's generic `custom`.
+ */
+function issueCode(issue: ZodError['issues'][number]): string {
+  if (issue.code === 'custom') {
+    const reason: unknown = issue.params?.['reason'];
+    if (typeof reason === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(reason)) return reason;
+  }
+  return issue.code;
+}
+
 /** Maps known library errors to AppErrors; anything unknown becomes INTERNAL. */
 export function toAppError(error: unknown): AppError {
   if (error instanceof AppError) return error;
@@ -45,7 +57,7 @@ export function toAppError(error: unknown): AppError {
       details: {
         issues: error.issues.map((issue) => ({
           path: issue.path.map(String).join('.'),
-          code: issue.code,
+          code: issueCode(issue),
           message: issue.message,
         })),
       },

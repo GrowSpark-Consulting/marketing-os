@@ -26,6 +26,24 @@ import {
   approvalSchema,
   approveRequestSchema,
   businessSchema,
+  brainSchema,
+  updateBrainRequestSchema,
+  brainCompletenessSchema,
+  brainDraftDecisionRequestSchema,
+  brainDraftDecisionResultSchema,
+  listBrainItemsQuerySchema,
+  brainServiceSchema,
+  brainServiceListSchema,
+  createBrainServiceRequestSchema,
+  updateBrainServiceRequestSchema,
+  brainOfferSchema,
+  brainOfferListSchema,
+  createBrainOfferRequestSchema,
+  updateBrainOfferRequestSchema,
+  brainAudienceSchema,
+  brainAudienceListSchema,
+  createBrainAudienceRequestSchema,
+  updateBrainAudienceRequestSchema,
   createBusinessRequestSchema,
   createInvitationRequestSchema,
   executeActionRequestSchema,
@@ -179,6 +197,102 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
   },
   markAllNotificationsRead: { summary: 'Mark all my notifications read', status: 204 },
   markNotificationRead: { summary: 'Mark one notification read', status: 204 },
+  getBrain: { summary: 'The Business Brain', status: 200, response: brainSchema },
+  updateBrain: {
+    summary: 'Change Brain fields by hand',
+    body: updateBrainRequestSchema,
+    status: 200,
+    response: brainSchema,
+  },
+  getBrainCompleteness: {
+    summary: 'How complete the Brain is',
+    status: 200,
+    response: brainCompletenessSchema,
+  },
+  acceptBrainDrafts: {
+    summary: 'Accept Brain drafts',
+    body: brainDraftDecisionRequestSchema,
+    status: 200,
+    response: brainDraftDecisionResultSchema,
+  },
+  rejectBrainDrafts: {
+    summary: 'Reject Brain drafts',
+    body: brainDraftDecisionRequestSchema,
+    status: 200,
+    response: brainDraftDecisionResultSchema,
+  },
+  listBrainServices: {
+    summary: 'List Brain services',
+    query: listBrainItemsQuerySchema,
+    status: 200,
+    response: brainServiceListSchema,
+  },
+  createBrainService: {
+    summary: 'Add a Brain service',
+    body: createBrainServiceRequestSchema,
+    status: 201,
+    response: brainServiceSchema,
+  },
+  updateBrainService: {
+    summary: 'Change a Brain service',
+    body: updateBrainServiceRequestSchema,
+    status: 200,
+    response: brainServiceSchema,
+  },
+  deleteBrainService: { summary: 'Delete a Brain service (restorable for 30 days)', status: 204 },
+  restoreBrainService: {
+    summary: 'Restore a deleted Brain service',
+    status: 200,
+    response: brainServiceSchema,
+  },
+  listBrainOffers: {
+    summary: 'List Brain offers',
+    query: listBrainItemsQuerySchema,
+    status: 200,
+    response: brainOfferListSchema,
+  },
+  createBrainOffer: {
+    summary: 'Add a Brain offer',
+    body: createBrainOfferRequestSchema,
+    status: 201,
+    response: brainOfferSchema,
+  },
+  updateBrainOffer: {
+    summary: 'Change a Brain offer',
+    body: updateBrainOfferRequestSchema,
+    status: 200,
+    response: brainOfferSchema,
+  },
+  deleteBrainOffer: { summary: 'Delete a Brain offer (restorable for 30 days)', status: 204 },
+  restoreBrainOffer: {
+    summary: 'Restore a deleted Brain offer',
+    status: 200,
+    response: brainOfferSchema,
+  },
+  listBrainAudiences: {
+    summary: 'List Brain audiences',
+    query: listBrainItemsQuerySchema,
+    status: 200,
+    response: brainAudienceListSchema,
+  },
+  createBrainAudience: {
+    summary: 'Add a Brain audience',
+    body: createBrainAudienceRequestSchema,
+    status: 201,
+    response: brainAudienceSchema,
+  },
+  updateBrainAudience: {
+    summary: 'Change a Brain audience',
+    body: updateBrainAudienceRequestSchema,
+    status: 200,
+    response: brainAudienceSchema,
+  },
+  deleteBrainAudience: { summary: 'Delete a Brain audience (restorable for 30 days)', status: 204 },
+  restoreBrainAudience: {
+    summary: 'Restore a deleted Brain audience',
+    status: 200,
+    response: brainAudienceSchema,
+  },
 };
 
 type JsonObject = Record<string, unknown>;
@@ -285,6 +399,8 @@ function tagOf(route: BusinessRouteSpec): string {
       return 'Notifications';
     case 'activity':
       return 'Activity log';
+    case 'brain':
+      return 'Business Brain';
     default:
       return 'Other';
   }

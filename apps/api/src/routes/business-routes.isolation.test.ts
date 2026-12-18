@@ -13,7 +13,8 @@
  * - a signed-in user who is not a member of {businessId} → 404 with no data, for every role the
  *   user has elsewhere, also with a valid body;
  * - an unknown and a malformed business ID → 404;
- * - for routes with an ID below the business (member, invitation, job, approval, notification): the
+ * - for routes with an ID below the business (member, invitation, job, approval, notification, Brain
+ *   service, offer, audience): the
  *   ID of another business's row → 404, and that row is unchanged. (`:task` names an AI task, not a
  *   row.)
  */
@@ -103,6 +104,19 @@ beforeAll(async () => {
   const notificationB = (notificationsB.body as NotificationList).data[0];
   if (notificationB === undefined) throw new Error('expected a notification');
   rowsOfB.notificationId = notificationB.id;
+  // Day 8: one service, offer and audience in Business B's Brain.
+  for (const [path, param, body] of [
+    ['services', 'serviceId', { name: 'B service' }],
+    ['offers', 'offerId', { title: 'B offer' }],
+    ['audiences', 'audienceId', { name: 'B audience' }],
+  ] as const) {
+    const item = await request(h.app)
+      .post(`/api/v1/businesses/${businessB}/brain/${path}`)
+      .set('Authorization', `Bearer ${ownerB.token}`)
+      .send(body);
+    expect(item.status, JSON.stringify(item.body)).toBe(201);
+    rowsOfB[param] = (item.body as { id: string }).id;
+  }
 });
 
 afterAll(() => h.close());
@@ -200,6 +214,21 @@ describe.each(routes.map((r) => [label(r), r] as const))('%s', (_label, route) =
       expect((unread.body as NotificationList).data.map((n) => n.id)).toContain(
         rowsOfB.notificationId,
       );
+      for (const [path, param, label] of [
+        ['services', 'serviceId', 'name'],
+        ['offers', 'offerId', 'title'],
+        ['audiences', 'audienceId', 'name'],
+      ] as const) {
+        const items = await request(h.app)
+          .get(`/api/v1/businesses/${businessB}/brain/${path}`)
+          .set('Authorization', `Bearer ${ownerB.token}`);
+        expect((items.body as { data: Record<string, unknown>[] }).data).toEqual([
+          expect.objectContaining({
+            id: rowsOfB[param],
+            [label]: expect.stringMatching(/^B /) as unknown,
+          }),
+        ]);
+      }
     });
   }
 });

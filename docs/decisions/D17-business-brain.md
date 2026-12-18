@@ -48,3 +48,33 @@
 - Day 8 schema: `business_brain` (one row, accepted values), drafts in their own table with status
   (pending, accepted, rejected, superseded), `brain_services`, `brain_offers`, `brain_audiences`.
 - The job-status `draft` field starts optional (Dev B's mocks), like the estimate fields (D14).
+
+## Day 8 implementation notes (18 Dec 2026)
+
+- **Storage:** accepted field values are one JSON object in `business_brain.fields` (key →
+  `{ value, source, updatedAt, updatedByType, updatedByUserId }`, read defensively by
+  `readStoredBrainFields` in packages/core); every write is a serializable read-modify-write. Drafts
+  are rows of `brain_drafts`; at most one pending draft per field is enforced by a partial unique
+  index. Brain tables cascade from `businesses` (Brain content, not history; D11).
+- **Brain row:** created with the business. Businesses made before day 8 get theirs on first use
+  (GET or a change), so no backfill script is needed.
+- **Search memory:** `brain_chunks` holds pieces (at most 1,500 characters) of accepted fields and
+  accepted, not-deleted items, with a SHA-256 of the text and the `<provider>/<model>` that embedded
+  it. Every accepted change queues `brain.changed` through the outbox; the job embeds only pieces
+  whose text or model changed (task `memory.embed`, light, metered) and replaces them. Drafts are never
+  read by the job. Search filters by `business_id` and by model in every statement.
+- **No vector index (HNSW):** Prisma 7.10 cannot describe an HNSW index, so one added in SQL shows as
+  migration drift and fails CI. Search is exact cosine distance over one business's chunks (at most a
+  few hundred rows per business), so an index adds nothing in V1. Revisit if a business ever has many
+  thousands of chunks.
+- **pgvector** lives in the `extensions` schema (as on Supabase). The day 8 migration creates the
+  schema and moves the extension there if it was elsewhere (a no-op on Supabase); SQL names it
+  (`extensions.vector`, `OPERATOR(extensions.<=>)`) and never depends on `search_path`.
+- **Fake provider:** without `OPENAI_API_KEY` (local, tests, staging for now) embeddings are
+  deterministic 1,536-number vectors built from the words of the text, so search works and shared
+  words rank closer. They are stored as `fake/<model>`, so switching to OpenAI re-embeds everything
+  on the next change.
+- **Activity actions:** `brain.updated`, `brain.draft_accepted`, `brain.draft_rejected`,
+  `brain.item_created`, `brain.item_updated`, `brain.item_deleted`, `brain.item_restored`.
+- **Item path IDs** are named per kind (`:serviceId`, `:offerId`, `:audienceId`) so the isolation
+  suite tests each kind against a real row of another business.
