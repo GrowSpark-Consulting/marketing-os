@@ -164,6 +164,8 @@ export function createIdentityStore(prisma: PrismaClient): IdentityStore {
           where: { key: DEFAULT_BUSINESS_SETTINGS_KEY },
         });
         const business = await tx.business.create({ data: { ...input } });
+        // Every business starts with its empty Brain (Week 2 plan day 8; D17).
+        await tx.businessBrain.create({ data: { businessId: business.id } });
         const membership = await tx.membership.create({
           data: { businessId: business.id, userId, role: 'owner', status: 'active' },
           select: { id: true },

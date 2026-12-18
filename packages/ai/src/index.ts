@@ -30,7 +30,27 @@ export {
   AiProviderError,
   type AiProviderErrorKind,
 } from './errors.js';
-export { createFakeProvider, FAKE_PROVIDER, type FakeProvider } from './fake-provider.js';
+export {
+  createFakeProvider,
+  FAKE_EMBEDDING_DIMENSIONS,
+  FAKE_PROVIDER,
+  fakeEmbedding,
+  type FakeProvider,
+} from './fake-provider.js';
 export { mapOpenAiError, OPENAI_PROVIDER, openAiKeyConfigured } from './openai-provider.js';
 export { daysSoFar, localDate, monthPeriod, zonedMidnight, type Period } from './period.js';
 export type { AiProvider, ProviderUsage } from './provider.js';
+export {
+  BRAIN_CHUNK_MAX_CHARS,
+  BRAIN_MEMORY_TASK,
+  chunkText,
+  contentHash,
+  fieldText,
+  readBrainTextSources,
+  searchBrain,
+  syncBrainMemory,
+  type BrainMemoryDependencies,
+  type BrainMemorySyncResult,
+  type BrainSearchMatch,
+  type BrainTextSource,
+} from './brain-memory.js';

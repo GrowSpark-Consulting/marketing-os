@@ -75,6 +75,19 @@ export const ACTIVITY_ACTIONS = [
   'action.refused',
   /** System, the fake broadcast's job ran. entity job; metadata { approvalId?, recipients } */
   'test.broadcast.sent',
+  /** Business Brain (day 8). entity brain; metadata { fields: [fieldKey…], cleared: [fieldKey…] } */
+  'brain.updated',
+  /**
+   * entity brain_draft (metadata { field }) or brain_service | brain_offer | brain_audience
+   * (metadata { kind })
+   */
+  'brain.draft_accepted',
+  'brain.draft_rejected',
+  /** entity brain_service | brain_offer | brain_audience; metadata { kind } (+ wasDraft on update) */
+  'brain.item_created',
+  'brain.item_updated',
+  'brain.item_deleted',
+  'brain.item_restored',
 ] as const;
 
 export const activityEntitySchema = z.strictObject({

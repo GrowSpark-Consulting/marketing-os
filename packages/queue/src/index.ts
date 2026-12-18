@@ -27,6 +27,7 @@ export {
   type QueueName,
 } from './job-type.js';
 export { aiTestJob, type AiTestResult } from './jobs/ai-test.js';
+export { brainChangedJob } from './jobs/brain-changed.js';
 export {
   invitationEmailHandler,
   invitationEmailJob,

@@ -35,18 +35,16 @@ describe('PostgreSQL (integration)', () => {
     expect(Math.floor(version / 10000)).toBe(17);
   });
 
-  it('can create the pgvector extension and use the vector type', async () => {
-    // Inside a transaction that is rolled back, so the test leaves the database unchanged.
-    await client.query('BEGIN');
-    try {
-      await client.query('CREATE EXTENSION IF NOT EXISTS vector');
-      const result = await client.query<{ distance: number }>(
-        "SELECT '[1,2,3]'::vector <-> '[1,2,4]'::vector AS distance",
-      );
-      expect(result.rows[0]?.distance).toBe(1);
-    } finally {
-      await client.query('ROLLBACK');
-    }
+  it('has pgvector in the extensions schema and can use the vector type there', async () => {
+    // Day 8 migration: pgvector lives in `extensions` (as on Supabase); SQL names the schema.
+    const placed = await client.query<{ schema: string }>(
+      "SELECT n.nspname AS schema FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'vector'",
+    );
+    expect(placed.rows[0]?.schema).toBe('extensions');
+    const result = await client.query<{ distance: number }>(
+      "SELECT '[1,2,3]'::extensions.vector OPERATOR(extensions.<->) '[1,2,4]'::extensions.vector AS distance",
+    );
+    expect(result.rows[0]?.distance).toBe(1);
   });
 
   it('the readiness probe succeeds', async () => {

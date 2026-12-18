@@ -42,6 +42,14 @@ import {
   rejectHandler,
   unreadCountHandler,
 } from './approvals.js';
+import {
+  acceptBrainDraftsHandler,
+  getBrainCompletenessHandler,
+  getBrainHandler,
+  rejectBrainDraftsHandler,
+  updateBrainHandler,
+} from './brain.js';
+import { brainItemHandlers } from './brain-items.js';
 import { createBusinessHandler, getBusinessHandler, updateBusinessHandler } from './businesses.js';
 import type { RouteDependencies } from './deps.js';
 import {
@@ -217,6 +225,136 @@ export const BUSINESS_ROUTES = [
     path: '/notifications/:notificationId/read',
     permission: 'business.read',
   },
+  // Business Brain (day 8; D17): every member reads it; Owner, Admin and Editor change it.
+  { operation: 'getBrain', method: 'GET', path: '/brain', permission: 'business.read' },
+  {
+    operation: 'updateBrain',
+    method: 'PATCH',
+    path: '/brain',
+    permission: 'drafts.write',
+    sampleBody: { fields: { 'profile.tagline': 'Care close to home' } },
+  },
+  {
+    operation: 'getBrainCompleteness',
+    method: 'GET',
+    path: '/brain/completeness',
+    permission: 'business.read',
+  },
+  {
+    operation: 'acceptBrainDrafts',
+    method: 'POST',
+    path: '/brain/drafts/accept',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { all: true },
+  },
+  {
+    operation: 'rejectBrainDrafts',
+    method: 'POST',
+    path: '/brain/drafts/reject',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { all: true },
+  },
+  {
+    operation: 'listBrainServices',
+    method: 'GET',
+    path: '/brain/services',
+    permission: 'business.read',
+  },
+  {
+    operation: 'createBrainService',
+    method: 'POST',
+    path: '/brain/services',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { name: 'Home visit' },
+  },
+  {
+    operation: 'updateBrainService',
+    method: 'PATCH',
+    path: '/brain/services/:serviceId',
+    permission: 'drafts.write',
+    sampleBody: { name: 'Clinic visit' },
+  },
+  {
+    operation: 'deleteBrainService',
+    method: 'DELETE',
+    path: '/brain/services/:serviceId',
+    permission: 'drafts.write',
+  },
+  {
+    operation: 'restoreBrainService',
+    method: 'POST',
+    path: '/brain/services/:serviceId/restore',
+    permission: 'drafts.write',
+  },
+  {
+    operation: 'listBrainOffers',
+    method: 'GET',
+    path: '/brain/offers',
+    permission: 'business.read',
+  },
+  {
+    operation: 'createBrainOffer',
+    method: 'POST',
+    path: '/brain/offers',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { title: 'Diwali offer' },
+  },
+  {
+    operation: 'updateBrainOffer',
+    method: 'PATCH',
+    path: '/brain/offers/:offerId',
+    permission: 'drafts.write',
+    sampleBody: { title: 'New year offer' },
+  },
+  {
+    operation: 'deleteBrainOffer',
+    method: 'DELETE',
+    path: '/brain/offers/:offerId',
+    permission: 'drafts.write',
+  },
+  {
+    operation: 'restoreBrainOffer',
+    method: 'POST',
+    path: '/brain/offers/:offerId/restore',
+    permission: 'drafts.write',
+  },
+  {
+    operation: 'listBrainAudiences',
+    method: 'GET',
+    path: '/brain/audiences',
+    permission: 'business.read',
+  },
+  {
+    operation: 'createBrainAudience',
+    method: 'POST',
+    path: '/brain/audiences',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { name: 'Young parents' },
+  },
+  {
+    operation: 'updateBrainAudience',
+    method: 'PATCH',
+    path: '/brain/audiences/:audienceId',
+    permission: 'drafts.write',
+    sampleBody: { name: 'New parents' },
+  },
+  {
+    operation: 'deleteBrainAudience',
+    method: 'DELETE',
+    path: '/brain/audiences/:audienceId',
+    permission: 'drafts.write',
+  },
+  {
+    operation: 'restoreBrainAudience',
+    method: 'POST',
+    path: '/brain/audiences/:audienceId/restore',
+    permission: 'drafts.write',
+  },
 ] as const satisfies readonly BusinessRouteSpec[];
 
 /** Rule 12: every Owner-only route also needs a recent sign-in. Throws on a misdeclared route. */
@@ -237,6 +375,7 @@ export type BusinessOperation = (typeof BUSINESS_ROUTES)[number]['operation'];
 type AnyHandler = RequestHandler<any>;
 
 function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHandler[]> {
+  const brainItems = brainItemHandlers(deps);
   return {
     getBusiness: [getBusinessHandler],
     updateBusiness: [updateBusinessHandler],
@@ -267,6 +406,26 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     getUnreadNotificationCount: [unreadCountHandler(deps)],
     markAllNotificationsRead: [markAllNotificationsReadHandler(deps)],
     markNotificationRead: [markNotificationReadHandler(deps)],
+    getBrain: [getBrainHandler],
+    updateBrain: [updateBrainHandler(deps)],
+    getBrainCompleteness: [getBrainCompletenessHandler],
+    acceptBrainDrafts: [acceptBrainDraftsHandler(deps)],
+    rejectBrainDrafts: [rejectBrainDraftsHandler(deps)],
+    listBrainServices: [brainItems.service.list],
+    createBrainService: [brainItems.service.create],
+    updateBrainService: [brainItems.service.update],
+    deleteBrainService: [brainItems.service.remove],
+    restoreBrainService: [brainItems.service.restore],
+    listBrainOffers: [brainItems.offer.list],
+    createBrainOffer: [brainItems.offer.create],
+    updateBrainOffer: [brainItems.offer.update],
+    deleteBrainOffer: [brainItems.offer.remove],
+    restoreBrainOffer: [brainItems.offer.restore],
+    listBrainAudiences: [brainItems.audience.list],
+    createBrainAudience: [brainItems.audience.create],
+    updateBrainAudience: [brainItems.audience.update],
+    deleteBrainAudience: [brainItems.audience.remove],
+    restoreBrainAudience: [brainItems.audience.restore],
   };
 }
 

@@ -90,6 +90,33 @@ describe('createErrorHandler', () => {
       issues: [{ path: 'name', code: 'invalid_type', message: expect.any(String) as unknown }],
     });
   });
+
+  it("uses a custom check's params.reason as the issue code", async () => {
+    const schema = z.object({ name: z.string() }).superRefine((_value, ctx) => {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['name'],
+        message: 'No.',
+        params: { reason: 'nope_x' },
+      });
+      ctx.addIssue({
+        code: 'custom',
+        path: ['name'],
+        message: 'Bad.',
+        params: { reason: 'Bad Code' },
+      });
+    });
+    const result = schema.safeParse({ name: 'x' });
+    const { app } = appThrowing(result.error);
+    const res = await request(app).get('/boom');
+    const body = apiErrorSchema.parse(res.body);
+    expect(body.error.details).toEqual({
+      issues: [
+        { path: 'name', code: 'nope_x', message: 'No.' },
+        { path: 'name', code: 'custom', message: 'Bad.' },
+      ],
+    });
+  });
 });
 
 describe('createErrorHandler: database errors and outages', () => {

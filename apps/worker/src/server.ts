@@ -88,6 +88,7 @@ const definitions = jobDefinitions({
   }),
   webAppUrl: config.webAppUrl,
   ai,
+  brainMemory: database.brainMemory,
 });
 const workers = startWorkers({ redisUrl: config.redisUrl, definitions, runtime });
 const relay = createOutboxRelay({

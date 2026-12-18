@@ -180,4 +180,22 @@ describe('contact import and export (D19)', () => {
     expect(neutraliseCsvCell('1500.00')).toBe('1500.00');
     expect(neutraliseCsvCell('Ravi')).toBe('Ravi');
   });
+
+  it('skips the apostrophe only for an exact plain number or + and 6–15 digits', () => {
+    for (const cell of [
+      '+1+cmd',
+      '=1',
+      '-1+2',
+      '@x',
+      '-1',
+      '+12345',
+      '+1234567890123456',
+      '+91 98400',
+    ]) {
+      expect(neutraliseCsvCell(cell)).toBe(`'${cell}`);
+    }
+    for (const cell of ['0', '42', '1500.00', '+123456', '+123456789012345']) {
+      expect(neutraliseCsvCell(cell)).toBe(cell);
+    }
+  });
 });

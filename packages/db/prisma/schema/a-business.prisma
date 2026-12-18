@@ -51,6 +51,13 @@ model Business {
   approvals    Approval[]
   notifications Notification[]
   idempotencyKeys IdempotencyKey[]
+  scheduledTasks ScheduledTask[]
+  brain          BusinessBrain?
+  brainDrafts    BrainDraft[]
+  brainServices  BrainService[]
+  brainOffers    BrainOffer[]
+  brainAudiences BrainAudience[]
+  brainChunks    BrainChunk[]
 
   @@map("businesses")
 }

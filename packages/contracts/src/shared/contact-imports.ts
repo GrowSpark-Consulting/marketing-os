@@ -37,8 +37,9 @@
  *
  * Export file: CSV, UTF-8 with BOM, columns CONTACT_EXPORT_COLUMNS then one per active custom field
  * (header = its label). Cells starting with = + - @ tab or carriage return get a leading apostrophe
- * (CSV formula injection), except cells that are only a number or an E.164 phone (e.g. +919840011111),
- * which cannot hold a formula and must stay clean for re-import into a CRM. At most 100,000 rows
+ * (CSV formula injection), except cells that strictly match a plain number (`^\d+(\.\d+)?$`) or
+ * `^\+\d{6,15}$` (an E.164 phone, e.g. +919840011111), which cannot hold a formula and must stay
+ * clean for re-import into a CRM. At most 100,000 rows
  * (`too_many_rows`: narrow the filters).
  *
  * Idempotency-Key (D15) on create, complete, start, cancel and export.
@@ -284,8 +285,17 @@ export const contactExportSchema = z.strictObject({
 });
 export type ContactExport = z.infer<typeof contactExportSchema>;
 
-/** The CSV formula-injection rule of the export (and any CSV we write). */
+/** A plain number with no sign: `1500` or `1500.00`. */
+const PLAIN_NUMBER = /^\d+(\.\d+)?$/;
+/** `+` and 6 to 15 digits, nothing else (an E.164 phone). */
+const PLUS_PHONE = /^\+\d{6,15}$/;
+
+/**
+ * The CSV formula-injection rule of the export (and any CSV we write). Only a cell that is exactly a
+ * plain number or exactly `+` followed by 6–15 digits skips the apostrophe; any other character
+ * (`+1+cmd`, `-1+2`, a sign, a space) gets it.
+ */
 export function neutraliseCsvCell(value: string): string {
-  if (/^[+-]?\d+(\.\d+)?$/.test(value)) return value;
+  if (PLAIN_NUMBER.test(value) || PLUS_PHONE.test(value)) return value;
   return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
 }

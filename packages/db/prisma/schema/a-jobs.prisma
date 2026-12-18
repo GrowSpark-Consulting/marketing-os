@@ -41,3 +41,70 @@ model OutboxEvent {
   @@index([businessId, sentAt, createdAt])
   @@map("outbox_events")
 }
+
+/// Status of a registered task (V1 plan 3.7, Module 6).
+enum ScheduledTaskStatus {
+  scheduled
+  running
+  done
+  failed
+  paused
+  cancelled
+
+  @@map("scheduled_task_status")
+}
+
+enum ScheduledTaskResult {
+  succeeded
+  failed
+
+  @@map("scheduled_task_result")
+}
+
+/// The scheduled-task registry (Week 2 plan day 8; CLAUDE.md rule 8): one row per delayed or
+/// repeating job of any module, so Module 6 can list it and the team can pause, reschedule, cancel,
+/// run now and retry it. Written by scheduleTask(...) together with the job, through the outbox; the
+/// worker updates it when the job starts, finishes or fails. Contract: contracts shared/scheduled-tasks.ts.
+model ScheduledTask {
+  id              String               @id @default(uuid(7)) @db.Uuid
+  businessId      String               @map("business_id") @db.Uuid
+  /// The module that scheduled it, e.g. social, media (contracts SCHEDULED_TASK_MODULES).
+  module          String               @db.VarChar(32)
+  /// The job name, e.g. media.cleanup.
+  kind            String               @db.VarChar(100)
+  title           String               @db.VarChar(200)
+  status          ScheduledTaskStatus  @default(scheduled)
+  /// The job payload (IDs and small settings only, rule 8), kept to queue run now and retry.
+  payload         Json
+  runAt           DateTime             @map("run_at") @db.Timestamptz(3)
+  /// 5-field cron pattern for a repeating task, read in `timezone`; null for a one-off task.
+  repeatPattern   String?              @map("repeat_pattern") @db.VarChar(100)
+  /// The business timezone the run time and pattern were set in (CLAUDE.md rule 15).
+  timezone        String               @db.VarChar(64)
+  nextRunAt       DateTime?            @map("next_run_at") @db.Timestamptz(3)
+  lastRunAt       DateTime?            @map("last_run_at") @db.Timestamptz(3)
+  lastResult      ScheduledTaskResult? @map("last_result")
+  /// A short code (e.g. SERVICE_UNAVAILABLE), never a message with customer data.
+  failureReason   String?              @map("failure_reason") @db.VarChar(200)
+  createdByType   ActorType            @map("created_by_type")
+  /// Who created it (or the user the AI acted for). Not a foreign key: history (D11).
+  createdByUserId String?              @map("created_by_user_id") @db.Uuid
+  /// The approval the task needs, if any (V1 plan 9.7).
+  approvalId      String?              @map("approval_id") @db.Uuid
+  /// The current BullMQ job (delayed, repeat or run-now), to remove or replace it.
+  queueJobId      String?              @map("queue_job_id") @db.VarChar(200)
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE RESTRICT (D11 item 5): the registry records what ran and why it failed (history); the
+  // hard-delete job removes it explicitly.
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  // Composite key (D12): the approval is always of the same business. RESTRICT: approvals are history.
+  approval Approval? @relation(fields: [businessId, approvalId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  // Module 6 list: by status and next run; filters by module and creation.
+  @@index([businessId, status, nextRunAt])
+  @@index([businessId, module, createdAt])
+  @@unique([businessId, id])
+  @@map("scheduled_tasks")
+}

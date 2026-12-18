@@ -1,4 +1,5 @@
 import type { Ai } from '@marketing-os/ai';
+import type { BrainMemoryStore } from '@marketing-os/db';
 import { createLogEmailSender, createLogger } from '@marketing-os/core';
 import { definitionsByName } from '@marketing-os/queue';
 import { describe, expect, it } from 'vitest';
@@ -9,6 +10,7 @@ describe('worker job definitions', () => {
     email: createLogEmailSender({ logger: createLogger({ level: 'silent' }), appEnv: 'local' }),
     webAppUrl: 'http://localhost:3000',
     ai: {} as Ai,
+    brainMemory: {} as BrainMemoryStore,
   });
 
   it('registers every job once, on a known queue', () => {
@@ -19,6 +21,7 @@ describe('worker job definitions', () => {
       'email.alert',
       'test.broadcast',
       'approvals.expire',
+      'brain.changed',
     ]);
     for (const definition of definitions) {
       expect(['default', 'ai']).toContain(definition.type.queue);

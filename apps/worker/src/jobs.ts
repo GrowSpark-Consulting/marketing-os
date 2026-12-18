@@ -8,11 +8,15 @@ import {
   emailAlertHandler,
   testBroadcastHandler,
 } from '@marketing-os/gateway';
+import type { BrainMemoryStore } from '@marketing-os/db';
 import { invitationEmailHandler, type InvitationEmailDependencies } from '@marketing-os/queue';
 import { aiTestHandler } from './jobs/ai-test.js';
+import { brainChangedHandler } from './jobs/brain-changed.js';
 
 export interface WorkerDependencies extends InvitationEmailDependencies {
   ai: Ai;
+  /** Search memory of the Business Brain (brain_chunks). */
+  brainMemory: BrainMemoryStore;
 }
 
 export function jobDefinitions(deps: WorkerDependencies) {
@@ -22,5 +26,6 @@ export function jobDefinitions(deps: WorkerDependencies) {
     emailAlertHandler({ email: deps.email, webAppUrl: deps.webAppUrl }),
     testBroadcastHandler,
     approvalExpireHandler(),
+    brainChangedHandler({ ai: deps.ai, brainMemory: deps.brainMemory }),
   ];
 }

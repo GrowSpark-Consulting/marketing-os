@@ -183,8 +183,21 @@ export interface Ai {
     task: string,
     input: GenerateImageInput,
   ): Promise<{ images: string[]; credits: number }>;
-  embed(task: string, input: EmbedInput): Promise<{ vectors: number[][]; credits: number }>;
+  /**
+   * `model` is `<provider>/<model>` (e.g. `openai/text-embedding-3-small`): store it with the vectors.
+   * Vectors from different models (or from the fake provider) cannot be compared. Internal only:
+   * never shown to users (D14).
+   */
+  embed(
+    task: string,
+    input: EmbedInput,
+  ): Promise<{ vectors: number[][]; model: string; credits: number }>;
   transcribe(task: string, input: TranscribeInput): Promise<{ text: string; credits: number }>;
+  /**
+   * The `<provider>/<model>` that `embed` would use now for this embedding task in the current
+   * business (same form as embed's `model`). No call, no charge. Internal only (D14).
+   */
+  embeddingModel(task: string): Promise<string>;
 
   /** This month's usage card (GET …/ai/usage). */
   usage(): Promise<AiUsage>;
@@ -651,9 +664,20 @@ export function createAi(options: AiOptions): Ai {
     },
 
     embed(task, input) {
-      return metered(task, 'embedding', 1, input, (model) =>
-        provider.embed({ model, input: input.input }),
-      );
+      return metered(task, 'embedding', 1, input, async (model) => {
+        const result = await provider.embed({ model, input: input.input });
+        return { vectors: result.vectors, usage: result.usage, model: `${provider.name}/${model}` };
+      });
+    },
+
+    async embeddingModel(task) {
+      const config = await taskConfig(task);
+      if (config.capability !== 'embedding') {
+        throw new InternalError(undefined, {
+          cause: new Error(`AI task ${task} is a ${config.capability} task, not embedding.`),
+        });
+      }
+      return `${provider.name}/${await modelFor(getContext(), config)}`;
     },
 
     transcribe(task, input) {
