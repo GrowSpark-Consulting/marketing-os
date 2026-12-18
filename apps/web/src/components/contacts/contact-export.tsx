@@ -101,7 +101,7 @@ export function ContactExport({
             {(
               [
                 ['contacts', 'Contacts', 'Everyone in the list.'],
-                ['leads', 'Leads only', 'Only contacts with a lead status.'],
+                ['leads', 'Leads only', 'Only open leads (new or contacted).'],
               ] as const
             ).map(([value, label, description]) => (
               <label key={value} className="flex cursor-pointer items-start gap-2.5 text-body">

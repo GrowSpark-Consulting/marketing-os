@@ -34,6 +34,7 @@ import {
   setLeadStatusRequestSchema,
   updateContactRequestSchema,
   updateCustomFieldRequestSchema,
+  type ContactFilters,
 } from '@marketing-os/contracts';
 import { delay, http } from 'msw';
 import { API_BASE_URL } from '@/lib/api/client';
@@ -116,7 +117,11 @@ function phoneOf(value: string): string {
 }
 
 /** Tag IDs for names, creating the missing tags (case-insensitive match). */
-function tagIdsFor(data: MockContactsData, businessId: string, names: readonly string[]): string[] {
+export function tagIdsFor(
+  data: MockContactsData,
+  businessId: string,
+  names: readonly string[],
+): string[] {
   return names.map((name) => {
     const existing = data.tags.find(
       (tag) => tag.businessId === businessId && tag.name.toLowerCase() === name.toLowerCase(),
@@ -168,10 +173,11 @@ function applyCustomFields(
   return changed;
 }
 
-function matchesFilters(
+/** The list's filters; the export uses the same rule (contact-imports.ts). */
+export function matchesFilters(
   contact: MockContactRecord,
   business: MockBusiness,
-  query: ReturnType<typeof listContactsQuerySchema.parse>,
+  query: ContactFilters,
 ): boolean {
   if (query.q !== undefined) {
     const needle = query.q.toLowerCase();
