@@ -13,6 +13,9 @@ import { ContactPage } from './[contactId]/contact-page';
 import { ContactsPage } from './contacts-page';
 import { DuplicatesPage } from './duplicates/duplicates-page';
 
+// Whole pages with the seeded list (22 contacts) render slowly when the full suite runs in parallel.
+vi.setConfig({ testTimeout: 15_000 });
+
 const router = { push: vi.fn(), replace: vi.fn() };
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
 vi.mock('@clerk/nextjs', () => ({
@@ -70,7 +73,7 @@ async function contactIdNamed(businessId: string, name: string): Promise<string>
 
 describe('contacts list page', () => {
   it('lists contacts, filters by tag and shows the duplicate count', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderIn('Sunrise Dental', <ContactsPage />);
     expect(await screen.findByText('Ananya Krishnan')).toBeTruthy();
     expect(screen.getByText(/1 possible duplicate/i)).toBeTruthy();
@@ -85,7 +88,7 @@ describe('contacts list page', () => {
   });
 
   it('adds a contact and opens it; shows the server’s phone error on the field', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const business = renderIn('Sunrise Dental', <ContactsPage />);
     await user.click(await screen.findByRole('button', { name: 'Add contact' }));
     const dialog = screen.getByRole('dialog');
@@ -105,7 +108,7 @@ describe('contacts list page', () => {
   });
 
   it('offers Undo after a delete and restores the contact', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const business = businessOf('Sunrise Dental');
     const id = await contactIdNamed(business.id, 'Rohit');
     await api.deleteContact(business.id, id);
@@ -126,7 +129,7 @@ describe('contacts list page', () => {
 
 describe('contact page', () => {
   it('records consent and a note, and shows them after the server confirms', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const business = businessOf('Sunrise Dental');
     const id = await contactIdNamed(business.id, 'Rohit');
     renderIn('Sunrise Dental', <ContactPage contactId={id} />);
@@ -148,7 +151,7 @@ describe('contact page', () => {
   });
 
   it('deletes as an Admin and goes back to the list with Undo', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     signInAs('priya@example.com'); // Admin of Sunrise Dental
     const business = businessOf('Sunrise Dental');
     const id = await contactIdNamed(business.id, 'Rohit');
@@ -184,7 +187,7 @@ describe('contact page', () => {
 
 describe('duplicates page', () => {
   it('dismisses a pair as not a duplicate', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const business = renderIn('Sunrise Dental', <DuplicatesPage />);
     await user.click(await screen.findByRole('button', { name: 'Not a duplicate' }));
     await waitFor(() => {

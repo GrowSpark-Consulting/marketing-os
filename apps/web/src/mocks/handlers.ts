@@ -5,7 +5,9 @@ import { aiHandlers } from './ai';
 import { approvalHandlers } from './approvals';
 import { brainHandlers } from './brain';
 import { contactHandlers } from './contacts';
+import { dashboardHandlers } from './dashboard';
 import { notificationHandlers } from './notifications';
+import { onboardingHandlers } from './onboarding';
 import type { MockGroup } from './config';
 
 /** The handlers of each mock group (one group per contract file in packages/contracts). */
@@ -17,6 +19,8 @@ const GROUP_HANDLERS: Record<MockGroup, readonly RequestHandler[]> = {
   activity: activityHandlers,
   brain: brainHandlers,
   contacts: contactHandlers,
+  onboarding: onboardingHandlers,
+  dashboard: dashboardHandlers,
 };
 
 export function handlersFor(groups: readonly MockGroup[]): RequestHandler[] {
