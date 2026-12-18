@@ -8,6 +8,7 @@ export * from './shared/approvals.js';
 export * from './shared/brain.js';
 export * from './shared/brain-sources.js';
 export * from './shared/contact-imports.js';
+export * from './shared/connections.js';
 export * from './shared/contacts.js';
 export * from './shared/context.js';
 export * from './shared/dashboard.js';

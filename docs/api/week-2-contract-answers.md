@@ -328,3 +328,72 @@ history; objects removed by the hard-delete job); composite key to folders with 
 `media.process` with IDs-only payload and 3 retries; clean-up through `scheduleTask` (rule 8);
 activity entries; tests list; the back-relations: you add the two lines in `a-business.prisma` in your
 media PR, A reviews (D22).
+
+## meta-connect-and-assets.md → `shared/connections.ts`, D23
+
+Contract only (18 Dec, day 10): routes, tables and the Meta connector come on day 13. Build MSW
+mocks that parse fixtures with these schemas.
+
+1. `GET …/connections/meta` → `metaConnectionSchema`, any member. Changes are Owner only.
+2. Fields: `status`, `reconnectReason`, `missingPermissions`, `portfolio { externalId, name }`,
+   `connectedBy` (actor), `connectedAt`, `accessExpiresAt`, `lastCheckedAt`, `disconnectedAt`,
+   `disconnectedBy`. There is no Facebook person's name: the token is a system-user token tied to the
+   business portfolio (D23), so show the portfolio name.
+3. Statuses: `not_connected | active | expiring | needs_reconnect | disconnected`. "Not connected" is
+   a status (never 404 or null). Please rename `revoked` → `disconnected`. An expired token is
+   `needs_reconnect` with reason `token_expired`.
+4. Reasons: `missing_permissions`, `token_expired`, `token_invalid`, `access_removed` (removed on
+   Facebook, the deauthorise callback, or portfolio access removed).
+5. `POST …/start` (body `{}` or none) → `{ url, expiresAt }`. Use `window.location.assign`, same tab.
+6. Yes, `...CONNECTED_ACCOUNT_CHANGE` (Owner + sign-in within 10 minutes). Wrap it in
+   `useReverifiedAction`. Reconnect uses the same route.
+7. Start doesn't conflict when already connected (reconnect). 503 `meta_not_configured` (no Meta app
+   in this environment, true until day 13), 503 `meta_unavailable`, 429 `RATE_LIMITED` (ours).
+8. Agreed: one fixed path `/connections/meta/callback`, no business ID. Keep the business ID in
+   sessionStorage before `start`. If it is missing on return, show "start again".
+9. Body `{ code, state }` to `POST /businesses/{businessId}/connections/meta/complete`. The business
+   ID stays in the URL (D5).
+10. 200 with the connection. Missing permissions are 200 with `needs_reconnect` +
+    `missingPermissions`, not an error.
+11. One answer for every state problem: 409 `connect_state_invalid`. Meta refusing the code: 409
+    `meta_code_rejected`. Both mean "The connection was not saved, start again". Meta down: 503
+    `meta_unavailable`.
+12. Yes, complete needs a recent sign-in too (rule 12, no exception). Wrap it in
+    `useReverifiedAction`: the role and sign-in checks run before the state is read, so the retry
+    reuses the same code and state (valid 10 minutes).
+13. Yes, clean the URL. Also keep `Referrer-Policy` strict on that page.
+14. No, the API never needs to hear about a cancel; the state simply expires. Not showing
+    `error_description` is right.
+15. `DELETE …/connections/meta` (Owner + recent sign-in) → 200 with the connection, status
+    `disconnected`. It clears the assets and the selection. A second DELETE returns the same.
+16. Correct, with one change: running campaigns **keep running and spending on Facebook**. Say
+    "pause them in Ads Manager first" rather than "stops managing ads" alone.
+17. `GET …/connections/meta/assets` → `{ syncedAt, syncing, assets[] }`. Kinds: `ad_account`,
+    `page`, `instagram_account`, `pixel`. The business portfolio is on the connection, not an asset.
+    Each asset has `id` (ours, used for selection), `externalId` (Meta's, no `act_`), `name`,
+    `selected`, `usable`, `problems[]` (block), `warnings[]` (shown, still selectable). Ad account
+    fields: `accountStatus`, `currency`, `timezone`, `hasPaymentMethod` (nullable), `pixelExternalIds`.
+    Page: `instagramAccountExternalId`. Instagram: `username`, `pageExternalId`. Pixel: `lastEventAt`,
+    `adAccountExternalIds`. Build the detail line in the web app from these fields.
+18. The whole list, not paginated; search and filter in the browser.
+19. Yes, Marketing OS keeps its own selection: at most 1 ad account, 1 Pixel, 10 Pages and
+    10 Instagram accounts (`META_ASSET_SELECTION_LIMITS`). Ad account and Pixel are single choice.
+20. `PUT …/connections/meta/assets/selection` `{ assetIds: uuid[] }` (the full new selection), Owner +
+    recent sign-in, idempotent by nature (no key needed). It returns the asset list. 400 issue codes:
+    `unknown_asset` / `asset_not_usable` on `assetIds.N`, `too_many_selected` on `assetIds`. 409
+    `connection_not_active`.
+21. GET reads our copy (`syncedAt`). It is synced on complete, daily and by
+    `POST …/assets/refresh` (Owner, Admin) → 202 `{ jobId }`. Show "Last synced …" and a refresh
+    button.
+22. The asset list never answers 403 for Meta reasons. A kind without its permission comes back
+    empty (or with `permission_missing`), and the connection is `needs_reconnect`.
+23. From week 3, on routes that call Meta: 409 `meta_reconnect_required` (token expired, reconnect),
+    503 `meta_rate_limited` with `Retry-After` (back off), and 409 `meta_permission_missing` with
+    `details.missingPermissions`.
+24. Yes: start, complete and refresh are rate-limited by user and by IP (429 `RATE_LIMITED` with
+    `Retry-After`).
+25. Still with Raja. `META_PERMISSIONS` in the contract is the list to label (8 names, same as your
+    map). `instagram_basic` may be added (D23 open point 4).
+26. Still with Raja and the legal adviser. The data-deletion status page is yours, at
+    `/meta/data-deletion?code=…`. It calls public `GET /api/v1/connections/meta/data-deletion/{code}`
+    → `{ status: received | in_progress | completed, receivedAt, completedAt }`.

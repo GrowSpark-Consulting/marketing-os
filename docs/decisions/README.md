@@ -27,7 +27,7 @@ when a decision changes, update the file (with the date) and note it in the week
 | [D20](D20-file-storage.md)                 | File storage: `packages/storage`, server-chosen keys under `businesses/{businessId}/`, public and private buckets, signed PUT/GET, MinIO locally          | Decided, implemented day 12   | 18 Dec 2026 |
 | [D21](D21-media-public-address.md)         | Media public address: `media.<platform-domain>` on R2; temporary R2 public address on staging (Week 2 plan "D10")                                         | Decided                       | 18 Dec 2026 |
 | [D22](D22-media-library-ownership.md)      | Media library: Dev B's folders in apps/api and apps/worker, back-relations rule, sharp allowed, no ffmpeg in V1                                           | Decided                       | 18 Dec 2026 |
+| [D23](D23-meta-connection.md)              | Meta connection: system-user token and Graph API v27.0 (recommended, locked day 13), connect/complete/disconnect/assets contract (plan "D11", "D12")      | Contract decided              | 18 Dec 2026 |
 
 The Week 2 Backend Plan numbers its own decisions D8–D13; the repo had already used D8–D16. Mapping:
-plan D8 → D17, plan D9 → D18, plan D10 → D21, plan D13 → D19; plan D11 and D12 (Meta) get repo numbers
-on day 13.
+plan D8 → D17, plan D9 → D18, plan D10 → D21, plan D13 → D19; plan D11 and D12 (Meta) → D23.
