@@ -3,6 +3,7 @@ import {
   aiRateLimitRetryAfter,
   ApiRequestError,
   approvalConflict,
+  conflictLimit,
   describeError,
   isAiPaused,
   issueAt,
@@ -85,5 +86,24 @@ describe('AI errors', () => {
     expect(describeError(invalid)).toBe('Keep it under 150.');
     expect(describeError(error(400, 'VALIDATION_ERROR'))).toBe('VALIDATION_ERROR');
     expect(validationIssues(error(404, 'NOT_FOUND'))).toEqual([]);
+  });
+
+  it("names a contract check's reason code and the limit of limit_reached", () => {
+    const readOnly = error(400, 'VALIDATION_ERROR', {
+      issues: [
+        {
+          path: 'fields.website.platform',
+          code: 'field_read_only',
+          message: 'This field is filled by the website scan',
+        },
+      ],
+    });
+    expect(describeError(readOnly)).toMatch(/website scan and cannot be edited/);
+    const limited = error(409, 'CONFLICT', { reason: 'limit_reached', limit: 50 });
+    expect(conflictLimit(limited)).toBe(50);
+    expect(describeError(limited)).toBe('You can have at most 50 here. Remove one to add another.');
+    const noLimit = error(409, 'CONFLICT', { reason: 'limit_reached' });
+    expect(conflictLimit(noLimit)).toBeUndefined();
+    expect(describeError(noLimit)).toMatch(/most items allowed/);
   });
 });

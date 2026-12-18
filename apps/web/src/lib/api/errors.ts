@@ -9,11 +9,11 @@ import {
   forbiddenReasonSchema,
   idempotencyConflictReasonSchema,
   type AiEstimate,
-  BRAIN_CONFLICT_REASONS,
-  BROCHURE_CONFLICT_REASONS,
-  CONTACT_CONFLICT_REASONS,
-  CONTACT_IMPORT_CONFLICT_REASONS,
-  ONBOARDING_CONFLICT_REASONS,
+  type BRAIN_CONFLICT_REASONS,
+  type BROCHURE_CONFLICT_REASONS,
+  type CONTACT_CONFLICT_REASONS,
+  type CONTACT_IMPORT_CONFLICT_REASONS,
+  type ONBOARDING_CONFLICT_REASONS,
   type ApprovalConflictReason,
   type ConflictReason,
   type ErrorCode,
@@ -47,6 +47,17 @@ export class ApiRequestError extends Error {
     this.code = options.code;
     this.details = options.details;
     this.requestId = options.requestId;
+  }
+}
+
+/**
+ * An error whose message is written for the user (a check in the browser before a request), so
+ * describeError shows it as it is.
+ */
+export class UserFacingError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UserFacingError';
   }
 }
 
@@ -222,7 +233,7 @@ export function validationIssues(error: unknown): ValidationIssue[] {
   if (!(error instanceof ApiRequestError) || error.code !== 'VALIDATION_ERROR') return [];
   const details = error.details;
   if (typeof details !== 'object' || details === null || !('issues' in details)) return [];
-  const issues = (details as { issues: unknown }).issues;
+  const issues: unknown = details.issues;
   if (!Array.isArray(issues)) return [];
   return issues.flatMap((issue: unknown) => {
     if (typeof issue !== 'object' || issue === null) return [];
@@ -246,10 +257,39 @@ export function issueAt(error: unknown, path: string): string | undefined {
   )?.message;
 }
 
+/**
+ * Messages for the reasons a contract's own checks put in `details.issues[].code` (the API sends the
+ * reason instead of Zod's generic `custom`). Other codes fall back to the issue's message.
+ */
+const ISSUE_CODE_MESSAGES: Readonly<Record<string, string>> = {
+  field_read_only: 'This field comes from your website scan and cannot be edited here.',
+  file_too_large: 'This file is too large.',
+  file_type_not_allowed: 'This type of file cannot be uploaded here.',
+  extension_mismatch: 'The file name does not match the type of file.',
+};
+
+/** The sentence for one validation issue: by its reason code when known, else its message. */
+export function describeIssueCode(issue: ValidationIssue): string {
+  return ISSUE_CODE_MESSAGES[issue.code] ?? issue.message;
+}
+
+/** `details.limit` of a 409 `limit_reached`, when the API sent it. */
+export function conflictLimit(error: unknown): number | undefined {
+  if (moduleConflictReason(error) !== 'limit_reached') return undefined;
+  const details = (error as ApiRequestError).details;
+  if (typeof details !== 'object' || details === null || !('limit' in details)) return undefined;
+  return typeof details.limit === 'number' ? details.limit : undefined;
+}
+
 /** A sentence for a toast or an inline error. Unexpected errors include the request ID. */
 export function describeError(error: unknown): string {
+  if (error instanceof UserFacingError) return error.message;
   if (isUploadLinkExpired(error)) {
     return 'The upload link has expired. Choose the file again to get a new link.';
+  }
+  const limit = conflictLimit(error);
+  if (limit !== undefined) {
+    return `You can have at most ${String(limit)} here. Remove one to add another.`;
   }
   const moduleConflict = moduleConflictReason(error);
   if (moduleConflict) return MODULE_CONFLICT_MESSAGES[moduleConflict];
@@ -287,8 +327,10 @@ export function describeError(error: unknown): string {
         return 'You do not have permission to do this.';
       case 'NOT_FOUND':
         return 'This was not found, or you no longer have access to it.';
-      case 'VALIDATION_ERROR':
-        return validationIssues(error)[0]?.message ?? error.message;
+      case 'VALIDATION_ERROR': {
+        const first = validationIssues(error)[0];
+        return first ? describeIssueCode(first) : error.message;
+      }
       case 'CONFLICT':
         return error.message;
       default:

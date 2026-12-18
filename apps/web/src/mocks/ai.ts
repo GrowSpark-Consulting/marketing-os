@@ -27,6 +27,7 @@ import {
   type AiAllowanceLevel,
   type AiEstimate,
   type AiTier,
+  type BrainJobDraft,
   type JobState,
 } from '@marketing-os/contracts';
 import { delay, http } from 'msw';
@@ -97,6 +98,11 @@ export const MOCK_AI_TASKS: readonly MockAiTask[] = [
   task('images.hero', 'Hero images', 'heavy', 50, 'image', 4, { notice: true }),
   task('memory.embed', 'Business memory', 'light', 1, 'request', 1),
   task('speech.transcribe', 'Voice notes', 'light', 1, 'minute', 1),
+  // Week 2 (D17, D18): task names from the contracts; tiers as the decisions say, credits mock.
+  task('brain.write', 'Write with AI', 'light', 1, 'request', 1),
+  task('brain.extract', 'Brochure reading', 'medium', 10, 'file', 1),
+  task('brain.scan', 'Website reading', 'medium', 10, 'website', 1),
+  task('onboarding.suggest', 'Onboarding suggestions', 'light', 1, 'request', 1),
 ];
 
 function taskConfig(name: string): MockAiTask {
@@ -117,14 +123,66 @@ const RATE_LIMIT = { max: 10, windowMs: 60_000 };
 
 type MockAiUsage = { businessId: string; task: string; credits: number; at: string };
 type MockAiReminder = { businessId: string; userId: string; task: string; createdAt: string };
-type MockAiJob = {
+export type MockAiJob = {
   id: string;
   businessId: string;
   userId: string;
   createdAt: string;
-  /** The 1 credit of the AI test is recorded once, when the job is first seen completed. */
+  /** The task, e.g. `brain.write`. Older saved jobs have none: the AI test. */
+  name?: string;
+  /** The task's credits are recorded once, when the job is first seen completed. */
   charged: boolean;
+  /** Decided once, when the job is first seen finished (see registerMockJobKind). */
+  outcome?: MockJobOutcome;
 };
+
+/** How a finished job ended: failed with a code, or completed (a Write with AI job's draft). */
+export type MockJobOutcome = { failureCode: string | null; draft?: BrainJobDraft | null };
+
+type JobCompleter = (db: MockDb, job: MockAiJob) => MockJobOutcome;
+const JOB_COMPLETERS = new Map<string, JobCompleter>();
+
+/**
+ * Lets another mock group finish its own jobs (Write with AI writes its draft, a brochure gets its
+ * found items) the first time the job is read as finished. Data stays in the mock database, so a
+ * job survives a reload; only this function is registered at load time.
+ */
+export function registerMockJobKind(name: string, completer: JobCompleter): void {
+  JOB_COMPLETERS.set(name, completer);
+}
+
+/** Queues a mock AI job of `name` (it runs for MOCK_JOB_TIMING, then completes). */
+export function addMockAiJob(
+  db: MockDb,
+  input: { businessId: string; userId: string; name: string },
+): MockAiJob {
+  const job: MockAiJob = {
+    id: uuidv7(),
+    businessId: input.businessId,
+    userId: input.userId,
+    name: input.name,
+    createdAt: iso(Date.now()),
+    charged: false,
+  };
+  getMockAi(db).jobs.push(job);
+  return job;
+}
+
+/** True once the job's queued and running time has passed. */
+export function isMockJobDone(job: MockAiJob, now = Date.now()): boolean {
+  const { queuedMs, runningMs } = MOCK_JOB_TIMING;
+  return now - Date.parse(job.createdAt) >= queuedMs + runningMs;
+}
+
+/** Decides the job's outcome on first use after it is done; null while it still runs. */
+export function settleMockJob(db: MockDb, job: MockAiJob): MockJobOutcome | null {
+  if (!isMockJobDone(job)) return null;
+  if (job.outcome === undefined) {
+    job.outcome = JOB_COMPLETERS.get(job.name ?? 'ai.test')?.(db, job) ?? { failureCode: null };
+    saveMockDb();
+  }
+  return job.outcome;
+}
 
 export type MockAiState = {
   paused: boolean;
@@ -314,7 +372,7 @@ function estimateFor(
 }
 
 /** The checks before AI work starts, in the API's order (packages/ai admit()). */
-function admit(
+export function admit(
   state: MockAiState,
   business: MockBusiness,
   userId: string,
@@ -376,36 +434,43 @@ function admit(
 
 // ---- Jobs ------------------------------------------------------------------------------------------
 
-function jobView(state: MockAiState, job: MockAiJob, business: MockBusiness) {
+function jobView(db: MockDb, state: MockAiState, job: MockAiJob, business: MockBusiness) {
+  const name = job.name ?? 'ai.test';
   const age = Date.now() - Date.parse(job.createdAt);
   const { queuedMs, runningMs } = MOCK_JOB_TIMING;
   let jobState: JobState = 'completed';
   if (age < queuedMs) jobState = 'queued';
   else if (age < queuedMs + runningMs) jobState = 'running';
-  const finished = jobState === 'completed';
-  if (finished && !job.charged) {
+  const outcome = settleMockJob(db, job);
+  if (outcome?.failureCode) jobState = 'failed';
+  const finished = jobState === 'completed' || jobState === 'failed';
+  const finishedAt = iso(Date.parse(job.createdAt) + queuedMs + runningMs);
+  if (jobState === 'completed' && !job.charged) {
     job.charged = true;
     state.usage.push({
       businessId: job.businessId,
-      task: 'ai.test',
-      credits: 1,
-      at: iso(Date.parse(job.createdAt) + queuedMs + runningMs),
+      task: name,
+      credits: MOCK_AI_TASKS.find((t) => t.task === name)?.creditsPerUnit ?? 1,
+      at: finishedAt,
     });
     saveMockDb();
   }
   return {
     id: job.id,
-    name: 'ai.test',
+    name,
     state: jobState,
     attempts: jobState === 'queued' ? 0 : 1,
     createdAt: job.createdAt,
-    finishedAt: finished ? iso(Date.parse(job.createdAt) + queuedMs + runningMs) : null,
-    failureCode: null,
-    result: finished
-      ? {
-          text: `AI is working for ${business.name}. This is a short test reply from the mock API.`,
-        }
-      : null,
+    finishedAt: finished ? finishedAt : null,
+    failureCode: outcome?.failureCode ?? null,
+    result:
+      name === 'ai.test' && jobState === 'completed'
+        ? {
+            text: `AI is working for ${business.name}. This is a short test reply from the mock API.`,
+          }
+        : null,
+    // Only Write with AI jobs carry `draft` (shared/ai.ts): null until done or when nothing was written.
+    ...(name === 'brain.write' ? { draft: outcome?.draft ?? null } : {}),
   };
 }
 
@@ -533,18 +598,15 @@ export const aiHandlers = [
   http.post(`${API}/businesses/:businessId/ai/test`, ({ request, params }) =>
     handle(async () => {
       await delay();
-      const { auth, business, role, state } = context(request, String(params.businessId));
+      const { db, auth, business, role, state } = context(request, String(params.businessId));
       requirePermission(role, 'business.settings');
       const input = parseInput(aiTestRequestSchema, (await readBody(request)) ?? {});
       admit(state, business, auth.userId, 'ai.test', input.confirmed === true);
-      const job: MockAiJob = {
-        id: uuidv7(),
+      const job = addMockAiJob(db, {
         businessId: business.id,
         userId: auth.userId,
-        createdAt: iso(Date.now()),
-        charged: false,
-      };
-      state.jobs.push(job);
+        name: 'ai.test',
+      });
       saveMockDb();
       return ok(aiTestResponseSchema, { jobId: job.id }, 202);
     }),
@@ -553,12 +615,12 @@ export const aiHandlers = [
   http.get(`${API}/businesses/:businessId/jobs/:jobId`, ({ request, params }) =>
     handle(async () => {
       await delay();
-      const { business, role, state } = context(request, String(params.businessId));
+      const { db, business, role, state } = context(request, String(params.businessId));
       requirePermission(role, 'business.read');
       const job = state.jobs.find((j) => j.id === params.jobId && j.businessId === business.id);
       // Another business's job and a job older than 24 hours look the same: not found.
       if (job === undefined || Date.now() - Date.parse(job.createdAt) > DAY_MS) throw notFound();
-      return ok(jobStatusSchema, jobView(state, job, business));
+      return ok(jobStatusSchema, jobView(db, state, job, business));
     }),
   ),
 ];

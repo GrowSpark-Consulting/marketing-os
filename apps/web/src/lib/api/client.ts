@@ -7,6 +7,13 @@ export type Schema<T> = {
   safeParse(input: unknown): { success: true; data: T } | { success: false };
 };
 
+/**
+ * The input and output types of a contract schema, read from Zod's own type slot so the web app
+ * needs no zod dependency for them.
+ */
+export type InputOf<S extends { _zod: { input: unknown } }> = S['_zod']['input'];
+export type OutputOf<S extends { _zod: { output: unknown } }> = S['_zod']['output'];
+
 /** The API origin (platform config, not a secret). Local default: the API dev server. */
 export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000').replace(
   /\/+$/,

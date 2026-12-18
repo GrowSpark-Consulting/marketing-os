@@ -173,3 +173,30 @@ export function useJobStatus(
   if (result?.jobId !== jobId) return { status: 'polling', job: null };
   return result.state;
 }
+
+/**
+ * Polls `fetchJob` until polling stops and resolves with the last state (completed, failed, gone,
+ * timed out or error). For one-off waits inside an action (Write with AI); screens that show the
+ * job while it runs use useJobStatus.
+ */
+export function waitForJob(
+  fetchJob: (signal: AbortSignal) => Promise<JobStatus>,
+  signal: AbortSignal = new AbortController().signal,
+  rule: typeof JOB_POLLING = JOB_POLLING,
+): Promise<JobPollState> {
+  return new Promise((resolve) => {
+    let last: JobPollState = { status: 'idle' };
+    void pollJob({
+      fetchJob,
+      rule,
+      signal,
+      onUpdate: (state) => {
+        last = state;
+        if (isPollDone(state)) resolve(state);
+      },
+    }).then(() => {
+      // Aborted before a final state: report what was seen last.
+      if (!isPollDone(last)) resolve(last);
+    });
+  });
+}
