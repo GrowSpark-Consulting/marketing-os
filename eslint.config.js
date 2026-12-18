@@ -14,6 +14,7 @@ import {
 } from './eslint/database-guard.js';
 import { AI_LAYER_FILES, withAiGuard } from './eslint/ai-guard.js';
 import { SIGN_IN_ADAPTER_FILES, withSignInGuard } from './eslint/sign-in-guard.js';
+import { STORAGE_FILES, withStorageGuard } from './eslint/storage-guard.js';
 
 export default defineConfig([
   globalIgnores([
@@ -56,14 +57,15 @@ export default defineConfig([
 
   // Import guards. Database (CLAUDE.md rule 3): only packages/db may use Prisma, node-postgres or
   // raw SQL. Sign-in (D1): only packages/core/src/sign-in may use the provider SDK (@clerk/*).
-  // AI (rule 20): only packages/ai may use the OpenAI SDK.
+  // AI (rule 20): only packages/ai may use the OpenAI SDK. Storage (D20): only packages/storage may
+  // use the object storage SDK.
   {
     files: ['**/*.{js,mjs,cjs,ts,mts,cts}'],
     ignores: ['packages/db/**', ...SIGN_IN_ADAPTER_FILES],
     rules: {
       ...databaseGuardRules,
-      'no-restricted-imports': withAiGuard(
-        withSignInGuard(databaseGuardRules['no-restricted-imports']),
+      'no-restricted-imports': withStorageGuard(
+        withAiGuard(withSignInGuard(databaseGuardRules['no-restricted-imports'])),
       ),
     },
   },
@@ -71,7 +73,9 @@ export default defineConfig([
     files: SIGN_IN_ADAPTER_FILES,
     rules: {
       ...databaseGuardRules,
-      'no-restricted-imports': withAiGuard(databaseGuardRules['no-restricted-imports']),
+      'no-restricted-imports': withStorageGuard(
+        withAiGuard(databaseGuardRules['no-restricted-imports']),
+      ),
     },
   },
   // D13: packages/vault alone may import @marketing-os/db/vault-store (encrypted secret columns).
@@ -79,8 +83,8 @@ export default defineConfig([
     files: VAULT_STORE_FILES,
     rules: {
       ...vaultDatabaseGuardRules,
-      'no-restricted-imports': withAiGuard(
-        withSignInGuard(vaultDatabaseGuardRules['no-restricted-imports']),
+      'no-restricted-imports': withStorageGuard(
+        withAiGuard(withSignInGuard(vaultDatabaseGuardRules['no-restricted-imports'])),
       ),
     },
   },
@@ -89,20 +93,33 @@ export default defineConfig([
     files: OUTBOX_RELAY_FILES,
     rules: {
       ...outboxRelayDatabaseGuardRules,
-      'no-restricted-imports': withAiGuard(
-        withSignInGuard(outboxRelayDatabaseGuardRules['no-restricted-imports']),
+      'no-restricted-imports': withStorageGuard(
+        withAiGuard(withSignInGuard(outboxRelayDatabaseGuardRules['no-restricted-imports'])),
       ),
     },
   },
   {
     files: ['packages/db/**'],
-    rules: { 'no-restricted-imports': withAiGuard(withSignInGuard(undefined)) },
+    rules: { 'no-restricted-imports': withStorageGuard(withAiGuard(withSignInGuard(undefined))) },
   },
   // Day 5: packages/ai alone may import the OpenAI SDK (no outbox or vault subpaths).
   {
     files: AI_LAYER_FILES,
     rules: {
-      'no-restricted-imports': withSignInGuard(databaseGuardRules['no-restricted-imports']),
+      'no-restricted-imports': withStorageGuard(
+        withSignInGuard(databaseGuardRules['no-restricted-imports']),
+      ),
+    },
+  },
+
+  // D20: packages/storage alone may import the object storage SDK (AWS SDK v3).
+  {
+    files: STORAGE_FILES,
+    rules: {
+      ...databaseGuardRules,
+      'no-restricted-imports': withAiGuard(
+        withSignInGuard(databaseGuardRules['no-restricted-imports']),
+      ),
     },
   },
 

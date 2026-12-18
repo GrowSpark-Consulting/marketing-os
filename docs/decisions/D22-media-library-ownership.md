@@ -22,3 +22,11 @@
 6. **Permissions:** upload, edit and folders are `drafts.write`; delete is the new `media.delete`
    (Owner, Admin). Limits as Developer B proposed (images JPEG, PNG, WebP, GIF up to 10 MB; MP4 up to
    200 MB; alt text 300; 20 tags of 40 characters; one folder level, names 60 characters).
+
+## Day 9 note (18 Dec 2026)
+
+`packages/storage` is implemented (D20, landed day 9 instead of day 12), so Developer B can start the
+media library's server side now: `createUpload` into `media-incoming`, `confirmUpload`, `readHead`
+for the real-type check, `copy` to `media`, `publicUrl`, `delete` / `deleteObject`. The API and
+worker get the instance from `createStorageFromEnv(logger)` (one shared instance, passed in through
+the route and worker dependencies). Local set-up: `pnpm infra:up`, then `pnpm storage:setup`.

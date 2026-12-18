@@ -104,6 +104,22 @@ services:
       # Optional on staging: empty runs the fake AI provider. Our staging OpenAI project's key.
       - key: OPENAI_API_KEY
         sync: false
+      # Object storage (D20): Cloudflare R2. Optional until the R2 account exists: without
+      # STORAGE_ENDPOINT, file routes answer 503 (docs/staging-runbook.md section 10).
+      - key: STORAGE_ENDPOINT
+        sync: false
+      - key: STORAGE_REGION
+        value: auto
+      - key: STORAGE_ACCESS_KEY_ID
+        sync: false
+      - key: STORAGE_SECRET_ACCESS_KEY
+        sync: false
+      - key: STORAGE_PRIVATE_BUCKET
+        value: growspark-staging-files-private
+      - key: STORAGE_PUBLIC_BUCKET
+        value: growspark-staging-media-public
+      - key: STORAGE_PUBLIC_BASE_URL
+        sync: false
       # Optional: empty until the Sentry project exists.
       - key: SENTRY_DSN
         sync: false
@@ -147,6 +163,22 @@ services:
       - key: RESEND_API_KEY
         sync: false
       - key: OPENAI_API_KEY
+        sync: false
+      # Object storage (D20): Cloudflare R2. Optional until the R2 account exists: without
+      # STORAGE_ENDPOINT, file routes answer 503 (docs/staging-runbook.md section 10).
+      - key: STORAGE_ENDPOINT
+        sync: false
+      - key: STORAGE_REGION
+        value: auto
+      - key: STORAGE_ACCESS_KEY_ID
+        sync: false
+      - key: STORAGE_SECRET_ACCESS_KEY
+        sync: false
+      - key: STORAGE_PRIVATE_BUCKET
+        value: growspark-staging-files-private
+      - key: STORAGE_PUBLIC_BUCKET
+        value: growspark-staging-media-public
+      - key: STORAGE_PUBLIC_BASE_URL
         sync: false
       - key: SENTRY_DSN
         sync: false

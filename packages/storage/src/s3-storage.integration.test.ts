@@ -1,0 +1,270 @@
+/**
+ * packages/storage against real S3-compatible storage (MinIO from infra/docker-compose.yml; CI runs
+ * the same image). Proves: presigned PUTs sign type and size, links expire, confirm checks the size,
+ * private downloads are signed, public media is readable without signing, and one business can never
+ * reach (sign, read, copy, delete) another business's object.
+ */
+import { randomUUID } from 'node:crypto';
+import { BROCHURE_FILE_TYPES } from '@marketing-os/contracts';
+import {
+  NotFoundError,
+  runWithContext,
+  ServiceUnavailableError,
+  ValidationError,
+  type TenantDatabase,
+} from '@marketing-os/core';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { storageConfigFromEnv, type StorageConfig } from './config.js';
+import { buildObjectKey } from './keys.js';
+import { ensureLocalBuckets } from './local-setup.js';
+import { contentDisposition, createS3Storage, createUnavailableStorage } from './s3-storage.js';
+import type { Storage } from './storage.js';
+
+const config: StorageConfig | undefined = storageConfigFromEnv(process.env);
+if (config === undefined) {
+  throw new Error(
+    'STORAGE_ENDPOINT is not set. Start Docker (pnpm infra:up) and copy .env.example.',
+  );
+}
+
+// Storage never touches the database; the context only needs a business ID.
+const noDatabase = { forBusiness: () => ({}) } as unknown as TenantDatabase;
+
+const BUSINESS_A = randomUUID();
+const BUSINESS_B = randomUUID();
+
+function as<T>(businessId: string, fn: () => Promise<T>): Promise<T> {
+  return runWithContext(
+    { requestId: `test-${randomUUID()}`, actorType: 'system', database: noDatabase, businessId },
+    fn,
+  );
+}
+
+let storage: Storage;
+beforeAll(async () => {
+  await ensureLocalBuckets(config);
+  storage = createS3Storage({ config });
+});
+
+const PDF = new TextEncoder().encode('%PDF-1.7\nhello brochure\n%%EOF\n');
+
+async function upload(businessId: string, body: Uint8Array = PDF) {
+  const objectId = randomUUID();
+  const created = await as(businessId, () =>
+    storage.createUpload({
+      area: 'brochures',
+      objectId,
+      name: 'original.pdf',
+      contentType: 'application/pdf',
+      sizeBytes: PDF.byteLength,
+      allowed: BROCHURE_FILE_TYPES,
+    }),
+  );
+  const response = await fetch(created.upload.url, {
+    method: created.upload.method,
+    headers: created.upload.headers,
+    body: Buffer.from(body),
+  });
+  return { ...created, objectId, response };
+}
+
+describe('signed uploads (D20)', () => {
+  it('signs a PUT the browser can use, with a server-chosen key and no checksum parameters', async () => {
+    const { key, upload: link, response } = await upload(BUSINESS_A);
+    expect(response.status).toBe(200);
+    expect(key).toMatch(
+      new RegExp(`^businesses/${BUSINESS_A}/brochures/[0-9a-f-]{36}/original\\.pdf$`),
+    );
+    const url = new URL(link.url);
+    const signed = url.searchParams.get('X-Amz-SignedHeaders') ?? '';
+    expect(signed.split(';')).toEqual(expect.arrayContaining(['content-length', 'content-type']));
+    expect([...url.searchParams.keys()].some((name) => /checksum/i.test(name))).toBe(false);
+    expect(link.headers).toEqual({ 'Content-Type': 'application/pdf' });
+    const ttl = new Date(link.expiresAt).getTime() - Date.now();
+    expect(ttl).toBeGreaterThan(14 * 60 * 1000);
+    expect(ttl).toBeLessThanOrEqual(15 * 60 * 1000);
+
+    const info = await as(BUSINESS_A, () => storage.confirmUpload(key, PDF.byteLength));
+    expect(info).toMatchObject({ key, bucket: 'private', sizeBytes: PDF.byteLength });
+    const head = await as(BUSINESS_A, () => storage.readHead(key, 5));
+    expect(new TextDecoder().decode(head)).toBe('%PDF-');
+  });
+
+  it('refuses a file of another size or another type than declared', async () => {
+    const bigger = new Uint8Array(PDF.byteLength + 10).fill(65);
+    const { key, response } = await upload(BUSINESS_A, bigger);
+    expect(response.status).toBe(403);
+    expect(await as(BUSINESS_A, () => storage.confirmUpload(key, PDF.byteLength))).toBeNull();
+
+    const created = await as(BUSINESS_A, () =>
+      storage.createUpload({
+        area: 'brochures',
+        objectId: randomUUID(),
+        name: 'original.pdf',
+        contentType: 'application/pdf',
+        sizeBytes: PDF.byteLength,
+        allowed: BROCHURE_FILE_TYPES,
+      }),
+    );
+    const wrongType = await fetch(created.upload.url, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'text/html' },
+      body: Buffer.from(PDF),
+    });
+    expect(wrongType.status).toBe(403);
+  });
+
+  it('refuses an expired link', async () => {
+    const past = createS3Storage({ config, now: () => new Date(Date.now() - 20 * 60 * 1000) });
+    const created = await as(BUSINESS_A, () =>
+      past.createUpload({
+        area: 'brochures',
+        objectId: randomUUID(),
+        name: 'original.pdf',
+        contentType: 'application/pdf',
+        sizeBytes: PDF.byteLength,
+        allowed: BROCHURE_FILE_TYPES,
+      }),
+    );
+    const response = await fetch(created.upload.url, {
+      method: 'PUT',
+      headers: created.upload.headers,
+      body: Buffer.from(PDF),
+    });
+    expect(response.status).toBe(403);
+  });
+
+  it('checks the declared type and size against the module list before signing', async () => {
+    const ask = (contentType: string, sizeBytes: number) =>
+      as(BUSINESS_A, () =>
+        storage.createUpload({
+          area: 'brochures',
+          objectId: randomUUID(),
+          name: 'original.pdf',
+          contentType,
+          sizeBytes,
+          allowed: BROCHURE_FILE_TYPES,
+        }),
+      );
+    await expect(ask('text/html', 10)).rejects.toBeInstanceOf(ValidationError);
+    await expect(ask('application/pdf', 11 * 1024 * 1024)).rejects.toBeInstanceOf(ValidationError);
+    await expect(ask('application/pdf', 0)).rejects.toBeInstanceOf(ValidationError);
+  });
+});
+
+describe('downloads and public media (D20, D21)', () => {
+  it('signs private downloads with the saved file name', async () => {
+    const { key } = await upload(BUSINESS_A);
+    const link = await as(BUSINESS_A, () =>
+      storage.createDownload(key, { fileName: 'Price list ₹ 2026.pdf' }),
+    );
+    expect(link.fileName).toBe('Price list ₹ 2026.pdf');
+    const response = await fetch(link.url);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-disposition')).toBe(
+      contentDisposition('Price list ₹ 2026.pdf'),
+    );
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(PDF);
+    // Without the signature the private object is not readable.
+    const unsigned = new URL(link.url);
+    unsigned.search = '';
+    expect((await fetch(unsigned)).status).toBe(403);
+  });
+
+  it('serves public media from the public address; copy moves checked files there', async () => {
+    const objectId = randomUUID();
+    const incoming = await as(BUSINESS_A, () =>
+      storage.write(
+        { area: 'media-incoming', objectId, name: 'original.png', contentType: 'image/png' },
+        new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+      ),
+    );
+    const published = await as(BUSINESS_A, () =>
+      storage.copy(incoming, { area: 'media', objectId, name: 'original.png' }),
+    );
+    const url = await as(BUSINESS_A, () =>
+      Promise.resolve().then(() => storage.publicUrl(published)),
+    );
+    expect(url).toBe(`${config.publicBaseUrl}/${published}`);
+    const response = await fetch(url);
+    expect(response.status).toBe(200);
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(
+      new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+    );
+    // A private area never gets a public URL, and its objects are not publicly readable.
+    await expect(
+      as(BUSINESS_A, () => Promise.resolve().then(() => storage.publicUrl(incoming))),
+    ).rejects.toThrow();
+
+    await as(BUSINESS_A, () => storage.deleteObject('media', objectId));
+    await as(BUSINESS_A, () => storage.delete(incoming));
+    expect(await as(BUSINESS_A, () => storage.head(published))).toBeNull();
+    expect(await as(BUSINESS_A, () => storage.head(incoming))).toBeNull();
+  });
+});
+
+describe('tenant isolation (CLAUDE.md rules 2-4)', () => {
+  it("one business can never sign, read, copy or delete another business's object", async () => {
+    const { key } = await upload(BUSINESS_A);
+    const asB = <T>(fn: () => Promise<T>) => as(BUSINESS_B, fn);
+    await expect(
+      asB(() => storage.createDownload(key, { fileName: 'x.pdf' })),
+    ).rejects.toBeInstanceOf(NotFoundError);
+    await expect(asB(() => storage.confirmUpload(key, PDF.byteLength))).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+    await expect(asB(() => storage.head(key))).rejects.toBeInstanceOf(NotFoundError);
+    await expect(asB(() => storage.readHead(key, 4))).rejects.toBeInstanceOf(NotFoundError);
+    await expect(asB(() => storage.read(key))).rejects.toBeInstanceOf(NotFoundError);
+    await expect(
+      asB(() => storage.copy(key, { area: 'brochures', objectId: randomUUID(), name: 'x.pdf' })),
+    ).rejects.toBeInstanceOf(NotFoundError);
+    await expect(asB(() => storage.delete(key))).rejects.toBeInstanceOf(NotFoundError);
+    // Traversal and malformed keys are refused the same way.
+    for (const bad of [
+      `businesses/${BUSINESS_B}/../${BUSINESS_A}/brochures/${randomUUID()}/original.pdf`,
+      `businesses/${BUSINESS_B}/brochures/${randomUUID()}/original.pdf/../x`,
+      key.replace(BUSINESS_A, BUSINESS_A.toUpperCase()),
+    ]) {
+      await expect(asB(() => storage.head(bad as typeof key))).rejects.toBeInstanceOf(
+        NotFoundError,
+      );
+    }
+    // B's own delete of the same object ID never reaches A's prefix.
+    const objectId = key.split('/')[3] ?? '';
+    await asB(() => storage.deleteObject('brochures', objectId));
+    expect(await as(BUSINESS_A, () => storage.head(key))).not.toBeNull();
+  });
+
+  it('builds every key from the context, never from input', async () => {
+    const objectId = randomUUID();
+    const key = await as(BUSINESS_B, () =>
+      storage.write(
+        { area: 'exports', objectId, name: 'file.csv', contentType: 'text/csv' },
+        new TextEncoder().encode('a,b\n'),
+      ),
+    );
+    expect(key).toBe(
+      buildObjectKey({ businessId: BUSINESS_B, area: 'exports', objectId, name: 'file.csv' }),
+    );
+    await as(BUSINESS_B, () => storage.delete(key));
+  });
+});
+
+describe('without configuration', () => {
+  it('answers SERVICE_UNAVAILABLE instead of failing to start', async () => {
+    const none = createUnavailableStorage();
+    await expect(
+      as(BUSINESS_A, () =>
+        none.createUpload({
+          area: 'brochures',
+          objectId: randomUUID(),
+          name: 'original.pdf',
+          contentType: 'application/pdf',
+          sizeBytes: 1,
+          allowed: BROCHURE_FILE_TYPES,
+        }),
+      ),
+    ).rejects.toBeInstanceOf(ServiceUnavailableError);
+  });
+});
