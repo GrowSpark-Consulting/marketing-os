@@ -17,30 +17,31 @@ function memoryStorage(files: Map<string, Uint8Array>): Storage {
     createDownload: vi.fn(),
     publicUrl: (key) => `https://media.example.test/${key}`,
     head: vi.fn(),
-    readHead: async (key, bytes) => {
+    readHead: (key, bytes) => {
       const data = files.get(key);
-      if (!data) throw new Error(`missing ${key}`);
-      return data.subarray(0, bytes);
+      if (!data) return Promise.reject(new Error(`missing ${key}`));
+      return Promise.resolve(data.subarray(0, bytes));
     },
-    read: async (key) => {
+    read: (key) => {
       const data = files.get(key);
-      if (!data) throw new Error(`missing ${key}`);
-      return data;
+      if (!data) return Promise.reject(new Error(`missing ${key}`));
+      return Promise.resolve(data);
     },
-    write: async ({ area, objectId, name }, body) => {
+    write: ({ area, objectId, name }, body) => {
       const key = `businesses/${BUSINESS_ID}/${area}/${objectId}/${name}` as StorageKey;
       files.set(key, body);
-      return key;
+      return Promise.resolve(key);
     },
-    copy: async (from, to) => {
+    copy: (from, to) => {
       const data = files.get(from);
-      if (!data) throw new Error(`missing ${from}`);
+      if (!data) return Promise.reject(new Error(`missing ${from}`));
       const key = `businesses/${BUSINESS_ID}/${to.area}/${to.objectId}/${to.name}` as StorageKey;
       files.set(key, data);
-      return key;
+      return Promise.resolve(key);
     },
-    delete: async (key) => {
+    delete: (key) => {
       files.delete(key);
+      return Promise.resolve();
     },
     deleteObject: vi.fn(),
   };
@@ -61,7 +62,7 @@ function fakeDatabase(asset: Record<string, unknown> | null) {
   } as unknown as TenantClient;
   const database = {
     forBusiness: () => db,
-    businessStatus: async () => 'active' as const,
+    businessStatus: () => Promise.resolve('active' as const),
   } as unknown as TenantDatabase;
   return { database, update, create };
 }
@@ -71,7 +72,7 @@ describe('mediaProcessHandler', () => {
     const pngWithExif = await sharp({
       create: { width: 640, height: 480, channels: 3, background: { r: 20, g: 120, b: 200 } },
     })
-      .withMetadata({ exif: { IFD0: { Copyright: 'Secret GPS' } } })
+      .withExif({ IFD0: { Copyright: 'Secret GPS' } })
       .png()
       .toBuffer();
 
@@ -112,9 +113,14 @@ describe('mediaProcessHandler', () => {
     expect(files.has(publicKey)).toBe(true);
     expect(files.has(thumbKey)).toBe(true);
 
-    const publicMeta = await sharp(files.get(publicKey)!).metadata();
+    const fileAt = (key: string): Uint8Array => {
+      const data = files.get(key);
+      if (!data) throw new Error(`missing ${key}`);
+      return data;
+    };
+    const publicMeta = await sharp(fileAt(publicKey)).metadata();
     expect(publicMeta.exif).toBeUndefined();
-    const thumbMeta = await sharp(files.get(thumbKey)!).metadata();
+    const thumbMeta = await sharp(fileAt(thumbKey)).metadata();
     expect(thumbMeta.format).toBe('webp');
     expect(thumbMeta.width).toBe(320);
 
@@ -126,7 +132,7 @@ describe('mediaProcessHandler', () => {
         thumbnailKey: thumbKey,
         width: 640,
         height: 480,
-      }),
+      }) as unknown,
     });
   });
 

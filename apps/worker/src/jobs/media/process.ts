@@ -30,8 +30,8 @@ async function encodeCleanImage(
   contentType: string,
 ): Promise<{ buffer: Buffer; width: number | null; height: number | null }> {
   const metadata = await sharp(raw).metadata();
-  const width = metadata.width ?? null;
-  const height = metadata.height ?? null;
+  const width: number | null = metadata.width;
+  const height: number | null = metadata.height;
 
   // sharp drops EXIF/GPS/IPTC metadata by default when withMetadata() is not called (D22).
   let pipeline = sharp(raw, { animated: contentType === 'image/gif' });

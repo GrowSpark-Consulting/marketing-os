@@ -33,7 +33,11 @@ export const MEDIA_LIMITS = Object.freeze({
 
 /** Accepted media file types (Week 2 plan day 12). */
 export const MEDIA_FILE_TYPES: readonly FileTypeRule[] = Object.freeze([
-  { contentType: 'image/jpeg', extensions: ['.jpg', '.jpeg'], maxBytes: MEDIA_LIMITS.imageMaxBytes },
+  {
+    contentType: 'image/jpeg',
+    extensions: ['.jpg', '.jpeg'],
+    maxBytes: MEDIA_LIMITS.imageMaxBytes,
+  },
   { contentType: 'image/png', extensions: ['.png'], maxBytes: MEDIA_LIMITS.imageMaxBytes },
   { contentType: 'image/webp', extensions: ['.webp'], maxBytes: MEDIA_LIMITS.imageMaxBytes },
   { contentType: 'image/gif', extensions: ['.gif'], maxBytes: MEDIA_LIMITS.imageMaxBytes },
@@ -85,11 +89,7 @@ export const createMediaUploadResponseSchema = z.strictObject({
 });
 export type CreateMediaUploadResponse = z.infer<typeof createMediaUploadResponseSchema>;
 
-export const mediaTagSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(MEDIA_LIMITS.tagMaxLength);
+export const mediaTagSchema = z.string().trim().min(1).max(MEDIA_LIMITS.tagMaxLength);
 
 export const updateMediaRequestSchema = z
   .strictObject({
@@ -98,7 +98,7 @@ export const updateMediaRequestSchema = z
     folderId: z.uuid().nullable().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
-    message: 'At least one field must be provided',
+    error: 'At least one field must be provided',
   });
 export type UpdateMediaRequest = z.infer<typeof updateMediaRequestSchema>;
 
