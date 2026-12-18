@@ -20,6 +20,7 @@ import {
   vaultChangeRecorder,
 } from '@marketing-os/gateway';
 import { createQueues } from '@marketing-os/queue';
+import { createStorageFromEnv } from '@marketing-os/storage';
 import { createVault } from '@marketing-os/vault';
 import { createApp } from './app.js';
 import { createRateLimitStoreFor } from './infra/rate-limit-store.js';
@@ -122,6 +123,7 @@ const app = createApp({
     approvals,
     notifications,
     vault,
+    storage: createStorageFromEnv(logger),
   },
 });
 

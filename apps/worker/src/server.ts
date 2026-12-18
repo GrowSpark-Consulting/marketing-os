@@ -22,6 +22,7 @@ import {
 import { createDatabase } from '@marketing-os/db';
 import { aiEventRecorder } from '@marketing-os/gateway';
 import { createOutboxRelayStore } from '@marketing-os/db/outbox-relay';
+import { createStorageFromEnv } from '@marketing-os/storage';
 import {
   createOutboxRelay,
   createQueues,
@@ -89,6 +90,7 @@ const definitions = jobDefinitions({
   webAppUrl: config.webAppUrl,
   ai,
   brainMemory: database.brainMemory,
+  storage: createStorageFromEnv(logger),
 });
 const workers = startWorkers({ redisUrl: config.redisUrl, definitions, runtime });
 const relay = createOutboxRelay({

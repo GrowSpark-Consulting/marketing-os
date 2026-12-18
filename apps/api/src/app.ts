@@ -8,6 +8,7 @@ import {
   REQUEST_ID_HEADER,
 } from '@marketing-os/contracts';
 import type { Config, Logger, TenantDatabase } from '@marketing-os/core';
+import { createUnavailableStorage } from '@marketing-os/storage';
 import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
@@ -81,6 +82,7 @@ export function createApp(deps: AppDependencies): Express {
       ...deps.accounts,
       database: deps.database,
       logger: deps.logger,
+      storage: deps.accounts.storage ?? createUnavailableStorage(),
       now: deps.accounts.now ?? (() => new Date()),
       generalRateLimits: deps.accounts.generalRateLimits ?? GENERAL_RATE_LIMITS,
     };

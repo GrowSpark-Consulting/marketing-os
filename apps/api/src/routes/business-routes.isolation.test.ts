@@ -117,6 +117,19 @@ beforeAll(async () => {
     expect(item.status, JSON.stringify(item.body)).toBe(201);
     rowsOfB[param] = (item.body as { id: string }).id;
   }
+  // Day 12: one media asset in Business B.
+  const mediaB = await h.database.forBusiness(businessB).mediaAsset.create({
+    data: {
+      businessId: businessB,
+      kind: 'image',
+      status: 'ready',
+      fileName: 'b-hero.png',
+      contentType: 'image/png',
+      sizeBytes: 1024,
+      storageKey: `businesses/${businessB}/media/01950000-0000-7000-8000-000000000099/original.png`,
+    },
+  });
+  rowsOfB.mediaId = mediaB.id;
 });
 
 afterAll(() => h.close());
