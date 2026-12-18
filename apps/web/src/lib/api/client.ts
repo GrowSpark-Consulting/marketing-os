@@ -20,7 +20,8 @@ export type RequestOptions<S extends Schema<unknown> | undefined> = {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   /** Path below /api/v1, starting with "/". */
   path: string;
-  query?: Record<string, string | number | undefined>;
+  /** An array value repeats the parameter (`?tag=a&tag=b`), as the contracts' list filters read it. */
+  query?: Record<string, QueryValue>;
   body?: unknown;
   /** Response schema; undefined for 204 No Content. */
   schema: S;
@@ -32,13 +33,22 @@ export type RequestOptions<S extends Schema<unknown> | undefined> = {
   signal?: AbortSignal;
 };
 
+export type QueryValue = string | number | boolean | undefined | readonly (string | number)[];
+
 export type ResponseOf<S extends Schema<unknown> | undefined> =
   S extends Schema<infer T> ? T : undefined;
 
 function buildUrl(path: string, query: RequestOptions<undefined>['query']): string {
   const url = new URL(`${API_BASE_URL}/api/v1${path}`);
   for (const [key, value] of Object.entries(query ?? {})) {
-    if (value !== undefined) url.searchParams.set(key, String(value));
+    if (value === undefined) continue;
+    if (Array.isArray(value)) {
+      for (const item of value as readonly (string | number)[]) {
+        url.searchParams.append(key, String(item));
+      }
+    } else {
+      url.searchParams.set(key, String(value));
+    }
   }
   return url.toString();
 }

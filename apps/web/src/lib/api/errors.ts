@@ -9,6 +9,11 @@ import {
   forbiddenReasonSchema,
   idempotencyConflictReasonSchema,
   type AiEstimate,
+  BRAIN_CONFLICT_REASONS,
+  BROCHURE_CONFLICT_REASONS,
+  CONTACT_CONFLICT_REASONS,
+  CONTACT_IMPORT_CONFLICT_REASONS,
+  ONBOARDING_CONFLICT_REASONS,
   type ApprovalConflictReason,
   type ConflictReason,
   type ErrorCode,
@@ -156,8 +161,98 @@ const FORBIDDEN_MESSAGES: Record<ForbiddenReason, string> = {
   email_mismatch: 'This invitation was sent to a different email address.',
 };
 
+// ---- Week 2 modules (Brain, onboarding, contacts, import/export; D17–D19) ------------------------
+
+type ModuleConflictReason =
+  | (typeof BRAIN_CONFLICT_REASONS)[number]
+  | (typeof BROCHURE_CONFLICT_REASONS)[number]
+  | (typeof ONBOARDING_CONFLICT_REASONS)[number]
+  | (typeof CONTACT_CONFLICT_REASONS)[number]
+  | (typeof CONTACT_IMPORT_CONFLICT_REASONS)[number];
+
+const MODULE_CONFLICT_MESSAGES: Record<ModuleConflictReason, string> = {
+  draft_superseded:
+    'This AI draft was replaced or the field was edited. Look at the latest version.',
+  ai_write_in_progress: 'The AI is already writing this field. Wait for it to finish.',
+  limit_reached: 'You have reached the most items allowed here. Remove one to add another.',
+  restore_window_passed: 'This can no longer be restored: the 30-day undo window has passed.',
+  invalid_state: 'This step is not possible right now. Refresh to see the latest state.',
+  already_confirmed: 'These items were already saved.',
+  question_required: 'This question is required, so it cannot be skipped.',
+  required_missing: 'Answer the required questions before finishing.',
+  question_not_available: 'This question is not part of your setup any more. Refresh the page.',
+  onboarding_finished: 'Setup is finished. Change your answers in the Business Brain.',
+  scan_retry_not_allowed: 'The website cannot be read again right now.',
+  scan_not_ready: 'The website has not been read yet.',
+  custom_field_limit_reached: 'You have 50 custom fields already. Delete one to add another.',
+  custom_field_name_taken: 'A custom field with this name already exists.',
+  choice_in_use: 'Some contacts use this choice, so it cannot be removed.',
+  tag_name_taken: 'A tag with this name already exists.',
+  duplicate_not_open: 'This possible duplicate was already reviewed.',
+  export_expired: 'This export file has been deleted. Start a new export.',
+};
+
+const MODULE_CONFLICT_REASONS = new Set<string>(Object.keys(MODULE_CONFLICT_MESSAGES));
+
+/** `details.reason` of a 409 from a Week 2 module route. */
+export function moduleConflictReason(error: unknown): ModuleConflictReason | undefined {
+  if (!(error instanceof ApiRequestError) || error.code !== 'CONFLICT') return undefined;
+  const reason = reasonOf(error);
+  return typeof reason === 'string' && MODULE_CONFLICT_REASONS.has(reason)
+    ? (reason as ModuleConflictReason)
+    : undefined;
+}
+
+/** The 403 the upload helper raises when storage refuses the signed link (expired or changed). */
+export function isUploadLinkExpired(error: unknown): boolean {
+  return (
+    error instanceof ApiRequestError &&
+    error.code === 'FORBIDDEN' &&
+    reasonOf(error) === 'upload_link_expired'
+  );
+}
+
+export type ValidationIssue = { path: string; code: string; message: string };
+
+/**
+ * `details.issues` of a 400 VALIDATION_ERROR. The API joins each path with dots
+ * (`fields.profile.tagline`, `items.0.value`); an empty list for any other error.
+ */
+export function validationIssues(error: unknown): ValidationIssue[] {
+  if (!(error instanceof ApiRequestError) || error.code !== 'VALIDATION_ERROR') return [];
+  const details = error.details;
+  if (typeof details !== 'object' || details === null || !('issues' in details)) return [];
+  const issues = (details as { issues: unknown }).issues;
+  if (!Array.isArray(issues)) return [];
+  return issues.flatMap((issue: unknown) => {
+    if (typeof issue !== 'object' || issue === null) return [];
+    const { path, code, message } = issue as Record<string, unknown>;
+    if (typeof message !== 'string') return [];
+    return [
+      {
+        path:
+          typeof path === 'string' ? path : Array.isArray(path) ? path.map(String).join('.') : '',
+        code: typeof code === 'string' ? code : '',
+        message,
+      },
+    ];
+  });
+}
+
+/** The first issue's message under `path` (exact, or a deeper path below it), if any. */
+export function issueAt(error: unknown, path: string): string | undefined {
+  return validationIssues(error).find(
+    (issue) => issue.path === path || issue.path.startsWith(`${path}.`),
+  )?.message;
+}
+
 /** A sentence for a toast or an inline error. Unexpected errors include the request ID. */
 export function describeError(error: unknown): string {
+  if (isUploadLinkExpired(error)) {
+    return 'The upload link has expired. Choose the file again to get a new link.';
+  }
+  const moduleConflict = moduleConflictReason(error);
+  if (moduleConflict) return MODULE_CONFLICT_MESSAGES[moduleConflict];
   const approval = approvalConflict(error);
   if (approval) return APPROVAL_CONFLICT_MESSAGES[approval.reason];
   const idempotency = idempotencyConflictReason(error);
@@ -193,6 +288,7 @@ export function describeError(error: unknown): string {
       case 'NOT_FOUND':
         return 'This was not found, or you no longer have access to it.';
       case 'VALIDATION_ERROR':
+        return validationIssues(error)[0]?.message ?? error.message;
       case 'CONFLICT':
         return error.message;
       default:
