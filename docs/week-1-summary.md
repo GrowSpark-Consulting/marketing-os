@@ -446,6 +446,61 @@ was ever committed (only the two `.env.example` files).
   (2xx, 4xx final, 429/5xx retried, network error), config rules for staging, OpenAPI drift against
   the committed file, staging seed and cleanup (refuses anything but local or `--confirm staging`).
 
+## Week 2, day 9: done (Dev A; PRs #37 and the day 9 part 2 PR)
+
+Built (Week 2 plan day 9; D17, D18, D20):
+
+- **`packages/storage`** (moved forward from day 12): S3-compatible client for Cloudflare R2, MinIO
+  locally and in CI; every key is built from or checked against the context's business. Details in D20.
+- **Safe website reader** (`@marketing-os/core/fetch`): public addresses only (the check runs inside
+  the connection, so DNS rebinding cannot slip through), redirects re-checked (at most 3), robots.txt,
+  10 s and 2 MB per page (also after decompression), at most 10 pages. Facts are found by pattern.
+- **Brain source tables** (`a-brain.prisma`), the `brain.draft` job (AI structured output through
+  `generateJson`), and the **website scan pipeline**: reader → `brain_sources` → pattern items →
+  `brain.draft` → found items. The onboarding scan routes come on day 10.
+- **Write with AI**: gateway action `brain.write_field`, `POST …/brain/fields/{fieldKey}/write`, the
+  per-field lock, and the worker's `brain.write` writing the field's pending draft.
+- **Brochures**: create (signed upload), complete, get, found items, confirm, delete; the worker's
+  extract (real type from the first bytes, unpdf / mammoth, zip-bomb check) and clean-up.
+- **`scheduleTask`** (packages/queue): a delayed job plus its `scheduled_tasks` row in one
+  transaction; `runJob` keeps the row's status in step (rule 8). First user: the brochure clean-up.
+- **Fix:** `findJob` reads a job's state before the job. This removes the flaky `ai.test`
+  integration test.
+
+### Decisions made on day 9 (approved by Nithisha; written in D17 and D20)
+
+- Local and CI object storage is **Chainguard's MinIO build**, pinned by digest (MinIO's own images
+  left Docker Hub). It runs as root, local only, bound to 127.0.0.1.
+- Five Brain tables as approved (D17 day 9 notes). The model is named `BrainSourceText` (table
+  `brain_sources`), because the enum `BrainSource` already exists.
+- AI task rows are data, written in the migration: `brain.write` (light, 1 credit), `brain.scan` and
+  `brain.extract` (medium, 10 credits), all on `gpt-6.2-sol`.
+- Background Brain jobs carry `BACKGROUND_PRIORITY`, so Write with AI runs first.
+- New gateway hook `inTransaction(tx, input, jobId)`, which writes rows in the transaction that
+  queues the action's job.
+- `jszip` is not a direct dependency: our own zip check runs before mammoth (D20).
+- Scope: the scan pipeline is built today; its onboarding routes (`GET …/onboarding/scan`, confirm,
+  retry, answer → scan) come on **day 10**.
+
+### Tests (day 9)
+
+- Reader: refused addresses (private, loopback, metadata, encoded IPs, ports, schemes), a redirect
+  into a private address, DNS rebinding, and size, gzip and time limits.
+- Storage against MinIO: wrong size or type, an expired link, and cross-business sign, read, copy and
+  delete.
+- Scan pipeline on fixture sites: drafts never overwrite accepted values; partial save after two
+  invalid answers; instructions injected in page text change nothing.
+- Write with AI: lock, takeover, idempotency, and the job's draft on `GET …/jobs/{jobId}`.
+- Brochure reader: PDF, password PDF, scan PDF, DOCX, text, type mismatches, a zip bomb and zip limits.
+- Brochure pipeline and routes end to end (MinIO).
+- `scheduleTask` and its status updates.
+- The `findJob` read order.
+- The isolation suite covers every new route (`:brochureId`, `:fieldKey`).
+- **Local set-up:** copy the `STORAGE_*` lines from `.env.example` into `.env`, then run
+  `pnpm infra:up` and `pnpm storage:setup` (once). Brochure tests need MinIO running.
+- The worker's Brain tests use an AI layer that ignores the global `ai.paused` setting.
+  `ai-test.integration.test.ts` sets that setting while they run in parallel.
+
 ## Week 1 status (exit criteria, Week 1 plan section 2)
 
 **Verdict: everything that runs in the repository is done; the live staging criteria are pending:
@@ -538,6 +593,9 @@ PostgreSQL **5434** and Redis **6380** on 127.0.0.1. On the Day 1 machine, 5432 
 | Delayed jobs (approval expiry) rely on Redis keeping them (`noeviction`, set in `render.yaml`); production Key Value must be paid with persistence                    | Render Key Value             | A               | With the deploy                     |
 | Outbox: partial index on unsent rows and a retention job for sent rows                                                                                                | —                            | A               | When volume grows                   |
 | Dev B's Playwright smoke suite signs in with a password; the staging test users sign in with email code `424242` (no password)                                        | Dev B                        | B               | Week of 21 Dec 2026                 |
+| Website scan onboarding routes: `GET …/onboarding/scan`, confirm (reuses `services/found-items.ts`), retry, website answer → scan                                     | —                            | A               | Day 10                              |
+| Cloudflare R2 for staging (buckets, keys, `infra/r2-cors.json`; runbook section 10). Until then file routes answer 503 on staging                                     | Cloudflare account           | Nithisha        | Week 2                              |
+| Module 6 actions on scheduled tasks (cancel, reschedule, run now) and repeating tasks; a completed brochure's clean-up task now runs as a no-op                       | Module 6 API                 | A               | Later in Week 2                     |
 | **For Raja (D18):** the extra onboarding questions (city, what makes you different, phone) stay drafts until confirmed                                                | Raja's confirmation          | Raja            | Before onboarding ships (days 9–10) |
 | **For Raja (D18):** the wording of every onboarding question, prompt and short label (`ONBOARDING_QUESTIONS`)                                                         | Raja's confirmation          | Raja            | Before onboarding ships (days 9–10) |
 | **For Raja (D17, D18):** chip lists: industry, main goal, tone, languages, areas served (`CHOICE_LISTS` in `brain.ts`)                                                | Raja's confirmation          | Raja            | Before onboarding ships (days 9–10) |

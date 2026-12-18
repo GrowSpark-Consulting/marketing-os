@@ -14,7 +14,7 @@ downloads work locally against MinIO (`pnpm infra:up`, then `pnpm storage:setup`
 `http://localhost:3000`). Developer B can start the media library's server side now (D22, day 9
 note). The R2 buckets on staging wait for the Cloudflare account (staging runbook section 10).
 
-## Day 9 notes for Developer B (storage and website reader)
+## Day 9 notes for Developer B (storage, website reader, Write with AI, brochures)
 
 - `packages/storage` is implemented (landed day 9, not day 12). You can start the media library's
   server side now: `createUpload` into `media-incoming`, `confirmUpload`, `readHead` (real-type check),
@@ -25,9 +25,52 @@ note). The R2 buckets on staging wait for the Cloudflare account (staging runboo
 - Uploads: `fetch(upload.url, { method: 'PUT', headers: upload.headers, body: file })`. Send exactly
   the given headers; the size is signed, so a different file size or type gets 403 from storage.
 - Staging has no R2 yet (Cloudflare account pending): file routes answer 503 there until then.
-- The safe website reader (`@marketing-os/core/fetch`) is in; the scan pipeline that uses it, Write
-  with AI and the brochure endpoints come in the next day 9 PR. Until then keep the MSW mocks from the
-  contracts (`shared/brain.ts`, `shared/brain-sources.ts`, `shared/onboarding.ts`), which have not changed.
+- The safe website reader (`@marketing-os/core/fetch`) is in. Write with AI and the brochure
+  endpoints landed in the day 9 part 2 PR (below). The onboarding scan routes come on day 10.
+
+### Day 9 part 2: Write with AI and brochures are live
+
+The contracts did not change (`shared/brain.ts`, `shared/brain-sources.ts`, `shared/storage.ts`), so
+the MSW mocks can be swapped for the real API route by route.
+
+**Write with AI**
+
+- `POST …/brain/fields/{fieldKey}/write` with `{ instruction? }` returns 202 `{ jobId }`. Poll
+  `GET …/jobs/{jobId}`. When it is `completed`, `draft` is `{ fieldKey, draftId, value }`, or `null`
+  when there was nothing to write ("Add more about your business first"). The draft is also on
+  `GET …/brain`.
+- 409 `ai_write_in_progress` comes with `details.jobId`: poll that job instead of starting a new one.
+  An unknown field is 404. A field without Write with AI is 400 with issue code
+  `field_not_ai_writable`.
+
+**Brochures** (routes as in `shared/brain-sources.ts`)
+
+- After `POST …/complete`, **poll the brochure** (`GET …/brain/brochures/{id}`) until `status` is
+  `ready` or `failed`. Don't poll `jobId`: it changes from the extraction job to the AI job while the
+  status is `extracting`.
+- `complete` answers 202 even when the file never arrived. The brochure then comes back `failed` with
+  `upload_missing`. Every failure needs a new upload (POST again).
+- `foundCount` is 0 until `ready`. `GET …/found-items` before `ready` returns
+  `{ groups: [], confirmedAt: null, confirmedBy: null }`.
+- Confirm errors:
+  - 400 `unknown_item` on `items.N.id`.
+  - 400 `field_repeated`: two ticked items for the same field.
+  - 400 on `items.N.value.…` for an edit that does not fit.
+  - 409 `limit_reached`: too many services, offers or audiences.
+  - 409 `invalid_state`: before `ready`.
+  - 409 `already_confirmed`.
+- In every error, `details.issues[].path` is a dotted string, such as `items.0.value.name` or
+  `fields.profile.tagline`. The earlier answers wrote it as a list.
+- `source` on each found item is `{ type: 'file', fileName }` (the name the user uploaded).
+  `selected` and `currentValue` follow the rules in the contract.
+- `DELETE …/brain/brochures/{id}` returns 204 and also deletes the file. An upload that is not
+  completed within an hour becomes `failed` / `upload_expired`.
+- New activity actions, if the activity screen labels them: `brain.draft_written`,
+  `brain.scan_completed`, `brain.scan_failed`, `brain.brochure_added`, `brain.brochure_ready`,
+  `brain.brochure_failed`, `brain.brochure_deleted`, `brain.found_items_confirmed`.
+- **Local:** brochures need MinIO (`pnpm infra:up`, then `pnpm storage:setup` once, with the
+  `STORAGE_*` lines from `.env.example` in `.env`). On staging, file routes answer 503 until R2
+  exists.
 
 ## brain.md → `shared/brain.ts`, D17
 

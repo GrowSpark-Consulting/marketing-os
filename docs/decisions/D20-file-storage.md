@@ -59,3 +59,14 @@ conventions; B owns the media library).
   R2 uses `infra/r2-cors.json` on both buckets (runbook section 10).
 - **Buckets per environment:** `growspark-<env>-files-private` and `growspark-<env>-media-public`
   (instance `growspark`).
+- **Brochures (first user of storage, day 9):** key
+  `businesses/{businessId}/brochures/{brochureId}/original.{pdf|docx|txt}`, stored on the row and
+  never returned. The worker checks the real type from the first bytes and refuses a mismatch with
+  the declared type (`wrong_type`).
+  - PDF text uses `unpdf` (~3.1.0). Its bundled pdf.js has no `eval` or `new Function`.
+  - DOCX uses `mammoth` (~1.13.1). Before it runs, our own zip check reads the central directory
+    and inflates every entry with a size cap (zip bombs, lying sizes, Zip64, too many entries). So
+    we do not depend on `jszip` directly (mammoth still uses it inside).
+  - An encrypted Office file (OLE container) is `password_protected`.
+  - An upload never completed is removed after an hour by `brain.brochure_cleanup`, scheduled
+    through `scheduleTask` (rule 8).

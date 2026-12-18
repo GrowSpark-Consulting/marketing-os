@@ -78,3 +78,35 @@
   `brain.item_created`, `brain.item_updated`, `brain.item_deleted`, `brain.item_restored`.
 - **Item path IDs** are named per kind (`:serviceId`, `:offerId`, `:audienceId`) so the isolation
   suite tests each kind against a real row of another business.
+
+## Day 9 implementation notes (18 Dec 2026)
+
+- **Tables** (`a-brain.prisma`, all cascading from `businesses`; children use composite keys, D12):
+  `brain_website_scans`, `brain_brochures`, `brain_sources` (Prisma model `BrainSourceText`, because
+  the enum `BrainSource` already exists), `brain_found_items`, `brain_field_writes` (the Write with
+  AI lock). CHECKs in the migration: exactly one parent (scan or brochure) on source text and found
+  items, `failure_reason` set if and only if failed, target type, size. One active lock per field is
+  a partial unique index. AI task rows (data, in the migration): `brain.write` light 1 credit,
+  `brain.scan` and `brain.extract` medium 10 credits, all `gpt-6.2-sol`.
+- **Found items are not values.** `brain.draft` writes found items only. `selected` and
+  `currentValue` are worked out when the card is read (`apps/api/src/services/found-items.ts`,
+  shared by brochures and, from day 10, the website scan). Confirm saves the ticked items as
+  accepted, `source: ai`. Two ticked items for one field are a 400 (`field_repeated`), unknown IDs a
+  400 (`unknown_item`), and too many items a 409 (`limit_reached`).
+- **Pattern facts never come from the AI:** links, phone and WhatsApp (E.164 with the business
+  country, libphonenumber-js), email, tracking, platform and theme colours are read from the page.
+  The AI answers in a strict JSON schema (Responses API structured output). Each part is validated
+  against the Brain schemas; one retry, then the valid part is saved. Page and file text is quoted
+  between markers as untrusted data, and markers inside it are neutralised.
+- **Without AI:** a website scan still completes with its pattern items, so onboarding never stops. A
+  brochure fails with `extraction_failed`, because without AI it has nothing to show.
+- **Write with AI** is the gateway action `brain.write_field` (`drafts.write`, `ai.admit` in
+  `check`). The lock row is written in the transaction that queues the job, through the gateway's new
+  `inTransaction` hook. The user's instruction stays in the lock row, never in the job payload
+  (rule 8). A lock whose job finished or disappeared is taken over.
+- **Priorities:** background Brain jobs (`brain.changed`, `brain.draft`) carry
+  `BACKGROUND_PRIORITY`. BullMQ runs jobs without a priority first, so Write with AI (no priority)
+  never waits behind a scan.
+- **Activity actions:** `brain.draft_written`, `brain.scan_completed`, `brain.scan_failed`,
+  `brain.brochure_added`, `brain.brochure_ready`, `brain.brochure_failed`, `brain.brochure_deleted`,
+  `brain.found_items_confirmed`. The file name is never in the metadata.
