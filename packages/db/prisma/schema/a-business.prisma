@@ -63,6 +63,8 @@ model Business {
   brainSources      BrainSourceText[]
   brainFoundItems   BrainFoundItem[]
   brainFieldWrites  BrainFieldWrite[]
+  mediaFolders   MediaFolder[]
+  mediaAssets    MediaAsset[]
 
   @@map("businesses")
 }

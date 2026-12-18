@@ -124,6 +124,20 @@ function isExpectedOutage(error: unknown): boolean {
   );
 }
 
+type ScheduledTaskUpdate = Parameters<ExecutionContext['db']['scheduledTask']['updateMany']>[0];
+
+/**
+ * Keeps the scheduled-task registry row of this job (if any; scheduleTask) in step. The registry
+ * only mirrors the job for Module 6, so a failed update is logged and never fails the job itself.
+ */
+async function updateScheduledTask(logger: Logger, update: ScheduledTaskUpdate): Promise<void> {
+  try {
+    await getContext().db.scheduledTask.updateMany(update);
+  } catch (error) {
+    logger.warn({ err: error }, 'scheduled task status not updated');
+  }
+}
+
 /**
  * Runs one job. Resolves with the handler's result; rejects with an error whose message is only a
  * failure code: an UnrecoverableError when the job must not be retried, a plain Error otherwise.
@@ -201,7 +215,7 @@ export async function runJob<S extends JobPayloadSchema, R>(
     async () => {
       logger.info('job started');
       try {
-        await getContext().db.scheduledTask.updateMany({
+        await updateScheduledTask(logger, {
           where: { queueJobId: run.id, status: { in: ['scheduled', 'running'] } },
           data: { status: 'running', lastRunAt: new Date() },
         });
@@ -214,30 +228,22 @@ export async function runJob<S extends JobPayloadSchema, R>(
           ctx: getContext(),
         });
         logger.info({ outcome: 'completed', durationMs: Date.now() - started }, 'job completed');
-        await getContext()
-          .db.scheduledTask.updateMany({
-            where: { queueJobId: run.id, status: 'running' },
-            data: { status: 'done', lastResult: 'succeeded', nextRunAt: null, failureReason: null },
-          })
-          .catch((error: unknown) => {
-            logger.warn({ err: error }, 'scheduled task status not updated');
-          });
+        await updateScheduledTask(logger, {
+          where: { queueJobId: run.id, status: 'running' },
+          data: { status: 'done', lastResult: 'succeeded', nextRunAt: null, failureReason: null },
+        });
         return result;
       } catch (error) {
         if (isFinal(error) || attempt >= run.maxAttempts) {
-          await getContext()
-            .db.scheduledTask.updateMany({
-              where: { queueJobId: run.id, status: 'running' },
-              data: {
-                status: 'failed',
-                lastResult: 'failed',
-                nextRunAt: null,
-                failureReason: failureCode(error),
-              },
-            })
-            .catch((updateError: unknown) => {
-              logger.warn({ err: updateError }, 'scheduled task status not updated');
-            });
+          await updateScheduledTask(logger, {
+            where: { queueJobId: run.id, status: 'running' },
+            data: {
+              status: 'failed',
+              lastResult: 'failed',
+              nextRunAt: null,
+              failureReason: failureCode(error),
+            },
+          });
         }
         return fail(error);
       }

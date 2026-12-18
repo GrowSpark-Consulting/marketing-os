@@ -20,7 +20,9 @@
     "@marketing-os/gateway": "workspace:*",
     "@marketing-os/queue": "workspace:*",
     "@marketing-os/storage": "workspace:*",
+    "file-type": "^22.3.0",
     "mammoth": "~1.13.1",
+    "sharp": "^0.35.6",
     "unpdf": "~3.1.0"
   }
 }

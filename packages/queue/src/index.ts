@@ -41,6 +41,11 @@ export {
   type BrainWriteResult,
 } from './jobs/brain-sources.js';
 export {
+  mediaProcessJob,
+  mediaProcessPayloadSchema,
+  type MediaProcessPayload,
+} from './jobs/media-process.js';
+export {
   invitationEmailHandler,
   invitationEmailJob,
   type InvitationEmailDependencies,

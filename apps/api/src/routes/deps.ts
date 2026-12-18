@@ -36,8 +36,8 @@ export interface AccountDependencies {
    */
   vault?: Vault;
   /**
-   * Object storage (packages/storage, D20), for brochure uploads (day 9) and later files. Without it
-   * (or without STORAGE_ENDPOINT) file routes answer 503.
+   * Object storage (packages/storage, D20): brochure uploads (day 9), the media library (day 12) and
+   * later files. Without it (or without STORAGE_ENDPOINT) file routes answer 503.
    */
   storage?: Storage;
   /** Clock, for tests. Default: the system clock. */
@@ -47,7 +47,7 @@ export interface AccountDependencies {
 export interface RouteDependencies extends AccountDependencies {
   database: TenantDatabase;
   logger: Logger;
+  storage: Storage;
   now: () => Date;
   generalRateLimits: GeneralRateLimits;
-  storage: Storage;
 }

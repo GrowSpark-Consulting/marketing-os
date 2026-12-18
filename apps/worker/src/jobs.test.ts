@@ -31,6 +31,7 @@ describe('worker job definitions', () => {
       'brain.write',
       'brain.brochure_extract',
       'brain.brochure_cleanup',
+      'media.process',
     ]);
     for (const definition of definitions) {
       expect(['default', 'ai']).toContain(definition.type.queue);

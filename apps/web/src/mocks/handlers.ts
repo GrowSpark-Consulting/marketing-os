@@ -7,6 +7,7 @@ import { brainHandlers } from './brain';
 import { contactImportHandlers } from './contact-imports';
 import { contactHandlers } from './contacts';
 import { dashboardHandlers } from './dashboard';
+import { mediaHandlers } from './media';
 import { notificationHandlers } from './notifications';
 import { onboardingHandlers } from './onboarding';
 import type { MockGroup } from './config';
@@ -21,6 +22,7 @@ const GROUP_HANDLERS: Record<MockGroup, readonly RequestHandler[]> = {
   brain: brainHandlers,
   'contact-imports': contactImportHandlers,
   contacts: contactHandlers,
+  media: mediaHandlers,
   onboarding: onboardingHandlers,
   dashboard: dashboardHandlers,
 };

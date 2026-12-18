@@ -68,6 +68,17 @@ import {
 } from './invitations.js';
 import { getJobHandler } from './jobs.js';
 import { listMembersHandler, removeMemberHandler, updateMemberHandler } from './members.js';
+import {
+  completeMediaUploadHandler,
+  createMediaFolderHandler,
+  createMediaUploadHandler,
+  deleteMediaHandler,
+  getMediaHandler,
+  listMediaFoldersHandler,
+  listMediaHandler,
+  listMediaTagsHandler,
+  updateMediaHandler,
+} from '../modules/media/handlers.js';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -413,6 +424,64 @@ export const BUSINESS_ROUTES = [
     path: '/brain/brochures/:brochureId',
     permission: 'drafts.write',
   },
+  {
+    operation: 'createMediaUpload',
+    method: 'POST',
+    path: '/media/uploads',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { fileName: 'hero.png', contentType: 'image/png', sizeBytes: 1024 },
+  },
+  {
+    operation: 'listMediaTags',
+    method: 'GET',
+    path: '/media/tags',
+    permission: 'business.read',
+  },
+  {
+    operation: 'listMediaFolders',
+    method: 'GET',
+    path: '/media/folders',
+    permission: 'business.read',
+  },
+  {
+    operation: 'createMediaFolder',
+    method: 'POST',
+    path: '/media/folders',
+    permission: 'drafts.write',
+    sampleBody: { name: 'Campaigns' },
+  },
+  {
+    operation: 'listMedia',
+    method: 'GET',
+    path: '/media',
+    permission: 'business.read',
+  },
+  {
+    operation: 'completeMediaUpload',
+    method: 'POST',
+    path: '/media/:mediaId/complete',
+    permission: 'drafts.write',
+  },
+  {
+    operation: 'getMedia',
+    method: 'GET',
+    path: '/media/:mediaId',
+    permission: 'business.read',
+  },
+  {
+    operation: 'updateMedia',
+    method: 'PATCH',
+    path: '/media/:mediaId',
+    permission: 'drafts.write',
+    sampleBody: { altText: 'Hero banner' },
+  },
+  {
+    operation: 'deleteMedia',
+    method: 'DELETE',
+    path: '/media/:mediaId',
+    permission: 'media.delete',
+  },
 ] as const satisfies readonly BusinessRouteSpec[];
 
 /** Rule 12: every Owner-only route also needs a recent sign-in. Throws on a misdeclared route. */
@@ -491,6 +560,15 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     getBrainBrochureFoundItems: [getBrochureFoundItemsHandler],
     confirmBrainBrochure: [confirmBrochureHandler(deps)],
     deleteBrainBrochure: [deleteBrochureHandler(deps)],
+    createMediaUpload: [createMediaUploadHandler(deps)],
+    listMediaTags: [listMediaTagsHandler],
+    listMediaFolders: [listMediaFoldersHandler],
+    createMediaFolder: [createMediaFolderHandler],
+    listMedia: [listMediaHandler(deps)],
+    completeMediaUpload: [completeMediaUploadHandler(deps)],
+    getMedia: [getMediaHandler(deps)],
+    updateMedia: [updateMediaHandler(deps)],
+    deleteMedia: [deleteMediaHandler(deps)],
   };
 }
 
