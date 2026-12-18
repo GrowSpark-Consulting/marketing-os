@@ -84,7 +84,8 @@ describe('contacts list page', () => {
     await waitFor(() => {
       expect(screen.queryByText('Rohit Menon')).toBeNull();
     });
-    expect(screen.getByText('Ananya Krishnan')).toBeTruthy(); // tagged Braces
+    // Wait for the filtered page itself: the list is empty while it loads.
+    expect(await screen.findByText('Ananya Krishnan')).toBeTruthy(); // tagged Braces
   });
 
   it('adds a contact and opens it; shows the server’s phone error on the field', async () => {
