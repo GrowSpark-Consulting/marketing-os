@@ -12,6 +12,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { cx } from '@/lib/cx';
 import { formatDate } from '@/lib/format';
+import { AddNoteForm } from './add-note-form';
 import { ConsentPanel } from './consent-panel';
 import { ContactFormDialog } from './contact-form-dialog';
 import {
@@ -26,6 +27,7 @@ import {
 } from './contact-model';
 import { ContactTags } from './contact-tags';
 import { ContactTimeline } from './contact-timeline';
+import { RecordConsentForm, type ConsentInput } from './record-consent-form';
 import { CustomFieldValues } from './custom-field-values';
 import { LeadStatusControl } from './lead-status-control';
 
@@ -60,6 +62,10 @@ export type ContactDetailProps = {
   timelineHasMore?: boolean | undefined;
   timelineLoadingMore?: boolean | undefined;
   onLoadMoreTimeline?: (() => void) | undefined;
+  /** Records consent or a withdrawal by hand (shown with `canEdit`). */
+  onRecordConsent?: ((input: ConsentInput) => MaybePromise) | undefined;
+  /** Adds a note to the timeline (shown with `canEdit`). */
+  onAddNote?: ((text: string) => MaybePromise) | undefined;
   className?: string | undefined;
 };
 
@@ -88,6 +94,8 @@ export function ContactDetail({
   timelineHasMore,
   timelineLoadingMore,
   onLoadMoreTimeline,
+  onRecordConsent,
+  onAddNote,
   className,
 }: ContactDetailProps) {
   const headingId = useId();
@@ -248,12 +256,20 @@ export function ContactDetail({
               title="Consent"
               description="Whether this contact agreed to hear from you on each channel."
             />
-            <ConsentPanel records={contact.consent} business={business} />
+            <div className="flex flex-col gap-4">
+              <ConsentPanel records={contact.consent} business={business} />
+              {canEdit && onRecordConsent && <RecordConsentForm onRecord={onRecordConsent} />}
+            </div>
           </Card>
         </div>
 
         <Card className="min-w-0">
           <CardHeader title="Timeline" description="Newest first." />
+          {canEdit && onAddNote && (
+            <div className="mb-4">
+              <AddNoteForm onAdd={onAddNote} />
+            </div>
+          )}
           <ContactTimeline
             events={contact.timeline}
             business={business}

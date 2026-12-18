@@ -1,0 +1,195 @@
+import type { BusinessResponse, MeResponse } from '@marketing-os/contracts';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { setupServer } from 'msw/node';
+import type { ReactNode } from 'react';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BusinessProvider } from '@/components/business/business-context';
+import { createEndpoints } from '@/lib/api/endpoints';
+import { accountHandlers } from '@/mocks/accounts';
+import { contactHandlers } from '@/mocks/contacts';
+import { resetMockDb, type MockDb } from '@/mocks/db';
+import { ContactPage } from './[contactId]/contact-page';
+import { ContactsPage } from './contacts-page';
+import { DuplicatesPage } from './duplicates/duplicates-page';
+
+const router = { push: vi.fn(), replace: vi.fn() };
+vi.mock('next/navigation', () => ({ useRouter: () => router }));
+vi.mock('@clerk/nextjs', () => ({
+  useAuth: () => ({ getToken: () => Promise.resolve('mock-token'), isSignedIn: true }),
+}));
+
+const server = setupServer(...accountHandlers, ...contactHandlers);
+beforeAll(() => {
+  server.listen({ onUnhandledFrame: 'error' });
+});
+afterAll(() => {
+  server.close();
+});
+
+let db: MockDb;
+beforeEach(() => {
+  db = resetMockDb();
+  router.push.mockClear();
+});
+
+const api = createEndpoints(() => Promise.resolve('mock-token'));
+
+function signInAs(email: string): void {
+  const user = db.users.find((u) => u.email === email);
+  if (!user) throw new Error(`No seeded user ${email}`);
+  db.currentUserId = user.id;
+}
+
+function businessOf(name: string): BusinessResponse {
+  const business = db.businesses.find((b) => b.name === name);
+  const membership = db.memberships.find(
+    (m) => m.businessId === business?.id && m.userId === db.currentUserId,
+  );
+  if (!business || !membership) throw new Error(`No membership in ${name}`);
+  return { ...business, role: membership.role };
+}
+
+function renderIn(name: string, page: ReactNode): BusinessResponse {
+  const business = businessOf(name);
+  const me: MeResponse = {
+    user: { id: db.currentUserId, email: 'you@example.com', name: 'You (mock)' },
+    businesses: [],
+  };
+  render(
+    <BusinessProvider value={{ business, me, reload: () => undefined }}>{page}</BusinessProvider>,
+  );
+  return business;
+}
+
+async function contactIdNamed(businessId: string, name: string): Promise<string> {
+  const [contact] = (await api.listContacts(businessId, { q: name })).data;
+  if (!contact) throw new Error(`No contact ${name}`);
+  return contact.id;
+}
+
+describe('contacts list page', () => {
+  it('lists contacts, filters by tag and shows the duplicate count', async () => {
+    const user = userEvent.setup();
+    renderIn('Sunrise Dental', <ContactsPage />);
+    expect(await screen.findByText('Ananya Krishnan')).toBeTruthy();
+    expect(screen.getByText(/1 possible duplicate/i)).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Filters' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Tag' }), 'Braces');
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+    await waitFor(() => {
+      expect(screen.queryByText('Rohit Menon')).toBeNull();
+    });
+    expect(screen.getByText('Ananya Krishnan')).toBeTruthy(); // tagged Braces
+  });
+
+  it('adds a contact and opens it; shows the server’s phone error on the field', async () => {
+    const user = userEvent.setup();
+    const business = renderIn('Sunrise Dental', <ContactsPage />);
+    await user.click(await screen.findByRole('button', { name: 'Add contact' }));
+    const dialog = screen.getByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Name'), 'New Patient');
+    await user.type(within(dialog).getByLabelText(/Phone/), '+1 23');
+    await user.click(within(dialog).getByRole('button', { name: 'Save contact' }));
+    expect(await within(dialog).findByText(/Enter a phone number such as/)).toBeTruthy();
+
+    await user.clear(within(dialog).getByLabelText(/Phone/));
+    await user.type(within(dialog).getByLabelText(/Phone/), '98400 77777');
+    await user.click(within(dialog).getByRole('button', { name: 'Save contact' }));
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledWith(
+        expect.stringMatching(new RegExp(`^/b/${business.id}/contacts/[0-9a-f-]{36}$`)),
+      );
+    });
+  });
+
+  it('offers Undo after a delete and restores the contact', async () => {
+    const user = userEvent.setup();
+    const business = businessOf('Sunrise Dental');
+    const id = await contactIdNamed(business.id, 'Rohit');
+    await api.deleteContact(business.id, id);
+    renderIn('Sunrise Dental', <ContactsPage deletedContactId={id} />);
+    await user.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledWith(`/b/${business.id}/contacts/${id}`);
+    });
+    expect((await api.getContact(business.id, id)).id).toBe(id);
+  });
+
+  it('hides Add contact from a Viewer', async () => {
+    renderIn('Metro Fitness', <ContactsPage />);
+    expect(await screen.findByText('Neha Joshi')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add contact' })).toBeNull();
+  });
+});
+
+describe('contact page', () => {
+  it('records consent and a note, and shows them after the server confirms', async () => {
+    const user = userEvent.setup();
+    const business = businessOf('Sunrise Dental');
+    const id = await contactIdNamed(business.id, 'Rohit');
+    renderIn('Sunrise Dental', <ContactPage contactId={id} />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Rohit Menon' })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Record consent' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Channel' }), 'email');
+    await user.type(screen.getByLabelText(/How and when/), 'Agreed on a call, 18 Dec');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    const email = await screen.findByRole('listitem', { name: 'Email consent' });
+    await waitFor(() => {
+      expect(within(email).getByText('Consent given')).toBeTruthy();
+    });
+
+    await user.type(screen.getByLabelText('Add a note'), 'Prefers evening calls.');
+    await user.click(screen.getByRole('button', { name: 'Add note' }));
+    expect(await screen.findByText('Prefers evening calls.')).toBeTruthy();
+    expect(screen.getByText('Email consent given')).toBeTruthy();
+  });
+
+  it('deletes as an Admin and goes back to the list with Undo', async () => {
+    const user = userEvent.setup();
+    signInAs('priya@example.com'); // Admin of Sunrise Dental
+    const business = businessOf('Sunrise Dental');
+    const id = await contactIdNamed(business.id, 'Rohit');
+    renderIn('Sunrise Dental', <ContactPage contactId={id} />);
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    await user.click(screen.getByRole('button', { name: 'Delete contact' }));
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledWith(`/b/${business.id}/contacts?deleted=${id}`);
+    });
+  });
+
+  it('shows Not found for another business’s contact', async () => {
+    const lotus = db.businesses.find((b) => b.name === 'Lotus Yoga Studio');
+    const owner = db.users.find((u) => u.email === 'anita@example.com');
+    if (!lotus || !owner) throw new Error('Seed changed');
+    const you = db.currentUserId;
+    db.currentUserId = owner.id;
+    const [foreign] = (await api.listContacts(lotus.id)).data;
+    db.currentUserId = you;
+    renderIn('Sunrise Dental', <ContactPage contactId={foreign?.id ?? ''} />);
+    expect(await screen.findByText('Contact not found')).toBeTruthy();
+  });
+
+  it('gives an Editor edits but no Delete', async () => {
+    signInAs('arjun@example.com'); // Editor
+    const business = businessOf('Sunrise Dental');
+    const id = await contactIdNamed(business.id, 'Rohit');
+    renderIn('Sunrise Dental', <ContactPage contactId={id} />);
+    expect(await screen.findByRole('button', { name: 'Record consent' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  });
+});
+
+describe('duplicates page', () => {
+  it('dismisses a pair as not a duplicate', async () => {
+    const user = userEvent.setup();
+    const business = renderIn('Sunrise Dental', <DuplicatesPage />);
+    await user.click(await screen.findByRole('button', { name: 'Not a duplicate' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Not a duplicate' })).toBeNull();
+    });
+    expect((await api.getDuplicateCount(business.id)).open).toBe(0);
+  });
+});
