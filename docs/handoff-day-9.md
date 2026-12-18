@@ -134,15 +134,6 @@ consistent. Add a unit test that pins the order (state read before the job hash)
 **Finish:** update `docs/week-1-summary.md` open items / D17 notes, `git fetch && git merge origin/main`,
 `pnpm check`, one PR with `gh`, wait for CI (the new "Start MinIO" step runs there for the first time).
 
-## For Developer B (can be forwarded as is)
+## For Developer B
 
-- `packages/storage` is implemented (landed day 9, not day 12). You can start the media library's
-  server side now: `createUpload` into `media-incoming`, `confirmUpload`, `readHead` (real-type check),
-  `copy` to `media`, `publicUrl`, `delete` / `deleteObject`. Details in D20 (day 9 notes) and D22.
-- Local: copy the `STORAGE_*` lines from `.env.example` into your `.env`, `pnpm infra:up`, then
-  `pnpm storage:setup` once. MinIO runs on `http://localhost:9100`; CORS allows `http://localhost:3000`.
-- Uploads: `fetch(upload.url, { method: 'PUT', headers: upload.headers, body: file })`. Send exactly
-  the given headers; the size is signed, so a different file size or type gets 403 from storage.
-- Staging has no R2 yet (Cloudflare account pending): file routes answer 503 there until then.
-- The Day 9 endpoints (Write with AI, brochures) are **not built yet**; keep the MSW mocks from the
-  contracts (`shared/brain.ts`, `shared/brain-sources.ts`), which have not changed.
+Moved to `docs/api/week-2-contract-answers.md`, section "Day 9 notes for Developer B".

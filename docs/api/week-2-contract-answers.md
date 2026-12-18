@@ -14,6 +14,21 @@ downloads work locally against MinIO (`pnpm infra:up`, then `pnpm storage:setup`
 `http://localhost:3000`). Developer B can start the media library's server side now (D22, day 9
 note). The R2 buckets on staging wait for the Cloudflare account (staging runbook section 10).
 
+## Day 9 notes for Developer B (storage and website reader)
+
+- `packages/storage` is implemented (landed day 9, not day 12). You can start the media library's
+  server side now: `createUpload` into `media-incoming`, `confirmUpload`, `readHead` (real-type check),
+  `copy` to `media`, `publicUrl`, `delete` / `deleteObject`. Details in D20 (day 9 notes) and D22.
+- Local: copy the `STORAGE_*` lines from `.env.example` into your `.env`, `pnpm infra:up`, then
+  `pnpm storage:setup` once. MinIO runs on `http://localhost:9100`; CORS allows `http://localhost:3000`.
+  Local and CI use Chainguard's MinIO build pinned by digest (MinIO's own images left Docker Hub; D20).
+- Uploads: `fetch(upload.url, { method: 'PUT', headers: upload.headers, body: file })`. Send exactly
+  the given headers; the size is signed, so a different file size or type gets 403 from storage.
+- Staging has no R2 yet (Cloudflare account pending): file routes answer 503 there until then.
+- The safe website reader (`@marketing-os/core/fetch`) is in; the scan pipeline that uses it, Write
+  with AI and the brochure endpoints come in the next day 9 PR. Until then keep the MSW mocks from the
+  contracts (`shared/brain.ts`, `shared/brain-sources.ts`, `shared/onboarding.ts`), which have not changed.
+
 ## brain.md → `shared/brain.ts`, D17
 
 1. Fields are data: `BRAIN_FIELDS` (key `section.name`, type, label, limits, choices) and
