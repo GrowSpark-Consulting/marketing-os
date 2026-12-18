@@ -13,6 +13,7 @@ export const MOCK_GROUPS = [
   'notifications',
   'activity',
   'brain',
+  'contacts',
 ] as const;
 export type MockGroup = (typeof MOCK_GROUPS)[number];
 

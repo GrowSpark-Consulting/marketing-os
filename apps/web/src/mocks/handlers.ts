@@ -4,6 +4,7 @@ import { activityHandlers } from './activity';
 import { aiHandlers } from './ai';
 import { approvalHandlers } from './approvals';
 import { brainHandlers } from './brain';
+import { contactHandlers } from './contacts';
 import { notificationHandlers } from './notifications';
 import type { MockGroup } from './config';
 
@@ -15,6 +16,7 @@ const GROUP_HANDLERS: Record<MockGroup, readonly RequestHandler[]> = {
   notifications: notificationHandlers,
   activity: activityHandlers,
   brain: brainHandlers,
+  contacts: contactHandlers,
 };
 
 export function handlersFor(groups: readonly MockGroup[]): RequestHandler[] {
