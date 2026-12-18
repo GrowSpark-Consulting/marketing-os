@@ -3,10 +3,9 @@
  *
  * UI types, not the API shape. The plan keeps the questions as data in packages/contracts (id,
  * text, type, the Brain field it fills, required or not, where suggestions come from) and the
- * server owns the current question, the answers and the progress (GET …/onboarding). None of that
- * is on `main` yet (contract-requests/onboarding-and-dashboard.md), so the components take the
- * questions, answers, current question and progress as props, and one adapter will map the
- * official shapes here. Nothing in this file decides the question list or its order.
+ * server owns the current question, the answers and the progress (GET …/onboarding). The
+ * components take them as props; `onboarding-adapter.ts` maps the contract's shapes here. Nothing
+ * in this file decides the question list or its order.
  */
 
 /**

@@ -12,9 +12,36 @@
  */
 import { currencyDigits, parseMoneyInput, type Money } from '@/lib/format';
 
-export type BrainValue = string | readonly string[];
+export const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
+export type Weekday = (typeof WEEKDAYS)[number];
 
-export type BrainFieldKind = 'text' | 'longText' | 'url' | 'list';
+/** Opening hours: one entry per weekday, times as HH:MM in the business timezone. */
+export type OpeningHoursValue = {
+  days: readonly { day: Weekday; closed: boolean; opens: string | null; closes: string | null }[];
+  note: string | null;
+};
+
+/**
+ * A field's value: text (text, long text, URL, phone, email, one choice), a list (list, colours,
+ * several choices), yes/no (scanned website checks) or opening hours.
+ */
+export type BrainValue = string | readonly string[] | boolean | OpeningHoursValue;
+
+/** The field types of the Brain contract (BRAIN_FIELD_TYPES). */
+export type BrainFieldKind =
+  | 'text'
+  | 'longText'
+  | 'list'
+  | 'choice'
+  | 'multiChoice'
+  | 'url'
+  | 'phone'
+  | 'email'
+  | 'openingHours'
+  | 'colors'
+  | 'boolean';
+
+export type BrainChoice = { value: string; label: string };
 
 export type BrainField = {
   key: string;
@@ -23,12 +50,32 @@ export type BrainField = {
   required: boolean;
   /** Set by the scan, never by hand (for example the website platform). */
   readOnly?: boolean | undefined;
+  /**
+   * "Write with AI" is offered (the contract's `aiWritable`). Omitted: offered on every editable
+   * field except links.
+   */
+  aiWritable?: boolean | undefined;
   hint?: string | undefined;
+  /** Choice and multiChoice: the options, in order. */
+  options?: readonly BrainChoice[] | undefined;
+  /** List, colours and multiChoice: most entries. */
+  maxItems?: number | undefined;
+  /** Text: most characters. */
+  maxLength?: number | undefined;
+  /**
+   * Checks a hand edit before it is sent; returns a sentence for the user, or null. The API checks
+   * again (rule 10).
+   */
+  validate?: ((value: BrainValue) => string | null) | undefined;
   /** The accepted value; null or blank when not filled in. */
   accepted: BrainValue | null;
   /** A pending AI draft, shown beside the accepted value until Accept or Reject. */
   draft: BrainValue | null;
 };
+
+export function isOpeningHours(value: BrainValue): value is OpeningHoursValue {
+  return typeof value === 'object' && 'days' in value;
+}
 
 export type BrainSection = {
   id: string;
@@ -48,6 +95,8 @@ export type BrainItem = {
   description: string | null;
   /** Services only. Null: no price shown ("price on request"). */
   price?: Money | null | undefined;
+  /** Services only: "from", "per month", "Price on request" (100 characters). */
+  priceNote?: string | null | undefined;
   /** Offers only: calendar dates (YYYY-MM-DD) in the business timezone. */
   startsOn?: string | null | undefined;
   endsOn?: string | null | undefined;
@@ -67,7 +116,9 @@ export type DraftTarget =
 
 export function isBlankValue(value: BrainValue | null): boolean {
   if (value === null) return true;
+  if (typeof value === 'boolean') return false;
   if (typeof value === 'string') return value.trim() === '';
+  if (isOpeningHours(value)) return false;
   return value.every((entry) => entry.trim() === '');
 }
 
@@ -103,6 +154,8 @@ export type BrainItemInput = {
   title: string;
   description: string;
   priceText: string;
+  /** Services only. */
+  priceNote: string;
   currency: string;
   startsOn: string;
   endsOn: string;
@@ -110,7 +163,12 @@ export type BrainItemInput = {
 
 export type BrainItemValue = Omit<BrainItem, 'id' | 'status'>;
 
-export type BrainItemErrors = Partial<Record<'title' | 'price' | 'startsOn' | 'endsOn', string>>;
+export type BrainItemErrors = Partial<
+  Record<'title' | 'price' | 'priceNote' | 'startsOn' | 'endsOn', string>
+>;
+
+/** Limits of the Brain contract (shared/brain.ts): item names and price notes. */
+export const BRAIN_ITEM_LIMITS = { title: 100, description: 1000, priceNote: 100 } as const;
 
 export type BrainItemValidation =
   { ok: true; value: BrainItemValue } | { ok: false; errors: BrainItemErrors };
@@ -121,10 +179,18 @@ export function validateBrainItem(kind: BrainItemKind, input: BrainItemInput): B
   const title = input.title.trim();
   const description = input.description.trim() === '' ? null : input.description.trim();
   if (title === '') errors.title = 'Enter a name.';
+  else if (title.length > BRAIN_ITEM_LIMITS.title) {
+    errors.title = `Keep the name under ${String(BRAIN_ITEM_LIMITS.title)} characters.`;
+  }
 
   const value: BrainItemValue = { title, description };
 
   if (kind === 'service') {
+    const note = input.priceNote.trim();
+    value.priceNote = note === '' ? null : note;
+    if (note.length > BRAIN_ITEM_LIMITS.priceNote) {
+      errors.priceNote = `Keep the note under ${String(BRAIN_ITEM_LIMITS.priceNote)} characters.`;
+    }
     if (input.priceText.trim() === '') {
       value.price = null;
     } else {
@@ -152,10 +218,10 @@ export function validateBrainItem(kind: BrainItemKind, input: BrainItemInput): B
 }
 
 /**
- * Fields that offer "Write with AI": not read-only (scanned) fields, and not URL fields, which are
- * read from the website by pattern and never guessed by AI (Week 2 Backend Plan, day 9). Pending
- * Dev A confirmation (contract-requests/brain-ai-and-brochure.md, item 7).
+ * Fields that offer "Write with AI": never read-only (scanned) fields; otherwise the contract's
+ * `aiWritable` (D17: never names, links, phones, emails, testimonials or brand assets).
  */
 export function supportsWriteWithAi(field: BrainField): boolean {
-  return !field.readOnly && field.kind !== 'url';
+  if (field.readOnly) return false;
+  return field.aiWritable ?? field.kind !== 'url';
 }

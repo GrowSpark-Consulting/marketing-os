@@ -45,10 +45,19 @@ export type ConsentBasisOption = {
   description?: string | undefined;
   /** The basis means "no consent": imported contacts cannot be messaged on this channel. */
   noConsent?: boolean | undefined;
+  /** The user must say how and when they agreed (kept as the consent wording). */
+  needsNote?: boolean | undefined;
 };
 
 /** Channel → chosen basis ID. Every channel needs an explicit choice: nothing is preselected. */
 export type ConsentChoice = Readonly<Partial<Record<ConsentChannel, string>>>;
+
+/** Channel → "how and when they agreed", for bases that need it. */
+export type ConsentNotes = Readonly<Partial<Record<ConsentChannel, string>>>;
+
+/** The shortest note the API accepts (contract: 5 to 500 characters, trimmed). */
+export const CONSENT_NOTE_MIN = 5;
+export const CONSENT_NOTE_MAX = 500;
 
 /** Counts as the server reports them. */
 export type ImportReport = {
@@ -126,4 +135,17 @@ export function missingConsent(
   choice: ConsentChoice,
 ): ConsentChannel[] {
   return channels.filter((channel) => choice[channel] === undefined);
+}
+
+/** Channels whose chosen basis needs a note that is missing or too short. */
+export function missingConsentNotes(
+  channels: readonly ConsentChannel[],
+  choice: ConsentChoice,
+  notes: ConsentNotes,
+  options: readonly ConsentBasisOption[],
+): ConsentChannel[] {
+  return channels.filter((channel) => {
+    const option = options.find((item) => item.id === choice[channel]);
+    return option?.needsNote === true && (notes[channel] ?? '').trim().length < CONSENT_NOTE_MIN;
+  });
 }

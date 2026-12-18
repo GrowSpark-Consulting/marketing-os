@@ -1,8 +1,7 @@
 /**
- * The contacts screens' view model. This is a UI shape, NOT the API contract: Developer A owns the
- * contacts contract (packages/contracts/src/shared/, Week 2 Backend Plan day 11), which is not
- * merged yet (apps/web/docs/contract-requests/contacts.md). When it lands, one adapter maps the
- * official responses to these types, so the components do not change with the wire format.
+ * The contacts screens' view model. This is a UI shape, NOT the API contract
+ * (packages/contracts/src/shared/contacts.ts, D19): `contacts-adapter.ts` maps the contract's
+ * responses to these types, so the components do not change with the wire format.
  *
  * Rules the model encodes (V1 plan 9.1 and 9.2, Week 2 Backend Plan day 11, decision D13):
  * - lead status is New → Contacted → Customer (with a value in minor units + currency) → Lost;
@@ -23,14 +22,16 @@ export const LEAD_STATUS_LABELS: Record<LeadStatus, string> = {
   lost: 'Lost',
 };
 
-export type ContactSource = 'manual' | 'import' | 'form' | 'ad_lead' | 'chat';
+/** The contract's sources (CONTACT_SOURCES): WhatsApp and email inbound come with later modules. */
+export type ContactSource = 'manual' | 'import' | 'form' | 'ad_lead' | 'whatsapp' | 'email';
 
 export const CONTACT_SOURCE_LABELS: Record<ContactSource, string> = {
   manual: 'Added by hand',
   import: 'Import',
   form: 'Website form',
   ad_lead: 'Meta lead ad',
-  chat: 'Chat',
+  whatsapp: 'WhatsApp',
+  email: 'Email',
 };
 
 export const CONSENT_CHANNELS = ['whatsapp', 'email'] as const;
@@ -117,7 +118,8 @@ export type TimelineEventKind =
   | 'form'
   | 'ad_lead'
   | 'message'
-  | 'duplicate';
+  | 'duplicate'
+  | 'note';
 
 export type TimelineEvent = {
   id: string;

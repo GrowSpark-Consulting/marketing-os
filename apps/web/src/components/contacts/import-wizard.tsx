@@ -24,11 +24,14 @@ import {
 import { cx } from '@/lib/cx';
 import { CONSENT_CHANNEL_LABELS, type ConsentChannel } from './contact-model';
 import {
+  CONSENT_NOTE_MAX,
   initialMapping,
   mappingProblems,
   missingConsent,
+  missingConsentNotes,
   type ConsentBasisOption,
   type ConsentChoice,
+  type ConsentNotes,
   type ImportField,
   type ImportMapping,
   type ImportPreview,
@@ -55,8 +58,11 @@ export type ImportWizardProps = {
   consentChannels: readonly ConsentChannel[];
   consentBases: readonly ConsentBasisOption[];
   run: ImportRun;
-  /** Confirms the mapping and the consent basis; the import job starts. Throw to show a failure. */
-  onStart: (mapping: ImportMapping, consent: ConsentChoice) => Promise<void>;
+  /**
+   * Confirms the mapping, the consent basis and, for bases that need it, how and when they agreed;
+   * the import job starts. Throw to show a failure.
+   */
+  onStart: (mapping: ImportMapping, consent: ConsentChoice, notes: ConsentNotes) => Promise<void>;
   /** Opens the error report through a short-lived signed link. */
   onDownloadErrors?: (() => Promise<void>) | undefined;
   /** Clears the import so another file can be chosen. */
@@ -198,12 +204,14 @@ function ReviewSteps(props: ReviewStepsProps) {
     initialMapping(preview, fields),
   );
   const [consent, setConsent] = useState<Partial<Record<ConsentChannel, string>>>({});
+  const [notes, setNotes] = useState<Partial<Record<ConsentChannel, string>>>({});
   const [showProblems, setShowProblems] = useState(false);
   const start = usePendingAction();
   const number = new Intl.NumberFormat(locale);
 
   const problems = mappingProblems(mapping, fields);
   const missing = missingConsent(consentChannels, consent);
+  const missingNotes = missingConsentNotes(consentChannels, consent, notes, consentBases);
   const duplicateColumns = new Set(
     problems.flatMap((problem) => (problem.kind === 'duplicateField' ? problem.columns : [])),
   );
@@ -322,12 +330,23 @@ function ReviewSteps(props: ReviewStepsProps) {
               onChange={(value) => {
                 setConsent((current) => ({ ...current, [channel]: value }));
               }}
+              note={notes[channel] ?? ''}
+              noteInvalid={showProblems && missingNotes.includes(channel)}
+              onNoteChange={(value) => {
+                setNotes((current) => ({ ...current, [channel]: value }));
+              }}
             />
           ))}
           {showProblems && missing.length > 0 && (
             <p role="alert" className="text-body text-danger-fg">
               Choose an answer for{' '}
               {missing.map((channel) => CONSENT_CHANNEL_LABELS[channel]).join(' and ')}.
+            </p>
+          )}
+          {showProblems && missing.length === 0 && missingNotes.length > 0 && (
+            <p role="alert" className="text-body text-danger-fg">
+              Say how and when they agreed for{' '}
+              {missingNotes.map((channel) => CONSENT_CHANNEL_LABELS[channel]).join(' and ')}.
             </p>
           )}
           <div className="flex flex-wrap justify-between gap-2">
@@ -342,7 +361,7 @@ function ReviewSteps(props: ReviewStepsProps) {
             <Button
               variant="primary"
               onClick={() => {
-                const ready = missing.length === 0;
+                const ready = missing.length === 0 && missingNotes.length === 0;
                 setShowProblems(!ready);
                 if (ready) setStep('confirm');
               }}
@@ -379,12 +398,14 @@ function ReviewSteps(props: ReviewStepsProps) {
                 key={channel}
                 channel={channel}
                 option={consentBases.find((option) => option.id === consent[channel])}
+                note={notes[channel]}
               />
             ))}
           </dl>
           <p className="text-caption text-fg-muted">
-            Phone numbers and emails are tidied up, and rows that match an existing contact are
-            flagged for review, never merged.
+            Phone numbers and emails are tidied up. A row with the phone or email of an existing
+            contact fills in that contact&rsquo;s empty fields and adds its tags; nothing is
+            overwritten. A row that matches two different contacts is flagged for review.
           </p>
           {start.error && (
             <p role="alert" className="text-body text-danger-fg">
@@ -406,7 +427,7 @@ function ReviewSteps(props: ReviewStepsProps) {
               disabled={start.pending}
               aria-busy={start.pending || undefined}
               onClick={() => {
-                void start.run(() => onStart(mapping, consent));
+                void start.run(() => onStart(mapping, consent, notes));
               }}
             >
               {start.pending ? 'Starting…' : `Import ${number.format(preview.totalRows)} rows`}
@@ -424,14 +445,22 @@ function ConsentBasisGroup({
   value,
   invalid,
   onChange,
+  note,
+  noteInvalid,
+  onNoteChange,
 }: {
   channel: ConsentChannel;
   options: readonly ConsentBasisOption[];
   value: string | undefined;
   invalid: boolean;
   onChange: (value: string) => void;
+  note: string;
+  noteInvalid: boolean;
+  onNoteChange: (value: string) => void;
 }) {
   const name = useId();
+  const noteId = useId();
+  const needsNote = options.find((option) => option.id === value)?.needsNote === true;
   return (
     <fieldset
       aria-invalid={invalid || undefined}
@@ -463,6 +492,29 @@ function ConsentBasisGroup({
           </span>
         </label>
       ))}
+      {needsNote && (
+        <div className="flex flex-col gap-1 pl-6">
+          <label htmlFor={noteId} className="text-caption font-semibold text-fg">
+            How and when did they agree?
+          </label>
+          <textarea
+            id={noteId}
+            rows={2}
+            maxLength={CONSENT_NOTE_MAX}
+            value={note}
+            aria-invalid={noteInvalid || undefined}
+            placeholder="For example: signed our paper form at the clinic, Jan–Mar 2026"
+            onChange={(event) => {
+              onNoteChange(event.target.value);
+            }}
+            className={cx(
+              'rounded-md border bg-surface px-3 py-2 text-body text-fg',
+              noteInvalid ? 'border-danger' : 'border-stroke-strong',
+            )}
+          />
+          <span className="text-caption text-fg-subtle">We keep this as proof.</span>
+        </div>
+      )}
     </fieldset>
   );
 }
@@ -470,9 +522,11 @@ function ConsentBasisGroup({
 function ConsentSummary({
   channel,
   option,
+  note,
 }: {
   channel: ConsentChannel;
   option: ConsentBasisOption | undefined;
+  note: string | undefined;
 }) {
   return (
     <>
@@ -480,6 +534,9 @@ function ConsentSummary({
       <dd className="flex flex-wrap items-center gap-2 text-fg">
         {option?.label}
         {option?.noConsent && <Badge tone="warning">Cannot be messaged</Badge>}
+        {option?.needsNote && note && (
+          <span className="block w-full text-caption text-fg-subtle">“{note.trim()}”</span>
+        )}
       </dd>
     </>
   );

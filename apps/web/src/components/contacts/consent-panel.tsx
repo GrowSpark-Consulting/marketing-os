@@ -17,7 +17,7 @@ export type ConsentPanelProps = {
  * Consent per channel (V1 plan 9.1), display only: granted or withdrawn, with how and when it was
  * recorded, the exact wording shown and the IP address where we have it. With no record, the
  * business may not message on that channel. Consent comes from forms, imports, ad leads and the
- * unsubscribe link; the web app never edits it here.
+ * unsubscribe link, or is recorded by hand with its wording (RecordConsentForm, D19).
  */
 export function ConsentPanel({ records, business }: ConsentPanelProps) {
   return (

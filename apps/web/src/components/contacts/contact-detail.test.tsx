@@ -173,4 +173,50 @@ describe('ContactDetail', () => {
     renderDetail({ state: { status: 'not_found' } });
     expect(screen.getByText('Contact not found')).toBeTruthy();
   });
+  it('records consent by hand only with how and when', async () => {
+    const user = userEvent.setup();
+    const onRecordConsent = vi.fn();
+    renderDetail({ onRecordConsent });
+    const consent = card('Consent');
+    await user.click(consent.getByRole('button', { name: 'Record consent' }));
+    await user.selectOptions(consent.getByRole('combobox', { name: 'Channel' }), 'email');
+    await user.click(consent.getByRole('button', { name: 'Save' }));
+    expect(consent.getByText(/Say how and when/)).toBeTruthy();
+    expect(onRecordConsent).not.toHaveBeenCalled();
+
+    await user.type(consent.getByLabelText(/How and when/), 'Agreed on a call, 18 Dec');
+    await user.click(consent.getByRole('button', { name: 'Save' }));
+    expect(onRecordConsent).toHaveBeenCalledWith({
+      channel: 'email',
+      status: 'granted',
+      wording: 'Agreed on a call, 18 Dec',
+    });
+    // The form closes once saved; the record shows when the parent passes the new contact.
+    expect(consent.getByRole('button', { name: 'Record consent' })).toBeTruthy();
+  });
+
+  it('adds a note and keeps the text when it fails', async () => {
+    const user = userEvent.setup();
+    const onAddNote = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Network down'))
+      .mockResolvedValue(undefined);
+    renderDetail({ onAddNote });
+    const timeline = card('Timeline');
+    await user.type(timeline.getByLabelText('Add a note'), 'Prefers evening calls.');
+    await user.click(timeline.getByRole('button', { name: 'Add note' }));
+    expect(await timeline.findByText(/Network down|went wrong/)).toBeTruthy();
+    expect(timeline.getByLabelText<HTMLTextAreaElement>('Add a note').value).toBe(
+      'Prefers evening calls.',
+    );
+    await user.click(timeline.getByRole('button', { name: 'Add note' }));
+    expect(onAddNote).toHaveBeenLastCalledWith('Prefers evening calls.');
+    expect(timeline.getByLabelText<HTMLTextAreaElement>('Add a note').value).toBe('');
+  });
+
+  it('offers neither form to a Viewer', () => {
+    renderDetail({ canEdit: false, onRecordConsent: vi.fn(), onAddNote: vi.fn() });
+    expect(screen.queryByRole('button', { name: 'Record consent' })).toBeNull();
+    expect(screen.queryByLabelText('Add a note')).toBeNull();
+  });
 });

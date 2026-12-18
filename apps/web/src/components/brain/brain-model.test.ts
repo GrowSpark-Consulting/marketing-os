@@ -108,6 +108,7 @@ describe('validateBrainItem', () => {
     title: 'Diwali offer',
     description: '',
     priceText: '',
+    priceNote: '',
     currency: 'INR',
     startsOn: '',
     endsOn: '',
@@ -126,10 +127,26 @@ describe('validateBrainItem', () => {
       value: {
         title: 'Diwali offer',
         description: null,
+        priceNote: null,
         price: { amountMinor: 150000, currency: 'INR' },
       },
     });
     expect(validateBrainItem('service', base)).toMatchObject({ ok: true, value: { price: null } });
+  });
+
+  it('keeps a price note, and checks the name and note lengths', () => {
+    expect(
+      validateBrainItem('service', { ...base, priceText: '', priceNote: ' Price on request ' }),
+    ).toMatchObject({ ok: true, value: { price: null, priceNote: 'Price on request' } });
+    expect(
+      validateBrainItem('service', { ...base, title: 'x'.repeat(101), priceNote: 'y'.repeat(101) }),
+    ).toEqual({
+      ok: false,
+      errors: {
+        title: 'Keep the name under 100 characters.',
+        priceNote: 'Keep the note under 100 characters.',
+      },
+    });
   });
 
   it('refuses a bad price', () => {

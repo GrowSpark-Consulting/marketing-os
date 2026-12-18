@@ -169,11 +169,47 @@ describe('ImportWizard', () => {
     expect(onStart).toHaveBeenCalledWith(
       { 0: 'name', 1: 'phone' },
       { whatsapp: 'form', email: 'none' },
+      {},
     );
     await act(async () => {
       resolve();
       await Promise.resolve();
     });
+  });
+
+  it('asks how and when they agreed when the basis needs it', async () => {
+    const user = userEvent.setup();
+    const onStart = vi.fn(() => Promise.resolve());
+    renderWizard({
+      onStart,
+      consentBases: [
+        { id: 'consented', label: 'They agreed', needsNote: true },
+        { id: 'unknown', label: "I'm not sure", noConsent: true },
+      ],
+    });
+    await user.click(continueButton());
+    const whatsapp = screen.getByRole('group', { name: 'WhatsApp' });
+    await user.click(within(whatsapp).getByLabelText('They agreed'));
+    await user.click(
+      within(screen.getByRole('group', { name: 'Email' })).getByLabelText("I'm not sure"),
+    );
+    await user.click(continueButton());
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Say how and when they agreed for WhatsApp.',
+    );
+
+    await user.type(
+      within(whatsapp).getByLabelText('How and when did they agree?'),
+      'Paper form at the clinic',
+    );
+    await user.click(continueButton());
+    expect(screen.getByText('“Paper form at the clinic”')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Import 1,250 rows' }));
+    expect(onStart).toHaveBeenCalledWith(
+      { 0: 'name', 1: 'phone' },
+      { whatsapp: 'consented', email: 'unknown' },
+      { whatsapp: 'Paper form at the clinic' },
+    );
   });
 
   it('keeps the choices when going back', async () => {

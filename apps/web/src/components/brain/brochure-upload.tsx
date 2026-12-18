@@ -40,7 +40,7 @@ type State =
   | { status: 'uploaded'; file: File };
 
 function listFormats(formats: readonly BrochureFormat[]): string {
-  const labels = formats.map((format) => format.label);
+  const labels = [...new Set(formats.map((format) => format.label))];
   if (labels.length <= 1) return labels.join('');
   return `${labels.slice(0, -1).join(', ')} or ${labels.at(-1) ?? ''}`;
 }

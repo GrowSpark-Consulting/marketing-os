@@ -387,3 +387,171 @@ Branch `dev-b/day13-meta-connect` from `main` 9752a3e (Day 12 merged as #28). Fr
 - The Meta contract (items 1–24 of the request), the redirect path and the Meta app settings.
 - Recorded decisions for the Graph API version and token type, with their own numbers.
 - Raja: permission wording, privacy policy, terms and data-deletion text (items 25–26).
+
+## 7. Brain integration (18 Dec 2026, after #31 contracts and #32 Day 8 Brain)
+
+Branch `dev-b/week2-brain-integration`, rebased on `main` at 0fdcfca (#32).
+
+### Wired to the live Day 8 routes (`docs/api/openapi.json`, tag "Business Brain")
+
+| Piece                                                                                                                                                | Files (`apps/web/src/`)                                                              |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Endpoints: Brain, PATCH fields, completeness, drafts accept/reject (Idempotency-Key), services/offers/audiences list, add, edit, delete, restore | `lib/api/endpoints-brain.ts`                                                         |
+| Contract → view model: every BRAIN_FIELDS type (choice, multi-choice, opening hours, colours, phone, email, ...), client checks with the contract schemas | `components/brain/brain-adapter.ts`, `brain-field-input.tsx`, `brain-model.ts`       |
+| Page `/b/{businessId}/brain` and the "Business Brain" sidebar path                                                                                   | `app/b/[businessId]/brain/`, `config/navigation.ts`                                  |
+| Drafts are always decided by explicit ID; `draft_superseded` reloads the Brain                                                                       | `app/b/[businessId]/brain/brain-page.tsx`                                            |
+| Error messages: issue reason codes (`field_read_only`), `limit_reached` with `details.limit`, `restore_window_passed`                                | `lib/api/errors.ts` (+ test)                                                         |
+| `brain` MSW group mirroring the routes, isolation (404), Viewer refusal (403), limits and the 30-day restore                                         | `mocks/brain.ts`, `brain-state.ts` (+ `brain.test.ts`)                               |
+
+Changes are hidden from Viewers (`drafts.write`, the same permission as the 15 changing routes);
+the API refuses them anyway (403).
+
+### Built against the contract, live with Day 9
+
+Write with AI (`POST .../brain/fields/{fieldKey}/write`, job with optional `draft`) and the brochure
+(signed upload, `brain.extract` job, found items, confirm) are typed from the merged contracts and
+run on the mocks. They call routes that arrive in Developer A's Day 9 PR, together with
+`packages/storage`. Until then they answer 404 against the real API.
+
+### Evidence
+
+- apps/web: `pnpm typecheck`, `pnpm lint`, prettier: clean; `pnpm vitest run`: **56 files, 493
+  tests pass**; `pnpm build` passes (route `/b/[businessId]/brain`).
+- Root `pnpm check`: lint, format check and typecheck pass; `packages/db` integration tests need
+  PostgreSQL (Docker was not available on this machine), unchanged by this branch.
+- Not verified against staging: the Render API is not live yet.
+
+### Open with Developer A / Raja
+
+- Onboarding wording, chips and budgets (D18) and the consent-basis wording (D19) stay draft until
+  Raja confirms.
+- Day 9: Write with AI and brochure routes; storage for signed uploads.
+
+## 8. Onboarding and dashboard integration (18 Dec 2026)
+
+Branch `dev-b/week2-onboarding-dashboard`, from `main` at 878c535 (#33 merged).
+
+**Status: built against the merged contracts (#31) and mocks.** Developer A's onboarding,
+scan and dashboard routes are not on `main` yet (Week 2 days 9–10), so the screens run on the
+`onboarding` and `dashboard` mock groups until they are.
+
+### Built
+
+| Piece                                                                                                                                                                                         | Files (`apps/web/src/`)                                                          |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Endpoints: state, answer, skip, back, suggestions, finish, scan, scan confirm, scan retry, dashboard summary (Idempotency-Key on every change)                                                 | `lib/api/endpoints-onboarding.ts`                                                |
+| Contract → chat view model: questions from `ONBOARDING_QUESTIONS` in the server's order (unknown question → "reload"), answers and skips, answer sources, follow-up, 409 `required_missing` text | `components/onboarding/onboarding-adapter.ts` (+ test)                           |
+| `/b/{businessId}/onboarding`: the chat, suggestions, website scan status and confirm card under the website answer, summary card, finish → connect step → dashboard; Viewers read-only       | `app/b/[businessId]/onboarding/` (+ test)                                        |
+| Business home: dashboard summary; Owners, Admins and Editors are sent to the chat while onboarding is in progress, Viewers see the dashboard; metrics only when `hasActivity`                   | `app/b/[businessId]/business-home.tsx` (+ test), `components/onboarding/dashboard-metrics.tsx` |
+| Next steps link only when the member has the step's `permission` and the screen exists (Connected Accounts and Meta campaigns are not built yet; contacts import links to `/contacts/import` since section 10)                               | `toNextSteps` in `onboarding-adapter.ts`                                         |
+| `onboarding` and `dashboard` MSW groups: answers saved into the Brain, one follow-up, Instagram only without a website, scan with `brain.scan` job, three scans at most, finish rules, 404 and 403 | `mocks/onboarding.ts`, `mocks/dashboard.ts` (+ `onboarding.test.ts`)             |
+
+The question wording, chips and budget ranges are used as they are in the contract and stay
+**draft until Raja confirms** (D18); nothing in the web app copies them.
+
+### Mock-only choices (to check against Developer A's routes)
+
+- A describing answer under 25 characters gets the follow-up.
+- Skipping a question that is already answered (after Back) keeps the answer.
+- The scan "fails" for hosts containing `unreachable`, `blocked` or `empty` and for IP addresses.
+
+### Evidence
+
+- apps/web: `pnpm typecheck`, `pnpm lint`, prettier: clean; `pnpm vitest run`: **60 files, 516
+  tests pass**; `pnpm build` passes (route `/b/[businessId]/onboarding`).
+- Not checked in a browser or on staging: the Render API is not live yet.
+
+### Open with Developer A
+
+- The onboarding, scan and dashboard routes (Week 2 days 9–10). When they merge, remove the
+  `onboarding` and `dashboard` groups from `NEXT_PUBLIC_API_MOCKS` and re-run the page tests.
+
+## 9. Contacts integration (18 Dec 2026)
+
+Branch `dev-b/week2-contacts`, from `main` at 878c535. (Section 8, onboarding, merged as #34; merged into this branch.)
+
+**Status: built against the merged contracts (#31) and mocks.** Developer A's contacts routes
+are not on `main` yet (Week 2 day 11), so the screens run on the `contacts` mock group until they
+are.
+
+### Built
+
+| Piece                                                                                                                                                                         | Files (`apps/web/src/`)                                               |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Endpoints: contacts, lead status, delete and restore, timeline, notes, consent, tags, custom fields, duplicates (Idempotency-Key where the contract asks)                     | `lib/api/endpoints-contacts.ts`                                       |
+| Contract ↔ view model: single-choice values (choice ID ↔ label), archived fields hidden, tag names → IDs for the filter, changed-only edits, server phone/email errors on the field, one sentence per timeline event (unknown types never hidden) | `components/contacts/contacts-adapter.ts` (+ test)                    |
+| View model: sources are the contract's (`whatsapp`, `email` instead of `chat`); a `note` timeline kind                                                                         | `components/contacts/contact-model.ts`                                |
+| Record consent by hand with the wording (D19) and add a note, on the contact page (Owner, Admin, Editor)                                                                        | `components/contacts/record-consent-form.tsx`, `add-note-form.tsx` (+ tests in `contact-detail.test.tsx`) |
+| Pages: `/contacts` (filters, pages, duplicate count, Add contact, Undo after delete), `/contacts/{id}`, `/contacts/duplicates`, `/contacts/fields`; "Contacts & Leads" sidebar path | `app/b/[businessId]/contacts/` (+ `contacts-pages.test.tsx`)          |
+| `contacts` MSW group: filters, cursor pages, phone normalising, duplicate flags (a dismissed pair stays dismissed for the same values), 30-day restore, 404 for other businesses and deleted contacts, roles | `mocks/contacts.ts`, `mocks/contacts-state.ts` (+ `contacts.test.ts`) |
+
+Delete and Undo need `contacts.delete` (Owner, Admin); custom fields need `business.settings`.
+The API checks every permission again.
+
+### Not built yet
+
+- Erase ("delete my data", Owner + recent sign-in, a job).
+- Renaming or deleting tags, and editing a custom field (rename, reorder, choices): the routes
+  are in `endpoints-contacts.ts`, the screens are not.
+- The consent history list (`GET …/consents`) and the "Leads" preset in the list.
+- Import and export: the next PR.
+
+### Evidence
+
+- apps/web: `pnpm typecheck`, `pnpm lint`, prettier: clean; `pnpm vitest run`: **63 files, 542 tests pass** (with #34 merged in); `pnpm build` passes (four contacts routes).
+- Not checked in a browser or on staging: the Render API is not live yet.
+
+### Open with Developer A
+
+- The contacts routes (Week 2 day 11). When they merge, remove `contacts` from
+  `NEXT_PUBLIC_API_MOCKS` and re-run the page tests.
+- The mock normalises Indian numbers only; the API uses the business's country.
+
+## 10. Contact import and export (18 Dec 2026)
+
+Branch `dev-b/week2-contacts-import`, from `main` at 85910c5 (#35 merged).
+
+**Status: built against the merged contract (`shared/contact-imports.ts`, #31) and mocks.** Developer
+A's import and export routes and jobs are not on `main` yet (Week 2 day 12), so the screens run on
+the new `contact-imports` mock group until they are.
+
+### Built
+
+| Piece | Files (`apps/web/src/`) |
+| --- | --- |
+| Endpoints: create (signed upload link), complete, read, start, cancel, error-report link; export, read, link (Idempotency-Key on create, complete, start, cancel and export) | `lib/api/endpoints-contact-imports.ts` |
+| Contract ↔ wizard: preview and fields, failure reasons in plain words, progress and report from the server's counts only, the start body (every column once, offered fields only), consent options from `CONSENT_BASIS_OPTIONS`, export filters from the list's filters | `components/contacts/import-adapter.ts` (+ test) |
+| Wizard: "How and when did they agree?" for `consented` (5–500 characters, shown in the summary), and the matching text now says what the contract does (fills empty fields, adds tags, never overwrites; a row matching two contacts is flagged) | `components/contacts/import-wizard.tsx`, `import-model.ts` (+ test) |
+| `/contacts/import`: upload straight to storage, read the preview every 2 s, columns → consent → import, report and error-report download; `?import=` so a reload picks the import up again; Viewers see who can import | `app/b/[businessId]/contacts/import/` (+ `import-export-pages.test.tsx`) |
+| Contacts list: "Import contacts" (`drafts.write`) and "Export CSV" (`contacts.export`: Owner, Admin) with the current filters; "Leads only" narrows to open leads (new, contacted) and refuses an export that can match nothing rather than send an empty filter | `app/b/[businessId]/contacts/contacts-page.tsx`, `components/contacts/contact-export.tsx` |
+| Onboarding "Import contacts" next step now links to `/contacts/import` | `components/onboarding/onboarding-adapter.ts` |
+| `contact-imports` MSW group: real-type check from the first bytes, matching and merging rules, consent records, error report, export CSV (UTF-8 with BOM, `neutraliseCsvCell`), roles, 404 for other businesses | `mocks/contact-imports.ts` (+ test) |
+
+The consent wording is the contract's and stays **draft until Raja confirms** (D19).
+
+### Mock-only choices (to check against Developer A's routes)
+
+- The mock does not read the file: the preview is six canned rows (one updates the first contact,
+  one fails, one repeats the first row). Names containing `empty` or `huge` fail.
+- `reading` and `importing` finish on the next read; an export finishes on its first read.
+- The error-report link needs `drafts.write`, as the import routes; reading an export needs
+  `contacts.export`.
+
+### Not built yet
+
+- Cancelling an import while it runs (the route exists; there is no button).
+- A fresh link for an export whose 15-minute link expired (the dialog asks to export again; the
+  contract allows a new link for 24 hours).
+
+### Evidence
+
+- apps/web: typecheck, lint: clean; `pnpm vitest run`: **66 files, 557 tests pass**; `pnpm build` passes
+  (route `/b/[businessId]/contacts/import`).
+- The page test sends the upload with `fetch` instead of XMLHttpRequest (jsdom's XHR cannot send a
+  File through MSW); `putSignedUpload` has its own tests (`lib/api/upload.test.ts`).
+- Not checked in a browser or on staging: the Render API is not live yet.
+
+### Open with Developer A
+
+- The import and export routes and jobs (Week 2 day 12). When they merge, remove
+  `contact-imports` from `NEXT_PUBLIC_API_MOCKS` and re-run the page tests.
