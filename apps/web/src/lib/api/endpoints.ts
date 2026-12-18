@@ -35,6 +35,7 @@ import {
 } from '@marketing-os/contracts';
 import { apiRequest, type GetToken } from './client';
 import { createBrainEndpoints } from './endpoints-brain';
+import { createOnboardingEndpoints } from './endpoints-onboarding';
 
 const businessPath = (businessId: string) => `/businesses/${encodeURIComponent(businessId)}`;
 
@@ -43,6 +44,7 @@ export type ListQuery = { cursor?: string | undefined; limit?: number | undefine
 export function createEndpoints(getToken: GetToken) {
   return {
     ...createBrainEndpoints(getToken),
+    ...createOnboardingEndpoints(getToken),
 
     getMe: (signal?: AbortSignal) =>
       apiRequest(getToken, {
