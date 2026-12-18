@@ -131,7 +131,10 @@ export async function addJob<S extends JobPayloadSchema>(
   const jobId = jobIdFor(type, payload);
   try {
     await withTimeout(
-      queues.get(type.queue).add(type.name, payload, { jobId }),
+      queues.get(type.queue).add(type.name, payload, {
+        jobId,
+        ...(type.priority === undefined || type.priority === 0 ? {} : { priority: type.priority }),
+      }),
       ADD_TIMEOUT_MS,
       'queueing a job',
     );

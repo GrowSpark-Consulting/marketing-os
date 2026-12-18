@@ -37,6 +37,12 @@ export interface JobHandlerArgs<P> {
   jobId: string;
   /** 1 for the first run. */
   attempt: number;
+  /**
+   * Whether a failure with this error will be retried: false on the last attempt and for errors
+   * that are final (4xx AppError, unrecoverable). A handler uses it to record a final failure on its
+   * own rows (e.g. a scan's `failed` state) before rethrowing.
+   */
+  willRetry: (error: unknown) => boolean;
   /** Child logger with the job's IDs. Metadata only: never log prompts or customer data. */
   logger: Logger;
   ctx: ExecutionContext;
@@ -195,6 +201,7 @@ export async function runJob<S extends JobPayloadSchema, R>(
           payload,
           jobId: run.id,
           attempt,
+          willRetry: (error: unknown) => !isFinal(error) && attempt < run.maxAttempts,
           logger,
           ctx: getContext(),
         });

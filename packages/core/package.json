@@ -30,6 +30,7 @@
     "@marketing-os/contracts": "workspace:*",
     "@marketing-os/db": "workspace:*",
     "@sentry/node": "~11.27.0",
+    "libphonenumber-js": "~1.13.19",
     "node-html-parser": "~9.0.22",
     "pino": "~10.4.0",
     "undici": "~8.14.1",

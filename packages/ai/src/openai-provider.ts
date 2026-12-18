@@ -103,6 +103,19 @@ export function createOpenAiProvider(options: OpenAiProviderOptions = {}): AiPro
           ...(request.maxOutputTokens === undefined
             ? {}
             : { max_output_tokens: request.maxOutputTokens }),
+          // Structured output: the model must answer JSON matching the schema (strict mode).
+          ...(request.jsonSchema === undefined
+            ? {}
+            : {
+                text: {
+                  format: {
+                    type: 'json_schema' as const,
+                    name: request.jsonSchema.name,
+                    schema: request.jsonSchema.schema,
+                    strict: true,
+                  },
+                },
+              }),
           // Prompts and outputs are not stored at OpenAI for later retrieval.
           store: false,
         });

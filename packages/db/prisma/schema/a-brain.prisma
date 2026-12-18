@@ -179,3 +179,187 @@ model BrainChunk {
   @@index([businessId, sourceKey])
   @@map("brain_chunks")
 }
+
+// ---- Day 9: website scan, brochures, source text, found items, Write with AI lock ------------------
+// Contracts: shared/brain-sources.ts, shared/onboarding.ts (websiteScanSchema). All Brain content:
+// ON DELETE CASCADE from businesses (D11). Children reach their scan or brochure through a composite
+// key (business_id, parent_id) with CASCADE (D12): source text and found items are deleted with them.
+
+enum BrainScanState {
+  queued
+  running
+  completed
+  failed
+
+  @@map("brain_scan_state")
+}
+
+enum BrainBrochureStatus {
+  uploading
+  extracting
+  ready
+  failed
+
+  @@map("brain_brochure_status")
+}
+
+enum BrainFoundConfidence {
+  high
+  low
+
+  @@map("brain_found_confidence")
+}
+
+/// One website scan (Week 2 plan day 9): the safe reader reads the site, its pages are saved in
+/// brain_sources, and the `brain.draft` job turns them into found items for the confirm card.
+model BrainWebsiteScan {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  businessId        String         @map("business_id") @db.Uuid
+  url               String         @db.VarChar(2048)
+  state             BrainScanState @default(queued)
+  /// WEBSITE_SCAN_FAILURE_REASONS (contracts onboarding.ts); null unless failed.
+  failureReason     String?        @map("failure_reason") @db.VarChar(40)
+  /// The scan job while queued or running.
+  jobId             String?        @map("job_id") @db.VarChar(200)
+  /// Not a foreign key (D11).
+  createdByUserId   String?        @map("created_by_user_id") @db.Uuid
+  finishedAt        DateTime?      @map("finished_at") @db.Timestamptz(3)
+  confirmedAt       DateTime?      @map("confirmed_at") @db.Timestamptz(3)
+  /// Not a foreign key (D11).
+  confirmedByUserId String?        @map("confirmed_by_user_id") @db.Uuid
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): Brain content.
+  business   Business         @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  sources    BrainSourceText[]
+  foundItems BrainFoundItem[]
+
+  // The latest scan: this unique index, newest id first (UUID v7 follows creation time).
+  @@unique([businessId, id])
+  @@map("brain_website_scans")
+}
+
+/// An uploaded brochure (PDF, DOCX or text, at most 10 MB; contracts BROCHURE_FILE_TYPES). The file
+/// is in the private bucket under the key chosen by the server; the key is never returned (D20).
+model BrainBrochure {
+  id                String              @id @default(uuid(7)) @db.Uuid
+  businessId        String              @map("business_id") @db.Uuid
+  /// The user's file name, shown on the card only; never part of the storage key (D20).
+  fileName          String              @map("file_name") @db.VarChar(255)
+  /// The declared type (signed into the upload); the real type is checked from the first bytes.
+  contentType       String              @map("content_type") @db.VarChar(100)
+  sizeBytes         Int                 @map("size_bytes")
+  storageKey        String              @map("storage_key") @db.VarChar(500)
+  status            BrainBrochureStatus @default(uploading)
+  /// BROCHURE_FAILURE_REASONS (contracts brain-sources.ts); null unless failed.
+  failureReason     String?             @map("failure_reason") @db.VarChar(40)
+  /// The extraction job while extracting.
+  jobId             String?             @map("job_id") @db.VarChar(200)
+  /// Not a foreign key (D11).
+  createdByUserId   String?             @map("created_by_user_id") @db.Uuid
+  finishedAt        DateTime?           @map("finished_at") @db.Timestamptz(3)
+  confirmedAt       DateTime?           @map("confirmed_at") @db.Timestamptz(3)
+  /// Not a foreign key (D11).
+  confirmedByUserId String?             @map("confirmed_by_user_id") @db.Uuid
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): Brain content; the file is removed by the DELETE route or the
+  // business hard-delete job.
+  business   Business         @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  sources    BrainSourceText[]
+  foundItems BrainFoundItem[]
+
+  @@unique([businessId, id])
+  @@index([businessId, status, createdAt])
+  @@map("brain_brochures")
+}
+
+/// Text read from one web page or one file: untrusted data, given to the AI only as quoted input.
+/// Belongs to exactly one scan or one brochure (CHECK brain_sources_one_parent in the migration SQL).
+model BrainSourceText {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  businessId  String   @map("business_id") @db.Uuid
+  scanId      String?  @map("scan_id") @db.Uuid
+  brochureId  String?  @map("brochure_id") @db.Uuid
+  /// The page address (website), null for a file.
+  url         String?  @db.VarChar(2048)
+  title       String?  @db.VarChar(300)
+  content     String
+  /// SHA-256 of `content`.
+  contentHash String   @map("content_hash") @db.Char(64)
+  /// Reading order within the scan or brochure (home page first).
+  position    Int
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): content; composite keys (D12) keep the parent in the same business.
+  business Business          @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  scan     BrainWebsiteScan? @relation(fields: [businessId, scanId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+  brochure BrainBrochure?    @relation(fields: [businessId, brochureId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([businessId, scanId, position])
+  @@index([businessId, brochureId, position])
+  @@map("brain_sources")
+}
+
+/// One value the scan or a brochure found (D17 item 8): the confirm card's rows. Nothing here is
+/// accepted until confirm; `selected` and `currentValue` are worked out when the card is read.
+/// Belongs to exactly one scan or one brochure (CHECK brain_found_items_one_parent).
+model BrainFoundItem {
+  id         String               @id @default(uuid(7)) @db.Uuid
+  businessId String               @map("business_id") @db.Uuid
+  scanId     String?              @map("scan_id") @db.Uuid
+  brochureId String?              @map("brochure_id") @db.Uuid
+  /// FOUND_ITEM_GROUP_IDS.
+  groupId    String               @map("group_id") @db.VarChar(20)
+  /// `field` or `item` (CHECK brain_found_items_target_type).
+  targetType String               @map("target_type") @db.VarChar(10)
+  /// A Brain field key (`contact.phone`) or an item kind (`service`).
+  targetKey  String               @map("target_key") @db.VarChar(64)
+  label      String               @db.VarChar(100)
+  /// In the target's shape (contracts foundItemValueSchema).
+  value      Json
+  confidence BrainFoundConfidence
+  /// The page the value came from (website); null for a brochure (its file name is shown).
+  sourceUrl  String?              @map("source_url") @db.VarChar(2048)
+  /// Card order within the scan or brochure.
+  position   Int
+  createdAt  DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): content; composite keys (D12).
+  business Business          @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  scan     BrainWebsiteScan? @relation(fields: [businessId, scanId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+  brochure BrainBrochure?    @relation(fields: [businessId, brochureId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([businessId, scanId, position])
+  @@index([businessId, brochureId, position])
+  @@map("brain_found_items")
+}
+
+/// The Write with AI lock (D17 item 7): one active write per field (partial unique index
+/// brain_field_writes_one_active_per_field in the migration SQL). Released when the job finishes; a
+/// lock whose job has finished or is gone is taken over by the next request.
+model BrainFieldWrite {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  businessId      String    @map("business_id") @db.Uuid
+  fieldKey        String    @map("field_key") @db.VarChar(64)
+  jobId           String    @map("job_id") @db.VarChar(200)
+  /// Write with AI's optional instruction ("shorter"). Kept here, not in the job payload (rule 8).
+  instruction     String?   @db.VarChar(200)
+  active          Boolean   @default(true)
+  /// Not a foreign key (D11).
+  createdByUserId String?   @map("created_by_user_id") @db.Uuid
+  releasedAt      DateTime? @map("released_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): a lock means nothing without its business.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([businessId, fieldKey, active])
+  @@index([businessId, jobId])
+  @@map("brain_field_writes")
+}

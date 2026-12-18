@@ -9,3 +9,4 @@ export * from './sentry.js';
 export * from './sign-in/index.js';
 export * from './vault-keys.js';
 export * from './brain-fields.js';
+export * from './phone.js';

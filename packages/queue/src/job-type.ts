@@ -40,6 +40,23 @@ export interface JobType<S extends JobPayloadSchema = JobPayloadSchema> {
    * never sequential, CLAUDE.md rule 5).
    */
   readonly jobId?: (payload: z.output<S>) => string;
+  /**
+   * BullMQ priority (day 9). Jobs without one run before prioritized jobs in the same queue, so
+   * interactive work (Write with AI) has none and background work (scan drafting, search memory)
+   * sets one, e.g. BACKGROUND_PRIORITY.
+   */
+  readonly priority?: number;
+}
+
+/** The priority of background jobs that a person is not waiting on. */
+export const BACKGROUND_PRIORITY = 10;
+
+/** Priority by job name, filled by jobType(), read by the outbox relay (relay.ts). */
+const PRIORITIES = new Map<string, number>();
+
+/** The BullMQ priority of a job type (0: none, runs first). */
+export function jobPriority(name: string): number {
+  return PRIORITIES.get(name) ?? 0;
 }
 
 const JOB_NAME = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/;
@@ -56,5 +73,12 @@ export function jobType<S extends JobPayloadSchema>(spec: JobType<S>): JobType<S
       `Job name "${spec.name}" must be lower-case and dotted, e.g. email.invitation.`,
     );
   }
+  if (
+    spec.priority !== undefined &&
+    (!Number.isInteger(spec.priority) || spec.priority < 0 || spec.priority > 2_097_151)
+  ) {
+    throw new Error(`Job ${spec.name}: priority must be an integer from 0 to 2,097,151.`);
+  }
+  if (spec.priority !== undefined && spec.priority > 0) PRIORITIES.set(spec.name, spec.priority);
   return Object.freeze({ ...spec });
 }

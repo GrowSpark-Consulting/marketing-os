@@ -204,6 +204,40 @@ describe('metering', () => {
     expect(rows[0]?.estimatedCostMicros).toBeGreaterThan(0);
   });
 
+  it('generateJson: structured output, parsed answer, metered like a text call (day 9)', async () => {
+    const business = await createBusiness('json');
+    const schema = {
+      name: 'brain_field_value',
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['value'],
+        properties: { value: { type: ['string', 'null'] } },
+      },
+    };
+    provider.answerJson({ value: 'Gentle dental care' }, { raw: 'not json' });
+    const first = await asJob(business, () =>
+      ai.generateJson('brain.write', { input: 'facts', schema, jobId: 'job-json' }),
+    );
+    expect(first).toEqual({ json: { value: 'Gentle dental care' }, credits: 1 });
+    const second = await asJob(business, () =>
+      ai.generateJson('brain.scan', { input: 'x', schema }),
+    );
+    expect(second).toEqual({ json: undefined, credits: 10 });
+    expect(provider.calls.map((call) => call.jsonSchemaName)).toEqual([
+      'brain_field_value',
+      'brain_field_value',
+    ]);
+
+    const rows = await asUser(business, () =>
+      getContext().db.aiUsage.findMany({ orderBy: { createdAt: 'asc' } }),
+    );
+    expect(rows.map((row) => [row.task, row.tier, row.credits, row.model])).toEqual([
+      ['brain.write', 'light', 1, 'gpt-6.2-sol'],
+      ['brain.scan', 'medium', 10, 'gpt-6.2-sol'],
+    ]);
+  });
+
   it('charges images per image and uses the business model override', async () => {
     const business = await createBusiness('images');
     const images = await asJob(business, () =>
@@ -222,7 +256,7 @@ describe('metering', () => {
       });
     });
     await asJob(business, () => ai.generateText('content.everyday', { input: 'Hello' }));
-    expect(provider.calls.at(-1)).toEqual({ kind: 'text', model: 'gpt-6.2-astra' });
+    expect(provider.calls.at(-1)).toMatchObject({ kind: 'text', model: 'gpt-6.2-astra' });
   });
 
   it('refuses a task used through the wrong function and an unknown task', async () => {

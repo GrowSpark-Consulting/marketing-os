@@ -88,6 +88,20 @@ export const ACTIVITY_ACTIONS = [
   'brain.item_updated',
   'brain.item_deleted',
   'brain.item_restored',
+  /** AI (Write with AI, day 9). entity brain_draft; metadata { field } */
+  'brain.draft_written',
+  /** AI or system (day 9). entity brain_website_scan; metadata { foundCount } or { reason } */
+  'brain.scan_completed',
+  'brain.scan_failed',
+  /** entity brain_brochure; metadata { contentType, sizeBytes } (never the file name) */
+  'brain.brochure_added',
+  /** AI or system. entity brain_brochure; metadata { foundCount } or { reason } */
+  'brain.brochure_ready',
+  'brain.brochure_failed',
+  /** entity brain_brochure; metadata { status } */
+  'brain.brochure_deleted',
+  /** entity brain_website_scan | brain_brochure; metadata { savedFields, savedItems } */
+  'brain.found_items_confirmed',
 ] as const;
 
 export const activityEntitySchema = z.strictObject({

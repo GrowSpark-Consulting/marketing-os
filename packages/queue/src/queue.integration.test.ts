@@ -13,9 +13,10 @@ import { Queue } from 'bullmq';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { defineJob } from './define-job.js';
-import { jobPayloadBaseSchema, jobType } from './job-type.js';
+import { BACKGROUND_PRIORITY, jobPayloadBaseSchema, jobType } from './job-type.js';
 import { enqueueInTransaction } from './outbox.js';
 import { addJob, createQueues, producerConnection, type Queues } from './queues.js';
+import { brainDraftJob } from './jobs/brain-sources.js';
 import { createOutboxRelay, enqueueToQueues } from './relay.js';
 import { deliverOutbox } from './testing.js';
 import {
@@ -305,6 +306,31 @@ describe('outbox and relay', () => {
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(attempts.get(keyA)).toHaveLength(1);
   }, 30_000);
+
+  it('gives background job types their BullMQ priority; others get none (day 9)', async () => {
+    const draftJobId = `brain-draft-${randomUUID()}`;
+    const plainJobId = `plain-${randomUUID()}`;
+    const row = (jobName: string, jobId: string) => ({
+      id: randomUUID(),
+      businessId,
+      queue: 'ai',
+      jobName,
+      jobId,
+      payload: { businessId, correlationId: 'req-priority', scanId: randomUUID() },
+      correlationId: 'req-priority',
+      attempts: 0,
+      runAt: null,
+      createdAt: new Date(),
+    });
+    await enqueueToQueues(queues)(row(brainDraftJob.name, draftJobId));
+    await enqueueToQueues(queues)(row('test.unprioritized', plainJobId));
+    const draft = await queues.get('ai').getJob(draftJobId);
+    const plain = await queues.get('ai').getJob(plainJobId);
+    expect(draft?.opts.priority).toBe(BACKGROUND_PRIORITY);
+    expect(plain?.opts.priority ?? 0).toBe(0);
+    await draft?.remove();
+    await plain?.remove();
+  });
 
   it('queues a row with runAt as a delayed job, and a past runAt at once (day 6)', async () => {
     const future = randomUUID();
