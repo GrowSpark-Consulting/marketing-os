@@ -15,3 +15,10 @@
 3. **The server builds every public URL** from `STORAGE_PUBLIC_BASE_URL` (D20) and the key; the API
    returns full URLs and the web app never joins addresses. Changing the address is a configuration
    change. Pages published on staging with the temporary address are republished after the switch.
+
+## Day 9 note (18 Dec 2026)
+
+Storage landed on day 9 (D20). `storage.publicUrl(key)` builds every public URL from
+`STORAGE_PUBLIC_BASE_URL`; locally that is MinIO's public bucket
+(`http://localhost:9100/growspark-local-media-public`). The custom domain and the DNS check stay on
+day 12.

@@ -56,12 +56,35 @@ jobs:
       DIRECT_URL: postgresql://marketing_os:marketing_os@localhost:5432/marketing_os
       REDIS_URL: redis://localhost:6379
       LOG_LEVEL: warn
+      # Object storage (D20): MinIO started below, same image and credentials as docker-compose.yml.
+      STORAGE_ENDPOINT: http://localhost:9000
+      STORAGE_REGION: us-east-1
+      STORAGE_ACCESS_KEY_ID: marketing_os
+      STORAGE_SECRET_ACCESS_KEY: marketing_os_local
+      STORAGE_PRIVATE_BUCKET: growspark-ci-files-private
+      STORAGE_PUBLIC_BUCKET: growspark-ci-media-public
+      STORAGE_PUBLIC_BASE_URL: http://localhost:9000/growspark-ci-media-public
 
     steps:
       - name: Check out
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      # Object storage (D20). Not a service container: MinIO needs its `server` command, which
+      # services cannot pass. Same digest as infra/docker-compose.yml (see the comment there).
+      - name: Start MinIO
+        run: |
+          docker run -d --name minio --user 0:0 -p 9000:9000 \
+            -e MINIO_ROOT_USER=marketing_os -e MINIO_ROOT_PASSWORD=marketing_os_local \
+            cgr.dev/chainguard/minio@sha256:2ef0154c31a4a98c80a338a39776e8797c13068bcfd9313fa77b8de95584fae5 \
+            server /data --address :9000
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:9000/minio/health/live && exit 0
+            sleep 1
+          done
+          docker logs minio
+          exit 1
 
       # pnpm version comes from "packageManager" in package.json.
       - name: Set up pnpm
@@ -87,6 +110,9 @@ jobs:
       - name: Generate a vault master key for the tests
         run: |
           node -e "const k=require('node:crypto').randomBytes(32).toString('base64'); console.log('::add-mask::'+k); require('node:fs').appendFileSync(process.env.GITHUB_ENV, 'VAULT_MASTER_KEYS=v1:'+k+'\nVAULT_ACTIVE_KEY_VERSION=v1\n')"
+
+      - name: Create the storage buckets
+        run: pnpm run storage:setup
 
       - name: Apply migrations to the empty database
         run: pnpm run db:deploy

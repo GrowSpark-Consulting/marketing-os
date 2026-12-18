@@ -9,6 +9,11 @@ Decisions: D17 Brain, D18 onboarding, D19 contacts, D20 storage, D21 media addre
 Endpoints are not built yet (Brain day 8, scan/Write with AI/brochure day 9, onboarding day 10,
 contacts day 11, import/export day 12). Build MSW mocks that parse fixtures with these schemas.
 
+**Update 18 Dec, day 9:** `packages/storage` landed on **day 9** (not day 12): signed uploads and
+downloads work locally against MinIO (`pnpm infra:up`, then `pnpm storage:setup`; CORS allows
+`http://localhost:3000`). Developer B can start the media library's server side now (D22, day 9
+note). The R2 buckets on staging wait for the Cloudflare account (staging runbook section 10).
+
 ## brain.md → `shared/brain.ts`, D17
 
 1. Fields are data: `BRAIN_FIELDS` (key `section.name`, type, label, limits, choices) and
@@ -60,7 +65,7 @@ contacts day 11, import/export day 12). Build MSW mocks that parse fixtures with
 10. `BROCHURE_FILE_TYPES` (PDF, DOCX, TXT; 10 MB) is data in the contract.
 11. `POST …/brain/brochures/{id}/complete` → 202 brochure with `jobId`.
 12. Yes, CORS allows the web app's origins (local, staging, production; previews when we know their
-    pattern). Set up on day 12.
+    pattern). Local (MinIO): done on day 9. R2: `infra/r2-cors.json` (staging runbook section 10).
 13. Too large or wrong declared type: 400 at step 1 (`sizeBytes`/`contentType`/`fileName` path).
     After upload: `failureReason` `upload_missing`, `wrong_type` (real bytes), `no_text` (scanned PDF),
     `password_protected`, `extraction_failed`, `upload_expired`. All need a new upload. Expired link:
@@ -210,8 +215,8 @@ suggestedMapping }`. Empty headers get "Column C". First sheet.
 ## r2-storage-conventions.md → `packages/storage`, `shared/storage.ts`, D20, D21, D22
 
 1. New `packages/storage` (A). Interface `Storage`: createUpload, confirmUpload, createDownload,
-   publicUrl, head, readHead (first bytes), read, write, copy, delete, deleteObject. Implementation
-   on day 12.
+   publicUrl, head, readHead (first bytes), read, write, copy, delete, deleteObject. Implemented
+   on day 9 (`createS3Storage`, `createStorageFromEnv`).
 2. Yes: it adds `businesses/{businessId}/` from the context itself and checks every key
    (`assertKeyInBusiness`); another business's key → 404.
 3. Presigned PUT with a signed Content-Length (fixed size). R2 has no presigned POST policy.
@@ -219,13 +224,13 @@ suggestedMapping }`. Empty headers get "Column C". First sheet.
 5. Upload and private download links: 15 minutes.
 6. Environment only, read only in the package: `STORAGE_ENDPOINT`, `STORAGE_REGION`,
    `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`, `STORAGE_PUBLIC_BUCKET`,
-   `STORAGE_PRIVATE_BUCKET`, `STORAGE_PUBLIC_BASE_URL` (in `.env.example` on day 12).
+   `STORAGE_PRIVATE_BUCKET`, `STORAGE_PUBLIC_BASE_URL` (in `.env.example` since day 9).
 7. One pattern: `businesses/{businessId}/{area}/{objectId}/{name}`. Your layout fits:
    `media/{mediaId}/original.jpg`, `media/{mediaId}/thumb-320.webp`.
 8. Agreed: never the user's file name.
 9. One pair per environment and client instance (`<instance>-<env>-media-public`,
-   `<instance>-<env>-files-private`). Locally: MinIO in `infra/docker-compose.yml` (day 12).
-10. Your list is right; A sets it, written in `infra/` on day 12.
+   `<instance>-<env>-files-private`). Locally: MinIO in `infra/docker-compose.yml` (day 9; Chainguard's MinIO build, D20 notes).
+10. Your list is right; A sets it: `infra/r2-cors.json` (day 9).
 11. D21: `media.<platform-domain>` in production; the R2 temporary public address on staging until the
     domain exists. A owns it, day 12.
 12. Full URLs from the server.

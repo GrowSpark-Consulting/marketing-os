@@ -1,7 +1,7 @@
 /**
- * The storage interface (D20). Day 8 publishes the interface so Developer B can build the media
- * library against it; the implementation (S3-compatible client for Cloudflare R2, MinIO locally)
- * lands on day 12 behind `createStorage(...)`.
+ * The storage interface (D20). Published on day 8; the implementation (S3-compatible client for
+ * Cloudflare R2, MinIO locally and in CI) landed on day 9: `createS3Storage(...)` (s3-storage.ts),
+ * or `createStorageFromEnv(logger)` in the API and worker.
  *
  * Rules every implementation keeps:
  * - Business scope: every method acts on the business of the current request or job context

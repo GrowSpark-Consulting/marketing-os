@@ -297,6 +297,23 @@ asks for "Sentry events from both the API and the worker" on staging): one proje
 the worker (Environment tab), redeploy both, and add the alert rules from `docs/week-1-summary.md`
 (`alert=ai_account`, `ai_configuration`, `ai_usage_not_recorded`).
 
+## 10. Cloudflare R2 (object storage, pending: Cloudflare account)
+
+Day 9 (D20, D21). Until this is done, staging runs without `STORAGE_ENDPOINT`: brochure uploads (and
+later imports, exports and media) answer 503, everything else works.
+
+1. Cloudflare dashboard → R2: create `growspark-staging-files-private` and
+   `growspark-staging-media-public` (location hint: Asia-Pacific).
+2. On the public bucket only: Settings → Public access → enable the `r2.dev` development URL (D21:
+   staging only; production gets `media.<platform-domain>`). Copy it into `STORAGE_PUBLIC_BASE_URL`.
+3. On **both** buckets: Settings → CORS policy → paste `infra/r2-cors.json` (local and staging web
+   origins; add production's when its domain exists).
+4. R2 → Manage API tokens → create a token with **Object Read & Write** on these two buckets only.
+   Put its access key ID and secret into `STORAGE_ACCESS_KEY_ID` / `STORAGE_SECRET_ACCESS_KEY` on the
+   API and the worker (secret, never in the repository), and the S3 endpoint
+   `https://<account-id>.r2.cloudflarestorage.com` into `STORAGE_ENDPOINT`. Redeploy both.
+5. Check: upload a brochure in the web app; the brochure reaches `ready`.
+
 ## Manual steps (for the client-instance script, Week 2)
 
 | #   | Step                                                                       | Automatable?                                   |

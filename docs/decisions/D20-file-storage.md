@@ -1,7 +1,7 @@
 # D20: File storage (`packages/storage`)
 
-**Status:** Decided, 18 Dec 2026 (Week 2, day 8). Interface and key rules on day 8; implementation on
-day 12. Owner: Developer A (DEV-A/DEV-B plans section 0, item 8: A owns the shared signing and key
+**Status:** Decided, 18 Dec 2026 (Week 2, day 8). Interface and key rules on day 8; implementation
+**landed on day 9** (18 Dec 2026, moved forward from day 12 because the brochure upload needs it). Owner: Developer A (DEV-A/DEV-B plans section 0, item 8: A owns the shared signing and key
 conventions; B owns the media library).
 
 ## Decision
@@ -25,11 +25,37 @@ conventions; B owns the media library).
 6. **Downloads:** private files through signed GET links (15 minutes, with the download file name);
    public media through plain URLs built by the server. Responses carry URLs, never keys.
 7. **CORS** on both buckets allows only our web app's origins (local, staging, production), methods
-   PUT and GET, header Content-Type, exposes ETag. Written down in `infra/` on day 12.
-8. **Environment variables** (platform config, CLAUDE.md rule 6), added to `.env.example` on day 12:
+   PUT and GET, header Content-Type, exposes ETag. Written down in `infra/r2-cors.json` (day 9).
+8. **Environment variables** (platform config, CLAUDE.md rule 6), in `.env.example` since day 9:
    `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`,
    `STORAGE_PUBLIC_BUCKET`, `STORAGE_PRIVATE_BUCKET`, `STORAGE_PUBLIC_BASE_URL`.
 9. **Deleting:** a module's soft delete hides the row at once; a scheduled job (registered in
    `scheduled_tasks`) removes the objects after the 30-day undo window; "delete my data" and business
    hard delete remove them at once. Removing a whole business prefix belongs only to the business
    hard-delete job (D11 item 4).
+
+## Day 9 implementation notes (18 Dec 2026)
+
+- **Code:** `createS3Storage({ config })` (AWS SDK v3, path-style addressing, which R2 and MinIO both
+  accept), or `createStorageFromEnv(logger)` in the API and worker. Without `STORAGE_ENDPOINT` every
+  call is 503 `SERVICE_UNAVAILABLE` (staging until the R2 account exists); an incomplete set of
+  `STORAGE_*` variables stops the process at start-up. ESLint allows `@aws-sdk/*` only in
+  `packages/storage`.
+- **Isolation:** every method takes the business from the context; keys passed in are checked
+  before any call to storage, and another business's (or a malformed, traversal or upper-case) key
+  is `NotFoundError`. Tested against MinIO for sign, confirm, head, read, copy, delete and
+  `deleteObject`.
+- **Signing:** `PutObject` presigned with `signableHeaders: content-type, content-length`; a file of
+  another size or type gets 403 from storage (tested). The SDK's default CRC32 checksums are off
+  (`requestChecksumCalculation: 'WHEN_REQUIRED'`), so no checksum parameter ends up in a presigned
+  URL. Links last 15 minutes by default, at most 1 hour. Private downloads carry
+  `Content-Disposition: attachment` with the saved file name (ASCII fallback + UTF-8).
+- **Local and CI image:** MinIO's own free images left Docker Hub in September 2026 and the project is
+  archived, so we run **Chainguard's MinIO build** (`cgr.dev/chainguard/minio`, pinned by digest in
+  `infra/docker-compose.yml` and CI; bump on purpose). It runs as root because its non-root user
+  cannot initialise the data directory; it is local only and bound to 127.0.0.1. Host port 9100.
+  `pnpm storage:setup` creates the buckets and the public-read policy (local endpoints only).
+- **CORS:** MinIO has no per-bucket CORS; it uses `MINIO_API_CORS_ALLOW_ORIGIN` (local web app only).
+  R2 uses `infra/r2-cors.json` on both buckets (runbook section 10).
+- **Buckets per environment:** `growspark-<env>-files-private` and `growspark-<env>-media-public`
+  (instance `growspark`).
