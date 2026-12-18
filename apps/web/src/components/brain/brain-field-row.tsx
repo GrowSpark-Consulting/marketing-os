@@ -6,8 +6,15 @@ import { AiWorkingState } from '@/components/ai/ai-working-state';
 import { WriteWithAiButton } from '@/components/ai/write-with-ai-button';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { TextAreaField } from '@/components/ui/text-area-field';
-import { TextField } from '@/components/ui/text-field';
+import { UserFacingError } from '@/lib/api/errors';
+import {
+  BrainFieldInput,
+  BrainValueView,
+  formatBrainValue,
+  fromEditValue,
+  toEditValue,
+  type BrainEditValue,
+} from './brain-field-input';
 import { isBlankValue, supportsWriteWithAi, type BrainField, type BrainValue } from './brain-model';
 import { useDraftDecisionLock } from './draft-decision-lock';
 import { usePendingAction, type MaybePromise } from './use-pending-action';
@@ -39,44 +46,6 @@ export type BrainFieldRowProps = {
   onWriteWithAi?: ((instruction: string | undefined) => Promise<WriteWithAiResult>) | undefined;
 };
 
-function toEditText(value: BrainValue | null): string {
-  if (value === null) return '';
-  return typeof value === 'string' ? value : value.join('\n');
-}
-
-function fromEditText(field: BrainField, text: string): BrainValue {
-  if (field.kind === 'list') {
-    return text
-      .split('\n')
-      .map((line) => line.trim())
-      .filter((line) => line !== '');
-  }
-  return text.trim();
-}
-
-function ValueView({ value }: { value: BrainValue | null }) {
-  if (isBlankValue(value)) {
-    return <p className="text-body text-fg-subtle">Not filled in</p>;
-  }
-  if (typeof value === 'string') {
-    return <p className="text-body whitespace-pre-wrap break-words text-fg">{value}</p>;
-  }
-  return (
-    <ul className="flex flex-wrap gap-1.5" aria-label="Values">
-      {value?.map((entry, index) => (
-        // Entries may repeat ("Chennai" twice), so the position is part of the key.
-        <li key={`${String(index)}-${entry}`}>
-          <Badge>{entry}</Badge>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function draftText(value: BrainValue): string {
-  return typeof value === 'string' ? value : value.join(', ');
-}
-
 /**
  * One Brain field: the accepted value, a hand edit, and a pending AI draft shown beside the
  * accepted value. The draft never replaces the accepted value until the user clicks Accept
@@ -90,7 +59,7 @@ export function BrainFieldRow({
   onWriteWithAi,
 }: BrainFieldRowProps) {
   const [editing, setEditing] = useState(false);
-  const [text, setText] = useState('');
+  const [edit, setEdit] = useState<BrainEditValue>({ kind: 'text', text: '' });
   const save = usePendingAction();
   const lock = useDraftDecisionLock();
   const decide = usePendingAction(lock);
@@ -109,7 +78,7 @@ export function BrainFieldRow({
   const missing = field.required && isBlankValue(field.accepted);
 
   function startEdit() {
-    setText(toEditText(field.accepted));
+    setEdit(toEditValue(field, field.accepted));
     save.clearError();
     setEditing(true);
   }
@@ -130,30 +99,26 @@ export function BrainFieldRow({
 
   async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    const saved = await save.run(() => onSave(fromEditText(field, text)));
+    const value = fromEditValue(field, edit);
+    const saved = await save.run(() => {
+      const problem = field.validate?.(value) ?? null;
+      if (problem !== null) throw new UserFacingError(problem);
+      return onSave(value);
+    });
     if (saved) setEditing(false);
   }
-
-  const inputProps = {
-    label: field.label,
-    hint: field.kind === 'list' ? 'One per line.' : field.hint,
-    error: save.error ?? undefined,
-    value: text,
-    disabled: busy,
-    onChange: (event: { target: { value: string } }) => {
-      setText(event.target.value);
-    },
-  };
 
   return (
     <div className="flex min-w-0 flex-col gap-2 py-3">
       {editing ? (
         <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col gap-2">
-          {field.kind === 'longText' || field.kind === 'list' ? (
-            <TextAreaField {...inputProps} rows={field.kind === 'list' ? 4 : 3} />
-          ) : (
-            <TextField {...inputProps} type={field.kind === 'url' ? 'url' : 'text'} />
-          )}
+          <BrainFieldInput
+            field={field}
+            edit={edit}
+            onChange={setEdit}
+            error={save.error ?? undefined}
+            disabled={busy}
+          />
           {save.error && (
             <p role="alert" className="sr-only">
               {save.error}
@@ -183,7 +148,7 @@ export function BrainFieldRow({
               {missing && <Badge tone="warning">Missing</Badge>}
               {field.readOnly && <Badge>From your website</Badge>}
             </div>
-            <ValueView value={field.accepted} />
+            <BrainValueView field={field} value={field.accepted} />
           </div>
           {editable && !ai.pending && (
             <Button
@@ -231,7 +196,7 @@ export function BrainFieldRow({
       {field.draft !== null && (
         <>
           <AiDraftBadge
-            draftText={draftText(field.draft)}
+            draftText={formatBrainValue(field, field.draft)}
             readOnly={!canEdit}
             busy={decisionBusy}
             onAccept={() => void decide.run(() => onDecideDraft('accept'))}

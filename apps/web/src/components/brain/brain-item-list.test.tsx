@@ -72,6 +72,7 @@ describe('BrainItemList', () => {
       title: 'Website design',
       description: null,
       price: { amountMinor: 2500050, currency: 'INR' },
+      priceNote: null,
     });
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -105,6 +106,7 @@ describe('BrainItemList', () => {
       title: 'Meta ads management',
       description: 'Lead campaigns',
       price: null,
+      priceNote: null,
     });
   });
 

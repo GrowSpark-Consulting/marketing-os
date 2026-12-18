@@ -27,6 +27,11 @@ export type FoundItem = {
   /** Long text: edited in a text area. */
   multiline?: boolean | undefined;
   /**
+   * False: shown as text, tick only (a choice, a yes/no from the website, a new service). The
+   * value cannot be edited here; it can be changed in the Brain after saving. Default true.
+   */
+  editable?: boolean | undefined;
+  /**
    * The value already accepted in the Brain for this field, if any. It is shown beside the found
    * value, and the item starts unticked, so an accepted value is only replaced when the user
    * chooses (found values are drafts and never overwrite accepted ones on their own).
@@ -286,7 +291,17 @@ function ItemRow({
             In your Brain now: <span className="text-fg">{item.accepted}</span>
           </p>
         )}
-        {item.multiline ? <TextAreaField {...fieldProps} /> : <TextField {...fieldProps} />}
+        {item.editable === false ? (
+          <div className="flex flex-col gap-0.5">
+            <span className="text-body font-medium text-fg">{item.label}</span>
+            <p className="text-body whitespace-pre-wrap break-words text-fg">{item.value}</p>
+            {fieldProps.hint && <p className="text-caption text-fg-subtle">{fieldProps.hint}</p>}
+          </div>
+        ) : item.multiline ? (
+          <TextAreaField {...fieldProps} />
+        ) : (
+          <TextField {...fieldProps} />
+        )}
       </div>
     </li>
   );

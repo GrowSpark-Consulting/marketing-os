@@ -27,7 +27,7 @@ export type NavItem = {
   label: string;
   icon: NavIcon;
   /** Below /b/{businessId}; '' is the business home. Omitted: not built yet. */
-  path?: '' | '/approvals' | '/activity' | '/settings' | '/settings/team';
+  path?: '' | '/approvals' | '/activity' | '/brain' | '/settings' | '/settings/team';
   /** Active only on this exact path (not on the pages below it). */
   exact?: boolean;
 };
@@ -61,7 +61,7 @@ export const NAVIGATION: readonly NavGroup[] = [
     label: 'Intelligence',
     items: [
       { label: 'AI Assistant', icon: 'sparkle' },
-      { label: 'Business Brain', icon: 'lightbulb' },
+      { label: 'Business Brain', icon: 'lightbulb', path: '/brain' },
       { label: 'Analytics', icon: 'chart' },
     ],
   },
