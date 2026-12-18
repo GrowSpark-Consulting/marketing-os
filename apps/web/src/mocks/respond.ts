@@ -13,6 +13,15 @@ import {
 
 type Issue = { path: readonly PropertyKey[]; code: string; message: string };
 
+/** The API's issue code: a contract's custom check names its reason in `params.reason`. */
+function issueCode(issue: Issue): string {
+  if (issue.code !== 'custom' || !('params' in issue)) return issue.code;
+  const params: unknown = issue.params;
+  if (typeof params !== 'object' || params === null || !('reason' in params)) return issue.code;
+  const reason = params.reason;
+  return typeof reason === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(reason) ? reason : issue.code;
+}
+
 /** Any contract schema (only parse/safeParse are used, so the web app needs no zod dependency). */
 export type ContractSchema<T> = {
   parse(input: unknown): T;
@@ -88,7 +97,7 @@ export function validationError(issues: readonly Issue[]): MockApiError {
   return new MockApiError(400, 'VALIDATION_ERROR', 'The request is invalid.', {
     issues: issues.map((issue) => ({
       path: issue.path.map(String).join('.'),
-      code: issue.code,
+      code: issueCode(issue),
       message: issue.message,
     })),
   });

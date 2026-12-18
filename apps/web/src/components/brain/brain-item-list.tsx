@@ -60,7 +60,12 @@ export type BrainItemListProps = {
 
 function itemMeta(item: BrainItem, kind: BrainItemKind, locale: string): string | null {
   if (kind === 'service') {
-    return item.price ? formatMoney(item.price, locale) : 'Price on request';
+    const note = item.priceNote ?? null;
+    if (item.price)
+      return note
+        ? `${formatMoney(item.price, locale)} · ${note}`
+        : formatMoney(item.price, locale);
+    return note ?? 'Price on request';
   }
   if (kind === 'offer') {
     const day = (value: string | null | undefined) =>
@@ -174,6 +179,7 @@ function toInput(item: BrainItem | null, currency: string): BrainItemInput {
     title: item?.title ?? '',
     description: item?.description ?? '',
     priceText: item?.price ? moneyToInputText(item.price) : '',
+    priceNote: item?.priceNote ?? '',
     currency: item?.price?.currency ?? currency,
     startsOn: item?.startsOn ?? '',
     endsOn: item?.endsOn ?? '',
@@ -267,6 +273,16 @@ function ItemFormDialog({
             error={errors.price}
             disabled={save.pending}
             onChange={set('priceText')}
+          />
+        )}
+        {kind === 'service' && (
+          <TextField
+            label="Note about the price"
+            hint="Optional, for example “from”, “per month” or “price on request”."
+            value={input.priceNote}
+            error={errors.priceNote}
+            disabled={save.pending}
+            onChange={set('priceNote')}
           />
         )}
         {kind === 'offer' && (

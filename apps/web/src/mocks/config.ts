@@ -6,7 +6,14 @@
  *
  * This file must not import msw, so the API client can check it without loading the mocks.
  */
-export const MOCK_GROUPS = ['accounts', 'ai', 'approvals', 'notifications', 'activity'] as const;
+export const MOCK_GROUPS = [
+  'accounts',
+  'ai',
+  'approvals',
+  'notifications',
+  'activity',
+  'brain',
+] as const;
 export type MockGroup = (typeof MOCK_GROUPS)[number];
 
 export function parseMockGroups(value: string | undefined): MockGroup[] {

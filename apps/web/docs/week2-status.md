@@ -387,3 +387,42 @@ Branch `dev-b/day13-meta-connect` from `main` 9752a3e (Day 12 merged as #28). Fr
 - The Meta contract (items 1–24 of the request), the redirect path and the Meta app settings.
 - Recorded decisions for the Graph API version and token type, with their own numbers.
 - Raja: permission wording, privacy policy, terms and data-deletion text (items 25–26).
+
+## 7. Brain integration (18 Dec 2026, after #31 contracts and #32 Day 8 Brain)
+
+Branch `dev-b/week2-brain-integration`, rebased on `main` at 0fdcfca (#32).
+
+### Wired to the live Day 8 routes (`docs/api/openapi.json`, tag "Business Brain")
+
+| Piece                                                                                                                                                | Files (`apps/web/src/`)                                                              |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Endpoints: Brain, PATCH fields, completeness, drafts accept/reject (Idempotency-Key), services/offers/audiences list, add, edit, delete, restore | `lib/api/endpoints-brain.ts`                                                         |
+| Contract → view model: every BRAIN_FIELDS type (choice, multi-choice, opening hours, colours, phone, email, ...), client checks with the contract schemas | `components/brain/brain-adapter.ts`, `brain-field-input.tsx`, `brain-model.ts`       |
+| Page `/b/{businessId}/brain` and the "Business Brain" sidebar path                                                                                   | `app/b/[businessId]/brain/`, `config/navigation.ts`                                  |
+| Drafts are always decided by explicit ID; `draft_superseded` reloads the Brain                                                                       | `app/b/[businessId]/brain/brain-page.tsx`                                            |
+| Error messages: issue reason codes (`field_read_only`), `limit_reached` with `details.limit`, `restore_window_passed`                                | `lib/api/errors.ts` (+ test)                                                         |
+| `brain` MSW group mirroring the routes, isolation (404), Viewer refusal (403), limits and the 30-day restore                                         | `mocks/brain.ts`, `brain-state.ts` (+ `brain.test.ts`)                               |
+
+Changes are hidden from Viewers (`drafts.write`, the same permission as the 15 changing routes);
+the API refuses them anyway (403).
+
+### Built against the contract, live with Day 9
+
+Write with AI (`POST .../brain/fields/{fieldKey}/write`, job with optional `draft`) and the brochure
+(signed upload, `brain.extract` job, found items, confirm) are typed from the merged contracts and
+run on the mocks. They call routes that arrive in Developer A's Day 9 PR, together with
+`packages/storage`. Until then they answer 404 against the real API.
+
+### Evidence
+
+- apps/web: `pnpm typecheck`, `pnpm lint`, prettier: clean; `pnpm vitest run`: **56 files, 493
+  tests pass**; `pnpm build` passes (route `/b/[businessId]/brain`).
+- Root `pnpm check`: lint, format check and typecheck pass; `packages/db` integration tests need
+  PostgreSQL (Docker was not available on this machine), unchanged by this branch.
+- Not verified against staging: the Render API is not live yet.
+
+### Open with Developer A / Raja
+
+- Onboarding wording, chips and budgets (D18) and the consent-basis wording (D19) stay draft until
+  Raja confirms.
+- Day 9: Write with AI and brochure routes; storage for signed uploads.
