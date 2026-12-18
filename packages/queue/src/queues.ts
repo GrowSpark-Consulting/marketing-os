@@ -185,21 +185,23 @@ function snapshotState(state: string, attemptsMade: number): JobSnapshotState | 
 /**
  * Looks a job up by ID in every queue. Undefined when the ID is not a valid job ID or the job does not
  * exist (any more: completed jobs are removed after a day). Redis down → 503.
+ *
+ * The state is read before the job: `completed` and `failed` are final, and BullMQ writes them in
+ * the same script as the attempt count, finish time and result, so a job read after its final state
+ * is consistent. Read the other way round, a job finishing between the two reads showed a final
+ * state with the previous attempt count (the flaky ai.test test, day 9).
  */
 export async function findJob(queues: Queues, jobId: string): Promise<JobSnapshot | undefined> {
   if (!isValidJobId(jobId)) return undefined;
   try {
     for (const queueName of QUEUE_NAMES) {
-      const job = await withTimeout(
-        queues.get(queueName).getJob(jobId),
-        ADD_TIMEOUT_MS,
-        'reading a job',
-      );
+      const queue = queues.get(queueName);
+      const rawState = await withTimeout(queue.getJobState(jobId), ADD_TIMEOUT_MS, 'reading a job');
+      if (rawState === 'unknown') continue;
+      const job = await withTimeout(queue.getJob(jobId), ADD_TIMEOUT_MS, 'reading a job');
+      // Removed between the two reads.
       if (job === undefined) continue;
-      const state = snapshotState(
-        await withTimeout(job.getState(), ADD_TIMEOUT_MS, 'reading a job'),
-        job.attemptsMade,
-      );
+      const state = snapshotState(rawState, job.attemptsMade);
       if (state === undefined) return undefined;
       const data: unknown = job.data;
       const businessId =
