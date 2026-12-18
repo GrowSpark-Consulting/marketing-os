@@ -19,6 +19,7 @@ import { requestLogger } from './middleware/request-logger.js';
 import { invitationsRouter } from './routes/accept-invitation.js';
 import { businessesRouter } from './routes/business-routes.js';
 import { docsRouter } from './routes/docs.js';
+import { createUnavailableStorage } from '@marketing-os/storage';
 import type { AccountDependencies, RouteDependencies } from './routes/deps.js';
 import { healthRouter, type ReadinessDependencies } from './routes/health.js';
 import { meRouter } from './routes/me.js';
@@ -83,6 +84,7 @@ export function createApp(deps: AppDependencies): Express {
       logger: deps.logger,
       now: deps.accounts.now ?? (() => new Date()),
       generalRateLimits: deps.accounts.generalRateLimits ?? GENERAL_RATE_LIMITS,
+      storage: deps.accounts.storage ?? createUnavailableStorage(),
     };
     // General limit by IP before anything else (CLAUDE.md rule 14); by user after sign-in (signedIn).
     v1.use(ipRateLimit(routeDeps.rateLimits, routeDeps.generalRateLimits));

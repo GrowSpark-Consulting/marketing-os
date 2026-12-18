@@ -7,46 +7,17 @@
  * values, the partial save after two invalid answers, injected instructions in page text change
  * nothing, refused addresses, AI unavailable, and another business's scan.
  */
-import { randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { Writable } from 'node:stream';
-import { createAi, createFakeProvider, PLATFORM_SETTING, type Ai } from '@marketing-os/ai';
-import type { ActorType } from '@marketing-os/contracts';
-import { createLogger, getContext, noopErrorReporter, runWithContext } from '@marketing-os/core';
+import { getContext } from '@marketing-os/core';
 import { createSafeFetcher, isPublicAddress, type SafeFetcher } from '@marketing-os/core/fetch';
-import { createDatabase } from '@marketing-os/db';
-import { brainDraftJob, runJob, type JobDefinition } from '@marketing-os/queue';
+import { brainDraftJob } from '@marketing-os/queue';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { createBrainHarness, type TestBusiness } from '../../test/brain-harness.js';
 import { brainDraftHandler } from './draft.js';
 import { brainWebsiteScanHandler } from './website-scan.js';
 
-function requireEnv(name: string): string {
-  const value = process.env[name];
-  if (value === undefined || value === '') {
-    throw new Error(`${name} is not set. Start Docker (pnpm infra:up) and create .env.`);
-  }
-  return value;
-}
-
-const database = createDatabase({ connectionString: requireEnv('DATABASE_URL') });
-const logger = createLogger({
-  level: 'silent',
-  destination: new Writable({
-    write: (_c, _e, cb) => {
-      cb();
-    },
-  }),
-});
-const runtime = { database, logger, errorReporter: noopErrorReporter };
-const provider = createFakeProvider();
-const ai: Ai = createAi({
-  database,
-  provider,
-  logger,
-  errorReporter: noopErrorReporter,
-  cacheMs: 0,
-});
+const { database, provider, ai, createBusiness, as, run, base } = createBrainHarness('scan');
 
 // ---- The fixture site ------------------------------------------------------------------------------
 
@@ -100,7 +71,6 @@ beforeAll(async () => {
     allowedPorts: [80, 443, port],
   });
   scanHandler = brainWebsiteScanHandler({ fetcher });
-  await database.platform.deleteSetting(PLATFORM_SETTING.paused);
 });
 
 afterEach(() => {
@@ -119,39 +89,6 @@ const siteUrl = () => `http://sunrise.test:${String(port)}/`;
 
 // ---- Businesses and job runs -------------------------------------------------------------------------
 
-interface TestBusiness {
-  businessId: string;
-  userId: string;
-}
-
-async function createBusiness(label: string): Promise<TestBusiness> {
-  const run = randomUUID().slice(0, 8);
-  const user = await database.identity.syncUser({
-    provider: 'test',
-    providerUserId: `scan-${label}-${run}`,
-    email: `scan-${label}.${run}@example.com`,
-    name: 'Owner',
-  });
-  const business = await database.identity.createBusinessWithOwner(user.id, {
-    name: `Scan ${label} ${run}`,
-    slug: `scan-${label}-${run}`,
-  });
-  return { businessId: business.id, userId: user.id };
-}
-
-function as<T>(business: TestBusiness, fn: () => Promise<T>, actorType: ActorType = 'user') {
-  return runWithContext(
-    {
-      requestId: `test-${randomUUID()}`,
-      actorType,
-      database,
-      businessId: business.businessId,
-      userId: business.userId,
-    },
-    fn,
-  );
-}
-
 async function createScan(business: TestBusiness, url = siteUrl()): Promise<string> {
   const scan = await as(business, () =>
     getContext().db.brainWebsiteScan.create({
@@ -161,23 +98,7 @@ async function createScan(business: TestBusiness, url = siteUrl()): Promise<stri
   return scan.id;
 }
 
-function run<R>(
-  definition: JobDefinition,
-  data: Record<string, unknown>,
-  attempt = { attemptsMade: 0, maxAttempts: 5 },
-): Promise<R> {
-  return runJob(
-    definition,
-    { id: `job-${randomUUID()}`, name: definition.type.name, data, ...attempt },
-    runtime,
-  ) as Promise<R>;
-}
-
 const draftHandler = brainDraftHandler({ ai });
-
-function base(business: TestBusiness) {
-  return { businessId: business.businessId, correlationId: 'corr-scan', userId: business.userId };
-}
 
 async function scanAndDraft(business: TestBusiness, scanId: string) {
   await run(scanHandler, { ...base(business), scanId });

@@ -8,6 +8,8 @@
  *   text in brain_sources and the facts found by pattern as found items, then queues `brain.draft`.
  * - `brain.brochure_extract` (default queue): checks the uploaded file's real type, extracts its
  *   text (no AI) into brain_sources, then queues `brain.draft`.
+ * - `brain.brochure_cleanup` (default queue; scheduled one hour after the upload link through
+ *   scheduleTask): a brochure still `uploading` then fails as `upload_expired` and its file is removed.
  * - `brain.draft` (ai queue, background priority): source text → found items through the AI tasks
  *   `brain.scan` / `brain.extract`. Writes found items only, never accepted values.
  * - `brain.write` (ai queue, no priority: runs first): Write with AI for one field; writes the
@@ -33,6 +35,17 @@ export const brainBrochureExtractJob = jobType({
   schema: jobPayloadBaseSchema.extend({ brochureId: z.uuid() }),
   jobId: (payload) => `brain-brochure-${payload.brochureId}`,
 });
+
+export const brainBrochureCleanupJob = jobType({
+  name: 'brain.brochure_cleanup',
+  queue: 'default',
+  actor: 'system',
+  schema: jobPayloadBaseSchema.extend({ brochureId: z.uuid() }),
+  jobId: (payload) => `brain-brochure-cleanup-${payload.brochureId}`,
+});
+
+/** An upload not completed within this time is removed (contracts brain-sources.ts). */
+export const BROCHURE_UPLOAD_EXPIRY_MS = 60 * 60 * 1000;
 
 export const brainDraftJob = jobType({
   name: 'brain.draft',

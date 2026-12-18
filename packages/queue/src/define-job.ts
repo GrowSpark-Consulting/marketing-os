@@ -15,6 +15,10 @@
  * retried with exponential backoff (5 attempts, queues.ts). An AppError for a client-side problem
  * (4xx: not found, allowance reached, invalid input) is final: retrying cannot change it.
  *
+ * Scheduled tasks (rule 8): a job queued by scheduleTask has a scheduled_tasks row (queue_job_id =
+ * the job ID). Its status follows the run: `running` at the start, `done` when finished, `failed` with
+ * the error code when it will not be retried again. These updates never fail a finished job.
+ *
  * What BullMQ stores as the failure reason is only an error code (e.g. SERVICE_UNAVAILABLE), never a
  * message, so no provider text or customer data ends up in Redis.
  */
@@ -197,6 +201,10 @@ export async function runJob<S extends JobPayloadSchema, R>(
     async () => {
       logger.info('job started');
       try {
+        await getContext().db.scheduledTask.updateMany({
+          where: { queueJobId: run.id, status: { in: ['scheduled', 'running'] } },
+          data: { status: 'running', lastRunAt: new Date() },
+        });
         const result = await definition.handler({
           payload,
           jobId: run.id,
@@ -206,8 +214,31 @@ export async function runJob<S extends JobPayloadSchema, R>(
           ctx: getContext(),
         });
         logger.info({ outcome: 'completed', durationMs: Date.now() - started }, 'job completed');
+        await getContext()
+          .db.scheduledTask.updateMany({
+            where: { queueJobId: run.id, status: 'running' },
+            data: { status: 'done', lastResult: 'succeeded', nextRunAt: null, failureReason: null },
+          })
+          .catch((error: unknown) => {
+            logger.warn({ err: error }, 'scheduled task status not updated');
+          });
         return result;
       } catch (error) {
+        if (isFinal(error) || attempt >= run.maxAttempts) {
+          await getContext()
+            .db.scheduledTask.updateMany({
+              where: { queueJobId: run.id, status: 'running' },
+              data: {
+                status: 'failed',
+                lastResult: 'failed',
+                nextRunAt: null,
+                failureReason: failureCode(error),
+              },
+            })
+            .catch((updateError: unknown) => {
+              logger.warn({ err: updateError }, 'scheduled task status not updated');
+            });
+        }
         return fail(error);
       }
     },

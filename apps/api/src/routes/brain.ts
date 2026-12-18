@@ -5,6 +5,7 @@
  *   GET  /businesses/{businessId}/brain/completeness    (any member)
  *   POST /businesses/{businessId}/brain/drafts/accept   (drafts.write, Idempotency-Key)
  *   POST /businesses/{businessId}/brain/drafts/reject   (drafts.write, Idempotency-Key)
+ *   POST /businesses/{businessId}/brain/fields/{fieldKey}/write  (drafts.write, Idempotency-Key; day 9)
  *
  * Accepted values live in business_brain.fields; drafts in brain_drafts. Every change is one
  * serializable transaction (read, change some keys, write: two edits to different fields never lose
@@ -17,6 +18,9 @@ import {
   BRAIN_FIELD_VALUE_SCHEMAS,
   brainCompletenessSchema,
   brainDraftDecisionRequestSchema,
+  brainFieldKeySchema,
+  brainWriteRequestSchema,
+  brainWriteResponseSchema,
   brainDraftDecisionResultSchema,
   brainSchema,
   updateBrainRequestSchema,
@@ -24,8 +28,16 @@ import {
   type BrainFieldKey,
   type BrainItem,
 } from '@marketing-os/contracts';
-import { ConflictError, getContext, NotFoundError, recordActivity } from '@marketing-os/core';
-import { runSerializable, type TenantTransaction } from '@marketing-os/db';
+import { randomUUIDv7 } from 'node:crypto';
+import { isAiWritable } from '@marketing-os/ai';
+import {
+  ConflictError,
+  getContext,
+  NotFoundError,
+  recordActivity,
+  ValidationError,
+} from '@marketing-os/core';
+import { classifyDatabaseError, runSerializable, type TenantTransaction } from '@marketing-os/db';
 import { brainChangedJob, enqueueInTransaction } from '@marketing-os/queue';
 import type { RequestHandler } from 'express';
 import { parseInput, sendJson } from '../http.js';
@@ -42,6 +54,7 @@ import {
   toServiceResponse,
 } from '../services/brain.js';
 import { readStoredBrainFields, type StoredBrainFields } from '@marketing-os/core';
+import { aiWriteInProgress, BRAIN_WRITE_ACTION } from '../services/brain-write.js';
 import type { RouteDependencies } from './deps.js';
 
 export function draftSuperseded(): ConflictError {
@@ -292,3 +305,55 @@ export const acceptBrainDraftsHandler = (deps: RouteDependencies): RequestHandle
   decideDraftsHandler(deps, 'accept');
 export const rejectBrainDraftsHandler = (deps: RouteDependencies): RequestHandler =>
   decideDraftsHandler(deps, 'reject');
+
+// ---- Write with AI (day 9) --------------------------------------------------------------------------
+
+/**
+ * POST …/brain/fields/{fieldKey}/write (drafts.write, Idempotency-Key): queues `brain.write` through
+ * the gateway (action brain.write_field, services/brain-write.ts) and answers 202 { jobId }.
+ * Unknown field 404; a field without Write with AI 400 (`field_not_ai_writable`); a write already
+ * queued or running for the field 409 `ai_write_in_progress` with its jobId.
+ */
+export function writeBrainFieldHandler(
+  deps: RouteDependencies,
+): RequestHandler<{ fieldKey: string }> {
+  return async (req, res) => {
+    const key = brainFieldKeySchema.safeParse(req.params.fieldKey);
+    if (!key.success) throw new NotFoundError();
+    const fieldKey = key.data;
+    if (!isAiWritable(fieldKey)) {
+      throw new ValidationError('Write with AI is not offered for this field.', {
+        details: {
+          issues: [
+            {
+              path: 'fieldKey',
+              code: 'field_not_ai_writable',
+              message: 'Write with AI is not offered for this field',
+            },
+          ],
+        },
+      });
+    }
+    const body = parseInput(brainWriteRequestSchema, req.body ?? {});
+    const ctx = getContext();
+    let result;
+    try {
+      result = await deps.gateway.execute({
+        type: BRAIN_WRITE_ACTION,
+        input: { ...body, fieldKey, writeId: randomUUIDv7() },
+      });
+    } catch (error) {
+      // Two requests at the same moment: the partial unique index lets one lock win.
+      if (classifyDatabaseError(error) === 'conflict') {
+        const active = await ctx.db.brainFieldWrite.findFirst({
+          where: { fieldKey, active: true },
+          select: { jobId: true },
+        });
+        throw aiWriteInProgress(active?.jobId);
+      }
+      throw error;
+    }
+    if (result.outcome !== 'queued') throw new Error('Write with AI never waits for approval.');
+    sendJson(res, brainWriteResponseSchema, { jobId: result.jobId }, 202);
+  };
+}

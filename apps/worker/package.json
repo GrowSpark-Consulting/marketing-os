@@ -18,6 +18,9 @@
     "@marketing-os/core": "workspace:*",
     "@marketing-os/db": "workspace:*",
     "@marketing-os/gateway": "workspace:*",
-    "@marketing-os/queue": "workspace:*"
+    "@marketing-os/queue": "workspace:*",
+    "@marketing-os/storage": "workspace:*",
+    "mammoth": "~1.13.1",
+    "unpdf": "~3.1.0"
   }
 }

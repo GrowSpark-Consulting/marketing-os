@@ -65,6 +65,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type ItemRow = BrainService | BrainOffer | BrainAudience;
 type ListWhere = { deletedAt: null; status?: 'accepted' | 'draft'; id?: { gt: string } };
 type Actor = ReturnType<typeof currentActor>;
+type ItemSource = 'person' | 'ai';
 
 /** What differs per kind: the table, the input schemas and the response shape. */
 interface ItemKind<Row extends ItemRow, Create extends z.ZodType, Update extends z.ZodType> {
@@ -76,7 +77,13 @@ interface ItemKind<Row extends ItemRow, Create extends z.ZodType, Update extends
   count(db: BrainDb): Promise<number>;
   find(db: BrainDb, id: string): Promise<Row | null>;
   list(db: BrainDb, where: ListWhere, take: number): Promise<Row[]>;
-  create(tx: TenantTransaction, input: z.output<Create>, actor: Actor): Promise<Row>;
+  /** A new accepted item: made by hand (`person`) or confirmed from a scan or brochure (`ai`). */
+  create(
+    tx: TenantTransaction,
+    input: z.output<Create>,
+    actor: Actor,
+    source: ItemSource,
+  ): Promise<Row>;
   /** A hand edit: the changed fields, accepted, `source: person`. */
   update(tx: TenantTransaction, row: Row, input: z.output<Update>, actor: Actor): Promise<Row>;
   setDeleted(tx: TenantTransaction, id: string, deletedAt: Date | null, actor: Actor): Promise<Row>;
@@ -85,10 +92,10 @@ interface ItemKind<Row extends ItemRow, Create extends z.ZodType, Update extends
 
 const notDeleted = { deletedAt: null } as const;
 
-function edited(actor: Actor) {
+function edited(actor: Actor, source: ItemSource = 'person') {
   return {
     status: 'accepted' as const,
-    source: 'person' as const,
+    source,
     updatedByType: actor.type,
     updatedByUserId: actor.userId,
   };
@@ -107,11 +114,11 @@ const services: ItemKind<
   count: (db) => db.brainService.count({ where: notDeleted }),
   find: (db, id) => db.brainService.findFirst({ where: { id } }),
   list: (db, where, take) => db.brainService.findMany({ where, orderBy: { id: 'asc' }, take }),
-  create: (tx, input, actor) =>
+  create: (tx, input, actor, source) =>
     tx.brainService.create({
       data: {
         businessId: getContext().requireBusinessId(),
-        ...edited(actor),
+        ...edited(actor, source),
         name: input.name,
         description: input.description ?? null,
         priceAmountMinor:
@@ -161,11 +168,11 @@ const offers: ItemKind<
   count: (db) => db.brainOffer.count({ where: notDeleted }),
   find: (db, id) => db.brainOffer.findFirst({ where: { id } }),
   list: (db, where, take) => db.brainOffer.findMany({ where, orderBy: { id: 'asc' }, take }),
-  create: (tx, input, actor) =>
+  create: (tx, input, actor, source) =>
     tx.brainOffer.create({
       data: {
         businessId: getContext().requireBusinessId(),
-        ...edited(actor),
+        ...edited(actor, source),
         title: input.title,
         description: input.description ?? null,
         startsOn: toDbDate(input.startsOn ?? null),
@@ -214,11 +221,11 @@ const audiences: ItemKind<
   count: (db) => db.brainAudience.count({ where: notDeleted }),
   find: (db, id) => db.brainAudience.findFirst({ where: { id } }),
   list: (db, where, take) => db.brainAudience.findMany({ where, orderBy: { id: 'asc' }, take }),
-  create: (tx, input, actor) =>
+  create: (tx, input, actor, source) =>
     tx.brainAudience.create({
       data: {
         businessId: getContext().requireBusinessId(),
-        ...edited(actor),
+        ...edited(actor, source),
         name: input.name,
         description: input.description ?? null,
       },
@@ -239,7 +246,7 @@ const audiences: ItemKind<
   toResponse: toAudienceResponse,
 };
 
-function limitReached(kind: BrainItemKind): ConflictError {
+export function limitReached(kind: BrainItemKind): ConflictError {
   return new ConflictError(`This business already has the most ${kind}s allowed.`, {
     details: { reason: 'limit_reached', limit: ITEM_LIMITS[kind] },
   });
@@ -301,7 +308,7 @@ function handlers<Row extends ItemRow, C extends z.ZodType, U extends z.ZodType>
     const input = parseInput(spec.createSchema, req.body);
     const row = await runSerializable(getContext().db, async (tx) => {
       if ((await spec.count(tx)) >= ITEM_LIMITS[spec.kind]) throw limitReached(spec.kind);
-      const created = await spec.create(tx, input, currentActor());
+      const created = await spec.create(tx, input, currentActor(), 'person');
       await recordActivity('brain.item_created', entity(created.id), null, { kind: spec.kind }, tx);
       await queueBrainChanged(tx);
       return created;
@@ -372,4 +379,25 @@ export function brainItemHandlers(
     offer: handlers(offers, deps),
     audience: handlers(audiences, deps),
   };
+}
+
+const KINDS = { service: services, offer: offers, audience: audiences } as const;
+
+/** How many items of `kind` count towards ITEM_LIMITS (not deleted, drafts included). */
+export function countItems(db: BrainDb, kind: BrainItemKind): Promise<number> {
+  return KINDS[kind].count(db);
+}
+
+/**
+ * Creates one accepted item from a confirmed found item (`source: ai`). `input` was validated with
+ * foundItemValueSchema for its kind. The caller checks the limit and writes the activity log.
+ */
+export async function createConfirmedItem(
+  tx: TenantTransaction,
+  kind: BrainItemKind,
+  input: unknown,
+): Promise<{ id: string }> {
+  const spec = KINDS[kind] as unknown as ItemKind<ItemRow, z.ZodType, z.ZodType>;
+  const row = await spec.create(tx, spec.createSchema.parse(input), currentActor(), 'ai');
+  return { id: row.id };
 }

@@ -16,15 +16,16 @@ import {
   createApprovals,
   createGateway,
   createNotifications,
-  defaultActionRegistry,
   vaultChangeRecorder,
 } from '@marketing-os/gateway';
 import { createQueues } from '@marketing-os/queue';
+import { createStorageFromEnv } from '@marketing-os/storage';
 import { createVault } from '@marketing-os/vault';
 import { createApp } from './app.js';
 import { createRateLimitStoreFor } from './infra/rate-limit-store.js';
 import { createRedisProbe } from './infra/redis.js';
 import { initSentry } from '@marketing-os/core';
+import { apiActionRegistry } from './services/actions.js';
 import { createShutdown } from './shutdown.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -78,7 +79,7 @@ const ai = createAi({
 });
 
 // The action gateway (day 6): every important action, then the Approvals inbox and notifications.
-const actions = defaultActionRegistry(ai);
+const actions = apiActionRegistry({ ai, queues, now: () => new Date() });
 const gateway = createGateway({ actions });
 const approvals = createApprovals({ database, actions });
 const notifications = createNotifications();
@@ -122,6 +123,8 @@ const app = createApp({
     approvals,
     notifications,
     vault,
+    // Object storage (D20; day 9): 503 for file routes when STORAGE_ENDPOINT is not set.
+    storage: createStorageFromEnv(logger),
   },
 });
 

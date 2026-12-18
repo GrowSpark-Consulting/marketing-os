@@ -20,6 +20,7 @@ import {
   type Config,
 } from '@marketing-os/core';
 import { createSafeFetcher } from '@marketing-os/core/fetch';
+import { createStorageFromEnv } from '@marketing-os/storage';
 import { createDatabase } from '@marketing-os/db';
 import { aiEventRecorder } from '@marketing-os/gateway';
 import { createOutboxRelayStore } from '@marketing-os/db/outbox-relay';
@@ -93,6 +94,8 @@ const definitions = jobDefinitions({
   brainMemory: database.brainMemory,
   // The safe website reader (day 9): public addresses only, limits per page (packages/core/fetch).
   fetcher,
+  // Object storage (D20): brochure files; every call is 503 when STORAGE_ENDPOINT is empty.
+  storage: createStorageFromEnv(logger),
 });
 const workers = startWorkers({ redisUrl: config.redisUrl, definitions, runtime });
 const relay = createOutboxRelay({

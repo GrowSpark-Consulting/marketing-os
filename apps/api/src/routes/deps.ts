@@ -7,6 +7,7 @@ import type { Logger, SignInAdapter, TenantDatabase } from '@marketing-os/core';
 import type { IdentityStore, UserIdempotencyStore } from '@marketing-os/db';
 import type { Approvals, Gateway, NotificationsService } from '@marketing-os/gateway';
 import type { Queues } from '@marketing-os/queue';
+import type { Storage } from '@marketing-os/storage';
 import type { Vault } from '@marketing-os/vault';
 import type { GeneralRateLimits, RateLimitStore } from '../auth/rate-limit.js';
 
@@ -34,6 +35,11 @@ export interface AccountDependencies {
    * activity log and the Owners' email alert (day 6).
    */
   vault?: Vault;
+  /**
+   * Object storage (packages/storage, D20), for brochure uploads (day 9) and later files. Without it
+   * (or without STORAGE_ENDPOINT) file routes answer 503.
+   */
+  storage?: Storage;
   /** Clock, for tests. Default: the system clock. */
   now?: () => Date;
 }
@@ -43,4 +49,5 @@ export interface RouteDependencies extends AccountDependencies {
   logger: Logger;
   now: () => Date;
   generalRateLimits: GeneralRateLimits;
+  storage: Storage;
 }

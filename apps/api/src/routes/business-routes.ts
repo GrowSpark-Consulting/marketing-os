@@ -47,8 +47,17 @@ import {
   getBrainCompletenessHandler,
   getBrainHandler,
   rejectBrainDraftsHandler,
+  writeBrainFieldHandler,
   updateBrainHandler,
 } from './brain.js';
+import {
+  completeBrochureHandler,
+  confirmBrochureHandler,
+  createBrochureHandler,
+  deleteBrochureHandler,
+  getBrochureFoundItemsHandler,
+  getBrochureHandler,
+} from './brain-brochures.js';
 import { brainItemHandlers } from './brain-items.js';
 import { createBusinessHandler, getBusinessHandler, updateBusinessHandler } from './businesses.js';
 import type { RouteDependencies } from './deps.js';
@@ -256,6 +265,15 @@ export const BUSINESS_ROUTES = [
     idempotent: true,
     sampleBody: { all: true },
   },
+  // Write with AI (day 9; D17): `:fieldKey` names a Brain field, not a row.
+  {
+    operation: 'writeBrainField',
+    method: 'POST',
+    path: '/brain/fields/:fieldKey/write',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { instruction: 'shorter' },
+  },
   {
     operation: 'listBrainServices',
     method: 'GET',
@@ -355,6 +373,46 @@ export const BUSINESS_ROUTES = [
     path: '/brain/audiences/:audienceId/restore',
     permission: 'drafts.write',
   },
+  {
+    operation: 'createBrainBrochure',
+    method: 'POST',
+    path: '/brain/brochures',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { fileName: 'brochure.pdf', contentType: 'application/pdf', sizeBytes: 1024 },
+  },
+  {
+    operation: 'completeBrainBrochure',
+    method: 'POST',
+    path: '/brain/brochures/:brochureId/complete',
+    permission: 'drafts.write',
+  },
+  {
+    operation: 'getBrainBrochure',
+    method: 'GET',
+    path: '/brain/brochures/:brochureId',
+    permission: 'business.read',
+  },
+  {
+    operation: 'getBrainBrochureFoundItems',
+    method: 'GET',
+    path: '/brain/brochures/:brochureId/found-items',
+    permission: 'business.read',
+  },
+  {
+    operation: 'confirmBrainBrochure',
+    method: 'POST',
+    path: '/brain/brochures/:brochureId/confirm',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { items: [] },
+  },
+  {
+    operation: 'deleteBrainBrochure',
+    method: 'DELETE',
+    path: '/brain/brochures/:brochureId',
+    permission: 'drafts.write',
+  },
 ] as const satisfies readonly BusinessRouteSpec[];
 
 /** Rule 12: every Owner-only route also needs a recent sign-in. Throws on a misdeclared route. */
@@ -411,6 +469,7 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     getBrainCompleteness: [getBrainCompletenessHandler],
     acceptBrainDrafts: [acceptBrainDraftsHandler(deps)],
     rejectBrainDrafts: [rejectBrainDraftsHandler(deps)],
+    writeBrainField: [writeBrainFieldHandler(deps)],
     listBrainServices: [brainItems.service.list],
     createBrainService: [brainItems.service.create],
     updateBrainService: [brainItems.service.update],
@@ -426,6 +485,12 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     updateBrainAudience: [brainItems.audience.update],
     deleteBrainAudience: [brainItems.audience.remove],
     restoreBrainAudience: [brainItems.audience.restore],
+    createBrainBrochure: [createBrochureHandler(deps)],
+    completeBrainBrochure: [completeBrochureHandler(deps)],
+    getBrainBrochure: [getBrochureHandler],
+    getBrainBrochureFoundItems: [getBrochureFoundItemsHandler],
+    confirmBrainBrochure: [confirmBrochureHandler(deps)],
+    deleteBrainBrochure: [deleteBrochureHandler(deps)],
   };
 }
 

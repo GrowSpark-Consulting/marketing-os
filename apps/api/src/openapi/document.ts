@@ -31,6 +31,8 @@ import {
   brainCompletenessSchema,
   brainDraftDecisionRequestSchema,
   brainDraftDecisionResultSchema,
+  brainWriteRequestSchema,
+  brainWriteResponseSchema,
   listBrainItemsQuerySchema,
   brainServiceSchema,
   brainServiceListSchema,
@@ -67,6 +69,12 @@ import {
   unreadCountSchema,
   updateBusinessRequestSchema,
   updateMemberRequestSchema,
+  brochureSchema,
+  confirmFoundItemsRequestSchema,
+  confirmFoundItemsResultSchema,
+  createBrochureRequestSchema,
+  createBrochureResponseSchema,
+  foundItemsSchema,
 } from '@marketing-os/contracts';
 import { z } from 'zod';
 import {
@@ -221,6 +229,12 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
     status: 200,
     response: brainDraftDecisionResultSchema,
   },
+  writeBrainField: {
+    summary: 'Write a Brain field with AI (queues a job; the result is a draft)',
+    body: brainWriteRequestSchema,
+    status: 202,
+    response: brainWriteResponseSchema,
+  },
   listBrainServices: {
     summary: 'List Brain services',
     query: listBrainItemsQuerySchema,
@@ -292,6 +306,33 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
     summary: 'Restore a deleted Brain audience',
     status: 200,
     response: brainAudienceSchema,
+  },
+  createBrainBrochure: {
+    summary: 'Start a brochure upload (returns a signed upload link)',
+    body: createBrochureRequestSchema,
+    status: 201,
+    response: createBrochureResponseSchema,
+  },
+  completeBrainBrochure: {
+    summary: 'Tell the server the brochure upload finished (queues reading it)',
+    status: 202,
+    response: brochureSchema,
+  },
+  getBrainBrochure: { summary: 'A brochure and its state', status: 200, response: brochureSchema },
+  getBrainBrochureFoundItems: {
+    summary: 'What the brochure found, grouped for the confirm card',
+    status: 200,
+    response: foundItemsSchema,
+  },
+  confirmBrainBrochure: {
+    summary: 'Save the ticked found items into the Business Brain',
+    body: confirmFoundItemsRequestSchema,
+    status: 200,
+    response: confirmFoundItemsResultSchema,
+  },
+  deleteBrainBrochure: {
+    summary: 'Cancel or remove a brochure (the file is deleted)',
+    status: 204,
   },
 };
 

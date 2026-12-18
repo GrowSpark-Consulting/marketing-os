@@ -31,6 +31,8 @@ export {
 export { aiTestJob, type AiTestResult } from './jobs/ai-test.js';
 export { brainChangedJob } from './jobs/brain-changed.js';
 export {
+  BROCHURE_UPLOAD_EXPIRY_MS,
+  brainBrochureCleanupJob,
   brainBrochureExtractJob,
   brainDraftJob,
   brainWebsiteScanJob,
@@ -45,6 +47,7 @@ export {
   type InvitationEmailResult,
 } from './jobs/invitation-email.js';
 export { enqueueInTransaction, type EnqueueOptions, type OutboxWriter } from './outbox.js';
+export { scheduleTask, type ScheduleTaskOptions, type ScheduleWriter } from './schedule.js';
 export {
   ADD_TIMEOUT_MS,
   addJob,

@@ -318,6 +318,7 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
           }),
           { jobId },
         );
+        await action.inTransaction(tx, input, jobId);
         await recordActivity(
           'approval.approved',
           { type: 'approval', id: row.id },
