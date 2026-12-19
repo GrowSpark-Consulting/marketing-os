@@ -59,6 +59,28 @@ describe('runSerializable retries', () => {
     ]);
   });
 
+  it('retries SQLSTATE 40001 and 40P01 from the driver adapter (contact writes, day 11)', async () => {
+    const sqlstate = (originalCode: string) =>
+      Object.assign(new Error('could not serialize access'), {
+        name: 'DriverAdapterError',
+        cause: { kind: 'postgres', originalCode },
+      });
+    const { client, calls } = fakeClient([sqlstate('40001'), sqlstate('40P01')]);
+    const result = await runSerializable(client, () => Promise.resolve('unused'), undefined, {
+      wait: () => Promise.resolve(),
+    });
+    expect(result).toBe('done');
+    expect(calls()).toBe(3);
+    // Another SQLSTATE (a unique violation) is not retried.
+    const other = fakeClient([sqlstate('23505')]);
+    await expect(
+      runSerializable(other.client, () => Promise.resolve(), undefined, {
+        wait: () => Promise.resolve(),
+      }),
+    ).rejects.toThrow('could not serialize access');
+    expect(other.calls()).toBe(1);
+  });
+
   it('throws the conflict after the last attempt', async () => {
     const { client, calls } = fakeClient(
       Array.from({ length: SERIALIZABLE_ATTEMPTS }, () => conflict()),

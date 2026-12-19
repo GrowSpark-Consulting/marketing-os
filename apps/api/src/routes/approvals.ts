@@ -42,7 +42,16 @@ export function executeActionHandler(deps: RouteDependencies): RequestHandler {
       return;
     }
     const approval = await deps.approvals.get(result.approvalId);
-    sendJson(res, actionResultSchema, { outcome: 'pending_approval', approval }, 202);
+    sendJson(
+      res,
+      actionResultSchema,
+      {
+        outcome: 'pending_approval',
+        approval,
+        ...(result.recipients === undefined ? {} : { recipients: result.recipients }),
+      },
+      202,
+    );
   };
 }
 

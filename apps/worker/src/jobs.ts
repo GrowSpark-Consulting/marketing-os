@@ -9,6 +9,7 @@ import {
   testBroadcastHandler,
 } from '@marketing-os/gateway';
 import type { BrainMemoryStore } from '@marketing-os/db';
+import type { MaintenanceStore } from '@marketing-os/db/maintenance';
 import type { SafeFetcher } from '@marketing-os/core/fetch';
 import { invitationEmailHandler, type InvitationEmailDependencies } from '@marketing-os/queue';
 import type { Storage } from '@marketing-os/storage';
@@ -21,6 +22,7 @@ import {
 import { brainDraftHandler } from './jobs/brain/draft.js';
 import { brainWebsiteScanHandler } from './jobs/brain/website-scan.js';
 import { brainWriteHandler } from './jobs/brain/write.js';
+import { contactEraseHandler } from './jobs/contacts/erase.js';
 import { mediaProcessHandler } from './jobs/media/process.js';
 
 export interface WorkerDependencies extends InvitationEmailDependencies {
@@ -31,6 +33,8 @@ export interface WorkerDependencies extends InvitationEmailDependencies {
   fetcher: SafeFetcher;
   /** Object storage (packages/storage): brochures (day 9) and media processing (day 12). */
   storage: Storage;
+  /** The maintenance store (day 11): the contact erase job. */
+  maintenance: Pick<MaintenanceStore, 'eraseContact'>;
 }
 
 export function jobDefinitions(deps: WorkerDependencies) {
@@ -47,5 +51,6 @@ export function jobDefinitions(deps: WorkerDependencies) {
     brainBrochureExtractHandler({ storage: deps.storage }),
     brainBrochureCleanupHandler({ storage: deps.storage }),
     mediaProcessHandler({ storage: deps.storage }),
+    contactEraseHandler({ maintenance: deps.maintenance }),
   ];
 }

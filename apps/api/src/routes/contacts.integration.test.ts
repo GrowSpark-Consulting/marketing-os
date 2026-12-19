@@ -2,13 +2,15 @@
  * Contacts core (Week 2 plan day 11; contracts shared/contacts.ts; D19) against the real app and
  * PostgreSQL: create, edit, list (search with pg_trgm-backed ILIKE, filters, dates in the business
  * timezone, cursor), get, soft delete and restore, lead status, notes and the timeline, tags, custom
- * fields and duplicate flags.
+ * fields, duplicate flags, consent (history and recording by hand) and "delete my data" (erase).
  *
  * Every route: success, invalid input, wrong role and another business (404). The route-wide
  * isolation suite (business-routes.isolation.test.ts) also covers every contact route.
  */
+import { randomUUID } from 'node:crypto';
 import type {
   ActivityList,
+  ConsentRecord,
   Contact,
   ContactListItem,
   ContactTag,
@@ -16,6 +18,7 @@ import type {
   CustomField,
   Duplicate,
 } from '@marketing-os/contracts';
+import { getContext, runWithContext } from '@marketing-os/core';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, expectError, type TestUser } from '../test/accounts-harness.js';
@@ -622,5 +625,230 @@ describe('duplicates (flagged, never merged)', () => {
     // Three contacts with one phone: three pairs, each flagged once.
     expect(pairs).toHaveLength(3);
     expect(new Set(pairs).size).toBe(3);
+  });
+});
+
+describe('consent (history and recording by hand)', () => {
+  it('Editors record consent and withdrawals; the latest per channel is on the contact', async () => {
+    const contact = await create({ phone: nextPhone(), email: 'consent@example.com' });
+    const path = `${base()}/${contact.id}/consents`;
+    const granted = await post(path, editor, {
+      channel: 'whatsapp',
+      status: 'granted',
+      wording: 'Agreed on a call, 18 Dec.',
+    });
+    expect(granted.status, JSON.stringify(granted.body)).toBe(201);
+    expect(granted.body).toMatchObject({
+      channel: 'whatsapp',
+      status: 'granted',
+      source: 'manual',
+      wording: 'Agreed on a call, 18 Dec.',
+      ipAddress: null,
+      recordedBy: { type: 'user', userId: expect.any(String) as unknown },
+    });
+    const withdrawn = await post(path, admin, {
+      channel: 'whatsapp',
+      status: 'withdrawn',
+      wording: 'Asked us to stop on WhatsApp.',
+    });
+    expect(withdrawn.status).toBe(201);
+    await post(path, owner, { channel: 'email', status: 'granted', wording: 'Ticked the box.' });
+
+    const latest = (await get(`${base()}/${contact.id}`)).body as Contact;
+    expect(latest.consent.whatsapp).toMatchObject({ status: 'withdrawn' });
+    expect(latest.consent.email).toMatchObject({ status: 'granted' });
+
+    const history = (await get(path, viewer)).body as { data: ConsentRecord[] };
+    expect(history.data.map((r) => `${r.channel}:${r.status}`)).toEqual([
+      'email:granted',
+      'whatsapp:withdrawn',
+      'whatsapp:granted',
+    ]);
+    const whatsapp = (await get(`${path}?channel=whatsapp&limit=1`)).body as {
+      data: ConsentRecord[];
+      nextCursor: string | null;
+    };
+    expect(whatsapp.data.map((r) => r.status)).toEqual(['withdrawn']);
+    const next = (await get(`${path}?channel=whatsapp&limit=1&cursor=${whatsapp.nextCursor ?? ''}`))
+      .body as { data: ConsentRecord[]; nextCursor: string | null };
+    expect(next.data.map((r) => r.status)).toEqual(['granted']);
+    expect(next.nextCursor).toBeNull();
+
+    const events = (await timeline(contact.id)).filter((e) => e.type === 'consent.recorded');
+    expect(events.map((e) => e.data)).toEqual([
+      { channel: 'email', status: 'granted', source: 'manual' },
+      { channel: 'whatsapp', status: 'withdrawn', source: 'manual' },
+      { channel: 'whatsapp', status: 'granted', source: 'manual' },
+    ]);
+    const log = (
+      await get(
+        `/api/v1/businesses/${businessId}/activity?entityType=contact&entityId=${contact.id}`,
+      )
+    ).body as ActivityList;
+    const recorded = log.data.filter((e) => e.action === 'contact.consent_recorded');
+    expect(recorded).toHaveLength(3);
+    // The wording (what the person said) stays out of the activity log.
+    expect(JSON.stringify(log)).not.toContain('Asked us to stop');
+  });
+
+  it('refuses missing wording, an unknown channel, a Viewer, and another business (404)', async () => {
+    const contact = await create({ phone: nextPhone() });
+    const path = `${base()}/${contact.id}/consents`;
+    const noWording = await post(path, owner, { channel: 'whatsapp', status: 'granted' });
+    expectError(noWording, 400, 'VALIDATION_ERROR');
+    expect(firstIssue(noWording)[0]?.path).toBe('wording');
+    expectError(
+      await post(path, owner, { channel: 'sms', status: 'granted', wording: 'Said yes.' }),
+      400,
+      'VALIDATION_ERROR',
+    );
+    expectError(await get(`${path}?channel=sms`), 400, 'VALIDATION_ERROR');
+    expectError(
+      await post(path, viewer, { channel: 'email', status: 'granted', wording: 'Said yes.' }),
+      403,
+      'FORBIDDEN',
+    );
+    const theirs = await create({ phone: nextPhone() }, otherOwner, otherBusinessId);
+    expectError(await get(`${base()}/${theirs.id}/consents`), 404, 'NOT_FOUND');
+    expectError(
+      await post(`${base()}/${theirs.id}/consents`, owner, {
+        channel: 'email',
+        status: 'granted',
+        wording: 'Said yes.',
+      }),
+      404,
+      'NOT_FOUND',
+    );
+  });
+});
+
+describe('erase ("delete my data": Owner with a recent sign-in)', () => {
+  const inBusiness = <T>(fn: () => Promise<T>) =>
+    runWithContext(
+      { requestId: `test-${randomUUID()}`, actorType: 'system', database: h.database, businessId },
+      fn,
+    );
+
+  it('hides the contact at once and queues the erase job; it can no longer be restored', async () => {
+    const contact = await create({ name: 'Erase Me', phone: nextPhone() });
+    const res = await request(h.app)
+      .post(`${base()}/${contact.id}/erase`)
+      .set(as(owner))
+      .set('Idempotency-Key', randomUUID())
+      .send({});
+    expect(res.status, JSON.stringify(res.body)).toBe(202);
+    const { jobId } = res.body as { jobId: string };
+    expect(Object.keys(res.body as object)).toEqual(['jobId']);
+
+    const event = await inBusiness(() =>
+      getContext().db.outboxEvent.findFirst({ where: { jobId } }),
+    );
+    expect(event).toMatchObject({ jobName: 'contacts.erase' });
+    expect(event?.payload).toMatchObject({ businessId, contactId: contact.id });
+
+    expectError(await get(`${base()}/${contact.id}`), 404, 'NOT_FOUND');
+    expectError(await post(`${base()}/${contact.id}/restore`), 404, 'NOT_FOUND');
+    expectError(await post(`${base()}/${contact.id}/erase`), 404, 'NOT_FOUND');
+    const list = (await get(`${base()}?q=Erase%20Me`)).body as ContactList;
+    expect(list.data).toEqual([]);
+
+    const log = (
+      await get(
+        `/api/v1/businesses/${businessId}/activity?entityType=contact&entityId=${contact.id}`,
+      )
+    ).body as ActivityList;
+    expect(log.data.find((e) => e.action === 'contact.erase_requested')?.metadata).toEqual({
+      jobId,
+    });
+    expect(JSON.stringify(log)).not.toContain('Erase Me');
+  });
+
+  it('a soft-deleted contact can still be erased', async () => {
+    const contact = await create({ phone: nextPhone() });
+    expect((await del(`${base()}/${contact.id}`)).status).toBe(204);
+    expect((await post(`${base()}/${contact.id}/erase`)).status).toBe(202);
+    expectError(await post(`${base()}/${contact.id}/restore`), 404, 'NOT_FOUND');
+  });
+
+  it('only the Owner, only with a recent sign-in; another business and unknown IDs are 404', async () => {
+    const contact = await create({ phone: nextPhone() });
+    const path = `${base()}/${contact.id}/erase`;
+    for (const user of [admin, editor, viewer]) {
+      expectError(await post(path, user), 403, 'FORBIDDEN', 'role_not_allowed');
+    }
+    const stale = await request(h.app)
+      .post(path)
+      .set({ Authorization: `Bearer ${owner.staleToken}` })
+      .send({});
+    expectError(stale, 403, 'FORBIDDEN', 'reauth_required');
+    // Nothing happened: the contact is still there.
+    expect((await get(`${base()}/${contact.id}`)).status).toBe(200);
+
+    const theirs = await create({ phone: nextPhone() }, otherOwner, otherBusinessId);
+    expectError(await post(`${base()}/${theirs.id}/erase`), 404, 'NOT_FOUND');
+    expectError(await post(`${base()}/${randomUUID()}/erase`), 404, 'NOT_FOUND');
+    expectError(await post(`${base()}/not-a-uuid/erase`), 404, 'NOT_FOUND');
+    expect((await get(`${base(otherBusinessId)}/${theirs.id}`, otherOwner)).status).toBe(200);
+  });
+});
+
+describe('dashboard contact metrics', () => {
+  it('counts active contacts, new leads and customers this month, and their value', async () => {
+    const saved = h.clock.now;
+    h.clock.now = new Date();
+    try {
+      const fresh = h.user('ct-dash');
+      const id = (await h.createBusiness(fresh, 'Contacts dashboard')).id;
+      const summary = async () => {
+        const res = await get(`/api/v1/businesses/${id}/dashboard/summary`, fresh);
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        return res.body as {
+          hasActivity: boolean;
+          metrics: Record<string, unknown>;
+          nextSteps: { id: string; done: boolean }[];
+        };
+      };
+      const empty = await summary();
+      expect(empty.hasActivity).toBe(false);
+      expect(empty.nextSteps.find((s) => s.id === 'import_contacts')?.done).toBe(false);
+
+      const a = await create({ phone: nextPhone() }, fresh, id);
+      const b = await create({ phone: nextPhone() }, fresh, id);
+      const c = await create({ phone: nextPhone() }, fresh, id);
+      const leadStatus = (contactId: string, body: object) =>
+        put(`${base(id)}/${contactId}/lead-status`, fresh, body);
+      expect(
+        (
+          await leadStatus(a.id, {
+            status: 'customer',
+            customerValue: { amountMinor: 150000, currency: 'INR' },
+          })
+        ).status,
+      ).toBe(200);
+      expect(
+        (
+          await leadStatus(b.id, {
+            status: 'customer',
+            customerValue: { amountMinor: 50000, currency: 'INR' },
+          })
+        ).status,
+      ).toBe(200);
+      // A deleted customer no longer counts anywhere.
+      expect((await del(`${base(id)}/${b.id}`, fresh)).status).toBe(204);
+      expect((await leadStatus(c.id, { status: 'contacted' })).status).toBe(200);
+
+      const filled = await summary();
+      expect(filled.hasActivity).toBe(true);
+      expect(filled.metrics).toEqual({
+        contacts: 2,
+        newLeadsThisMonth: 2,
+        customersThisMonth: 1,
+        revenueThisMonth: { amountMinor: 150000, currency: 'INR' },
+        adSpendThisMonth: { amountMinor: 0, currency: 'INR' },
+      });
+      expect(filled.nextSteps.find((s) => s.id === 'import_contacts')?.done).toBe(true);
+    } finally {
+      h.clock.now = saved;
+    }
   });
 });

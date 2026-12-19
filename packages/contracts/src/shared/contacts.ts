@@ -41,9 +41,13 @@
  * status is customer (the timeline keeps the history).
  *
  * Consent per channel (WhatsApp, email; SMS later): the latest record per channel is on the contact;
- * the history is on …/consents. No record means no consent: messages on that channel are not sent
- * (the gateway checks `consent.check(contactId, channel)`). A member can record consent or a
- * withdrawal by hand (`source: manual`) with the exact wording or what the person said.
+ * the history is on …/consents. The latest record is the one recorded last. No record means no
+ * consent: messages on that channel are not sent. Every sender uses the gateway's
+ * `consent.filterEligible(contactIds, channel)` (allowed / excluded with a reason: not_found,
+ * no_phone, no_email, no_consent, withdrawn); an action goes on with the allowed contacts and is
+ * refused (409 `no_eligible_recipients`) only when nobody is allowed. A member can record consent or
+ * a withdrawal by hand (`source: manual`, IP address not recorded) with the exact wording or what
+ * the person said.
  *
  * Idempotency-Key (D15) on: POST …/contacts, …/notes, …/consents, …/erase, …/restore and
  * …/dismiss.

@@ -21,8 +21,12 @@
  *   409) rolls the job back too.
  * - `expiresInHours`: how long an approval waits (default 72; business setting
  *   `approvals.expiry_hours` overrides).
+ * - `recipients` (day 11): an action that messages contacts names its channel and contact IDs. The
+ *   gateway keeps only those who may be messaged (consent.ts) and goes on with them; it refuses
+ *   (409 `no_eligible_recipients`) only when nobody is left. The same filter runs again on approve,
+ *   and the job checks again right before sending.
  */
-import type { Permission } from '@marketing-os/contracts';
+import type { ConsentChannel, Permission } from '@marketing-os/contracts';
 import type { TenantTransaction } from '@marketing-os/db';
 import type { JobPayloadBase, JobPayloadSchema, JobType } from '@marketing-os/queue';
 import type { z } from 'zod';
@@ -47,6 +51,14 @@ export interface ApprovalDescription {
   details: { label: string; value: string }[];
 }
 
+/** The contacts an action messages, and how to put the filtered list back into its input. */
+export interface RecipientSpec<I> {
+  channel(input: I): ConsentChannel;
+  contactIds(input: I): readonly string[];
+  /** The same input with only these contacts (the allowed ones, in order). */
+  withContactIds(input: I, contactIds: string[]): I;
+}
+
 /** What every job payload of an action gets: the base fields and, after approval, its ID. */
 export interface ActionJobBase extends JobPayloadBase {
   approvalId?: string;
@@ -64,6 +76,7 @@ export interface ActionSpec<I, S extends JobPayloadSchema> {
   check?(input: I): Promise<void>;
   inTransaction?(tx: TenantTransaction, input: I, jobId: string): Promise<void>;
   expiresInHours?: number;
+  recipients?: RecipientSpec<I>;
 }
 
 /** An action with its types erased, as the registry holds it. */
@@ -79,6 +92,7 @@ export interface ActionDefinition {
   limits(input: unknown): ActionLimits | undefined;
   check(input: unknown): Promise<void>;
   inTransaction(tx: TenantTransaction, input: unknown, jobId: string): Promise<void>;
+  readonly recipients: RecipientSpec<unknown> | undefined;
 }
 
 const ACTION_TYPE = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/;
@@ -90,6 +104,7 @@ export function defineAction<I, S extends JobPayloadSchema>(
     throw new Error(`Action type "${spec.type}" must be lower-case and dotted.`);
   }
   const hours = spec.expiresInHours ?? DEFAULT_APPROVAL_EXPIRY_HOURS;
+  const recipients = spec.recipients;
   if (!Number.isInteger(hours) || hours < 1) {
     throw new Error(`Action ${spec.type}: expiresInHours must be a positive integer.`);
   }
@@ -111,6 +126,15 @@ export function defineAction<I, S extends JobPayloadSchema>(
     inTransaction: async (tx: TenantTransaction, input: unknown, jobId: string) => {
       await spec.inTransaction?.(tx, input as I, jobId);
     },
+    recipients:
+      recipients === undefined
+        ? undefined
+        : {
+            channel: (input: unknown) => recipients.channel(input as I),
+            contactIds: (input: unknown) => recipients.contactIds(input as I),
+            withContactIds: (input: unknown, ids: string[]) =>
+              recipients.withContactIds(input as I, ids),
+          },
   });
 }
 

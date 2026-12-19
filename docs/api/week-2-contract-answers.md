@@ -14,6 +14,88 @@ downloads work locally against MinIO (`pnpm infra:up`, then `pnpm storage:setup`
 `http://localhost:3000`). Developer B can start the media library's server side now (D22, day 9
 note). The R2 buckets on staging wait for the Cloudflare account (staging runbook section 10).
 
+## Day 11 notes for Developer B (contacts core is live)
+
+The contact routes in `shared/contacts.ts` now work against the real API (branch `day-11-contacts`).
+Import and export (`shared/contact-imports.ts`) come on day 12. All contract changes are additive:
+nothing your mocks parse became required.
+
+**Live routes** (base `/api/v1/businesses/{businessId}/contacts`):
+
+- Contacts: list, create, get, edit, soft delete, restore.
+- `lead-status`, `timeline`, `notes`.
+- `consents`: GET is the history, POST records consent or a withdrawal by hand.
+- `erase`: "delete my data".
+- `tags` (list, rename, delete), `fields` (list, create, edit, archive).
+- `duplicates`: list, count, dismiss.
+
+**Validation issues.** Errors are 400 `VALIDATION_ERROR`. `path` is a dotted string, for example
+`phone`, `customFields.<fieldId>` or `choices.0.id`.
+
+| Code                      | Path                     | When                                                                                        |
+| ------------------------- | ------------------------ | ------------------------------------------------------------------------------------------- |
+| `invalid_phone`           | `phone`                  | The number is not valid for the business country (full check: `52345 67890` fails in India) |
+| `phone_or_email_required` | `phone`                  | An edit would leave neither a phone nor an email                                            |
+| `currency_mismatch`       | `customerValue.currency` | The customer value is not in the business currency                                          |
+| `unknown_field`           | `customFields.<id>`      | No such active field                                                                        |
+| `invalid_value`           | `customFields.<id>`      | The value does not match the field type (text up to 500, number, `YYYY-MM-DD`, a choice ID) |
+| `not_single_choice`       | `choices`                | Choices sent for a field that is not single choice                                          |
+| `unknown_choice`          | `choices.<n>.id`         | A choice ID the field does not have                                                         |
+| `invalid_cursor`          | `cursor`                 | A cursor the server did not give                                                            |
+
+**409 reasons:** `CONTACT_CONFLICT_REASONS` (`tag_name_taken`, `custom_field_name_taken`,
+`custom_field_limit_reached`, `choice_in_use`, `restore_window_passed`).
+
+**Permissions:**
+
+- Renaming and deleting tags needs `business.settings` (Owner, Admin). Editors can still set a
+  contact's tags (and create new tags that way) in PATCH.
+- Delete and restore need `contacts.delete`.
+- Erase is Owner only and needs a recent sign-in (403 `reauth_required` otherwise: send the member
+  through re-login, as for connected accounts).
+
+**Consent:**
+
+- The contact shows the latest record per channel: the one recorded last, not the one created last.
+- Recording by hand: `{ channel, status, wording }`. `wording` is required (5–500 characters).
+  Source is always `manual` and `ipAddress` is `null`.
+- Each record adds a `consent.recorded` timeline event: `{ channel, status, source }`.
+
+**One consent rule for every sender (your broadcasts in week 7, lead replies):**
+
+- Call `consent.filterEligible(contactIds, channel)` from `@marketing-os/gateway` on the server. It
+  returns `{ allowed, excluded: [{ contactId, reason }] }`. The reasons are `not_found`, `no_phone`,
+  `no_email`, `no_consent` and `withdrawn`.
+- A contact is allowed when it is active, has an address for the channel and its latest record is
+  `granted`. No record means no consent.
+- Never refuse the whole send: send to `allowed` only. Show the counts ("Will be sent to 497
+  contacts, 3 left out").
+- Register the send as a gateway action with `recipients: { channel, contactIds, withContactIds }`.
+  The gateway then does the split for you, and the approval and the job get the allowed contacts
+  only. It answers 409 `no_eligible_recipients` (with `excludedByReason` counts) only when nobody is
+  allowed.
+- Check again in your job, right before sending: consent may be withdrawn while an approval waits.
+- `POST …/actions` results may now carry an optional `recipients: { allowed, excluded }` for such
+  actions.
+
+**Erase:**
+
+- `POST …/contacts/{id}/erase` answers 202 `{ jobId }`.
+- The contact is 404 at once (list, get and restore included). A soft-deleted contact can be erased
+  too.
+- The job removes the contact, its timeline, consent records and duplicate flags. Activity entries
+  stay; they never held personal data.
+- Follow the job with `GET …/jobs/{jobId}`.
+
+**Dashboard:** the contact metrics are live:
+
+- `contacts`: active contacts.
+- `newLeadsThisMonth`: contacts created this month.
+- `customersThisMonth`: contacts who became a customer this month.
+- `revenueThisMonth`: those customers' values, in the business currency.
+- `hasActivity` is true once there is a contact. The `import_contacts` step is done once the
+  business has any contact.
+
 ## Day 10 notes for Developer B (chat onboarding and the empty dashboard are live)
 
 The routes in `shared/onboarding.ts` and `shared/dashboard.ts` now work against the real API (PR

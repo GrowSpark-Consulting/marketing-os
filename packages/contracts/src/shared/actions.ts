@@ -47,6 +47,15 @@ export const executeActionRequestSchema = z.discriminatedUnion('type', [
 ]);
 export type ExecuteActionRequest = z.input<typeof executeActionRequestSchema>;
 
+/**
+ * Actions that message contacts (day 11): how many contacts the action goes on with and how many
+ * were left out (no consent, withdrawn, no address, not found). Absent for other actions.
+ */
+export const actionRecipientsSchema = z.strictObject({
+  allowed: z.int().nonnegative(),
+  excluded: z.int().nonnegative(),
+});
+
 export const actionResultSchema = z.discriminatedUnion('outcome', [
   z.strictObject({
     /** Queued now: follow it with GET …/jobs/{jobId}. */
@@ -54,11 +63,13 @@ export const actionResultSchema = z.discriminatedUnion('outcome', [
     jobId: z.string(),
     /** An Owner or Admin ran an approval-class action of their own without the inbox. */
     selfApproved: z.boolean(),
+    recipients: actionRecipientsSchema.optional(),
   }),
   z.strictObject({
     /** Waiting in the Approvals inbox. */
     outcome: z.literal('pending_approval'),
     approval: approvalSchema,
+    recipients: actionRecipientsSchema.optional(),
   }),
 ]);
 export type ActionResult = z.infer<typeof actionResultSchema>;

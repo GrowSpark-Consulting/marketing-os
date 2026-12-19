@@ -85,6 +85,7 @@ const ai = createAi({
 });
 
 const fetcher = createSafeFetcher();
+const maintenanceStore = createMaintenanceStore(database);
 const definitions = jobDefinitions({
   email: createEmailSender({
     provider: config.emailProvider,
@@ -99,6 +100,8 @@ const definitions = jobDefinitions({
   fetcher,
   // Object storage (D20): brochures and media; every call is 503 when STORAGE_ENDPOINT is empty.
   storage: createStorageFromEnv(logger),
+  // Day 11: the contact erase job ("delete my data").
+  maintenance: maintenanceStore,
 });
 const workers = startWorkers({ redisUrl: config.redisUrl, definitions, runtime });
 const relay = createOutboxRelay({
@@ -108,7 +111,7 @@ const relay = createOutboxRelay({
 });
 relay.start();
 // Day 11: hourly clean-up of expired idempotency records (stored responses may hold contact details).
-const maintenance = createMaintenance({ store: createMaintenanceStore(database), logger });
+const maintenance = createMaintenance({ store: maintenanceStore, logger });
 maintenance.start();
 logger.info(
   {

@@ -73,6 +73,8 @@ import {
   setLeadStatusHandler,
   updateContactHandler,
 } from './contacts.js';
+import { listConsentsHandler, recordConsentHandler } from './contact-consents.js';
+import { eraseContactHandler } from './contact-erase.js';
 import {
   countDuplicatesHandler,
   dismissDuplicateHandler,
@@ -655,6 +657,30 @@ export const BUSINESS_ROUTES = [
     sampleBody: { text: 'Called, will visit on Monday.' },
   },
   {
+    operation: 'listContactConsents',
+    method: 'GET',
+    path: '/contacts/:contactId/consents',
+    permission: 'business.read',
+  },
+  {
+    operation: 'recordContactConsent',
+    method: 'POST',
+    path: '/contacts/:contactId/consents',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { channel: 'whatsapp', status: 'granted', wording: 'Agreed on a call, 18 Dec.' },
+  },
+  {
+    // "Delete my data": Owner + recent sign-in (CLAUDE.md rule 12 pattern; D19).
+    operation: 'eraseContact',
+    method: 'POST',
+    path: '/contacts/:contactId/erase',
+    permission: 'business.owner',
+    recentLogin: true,
+    idempotent: true,
+    sampleBody: {},
+  },
+  {
     operation: 'createMediaUpload',
     method: 'POST',
     path: '/media/uploads',
@@ -819,6 +845,9 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     setContactLeadStatus: [setLeadStatusHandler(deps)],
     listContactTimeline: [listTimelineHandler],
     addContactNote: [addNoteHandler()],
+    listContactConsents: [listConsentsHandler],
+    recordContactConsent: [recordConsentHandler()],
+    eraseContact: [eraseContactHandler(deps)],
     createMediaUpload: [createMediaUploadHandler(deps)],
     listMediaTags: [listMediaTagsHandler],
     listMediaFolders: [listMediaFoldersHandler],

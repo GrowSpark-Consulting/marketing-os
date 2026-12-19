@@ -561,6 +561,59 @@ Built (Week 2 plan day 10; D18, D23):
   deauthorize-callback page and the access-token expiration page. Check them again on day 13.
 - The open points for day 13 are in D23 ("Open points for day 13").
 
+## Week 2, day 11: done (Dev A; the `day-11-contacts` PR)
+
+Built (Week 2 plan day 11; D19, D23):
+
+- **Meta items approved by Raja on 19 Dec** (D23 points 4 and 8 closed):
+  - `instagram_basic` added (read-only).
+  - The pre-connect text and the data-deletion page text are stored as data.
+  - The support email is the business setting `support.email`, not hard-coded.
+- **Contacts core:** 22 routes in `shared/contacts.ts`:
+  - Create, edit, soft delete and restore, and search with `pg_trgm`.
+  - Filters (OR within a filter, AND across them), with dates in the business timezone.
+  - Tags, custom fields, lead status, notes and the timeline.
+  - Duplicate flags (never merged), and consent history and recording by hand.
+- **The consent check in the gateway is real:**
+  - An action that messages contacts goes on with the allowed contacts only.
+  - It is refused (409 `no_eligible_recipients`) only when nobody is allowed.
+  - Consent is checked again on approve and in the job.
+  - `consent.filterEligible` is exported for Developer B.
+- **"Delete my data":** the gateway action `contacts.erase` (Owner, recent sign-in) and a worker job
+  that removes the contact and everything about it, including stored idempotency responses that
+  hold its IDs.
+- **Idempotency clean-up:** the worker deletes expired stored responses every hour.
+- **Dashboard:** the contact metrics and `hasActivity` are live.
+- **Serialization failures:** contact writes run in `runSerializable`. It retries P2034, 40001 and
+  40P01 with jittered backoff, and a unit test now covers 40001 and 40P01 from the driver adapter.
+
+### Decisions made on day 11 (written in D19 "Day 11 implementation")
+
+- **Tables and delete rules:** Restrict for contacts, consent and timeline; Cascade for tags, links,
+  fields and duplicate flags.
+- **Activity entries hold IDs and field names only.** The timeline holds the values, and the erase
+  removes it.
+- **Phones:** `libphonenumber-js/max` (full validation, not only length).
+- **Consent for many recipients:** split into allowed and excluded with reasons. Only the counts are
+  stored and logged.
+- **The hourly clean-up is a worker timer, not a `scheduleTask` row.** Scheduled tasks belong to a
+  business (rule 2), and this job covers all of them.
+- **Tag rename and delete need `business.settings`.**
+- **`sms` is already in the database enum;** the contract adds it in V2.
+
+### Tests (day 11)
+
+- Every contact route: success, invalid input, wrong role and another business (404). The isolation
+  suite covers every new route.
+- **Phone normalisation:** India first, invalid numbers, the business country.
+- **Search:** wildcards are escaped.
+- **Duplicate flagging:** includes 3 saves of the same phone at once, which make exactly one flag.
+- **Gateway consent:** reasons, partial exclusion, nobody allowed (409), a withdrawal between the
+  request and approve, and the check in the job.
+- **Erase:** the route checks role, recent sign-in and 404. The job removes everything, keeps other
+  rows and the log, logs nothing personal, and a second run does nothing.
+- **Hourly clean-up** and the dashboard metrics.
+
 ## Week 1 status (exit criteria, Week 1 plan section 2)
 
 **Verdict: everything that runs in the repository is done; the live staging criteria are pending:
@@ -646,9 +699,7 @@ PostgreSQL **5434** and Redis **6380** on 127.0.0.1. On the Day 1 machine, 5432 
 | `OPENAI_API_KEY` (our platform key) locally and on staging/production; then `pnpm ai:quality-test` and Raja's review of `docs/ai-quality/`                                                                          | OpenAI account (our billing) | Nithisha / Raja | When the key exists                 |
 | Sentry alert rules for `alert=ai_account` (AI paused), `ai_configuration`, `ai_usage_not_recorded`                                                                                                                  | Sentry project               | A               | Before day 7                        |
 | Daily OpenAI cost check against `ai_usage` (needs an OpenAI admin key for the usage API) and a team usage report                                                                                                    | OpenAI admin key             | A               | Week 2                              |
-| Clean-up job for expired idempotency keys (D15)                                                                                                                                                                     | Scheduled task registry      | A               | Week 2                              |
-| Hard-delete path for `activity_log` (rule 19): the trigger blocks DELETE, so the hard-delete job needs a controlled bypass                                                                                          | Hard-delete job design       | A               | Week 2                              |
-| Consent check in the gateway (refuse messages to contacts without consent; a no-op until contacts exist)                                                                                                            | Contacts (Week 2)            | A               | Week 2                              |
+| Hard-delete path for `activity_log` (rule 19) when a whole business is deleted: the trigger blocks DELETE, so that job needs a controlled bypass (contact erase needs none: entries hold IDs only, D19)             | Delete-business design       | A               | Later                               |
 | Approval emails: one per approval now; a digest of several later. AI paused notifies only the business whose call caused the pause                                                                                  | —                            | A               | Later                               |
 | Delayed jobs (approval expiry) rely on Redis keeping them (`noeviction`, set in `render.yaml`); production Key Value must be paid with persistence                                                                  | Render Key Value             | A               | With the deploy                     |
 | Outbox: partial index on unsent rows and a retention job for sent rows                                                                                                                                              | —                            | A               | When volume grows                   |
@@ -662,6 +713,7 @@ PostgreSQL **5434** and Redis **6380** on 127.0.0.1. On the Day 1 machine, 5432 
 | **For Raja (D18):** the industry starter pack (`ONBOARDING_STARTER_PACK`) and the fallback follow-ups (`followUpPrompt`), draft data from day 10                                                                    | Raja's confirmation          | Raja            | Before onboarding ships             |
 | Run the three day 10 end-to-end flows on staging (Week 2 plan day 10 "done when"); locally they pass in `onboarding-flow.e2e.test.ts`                                                                               | Render card                  | A               | With the deploy                     |
 | Meta connection open points (D23, day 13): listing shared assets, `redirect_uri`, Page tokens, deauthorise payload, token expiry setting, `a-meta.prisma` tables (`instagram_basic` and the wording: closed 19 Dec) | Meta app, Raja               | A / Raja        | Day 13                              |
+| Check `pg_trgm` and `btree_gin` are available on Supabase staging before the day 11 migration runs there (D19 "Day 11 implementation")                                                                              | Supabase staging             | A               | Before the next staging deploy      |
 | **For Raja (D19):** the consent-basis wording shown on import and on hand-recorded consent                                                                                                                          | Raja's confirmation          | Raja            | Before onboarding ships (days 9–10) |
 
 ---

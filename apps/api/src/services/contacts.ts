@@ -303,7 +303,11 @@ export async function latestConsents(
 ): Promise<{ whatsapp: ContactConsent | null; email: ContactConsent | null }> {
   const [whatsapp, email] = await Promise.all(
     (['whatsapp', 'email'] as const).map((channel) =>
-      db.contactConsent.findFirst({ where: { contactId, channel }, orderBy: { id: 'desc' } }),
+      db.contactConsent.findFirst({
+        where: { contactId, channel },
+        // The latest proof is the one recorded last (same rule as gateway consent.filterEligible).
+        orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
+      }),
     ),
   );
   return { whatsapp: whatsapp ?? null, email: email ?? null };
