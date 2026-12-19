@@ -4,6 +4,10 @@ import {
   completeMetaConnectionRequestSchema,
   connectedAssetsSchema,
   META_ASSET_SELECTION_LIMITS,
+  META_CONNECT_INTRO,
+  META_DATA_DELETION_TEXT,
+  META_PERMISSIONS,
+  SUPPORT_EMAIL_SETTING,
   metaConnectionSchema,
   metaDataDeletionStatusSchema,
   metaPermissionMissingDetailsSchema,
@@ -199,5 +203,35 @@ describe('errors and the data-deletion page', () => {
     ]) {
       expect(() => z.toJSONSchema(schema)).not.toThrow();
     }
+  });
+});
+
+describe('approved wording and permissions (Raja, 19 Dec 2026)', () => {
+  it('asks for instagram_basic (read-only), never Instagram insights or publishing', () => {
+    expect(META_PERMISSIONS).toContain('instagram_basic');
+    expect(META_PERMISSIONS).not.toContain('instagram_manage_insights');
+    expect(META_PERMISSIONS).not.toContain('instagram_content_publish');
+  });
+
+  it('keeps the texts as data with placeholders, never a hard-coded support address', () => {
+    expect(META_CONNECT_INTRO.canDo).toHaveLength(4);
+    expect(META_DATA_DELETION_TEXT.statusLine).toContain('{code}');
+    expect(META_DATA_DELETION_TEXT.contactLine).toContain('{supportEmail}');
+    expect(JSON.stringify(META_DATA_DELETION_TEXT)).not.toMatch(/@/);
+    expect(SUPPORT_EMAIL_SETTING).toBe('support.email');
+  });
+
+  it('the status page may carry the support address (optional while the route is built)', () => {
+    const base = { status: 'received', receivedAt: NOW, completedAt: null } as const;
+    expect(metaDataDeletionStatusSchema.safeParse(base).success).toBe(true);
+    expect(
+      metaDataDeletionStatusSchema.safeParse({ ...base, supportEmail: 'help@example.com' }).success,
+    ).toBe(true);
+    expect(metaDataDeletionStatusSchema.safeParse({ ...base, supportEmail: null }).success).toBe(
+      true,
+    );
+    expect(
+      metaDataDeletionStatusSchema.safeParse({ ...base, supportEmail: 'not-an-email' }).success,
+    ).toBe(false);
   });
 });

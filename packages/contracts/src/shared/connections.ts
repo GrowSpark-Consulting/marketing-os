@@ -69,9 +69,57 @@ export const META_PERMISSIONS = [
   'pages_manage_ads',
   'pages_manage_metadata',
   'leads_retrieval',
+  /**
+   * Read-only: the Instagram accounts linked to the Pages and their usernames (approved by Raja,
+   * 19 Dec 2026; D23). Not `instagram_manage_insights`; publishing permissions come with the Social
+   * module.
+   */
+  'instagram_basic',
 ] as const;
 export const metaPermissionSchema = z.enum(META_PERMISSIONS);
 export type MetaPermission = z.infer<typeof metaPermissionSchema>;
+
+// ---- Approved wording (Raja, 19 Dec 2026) ----------------------------------------------------------
+
+/**
+ * The text shown before the Owner connects (the web app renders it; data, so a wording change needs
+ * no code). `canDo` is a bulleted list, in this order.
+ */
+export const META_CONNECT_INTRO = Object.freeze({
+  title: 'Connect your Facebook business account',
+  canDoHeading: 'Marketing OS will be able to:',
+  canDo: Object.freeze([
+    'Create and manage your Facebook and Instagram ads',
+    'See your ad results and spend',
+    'Receive leads from your Meta lead forms',
+    'Read your Facebook Pages and linked Instagram accounts',
+  ]),
+  footnote:
+    'We never see your Facebook password, and you can disconnect at any time from Settings. Ad spend is billed to your own ad account by Meta.',
+} as const);
+
+/** Plain words for each status on the data-deletion page. */
+export const META_DATA_DELETION_STATUS_LABELS = Object.freeze({
+  received: 'received',
+  in_progress: 'in progress',
+  completed: 'completed',
+} as const);
+
+/**
+ * The data-deletion status page (`/meta/data-deletion?code=…`). Replace `{code}`, `{status}` (from
+ * META_DATA_DELETION_STATUS_LABELS) and `{supportEmail}` (the status response's `supportEmail`, a
+ * platform setting: the address is not decided yet, so it is never hard-coded). Use
+ * `contactLineWithoutEmail` instead of `contactLine` while `supportEmail` is null.
+ */
+export const META_DATA_DELETION_TEXT = Object.freeze({
+  body: 'Your data deletion request has been received. We are deleting the Facebook and Instagram data Marketing OS received through your connection (access tokens, account and Page details, ad data and lead data from Meta). This normally completes within 30 days.',
+  statusLine: 'Request code: {code} · Status: {status}',
+  contactLine: 'Questions? Contact {supportEmail}.',
+  contactLineWithoutEmail: 'Questions? Contact us.',
+} as const);
+
+/** Platform setting (global, `platform_settings`) holding the support address shown above. */
+export const SUPPORT_EMAIL_SETTING = 'support.email';
 
 // ---- Connection ------------------------------------------------------------------------------------
 
@@ -366,5 +414,10 @@ export const metaDataDeletionStatusSchema = z.strictObject({
   status: z.enum(['received', 'in_progress', 'completed']),
   receivedAt: isoDate,
   completedAt: isoDate.nullable(),
+  /**
+   * The support address for META_DATA_DELETION_TEXT (platform setting SUPPORT_EMAIL_SETTING); null
+   * until it is set. Optional for now (added 19 Dec); the API always sends it once the route exists.
+   */
+  supportEmail: z.email().nullable().optional(),
 });
 export type MetaDataDeletionStatus = z.infer<typeof metaDataDeletionStatusSchema>;
