@@ -108,7 +108,12 @@ export const SEALED_MODELS: ReadonlySet<string> = new Set(['Secret']);
  * Append-only models (CLAUDE.md rule 18): rows can be created and read, never updated or deleted,
  * not even through a nested write. A database trigger refuses it as well (day 6).
  */
-export const APPEND_ONLY_MODELS: ReadonlySet<string> = new Set(['ActivityLog']);
+export const APPEND_ONLY_MODELS: ReadonlySet<string> = new Set([
+  'ActivityLog',
+  // Consent proof and the contact timeline (day 11, D19): the erase store deletes them deliberately.
+  'ContactConsent',
+  'ContactEvent',
+]);
 
 /** Operations and nested-write keys that change or remove existing rows. */
 const CHANGING_OPERATIONS = new Set([

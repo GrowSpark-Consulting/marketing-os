@@ -7,10 +7,11 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 import {
   databaseGuardRules,
-  OUTBOX_RELAY_FILES,
+  MAINTENANCE_FILES,
   outboxRelayDatabaseGuardRules,
   VAULT_STORE_FILES,
   vaultDatabaseGuardRules,
+  workerDatabaseGuardRules,
 } from './eslint/database-guard.js';
 import { AI_LAYER_FILES, withAiGuard } from './eslint/ai-guard.js';
 import { SIGN_IN_ADAPTER_FILES, withSignInGuard } from './eslint/sign-in-guard.js';
@@ -90,11 +91,21 @@ export default defineConfig([
   },
   // Day 5: apps/worker and packages/queue alone may import @marketing-os/db/outbox-relay (the relay).
   {
-    files: OUTBOX_RELAY_FILES,
+    files: ['packages/queue/**'],
     rules: {
       ...outboxRelayDatabaseGuardRules,
       'no-restricted-imports': withStorageGuard(
         withAiGuard(withSignInGuard(outboxRelayDatabaseGuardRules['no-restricted-imports'])),
+      ),
+    },
+  },
+  // Day 11: apps/worker also may import @marketing-os/db/maintenance (erase, idempotency clean-up).
+  {
+    files: MAINTENANCE_FILES,
+    rules: {
+      ...workerDatabaseGuardRules,
+      'no-restricted-imports': withStorageGuard(
+        withAiGuard(withSignInGuard(workerDatabaseGuardRules['no-restricted-imports'])),
       ),
     },
   },

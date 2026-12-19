@@ -1,0 +1,289 @@
+// Developer A: contacts, tags, custom fields, consent, timeline and duplicate flags (Week 2 plan
+// day 11; V1 plan 9.1, 9.2; D19). Contract: packages/contracts/src/shared/contacts.ts.
+//
+// Delete rules (D11), approved 19 Dec 2026:
+// - contacts → businesses RESTRICT: personal data with consent proof; only the erase job (one
+//   contact) or the business hard-delete job removes contacts, in a fixed order.
+// - contact_consents and contact_events → contacts RESTRICT: proof and history. Append-only through
+//   the tenant client; the erase store (contact-erasure.ts) deletes them first.
+// - contact_tags, contact_custom_fields → businesses CASCADE: configuration.
+// - contact_tag_links, contact_duplicates → contacts/tags CASCADE: no meaning without both ends.
+// Between business tables every key is composite (D12).
+//
+// The activity log never holds a contact's personal data (names, phones, emails, notes): only IDs
+// and field names (approved 19 Dec 2026). The values live in the timeline, which erase deletes.
+
+/// Where a contact came from (contracts CONTACT_SOURCES).
+enum ContactSource {
+  manual
+  import
+  form
+  ad_lead
+  whatsapp
+  email
+
+  @@map("contact_source")
+}
+
+/// V1 lead status (V1 plan 9.2). Deals and pipeline are V2.
+enum LeadStatus {
+  new
+  contacted
+  customer
+  lost
+
+  @@map("lead_status")
+}
+
+/// Consent channels. `sms` is ready for V2: the contract does not accept it yet.
+enum ConsentChannel {
+  whatsapp
+  email
+  sms
+
+  @@map("consent_channel")
+}
+
+enum ConsentStatus {
+  granted
+  withdrawn
+
+  @@map("consent_status")
+}
+
+enum ConsentSource {
+  form
+  import
+  manual
+  ad_lead
+
+  @@map("consent_source")
+}
+
+enum CustomFieldType {
+  text
+  number
+  date
+  single_choice
+
+  @@map("custom_field_type")
+}
+
+enum ContactDuplicateStatus {
+  open
+  dismissed
+
+  @@map("contact_duplicate_status")
+}
+
+/// One person per business (V1 plan 9.1). A phone (E.164) or an email (lower-cased) is required
+/// (CHECK in the migration). Search uses trigram GIN indexes that start with business_id
+/// (btree_gin + pg_trgm in the `extensions` schema).
+model Contact {
+  id                    String        @id @default(uuid(7)) @db.Uuid
+  businessId            String        @map("business_id") @db.Uuid
+  name                  String?       @db.VarChar(200)
+  /// E.164, e.g. +919840011111.
+  phone                 String?       @db.VarChar(16)
+  /// Trimmed and lower-cased.
+  email                 String?       @db.VarChar(254)
+  city                  String?       @db.VarChar(100)
+  source                ContactSource
+  leadStatus            LeadStatus    @default(new) @map("lead_status")
+  /// Only while lead_status is customer (CHECK): minor units + ISO currency (rule 16).
+  customerValueMinor    BigInt?       @map("customer_value_minor")
+  customerValueCurrency String?       @map("customer_value_currency") @db.Char(3)
+  /// When the contact last became a customer (dashboard "customers this month").
+  customerSince         DateTime?     @map("customer_since") @db.Timestamptz(3)
+  /// Values by custom field ID (contracts customFieldValuesSchema).
+  customFields          Json          @default("{}") @map("custom_fields")
+  createdByType         ActorType     @map("created_by_type")
+  /// Not a foreign key (D11).
+  createdByUserId       String?       @map("created_by_user_id") @db.Uuid
+  /// Soft delete for undo (rule 19), restorable for 30 days.
+  deletedAt             DateTime?     @map("deleted_at") @db.Timestamptz(3)
+  /// "Delete my data" was asked: hidden at once, never restorable; the erase job removes the row.
+  eraseRequestedAt      DateTime?     @map("erase_requested_at") @db.Timestamptz(3)
+  createdAt             DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE RESTRICT (D11): personal data and consent proof; removed only by the erase or
+  // hard-delete job.
+  business     Business           @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tagLinks     ContactTagLink[]
+  consents     ContactConsent[]
+  events       ContactEvent[]
+  duplicatesA  ContactDuplicate[] @relation("ContactDuplicateA")
+  duplicatesB  ContactDuplicate[] @relation("ContactDuplicateB")
+
+  @@unique([businessId, id])
+  // The list: newest first (UUID v7 follows creation time), cursor on id.
+  @@index([businessId, deletedAt, id(sort: Desc)])
+  // Duplicate checks: same normalised phone or email.
+  @@index([businessId, phone])
+  @@index([businessId, email])
+  @@index([businessId, leadStatus])
+  @@index([businessId, customerSince])
+  // Search (ILIKE '%q%'): trigram GIN indexes, business_id first (rule 2) through btree_gin. The
+  // operator classes are written as Prisma introspects them (no schema), so CI's drift check passes;
+  // the migration SQL names the schema (extensions.uuid_ops, extensions.gin_trgm_ops). If Prisma
+  // ever generates SQL for these indexes, qualify the names by hand.
+  @@index([businessId(ops: raw("uuid_ops")), name(ops: raw("gin_trgm_ops"))], type: Gin, map: "contacts_business_id_name_trgm_idx")
+  @@index([businessId(ops: raw("uuid_ops")), phone(ops: raw("gin_trgm_ops"))], type: Gin, map: "contacts_business_id_phone_trgm_idx")
+  @@index([businessId(ops: raw("uuid_ops")), email(ops: raw("gin_trgm_ops"))], type: Gin, map: "contacts_business_id_email_trgm_idx")
+  @@map("contacts")
+}
+
+/// A tag name per business; matched case-insensitively through name_key.
+model ContactTag {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  name       String   @db.VarChar(50)
+  /// lower(name): unique per business.
+  nameKey    String   @map("name_key") @db.VarChar(50)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): configuration; the links go with it.
+  business Business         @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  links    ContactTagLink[]
+
+  @@unique([businessId, id])
+  @@unique([businessId, nameKey])
+  @@map("contact_tags")
+}
+
+/// Which contact has which tag.
+model ContactTagLink {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  contactId  String   @map("contact_id") @db.Uuid
+  tagId      String   @map("tag_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): a link has no meaning without its business, contact or tag. Composite keys (D12).
+  business Business   @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  contact  Contact    @relation(fields: [businessId, contactId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+  tag      ContactTag @relation(fields: [businessId, tagId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([businessId, contactId, tagId])
+  @@index([businessId, tagId])
+  @@map("contact_tag_links")
+}
+
+/// Custom contact field definitions (D19; Week 2 plan D13): at most 50 active per business. The type
+/// never changes; choices are [{ id, label }] so a rename keeps values. Deleting archives.
+model ContactCustomField {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  businessId      String          @map("business_id") @db.Uuid
+  label           String          @db.VarChar(50)
+  /// lower(label): unique among active fields (checked in a serializable transaction).
+  labelKey        String          @map("label_key") @db.VarChar(50)
+  type            CustomFieldType
+  choices         Json            @default("[]")
+  position        Int
+  archivedAt      DateTime?       @map("archived_at") @db.Timestamptz(3)
+  createdByType   ActorType       @map("created_by_type")
+  /// Not a foreign key (D11).
+  createdByUserId String?         @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): configuration; values live on the contacts.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([businessId, id])
+  @@index([businessId, archivedAt, position])
+  @@map("contact_custom_fields")
+}
+
+/// Consent proof per channel (V1 plan 9.1; D19): granted or withdrawn, with source, the exact
+/// wording, time and IP when known. The latest row per channel is the current state; no row means no
+/// consent. Append-only through the tenant client.
+model ContactConsent {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  businessId       String         @map("business_id") @db.Uuid
+  contactId        String         @map("contact_id") @db.Uuid
+  channel          ConsentChannel
+  status           ConsentStatus
+  source           ConsentSource
+  wording          String?        @db.VarChar(1000)
+  ipAddress        String?        @map("ip_address") @db.VarChar(45)
+  recordedAt       DateTime       @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  recordedByType   ActorType      @map("recorded_by_type")
+  /// Not a foreign key (D11).
+  recordedByUserId String?        @map("recorded_by_user_id") @db.Uuid
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Never changes (UPDATE is refused by a trigger); kept for the base-column convention.
+  updatedAt        DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE RESTRICT (D11 item 5): proof; deleted only by the erase or hard-delete job.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  // Composite key (D12). RESTRICT: proof outlives an accidental contact delete.
+  contact  Contact  @relation(fields: [businessId, contactId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  // Latest per channel, and the history newest first (cursor on id).
+  @@index([businessId, contactId, channel, id(sort: Desc)])
+  @@map("contact_consents")
+}
+
+/// The contact timeline (contracts CONTACT_TIMELINE_TYPES): what happened to the contact, with the
+/// values (unlike the activity log). Append-only through the tenant client; erase deletes it.
+model ContactEvent {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  businessId  String    @map("business_id") @db.Uuid
+  contactId   String    @map("contact_id") @db.Uuid
+  type        String    @db.VarChar(100)
+  actorType   ActorType @map("actor_type")
+  /// The user, or the user the AI or job acted for. Not a foreign key (D11).
+  actorUserId String?   @map("actor_user_id") @db.Uuid
+  /// Why: required for the AI (rule 18).
+  reason      String?   @db.VarChar(1000)
+  data        Json      @default("{}")
+  occurredAt  DateTime  @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Never changes (UPDATE is refused by a trigger); kept for the base-column convention.
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE RESTRICT (D11 item 5): history; deleted only by the erase or hard-delete job.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  // Composite key (D12).
+  contact  Contact  @relation(fields: [businessId, contactId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  // The timeline: newest first, cursor on id.
+  @@index([businessId, contactId, id(sort: Desc)])
+  @@map("contact_events")
+}
+
+/// A possible duplicate pair for review (never merged automatically; D19). contact_a_id <
+/// contact_b_id (CHECK). The matched values are kept so "not a duplicate" stays dismissed for them;
+/// a match on another value makes a new flag.
+model ContactDuplicate {
+  id                String                 @id @default(uuid(7)) @db.Uuid
+  businessId        String                 @map("business_id") @db.Uuid
+  contactAId        String                 @map("contact_a_id") @db.Uuid
+  contactBId        String                 @map("contact_b_id") @db.Uuid
+  /// The shared E.164 phone, when the pair matched on it.
+  matchedPhone      String?                @map("matched_phone") @db.VarChar(16)
+  /// The shared email, when the pair matched on it.
+  matchedEmail      String?                @map("matched_email") @db.VarChar(254)
+  status            ContactDuplicateStatus @default(open)
+  dismissedAt       DateTime?              @map("dismissed_at") @db.Timestamptz(3)
+  dismissedByType   ActorType?             @map("dismissed_by_type")
+  /// Not a foreign key (D11).
+  dismissedByUserId String?                @map("dismissed_by_user_id") @db.Uuid
+  createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): a flag has no meaning without both contacts. Composite keys (D12).
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  contactA Contact  @relation("ContactDuplicateA", fields: [businessId, contactAId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+  contactB Contact  @relation("ContactDuplicateB", fields: [businessId, contactBId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([businessId, id])
+  @@index([businessId, status, id(sort: Desc)])
+  @@index([businessId, contactAId])
+  @@index([businessId, contactBId])
+  @@map("contact_duplicates")
+}

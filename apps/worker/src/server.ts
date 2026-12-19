@@ -1,5 +1,6 @@
 /**
- * Worker entry point (Week 1 plan day 5): runs BullMQ jobs and the outbox relay.
+ * Worker entry point (Week 1 plan day 5): runs BullMQ jobs, the outbox relay and the hourly
+ * maintenance (day 11: expired idempotency records).
  * Run with `pnpm dev` (starts the API and the worker) or `pnpm --filter @marketing-os/worker start`.
  *
  * Same config as the API (packages/core, config.ts): it refuses to start on a missing or invalid
@@ -23,6 +24,7 @@ import { createSafeFetcher } from '@marketing-os/core/fetch';
 import { createStorageFromEnv } from '@marketing-os/storage';
 import { createDatabase } from '@marketing-os/db';
 import { aiEventRecorder } from '@marketing-os/gateway';
+import { createMaintenanceStore } from '@marketing-os/db/maintenance';
 import { createOutboxRelayStore } from '@marketing-os/db/outbox-relay';
 import {
   createOutboxRelay,
@@ -32,6 +34,7 @@ import {
   type JobRuntime,
 } from '@marketing-os/queue';
 import { jobDefinitions } from './jobs.js';
+import { createMaintenance } from './maintenance.js';
 
 const SHUTDOWN_TIMEOUT_MS = 30_000;
 
@@ -104,6 +107,9 @@ const relay = createOutboxRelay({
   logger,
 });
 relay.start();
+// Day 11: hourly clean-up of expired idempotency records (stored responses may hold contact details).
+const maintenance = createMaintenance({ store: createMaintenanceStore(database), logger });
+maintenance.start();
 logger.info(
   {
     queues: workers.queues,
@@ -125,6 +131,7 @@ function shutdown(reason: string, exitCode: number): Promise<void> {
     force.unref();
     // Stop taking work first, let running jobs finish, then close the clients.
     await relay.stop();
+    await maintenance.stop();
     await workers.close();
     const results = await Promise.allSettled([
       queues.close(),
