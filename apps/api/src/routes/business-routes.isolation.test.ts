@@ -14,8 +14,8 @@
  *   user has elsewhere, also with a valid body;
  * - an unknown and a malformed business ID → 404;
  * - for routes with an ID below the business (member, invitation, job, approval, notification, Brain
- *   service, offer, audience, brochure): the ID of another business's row → 404, and that row is
- *   unchanged. (`:task` names an AI task, `:fieldKey` a Brain field and `:questionId` an onboarding
+ *   service, offer, audience, brochure, contact, tag, custom field, duplicate flag): the ID of
+ *   another business's row → 404, and that row is unchanged. (`:task` names an AI task, `:fieldKey` a Brain field and `:questionId` an onboarding
  *   question, not rows.)
  */
 import { randomUUID } from 'node:crypto';
@@ -141,6 +141,31 @@ beforeAll(async () => {
     },
   });
   rowsOfB.mediaId = mediaB.id;
+  // Day 11: two contacts with the same phone (a duplicate flag), a tag and a custom field in B.
+  const contactB = async (name: string) => {
+    const res = await request(h.app)
+      .post(`/api/v1/businesses/${businessB}/contacts`)
+      .set('Authorization', `Bearer ${ownerB.token}`)
+      .send({ name, phone: '98400 12345', tags: ['B tag'] });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    return (res.body as { id: string }).id;
+  };
+  rowsOfB.contactId = await contactB('B contact');
+  await contactB('B contact twin');
+  const tagsB = await request(h.app)
+    .get(`/api/v1/businesses/${businessB}/contacts/tags`)
+    .set('Authorization', `Bearer ${ownerB.token}`);
+  rowsOfB.tagId = (tagsB.body as { data: { id: string }[] }).data[0]?.id ?? '';
+  const fieldB = await request(h.app)
+    .post(`/api/v1/businesses/${businessB}/contacts/fields`)
+    .set('Authorization', `Bearer ${ownerB.token}`)
+    .send({ label: 'B field', type: 'text' });
+  expect(fieldB.status, JSON.stringify(fieldB.body)).toBe(201);
+  rowsOfB.fieldId = (fieldB.body as { id: string }).id;
+  const duplicatesB = await request(h.app)
+    .get(`/api/v1/businesses/${businessB}/contacts/duplicates`)
+    .set('Authorization', `Bearer ${ownerB.token}`);
+  rowsOfB.duplicateId = (duplicatesB.body as { data: { id: string }[] }).data[0]?.id ?? '';
 });
 
 afterAll(() => h.close());
@@ -258,6 +283,27 @@ describe.each(routes.map((r) => [label(r), r] as const))('%s', (_label, route) =
           }),
         ]);
       }
+      // Day 11: B's contact, tag, field and duplicate flag are untouched.
+      const contact = await request(h.app)
+        .get(`/api/v1/businesses/${businessB}/contacts/${rowsOfB.contactId ?? ''}`)
+        .set('Authorization', `Bearer ${ownerB.token}`);
+      expect(contact.body).toMatchObject({ name: 'B contact', leadStatus: 'new', tags: ['B tag'] });
+      const tags = await request(h.app)
+        .get(`/api/v1/businesses/${businessB}/contacts/tags`)
+        .set('Authorization', `Bearer ${ownerB.token}`);
+      expect((tags.body as { data: { id: string; name: string }[] }).data).toEqual([
+        expect.objectContaining({ id: rowsOfB.tagId, name: 'B tag' }),
+      ]);
+      const fields = await request(h.app)
+        .get(`/api/v1/businesses/${businessB}/contacts/fields`)
+        .set('Authorization', `Bearer ${ownerB.token}`);
+      expect((fields.body as { data: { id: string; label: string }[] }).data).toEqual([
+        expect.objectContaining({ id: rowsOfB.fieldId, label: 'B field' }),
+      ]);
+      const open = await request(h.app)
+        .get(`/api/v1/businesses/${businessB}/contacts/duplicates/count`)
+        .set('Authorization', `Bearer ${ownerB.token}`);
+      expect(open.body).toEqual({ open: 1 });
     });
   }
 });
