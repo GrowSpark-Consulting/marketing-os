@@ -35,7 +35,41 @@ code). This is the Week 2 Backend Plan's decision "D9" (chat decided by Raja on 
 7. **Empty dashboard:** `GET …/dashboard/summary` returns zeros (money in the business currency),
    `hasActivity: false`, and ordered next steps, each with the permission it needs.
 
+## Day 10 implementation (19 Dec 2026)
+
+Choices made while building, inside this decision and the Week 2 plan (no new decision record):
+
+1. **Storage:** `business_onboarding` (`a-onboarding.prisma`), one row per business. It holds the
+   current question, how each answer was given, skips, the open follow-up, the questions that
+   already had one, and the scan count. The answer values live in the Brain. CASCADE from
+   businesses (D11: progress, not history; the activity log keeps the history). It is written in
+   the same serializable transaction as the Brain.
+2. **The follow-up** is its own light AI task, `onboarding.follow_up` (1 credit, seeded as data
+   next to `onboarding.suggest`), so usage shows what it was for.
+   - It is asked when a describing answer has fewer than 6 words (`ONBOARDING_FOLLOW_UP_MIN_WORDS`).
+   - When the AI cannot run, the question's own `followUpPrompt` is used, so the chat behaves the
+     same with AI down.
+   - The AI call runs before the transaction, never inside it.
+3. **Suggestions fall back** to `ONBOARDING_STARTER_PACK` (contracts; data, Raja to confirm),
+   chosen by the Brain's industry (`other` when not answered yet). This happens on any AI error and
+   when the answer does not fit twice.
+4. **Scans:** at most 3 per onboarding, counting new addresses as well as retries, to bound cost.
+   - The same address again keeps the scan.
+   - A new address removes the old scan (the card goes with it), and its jobs then find no scan
+     and stop.
+   - A fourth address is saved without a scan.
+5. **Finish** checks the required Brain fields, so a value confirmed from the website card counts.
+6. **A typed answer supersedes** the field's pending AI draft, as a hand edit in the Brain does.
+7. **Activity entries:** `onboarding.answered`, `onboarding.skipped`, `onboarding.back`,
+   `onboarding.finished`, `brain.scan_started` and `brain.found_items_confirmed` (rule 18).
+8. **Instagram** also takes a handle (`@name` or `name`). The website answer gets `https://` when it
+   has no scheme.
+9. **Next steps:** `connect_facebook` stays `done: false` until the Meta connection exists (day 13).
+   The metrics stay 0 and `hasActivity` stays false until contacts, leads and spend exist.
+
 ## Open (product, Raja)
 
 - Wording of every question, the chip options (industry, goal, tone, languages, areas served) and the
   budget ranges (INR labels for V1).
+- Wording of the industry starter pack (`ONBOARDING_STARTER_PACK`) and of the four fallback
+  follow-ups (`followUpPrompt`), added on day 10 as draft data.

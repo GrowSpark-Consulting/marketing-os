@@ -14,6 +14,54 @@ downloads work locally against MinIO (`pnpm infra:up`, then `pnpm storage:setup`
 `http://localhost:3000`). Developer B can start the media library's server side now (D22, day 9
 note). The R2 buckets on staging wait for the Cloudflare account (staging runbook section 10).
 
+## Day 10 notes for Developer B (chat onboarding and the empty dashboard are live)
+
+The routes in `shared/onboarding.ts` and `shared/dashboard.ts` now work against the real API (PR
+`day-10-onboarding`). The contract changes are additive only, so your mocks keep compiling: no
+response field was added or made required.
+
+- **New in the contract (optional to use):** `followUpPrompt` on the describing questions,
+  `ONBOARDING_ANSWER_ISSUE_CODES` (`invalid_type`, `invalid_option`, `too_many_choices`, `too_long`,
+  `invalid_url`, `invalid_phone`; always on path `value`), `ONBOARDING_MAX_SCANS` (3),
+  `ONBOARDING_FOLLOW_UP_MIN_WORDS` (6), `ONBOARDING_FOLLOW_UP_TASK`, and `ONBOARDING_STARTER_PACK`
+  (server-side fallback; you do not need it).
+- **Drive the chat by `currentQuestionId`.** After any answer the server moves to the first
+  question neither answered nor skipped. `null` while `in_progress` means: show the summary card,
+  then `POST …/finish`.
+- **Answers:** any question in `questionOrder` can be answered, not only the current one. Website:
+  `https://` is added when missing. Instagram also takes `@name` or `name`. Phone is returned as
+  E.164 (`+919840011111`). The saved value in `answers[]` is the normalised one, so show that.
+- **Follow-up:** a describing answer under 6 words gets one `followUp` (AI wording, or the
+  question's `followUpPrompt` when the AI is down). The same question stays current. Answering
+  again replaces the first answer; skip keeps it. Never more than one per question.
+- **Skip:** a required question is 409 `question_required`, except to skip its follow-up. Skipping a
+  question that already has an answer just moves on and keeps the answer.
+- **Back:** clears an open follow-up. Back to Instagram when the website was answered is 409
+  `question_not_available`.
+- **Finish:** "required" means the Brain field has a value, typed in the chat or confirmed from the
+  website card. Missing: 409 `required_missing` with `details.questionIds` in question order.
+- **Suggestions:** `GET …/onboarding/suggestions/{questionId}` needs Owner, Admin or Editor (Viewer
+  403). A question without suggestions is 400 with issue code `no_suggestions` on `questionId`; an
+  unknown question is 404. `from: 'starter_pack'` is normal (AI down, or no OpenAI key locally).
+- **Website scan:**
+  - There is no push: poll `GET …/onboarding` (or `GET …/onboarding/scan`) every few seconds while
+    `scan.state` is `queued` or `running`.
+  - Answering the same address again keeps the scan. A new address replaces it, and its card goes
+    with it.
+  - At most 3 scans per onboarding, new addresses included. A fourth address is saved, but no scan
+    starts and `scan` becomes `null`, so the chat says nothing about it.
+  - The card's `source` is `{ type: 'website', url }` with the page the item came from.
+- **Dashboard steps, in this order:**
+  1. `finish_onboarding` (done after finish).
+  2. One `answer_question:<id>` per skipped question, done once its Brain field has a value. A
+     follow-up skip is not a skipped question.
+  3. `confirm_scan`, only after a scan completed; done once confirmed.
+  4. `review_brain_drafts`, only while Brain drafts are pending.
+  5. `connect_facebook` (`business.owner`; `done: false` until day 13).
+  6. `import_contacts`, then `create_first_campaign`.
+
+  `hasActivity` stays `false` and every metric is 0 until contacts land (day 11).
+
 ## Day 9 notes for Developer B (storage, website reader, Write with AI, brochures)
 
 - `packages/storage` is implemented (landed day 9, not day 12). You can start the media library's
