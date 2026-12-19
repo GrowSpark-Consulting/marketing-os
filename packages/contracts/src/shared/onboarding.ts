@@ -172,7 +172,7 @@ export const ONBOARDING_QUESTIONS: readonly OnboardingQuestion[] = Object.freeze
     required: true,
     maxLength: 2000,
     suggestions: true,
-    followUpPrompt: 'Could you say a little more? For example what you do, for whom, and where.',
+    followUpPrompt: 'Could you say a little more about what you do, for whom, and where?',
   },
   {
     id: 'offerings',
@@ -206,7 +206,7 @@ export const ONBOARDING_QUESTIONS: readonly OnboardingQuestion[] = Object.freeze
     maxLength: 1000,
     suggestions: true,
     followUpPrompt:
-      'Could you say a little more about them? For example their age, where they live, or what they need.',
+      'Could you say a little more about them, such as their age, where they live or what they need?',
   },
   {
     id: 'reach',
