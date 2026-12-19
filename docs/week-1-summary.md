@@ -501,6 +501,66 @@ Built (Week 2 plan day 9; D17, D18, D20):
 - The worker's Brain tests use an AI layer that ignores the global `ai.paused` setting.
   `ai-test.integration.test.ts` sets that setting while they run in parallel.
 
+## Week 2, day 10: done (Dev A; PR #40 and the `day-10-onboarding` PR)
+
+Built (Week 2 plan day 10; D18, D23):
+
+- **Meta Connect contract** (PR #40): `shared/connections.ts` (status and token health, start,
+  complete, disconnect, assets and selection, refresh, data-deletion status), decision D23, and the
+  answers to `meta-connect-and-assets.md`. The routes and tables come on day 13.
+- **Chat onboarding backend:** the 9 routes of `shared/onboarding.ts`, the `business_onboarding`
+  table, answers saved into the Brain as accepted, skip, back, one follow-up per describing
+  question, finish rules, and suggestions with the industry starter pack as fallback. Details in
+  D18 "Day 10 implementation".
+- **Website scan wired to onboarding:**
+  - The website answer starts the Day 9 pipeline.
+  - A new address cancels the running scan and replaces its card.
+  - Retry is allowed up to 3 scans.
+  - `GET …/onboarding/scan` shows the card; confirm saves it into the Brain.
+- **Empty dashboard:** `GET …/dashboard/summary` (zeros, this month in the business timezone, next
+  steps with permissions).
+- **Fix: flaky `approvals.integration.test.ts` (409 `concurrent_change` in CI on PR #40).**
+  - Cause: serializable transactions in _different_ businesses abort each other. PostgreSQL locks
+    the index pages a transaction read, and UUID v7 keys made at the same moment share a page.
+    `runSerializable` retried 3 times at once, so the retries collided again.
+  - Fix: 8 attempts, each after a random, growing wait (full jitter, 15 ms doubling, cap 1 s).
+  - Proof: a new test starts 16 invitation accepts in 16 businesses at once. It failed on every run
+    before the fix and passes after it.
+  - This also protects users at busy moments, such as many businesses onboarding at once.
+
+### Decisions made on day 10 (inside D18 and D23; no new decision record)
+
+- New light AI task `onboarding.follow_up` (1 credit), seeded as data with `onboarding.suggest`.
+- A follow-up is asked for a describing answer under 6 words, once per question.
+- The industry starter pack and the four fallback follow-ups are draft data in contracts (Raja).
+- At most 3 scans per onboarding, new addresses included.
+- Finish checks the required Brain fields, so a value confirmed from the scan card counts.
+- `runSerializable` backs off between attempts (above).
+
+### Tests (day 10)
+
+- Onboarding and dashboard routes: success, invalid input, Viewer, and another business for every
+  route. Also follow-up, skip and back, Instagram, finish, the scan lifecycle, and the
+  suggestion fallbacks.
+- The three day 10 end-to-end runs through the API: with a website, without one, and with AI
+  paused. The worker's part of the scan is played by writing what the Day 9 jobs write; the jobs
+  have their own pipeline test.
+- `runSerializable` backoff (unit) and serializable contention across businesses (integration).
+- The isolation suite covers every new route (`:questionId` names a question, not a row).
+
+### Meta docs checked on 18 Dec 2026 (for day 13)
+
+- facebook-login/facebook-login-for-business; guides/advanced/manual-flow;
+  guides/access-tokens (and get-long-lived); guides/permissions/request-revoke.
+- graph-api/reference/debug_token; graph-api/securing-requests; graph-api/changelog (newest
+  v27.0, 4 Nov 2026).
+- development/create-an-app/app-dashboard/data-deletion-callback;
+  marketing-api/reference/ad-account.
+- All under `https://developers.facebook.com/docs/`.
+- **Not confirmed (404 that day):** the Login for Business "configurations" sub-page, the
+  deauthorize-callback page and the access-token expiration page. Check them again on day 13.
+- The open points for day 13 are in D23 ("Open points for day 13").
+
 ## Week 1 status (exit criteria, Week 1 plan section 2)
 
 **Verdict: everything that runs in the repository is done; the live staging criteria are pending:
@@ -567,40 +627,42 @@ PostgreSQL **5434** and Redis **6380** on 127.0.0.1. On the Day 1 machine, 5432 
 
 ## Open items and TODOs
 
-| Item                                                                                                                                                                  | Needs                        | Owner           | When                                |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | --------------- | ----------------------------------- |
-| **Pending: Render card.** Render payment method, then deploy `infra/render.yaml` from `main` (runbook steps 2, 6–8)                                                   | Render card                  | A / Nithisha    | Week of 21 Dec 2026                 |
-| Vercel: web app done (`https://marketing-os-staging-ten.vercel.app`, 17 Dec); customer sites project                                                                  | Vercel Pro account           | B               | Week 2                              |
-| Sentry project and DSN (API and worker), Sentry events from both on staging (Day 7 task), alert rules                                                                 | Sentry account, staging live | A               | After the smoke test                |
-| Supabase **production**: Pro plan + PITR add-on (staging project done 17 Dec: Data API off, `vector` in `extensions`, SSL enforced, CA checked)                       | Supabase Pro                 | A               | Before production                   |
-| `DIRECT_URL` uses `sslmode=require` (encrypted, certificate not verified) for the Prisma CLI; switch to `verify-full` once the schema engine reads `sslrootcert` (D8) | Prisma check                 | A               | Week 2                              |
-| Real row-level security (D10: tenant client only for now; Data API grants revoked)                                                                                    | Decision when we add RLS     | A               | Later (D10)                         |
-| Confirm on the first Render deploy: pre-deploy sees the env vars, `clientIp` is the caller (`TRUST_PROXY_HOPS=1`), the `npx pnpm@11.10.0` build                       | Render live                  | A               | Week of 21 Dec 2026                 |
-| V1 plan update: sections 4.1 and 4.2 still say Render Postgres (D8); error codes now include `SERVICE_UNAVAILABLE` (D9)                                               | Plan owner                   | Raja / Nithisha | This week                           |
-| Clerk keys in local `.env`; Clerk Dashboard: email + Google only, email verification on, reverification window 10 minutes; run `pnpm auth:clerk-check`                | Clerk Development instance   | Nithisha        | Day 3/4                             |
-| Verified GrowSpark domain in Resend (staging can only email the Resend account owner from `onboarding@resend.dev`); then only `EMAIL_FROM` changes                    | DNS access                   | A / Raja        | Before production                   |
-| Index for "my businesses" (`memberships.user_id`): not added, because rule 2 wants `business_id` first in every index; fine at current scale                          | Decision if it gets slow     | A               | Later                               |
-| Move to Prisma 8 when it is stable                                                                                                                                    | —                            | A               | Later                               |
-| Vault keys on Render: generate the staging key at runbook step 2 (README command), API and worker; a new key per environment and client instance                      | Render card                  | Nithisha        | Week of 21 Dec 2026                 |
-| Move to TypeScript 7 when typescript-eslint supports it                                                                                                               | —                            | A               | Later                               |
-| `OPENAI_API_KEY` (our platform key) locally and on staging/production; then `pnpm ai:quality-test` and Raja's review of `docs/ai-quality/`                            | OpenAI account (our billing) | Nithisha / Raja | When the key exists                 |
-| Sentry alert rules for `alert=ai_account` (AI paused), `ai_configuration`, `ai_usage_not_recorded`                                                                    | Sentry project               | A               | Before day 7                        |
-| Daily OpenAI cost check against `ai_usage` (needs an OpenAI admin key for the usage API) and a team usage report                                                      | OpenAI admin key             | A               | Week 2                              |
-| Clean-up job for expired idempotency keys (D15)                                                                                                                       | Scheduled task registry      | A               | Week 2                              |
-| Hard-delete path for `activity_log` (rule 19): the trigger blocks DELETE, so the hard-delete job needs a controlled bypass                                            | Hard-delete job design       | A               | Week 2                              |
-| Consent check in the gateway (refuse messages to contacts without consent; a no-op until contacts exist)                                                              | Contacts (Week 2)            | A               | Week 2                              |
-| Approval emails: one per approval now; a digest of several later. AI paused notifies only the business whose call caused the pause                                    | —                            | A               | Later                               |
-| Delayed jobs (approval expiry) rely on Redis keeping them (`noeviction`, set in `render.yaml`); production Key Value must be paid with persistence                    | Render Key Value             | A               | With the deploy                     |
-| Outbox: partial index on unsent rows and a retention job for sent rows                                                                                                | —                            | A               | When volume grows                   |
-| Dev B's Playwright smoke suite signs in with a password; the staging test users sign in with email code `424242` (no password)                                        | Dev B                        | B               | Week of 21 Dec 2026                 |
-| Website scan onboarding routes: `GET …/onboarding/scan`, confirm (reuses `services/found-items.ts`), retry, website answer → scan                                     | —                            | A               | Day 10                              |
-| Cloudflare R2 for staging (buckets, keys, `infra/r2-cors.json`; runbook section 10). Until then file routes answer 503 on staging                                     | Cloudflare account           | Nithisha        | Week 2                              |
-| Module 6 actions on scheduled tasks (cancel, reschedule, run now) and repeating tasks; a completed brochure's clean-up task now runs as a no-op                       | Module 6 API                 | A               | Later in Week 2                     |
-| **For Raja (D18):** the extra onboarding questions (city, what makes you different, phone) stay drafts until confirmed                                                | Raja's confirmation          | Raja            | Before onboarding ships (days 9–10) |
-| **For Raja (D18):** the wording of every onboarding question, prompt and short label (`ONBOARDING_QUESTIONS`)                                                         | Raja's confirmation          | Raja            | Before onboarding ships (days 9–10) |
-| **For Raja (D17, D18):** chip lists: industry, main goal, tone, languages, areas served (`CHOICE_LISTS` in `brain.ts`)                                                | Raja's confirmation          | Raja            | Before onboarding ships (days 9–10) |
-| **For Raja (D18):** the INR monthly ad budget ranges (`AD_BUDGET_OPTIONS`)                                                                                            | Raja's confirmation          | Raja            | Before onboarding ships (days 9–10) |
-| **For Raja (D19):** the consent-basis wording shown on import and on hand-recorded consent                                                                            | Raja's confirmation          | Raja            | Before onboarding ships (days 9–10) |
+| Item                                                                                                                                                                                             | Needs                        | Owner           | When                                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------- | --------------- | ----------------------------------- |
+| **Pending: Render card.** Render payment method, then deploy `infra/render.yaml` from `main` (runbook steps 2, 6–8)                                                                              | Render card                  | A / Nithisha    | Week of 21 Dec 2026                 |
+| Vercel: web app done (`https://marketing-os-staging-ten.vercel.app`, 17 Dec); customer sites project                                                                                             | Vercel Pro account           | B               | Week 2                              |
+| Sentry project and DSN (API and worker), Sentry events from both on staging (Day 7 task), alert rules                                                                                            | Sentry account, staging live | A               | After the smoke test                |
+| Supabase **production**: Pro plan + PITR add-on (staging project done 17 Dec: Data API off, `vector` in `extensions`, SSL enforced, CA checked)                                                  | Supabase Pro                 | A               | Before production                   |
+| `DIRECT_URL` uses `sslmode=require` (encrypted, certificate not verified) for the Prisma CLI; switch to `verify-full` once the schema engine reads `sslrootcert` (D8)                            | Prisma check                 | A               | Week 2                              |
+| Real row-level security (D10: tenant client only for now; Data API grants revoked)                                                                                                               | Decision when we add RLS     | A               | Later (D10)                         |
+| Confirm on the first Render deploy: pre-deploy sees the env vars, `clientIp` is the caller (`TRUST_PROXY_HOPS=1`), the `npx pnpm@11.10.0` build                                                  | Render live                  | A               | Week of 21 Dec 2026                 |
+| V1 plan update: sections 4.1 and 4.2 still say Render Postgres (D8); error codes now include `SERVICE_UNAVAILABLE` (D9)                                                                          | Plan owner                   | Raja / Nithisha | This week                           |
+| Clerk keys in local `.env`; Clerk Dashboard: email + Google only, email verification on, reverification window 10 minutes; run `pnpm auth:clerk-check`                                           | Clerk Development instance   | Nithisha        | Day 3/4                             |
+| Verified GrowSpark domain in Resend (staging can only email the Resend account owner from `onboarding@resend.dev`); then only `EMAIL_FROM` changes                                               | DNS access                   | A / Raja        | Before production                   |
+| Index for "my businesses" (`memberships.user_id`): not added, because rule 2 wants `business_id` first in every index; fine at current scale                                                     | Decision if it gets slow     | A               | Later                               |
+| Move to Prisma 8 when it is stable                                                                                                                                                               | —                            | A               | Later                               |
+| Vault keys on Render: generate the staging key at runbook step 2 (README command), API and worker; a new key per environment and client instance                                                 | Render card                  | Nithisha        | Week of 21 Dec 2026                 |
+| Move to TypeScript 7 when typescript-eslint supports it                                                                                                                                          | —                            | A               | Later                               |
+| `OPENAI_API_KEY` (our platform key) locally and on staging/production; then `pnpm ai:quality-test` and Raja's review of `docs/ai-quality/`                                                       | OpenAI account (our billing) | Nithisha / Raja | When the key exists                 |
+| Sentry alert rules for `alert=ai_account` (AI paused), `ai_configuration`, `ai_usage_not_recorded`                                                                                               | Sentry project               | A               | Before day 7                        |
+| Daily OpenAI cost check against `ai_usage` (needs an OpenAI admin key for the usage API) and a team usage report                                                                                 | OpenAI admin key             | A               | Week 2                              |
+| Clean-up job for expired idempotency keys (D15)                                                                                                                                                  | Scheduled task registry      | A               | Week 2                              |
+| Hard-delete path for `activity_log` (rule 19): the trigger blocks DELETE, so the hard-delete job needs a controlled bypass                                                                       | Hard-delete job design       | A               | Week 2                              |
+| Consent check in the gateway (refuse messages to contacts without consent; a no-op until contacts exist)                                                                                         | Contacts (Week 2)            | A               | Week 2                              |
+| Approval emails: one per approval now; a digest of several later. AI paused notifies only the business whose call caused the pause                                                               | —                            | A               | Later                               |
+| Delayed jobs (approval expiry) rely on Redis keeping them (`noeviction`, set in `render.yaml`); production Key Value must be paid with persistence                                               | Render Key Value             | A               | With the deploy                     |
+| Outbox: partial index on unsent rows and a retention job for sent rows                                                                                                                           | —                            | A               | When volume grows                   |
+| Dev B's Playwright smoke suite signs in with a password; the staging test users sign in with email code `424242` (no password)                                                                   | Dev B                        | B               | Week of 21 Dec 2026                 |
+| Cloudflare R2 for staging (buckets, keys, `infra/r2-cors.json`; runbook section 10). Until then file routes answer 503 on staging                                                                | Cloudflare account           | Nithisha        | Week 2                              |
+| Module 6 actions on scheduled tasks (cancel, reschedule, run now) and repeating tasks; a completed brochure's clean-up task now runs as a no-op                                                  | Module 6 API                 | A               | Later in Week 2                     |
+| **For Raja (D18):** the extra onboarding questions (city, what makes you different, phone) stay drafts until confirmed                                                                           | Raja's confirmation          | Raja            | Before onboarding ships (days 9–10) |
+| **For Raja (D18):** the wording of every onboarding question, prompt and short label (`ONBOARDING_QUESTIONS`)                                                                                    | Raja's confirmation          | Raja            | Before onboarding ships (days 9–10) |
+| **For Raja (D17, D18):** chip lists: industry, main goal, tone, languages, areas served (`CHOICE_LISTS` in `brain.ts`)                                                                           | Raja's confirmation          | Raja            | Before onboarding ships (days 9–10) |
+| **For Raja (D18):** the INR monthly ad budget ranges (`AD_BUDGET_OPTIONS`)                                                                                                                       | Raja's confirmation          | Raja            | Before onboarding ships (days 9–10) |
+| **For Raja (D18):** the industry starter pack (`ONBOARDING_STARTER_PACK`) and the fallback follow-ups (`followUpPrompt`), draft data from day 10                                                 | Raja's confirmation          | Raja            | Before onboarding ships             |
+| Run the three day 10 end-to-end flows on staging (Week 2 plan day 10 "done when"); locally they pass in `onboarding-flow.e2e.test.ts`                                                            | Render card                  | A               | With the deploy                     |
+| Meta connection open points (D23, day 13): listing shared assets, `redirect_uri`, Page tokens, deauthorise payload, token expiry setting, `a-meta.prisma` tables; `instagram_basic` scope (Raja) | Meta app, Raja               | A / Raja        | Day 13                              |
+| **For Raja (D19):** the consent-basis wording shown on import and on hand-recorded consent                                                                                                       | Raja's confirmation          | Raja            | Before onboarding ships (days 9–10) |
 
 ---
 

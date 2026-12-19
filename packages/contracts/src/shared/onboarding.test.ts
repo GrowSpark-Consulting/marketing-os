@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BRAIN_FIELD_VALUE_SCHEMAS, brainFieldDefinition } from './brain.js';
+import { BRAIN_FIELD_VALUE_SCHEMAS, brainFieldDefinition, INDUSTRY_OPTIONS } from './brain.js';
+import { ONBOARDING_STARTER_PACK } from './onboarding-starter-pack.js';
 import { dashboardSummarySchema } from './dashboard.js';
 import {
   ONBOARDING_QUESTIONS,
@@ -135,5 +136,34 @@ describe('chat onboarding questions (D18)', () => {
         ],
       }).success,
     ).toBe(true);
+  });
+});
+
+describe('the industry starter pack and follow-ups (day 10)', () => {
+  const describing = ONBOARDING_QUESTIONS.filter((q) => q.kind === 'describing');
+
+  it('has 3–4 suggestions for every industry and describing question, within its length', () => {
+    const industries = [...INDUSTRY_OPTIONS.map((o) => o.value)].sort();
+    expect(Object.keys(ONBOARDING_STARTER_PACK).sort()).toEqual(industries);
+    for (const pack of Object.values(ONBOARDING_STARTER_PACK)) {
+      expect(Object.keys(pack).sort()).toEqual(describing.map((q) => q.id).sort());
+      for (const question of describing) {
+        const items = pack[question.id as keyof typeof pack];
+        expect(items.length).toBeGreaterThanOrEqual(3);
+        expect(items.length).toBeLessThanOrEqual(4);
+        for (const item of items) {
+          expect(BRAIN_FIELD_VALUE_SCHEMAS[question.brainField].safeParse(item).success).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('every describing question has its own follow-up wording', () => {
+    for (const question of describing) {
+      expect(question.followUpPrompt).toMatch(/\?$/);
+    }
+    expect(ONBOARDING_QUESTIONS.filter((q) => q.followUpPrompt !== undefined)).toHaveLength(
+      describing.length,
+    );
   });
 });

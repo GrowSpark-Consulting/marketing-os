@@ -17,6 +17,7 @@ export * from './shared/idempotency.js';
 export * from './shared/money.js';
 export * from './shared/notifications.js';
 export * from './shared/onboarding.js';
+export * from './shared/onboarding-starter-pack.js';
 export * from './shared/permissions.js';
 export * from './shared/scheduled-tasks.js';
 export * from './shared/storage.js';

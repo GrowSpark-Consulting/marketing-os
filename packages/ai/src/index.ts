@@ -81,3 +81,14 @@ export {
   type BrainSearchMatch,
   type BrainTextSource,
 } from './brain-memory.js';
+export {
+  ONBOARDING_CONTEXT_MAX_CHARS,
+  ONBOARDING_FOLLOW_UP_AI_TASK,
+  ONBOARDING_SUGGEST_AI_TASK,
+  readSuggestions,
+  suggestOnboardingAnswers,
+  writeOnboardingFollowUp,
+  type FollowUpInput,
+  type OnboardingQuestionText,
+  type SuggestOnboardingInput,
+} from './onboarding.js';

@@ -96,6 +96,11 @@ export interface OnboardingQuestion {
   readonly suggestions: boolean;
   /** Asked only when the website question was skipped. */
   readonly onlyWithoutWebsite?: boolean;
+  /**
+   * Describing questions: the follow-up asked when the answer is too short and the AI cannot write
+   * one (unavailable, paused or rate-limited). Draft wording, Raja to confirm (D18).
+   */
+  readonly followUpPrompt?: string;
 }
 
 /**
@@ -167,6 +172,7 @@ export const ONBOARDING_QUESTIONS: readonly OnboardingQuestion[] = Object.freeze
     required: true,
     maxLength: 2000,
     suggestions: true,
+    followUpPrompt: 'Could you say a little more about what you do, for whom, and where?',
   },
   {
     id: 'offerings',
@@ -177,6 +183,7 @@ export const ONBOARDING_QUESTIONS: readonly OnboardingQuestion[] = Object.freeze
     required: false,
     maxLength: 2000,
     suggestions: true,
+    followUpPrompt: 'Could you name your main services or products, and what a customer gets?',
   },
   {
     id: 'differentiator',
@@ -187,6 +194,7 @@ export const ONBOARDING_QUESTIONS: readonly OnboardingQuestion[] = Object.freeze
     required: false,
     maxLength: 1000,
     suggestions: true,
+    followUpPrompt: 'What do customers say they like about you compared with others?',
   },
   {
     id: 'customers',
@@ -197,6 +205,8 @@ export const ONBOARDING_QUESTIONS: readonly OnboardingQuestion[] = Object.freeze
     required: false,
     maxLength: 1000,
     suggestions: true,
+    followUpPrompt:
+      'Could you say a little more about them, such as their age, where they live or what they need?',
   },
   {
     id: 'reach',
@@ -293,6 +303,34 @@ export const ONBOARDING_CONFLICT_REASONS = [
   /** Confirm when there is no completed scan. */
   'scan_not_ready',
   'already_confirmed',
+] as const;
+
+/** Website scans per onboarding: the first one and its retries or new addresses (D18). */
+export const ONBOARDING_MAX_SCANS = 3;
+
+/**
+ * A describing answer with fewer words than this is "too short": the answer is saved and one
+ * follow-up is asked (`followUp` in the state). Once per question.
+ */
+export const ONBOARDING_FOLLOW_UP_MIN_WORDS = 6;
+
+/** The AI task that writes the follow-up (light; never a cost notice). Fallback: followUpPrompt. */
+export const ONBOARDING_FOLLOW_UP_TASK = 'onboarding.follow_up';
+
+/** `details.issues[].code` on ['value'] when an answer does not fit its question (400). */
+export const ONBOARDING_ANSWER_ISSUE_CODES = [
+  /** A string for a multiple-choice question, a list for any other. */
+  'invalid_type',
+  /** A chip value that is not one of the question's options, or the same chip twice. */
+  'invalid_option',
+  /** More chips than `maxChoices`. */
+  'too_many_choices',
+  /** Longer than the question's `maxLength`. */
+  'too_long',
+  /** Not a web address (http or https, with a domain). */
+  'invalid_url',
+  /** Not a phone number in the business's country (or with a country code). */
+  'invalid_phone',
 ] as const;
 
 // ---- Answers -------------------------------------------------------------------------------------------

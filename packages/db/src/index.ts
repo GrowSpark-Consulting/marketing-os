@@ -55,6 +55,7 @@ export type {
   BrainSourceText,
   BrainWebsiteScan,
   BusinessBrain,
+  BusinessOnboarding,
   AiUsage,
   Approval,
   Business,

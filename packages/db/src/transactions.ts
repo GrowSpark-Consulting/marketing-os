@@ -4,9 +4,18 @@
  * must not both succeed) and "an invitation is used once".
  *
  * PostgreSQL aborts one of two conflicting serializable transactions (Prisma P2034). The whole
- * transaction is retried a few times; if it still conflicts, the P2034 error is thrown and the API
- * reports 409 CONFLICT (concurrent_change).
+ * transaction is retried; if it still conflicts after the last attempt, the P2034 error is thrown
+ * and the API reports 409 CONFLICT (concurrent_change).
+ *
+ * Conflicts also happen between businesses that share nothing (false positives): PostgreSQL locks
+ * the index *pages* a serializable transaction read, and UUID v7 keys made at the same moment land
+ * on the same page. So a burst of unrelated transactions (many sign-ups or onboarding answers at
+ * once) aborts each other. Retrying at once only repeats the collision, so each retry first waits a
+ * random time that grows with the attempt ("full jitter" backoff), which spreads the retries out.
+ * Day 10: 3 immediate attempts made 16 simultaneous invitation accepts in 16 businesses fail
+ * (apps/api serializable-contention.integration.test.ts).
  */
+import { setTimeout as sleep } from 'node:timers/promises';
 import { isTransactionConflict } from './errors.js';
 import type { TenantClient } from './tenant.js';
 
@@ -16,16 +25,44 @@ export type TenantTransaction = Parameters<
   Extract<TransactionCallback, (...args: never[]) => unknown>
 >[0];
 
+/** Attempts in all (the first one and the retries). */
+export const SERIALIZABLE_ATTEMPTS = 8;
+/** Longest wait before the first retry; doubled for each later retry, up to the cap. */
+export const SERIALIZABLE_RETRY_BASE_MS = 15;
+export const SERIALIZABLE_RETRY_CAP_MS = 1000;
+
+export interface SerializableRetryOptions {
+  /** Waits before a retry (tests replace it). */
+  wait?: (ms: number) => Promise<unknown>;
+  /** A number in [0, 1) (tests replace it). */
+  random?: () => number;
+}
+
+/** How long to wait before retry number `retry` (1 for the first retry): full jitter. */
+export function serializableRetryDelayMs(
+  retry: number,
+  random: () => number = Math.random,
+): number {
+  const ceiling = Math.min(
+    SERIALIZABLE_RETRY_CAP_MS,
+    SERIALIZABLE_RETRY_BASE_MS * 2 ** (retry - 1),
+  );
+  return Math.floor(random() * ceiling);
+}
+
 export async function runSerializable<T>(
   db: TenantClient,
   fn: (tx: TenantTransaction) => Promise<T>,
-  attempts = 3,
+  attempts = SERIALIZABLE_ATTEMPTS,
+  options: SerializableRetryOptions = {},
 ): Promise<T> {
+  const wait = options.wait ?? sleep;
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await db.$transaction(fn, { isolationLevel: 'Serializable' });
     } catch (error) {
       if (!isTransactionConflict(error) || attempt >= attempts) throw error;
+      await wait(serializableRetryDelayMs(attempt, options.random));
     }
   }
 }
