@@ -7,7 +7,9 @@
  * In this order (policy.ts):
  * 1. Permission: may this actor's role do this action? An AI action without a reason is refused.
  * 2. Autonomy level and 3. limits: run now, or ask for approval.
- * 4. Consent: a hook that allows everything until contacts arrive in week 2.
+ * 4. Consent (day 11): an action that messages contacts keeps only those who may be messaged; the
+ *    approval and the job get only them, the log keeps the counts. Nobody left → 409
+ *    `no_eligible_recipients`.
  * 5. Needs approval → a pending approval, Owners and Admins notified (in-app, and an optional email
  *    that only links to the inbox), its expiry scheduled. Otherwise → the job, through the outbox.
  * 6. The result is logged: `approval.requested`, `action.queued`, or `action.refused`.
@@ -16,25 +18,19 @@
  * leaves no approval, job or log entry behind; a refusal is logged on its own and then thrown.
  */
 import {
+  ConflictError,
   getContext,
   recordActivity,
   ValidationError,
   type ActivityMetadata,
 } from '@marketing-os/core';
 import { enqueueInTransaction } from '@marketing-os/queue';
-import type { ActionDefinition, ActionRegistry } from './actions.js';
+import type { ActionDefinition, ActionRegistry, ApprovalDescription } from './actions.js';
+import { contactConsent, exclusionCounts, type ConsentFilter } from './consent.js';
 import { approvalExpireJob } from './jobs/approval-expire.js';
 import { emailAlertJob } from './jobs/email-alert.js';
 import { APPROVER_ROLES, notifyRoles } from './notifications.js';
-import {
-  aiReason,
-  allowAllConsent,
-  assertMayRequest,
-  GatewayRefusal,
-  refusal,
-  route,
-  type ConsentCheck,
-} from './policy.js';
+import { aiReason, assertMayRequest, GatewayRefusal, refusal, route } from './policy.js';
 import { APPROVAL_EXPIRY_SETTING, approvalExpiryHoursSchema, readSetting } from './settings.js';
 
 export interface ExecuteRequest {
@@ -44,9 +40,15 @@ export interface ExecuteRequest {
   reason?: string | null;
 }
 
+/** How many of an action's contacts it goes on with (only for actions that message contacts). */
+export interface RecipientCounts {
+  allowed: number;
+  excluded: number;
+}
+
 export type ExecuteResult =
-  | { outcome: 'queued'; jobId: string; selfApproved: boolean }
-  | { outcome: 'pending_approval'; approvalId: string };
+  | { outcome: 'queued'; jobId: string; selfApproved: boolean; recipients?: RecipientCounts }
+  | { outcome: 'pending_approval'; approvalId: string; recipients?: RecipientCounts };
 
 export interface Gateway {
   execute(request: ExecuteRequest): Promise<ExecuteResult>;
@@ -54,7 +56,8 @@ export interface Gateway {
 
 export interface GatewayOptions {
   actions: ActionRegistry;
-  consent?: ConsentCheck;
+  /** The consent filter; the real one on the current business's contacts unless a test swaps it. */
+  consent?: ConsentFilter;
   now?: () => Date;
 }
 
@@ -97,30 +100,75 @@ export function parseActionInput(action: ActionDefinition, input: unknown): unkn
   return parsed.data;
 }
 
-/** Runs the consent hook and the action's own check; throws a refusal. */
+export interface Checked {
+  /** The input to go on with: for an action that messages contacts, only the allowed ones. */
+  input: unknown;
+  recipients?: RecipientCounts;
+}
+
+/**
+ * Consent, then the action's own check; throws a refusal. An action that messages contacts goes on
+ * with the allowed contacts only; nobody allowed → 409 `no_eligible_recipients` with the counts per
+ * reason (no contact IDs).
+ */
 export async function runChecks(
   action: ActionDefinition,
-  input: unknown,
-  consent: ConsentCheck,
-): Promise<void> {
-  const consentRefusal = await consent(action, input);
-  if (consentRefusal !== null) {
-    throw refusal(
-      'consent',
-      new ValidationError('This action is not allowed for these people.', {
-        details: { reason: consentRefusal },
-      }),
+  parsed: unknown,
+  consent: ConsentFilter,
+): Promise<Checked> {
+  let checked: Checked = { input: parsed };
+  if (action.recipients !== undefined) {
+    const eligibility = await consent.filterEligible(
+      action.recipients.contactIds(parsed),
+      action.recipients.channel(parsed),
     );
+    if (eligibility.allowed.length === 0) {
+      throw refusal(
+        'consent',
+        new ConflictError('None of these contacts may be messaged on this channel.', {
+          details: {
+            reason: 'no_eligible_recipients',
+            excluded: eligibility.excluded.length,
+            excludedByReason: exclusionCounts(eligibility),
+          },
+        }),
+      );
+    }
+    checked = {
+      input: action.recipients.withContactIds(parsed, eligibility.allowed),
+      recipients: { allowed: eligibility.allowed.length, excluded: eligibility.excluded.length },
+    };
   }
   try {
-    await action.check(input);
+    await action.check(checked.input);
   } catch (error) {
     throw refusal('check_failed', error instanceof Error ? error : new Error(String(error)));
   }
+  return checked;
+}
+
+/** Activity metadata for the counts: `recipientsAllowed`, `recipientsExcluded`. */
+export function recipientMetadata(recipients: RecipientCounts | undefined): ActivityMetadata {
+  return recipients === undefined
+    ? {}
+    : { recipientsAllowed: recipients.allowed, recipientsExcluded: recipients.excluded };
+}
+
+/** The Approvals inbox line for the counts. */
+export function withRecipientDetail(
+  description: ApprovalDescription,
+  recipients: RecipientCounts | undefined,
+): ApprovalDescription {
+  if (recipients === undefined) return description;
+  const value =
+    recipients.excluded === 0
+      ? `${String(recipients.allowed)} contacts`
+      : `${String(recipients.allowed)} contacts (${String(recipients.excluded)} left out: no consent or no address)`;
+  return { ...description, details: [...description.details, { label: 'Will be sent to', value }] };
 }
 
 export function createGateway(options: GatewayOptions): Gateway {
-  const consent = options.consent ?? allowAllConsent;
+  const consent = options.consent ?? contactConsent;
   const now = options.now ?? (() => new Date());
 
   async function decide(request: ExecuteRequest) {
@@ -133,10 +181,11 @@ export function createGateway(options: GatewayOptions): Gateway {
     }
     const reason = aiReason(request.reason);
     await assertMayRequest(action);
-    const input = parseActionInput(action, request.input);
+    const parsed = parseActionInput(action, request.input);
+    // Consent first: the limits (people reached) and the approval see only the allowed contacts.
+    const { input, recipients } = await runChecks(action, parsed, consent);
     const routed = await route(action, input);
-    await runChecks(action, input, consent);
-    return { action, input, reason, routed };
+    return { action, input, reason, routed, recipients };
   }
 
   async function queueNow(
@@ -145,6 +194,7 @@ export function createGateway(options: GatewayOptions): Gateway {
     reason: string | null,
     selfApproved: boolean,
     autopilot: boolean,
+    recipients: RecipientCounts | undefined,
   ): Promise<ExecuteResult> {
     const ctx = getContext();
     return ctx.db.$transaction(async (tx) => {
@@ -162,10 +212,20 @@ export function createGateway(options: GatewayOptions): Gateway {
         'action.queued',
         { type: 'job', id: jobId },
         reason,
-        { actionType: action.type, selfApproved, ...(autopilot ? { autopilot } : {}) },
+        {
+          actionType: action.type,
+          selfApproved,
+          ...(autopilot ? { autopilot } : {}),
+          ...recipientMetadata(recipients),
+        },
         tx,
       );
-      return { outcome: 'queued' as const, jobId, selfApproved };
+      return {
+        outcome: 'queued' as const,
+        jobId,
+        selfApproved,
+        ...(recipients === undefined ? {} : { recipients }),
+      };
     });
   }
 
@@ -173,6 +233,7 @@ export function createGateway(options: GatewayOptions): Gateway {
     action: ActionDefinition,
     input: unknown,
     reason: string | null,
+    recipients: RecipientCounts | undefined,
   ): Promise<ExecuteResult> {
     const ctx = getContext();
     const businessId = ctx.requireBusinessId();
@@ -180,7 +241,7 @@ export function createGateway(options: GatewayOptions): Gateway {
       (await readSetting(APPROVAL_EXPIRY_SETTING, approvalExpiryHoursSchema)) ??
       action.expiresInHours;
     const expiresAt = new Date(now().getTime() + hours * 60 * 60 * 1000);
-    const description = action.describe(input);
+    const description = withRecipientDetail(action.describe(input), recipients);
     // Stored as plain JSON: exactly what approve validates again and queues.
     const payload = JSON.parse(JSON.stringify(input)) as unknown;
     if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
@@ -207,7 +268,11 @@ export function createGateway(options: GatewayOptions): Gateway {
         'approval.requested',
         { type: 'approval', id: approval.id },
         reason,
-        { actionType: action.type, expiresAt: expiresAt.toISOString() },
+        {
+          actionType: action.type,
+          expiresAt: expiresAt.toISOString(),
+          ...recipientMetadata(recipients),
+        },
         tx,
       );
       await notifyRoles(
@@ -237,7 +302,11 @@ export function createGateway(options: GatewayOptions): Gateway {
         alert: 'approvals_pending',
         entityId: approval.id,
       });
-      return { outcome: 'pending_approval' as const, approvalId: approval.id };
+      return {
+        outcome: 'pending_approval' as const,
+        approvalId: approval.id,
+        ...(recipients === undefined ? {} : { recipients }),
+      };
     });
   }
 
@@ -252,10 +321,10 @@ export function createGateway(options: GatewayOptions): Gateway {
         }
         throw error;
       }
-      const { action, input, reason, routed } = decided;
+      const { action, input, reason, routed, recipients } = decided;
       return routed.kind === 'run'
-        ? queueNow(action, input, reason, routed.selfApproved, routed.autopilot)
-        : requestApproval(action, input, reason);
+        ? queueNow(action, input, reason, routed.selfApproved, routed.autopilot, recipients)
+        : requestApproval(action, input, reason, recipients);
     },
   };
 }

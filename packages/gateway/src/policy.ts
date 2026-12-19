@@ -11,17 +11,14 @@
  *    - the AI: Manual and Assist → approval; Autopilot → runs only within the business's limits
  *      (`gateway.autopilot_limits`; not set → approval, as in Assist).
  * 3. Limits: the action's spend, people reached and live change against those limits.
- * 4. Consent: a hook that allows everything until contacts arrive in week 2.
+ * 4. Consent (day 11, consent.ts): an action that messages contacts goes on with only the contacts
+ *    who may be messaged on its channel; it is refused (409 `no_eligible_recipients`) only when
+ *    nobody is left.
  */
 import { hasPermission, type Role } from '@marketing-os/contracts';
 import { ForbiddenError, getContext, ValidationError } from '@marketing-os/core';
 import type { ActionDefinition, ActionLimits } from './actions.js';
 import { AUTOPILOT_LIMITS_SETTING, autopilotLimitsSchema, readSetting } from './settings.js';
-
-/** Consent check (week 2: contacts' consent for messages). Resolves with a refusal code or null. */
-export type ConsentCheck = (action: ActionDefinition, input: unknown) => Promise<string | null>;
-
-export const allowAllConsent: ConsentCheck = () => Promise.resolve(null);
 
 /** Why the gateway refused an action (`action.refused` metadata.refusal). */
 export type Refusal =

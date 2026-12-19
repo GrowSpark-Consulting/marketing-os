@@ -2,9 +2,14 @@
  * The main dashboard summary (Week 2 plan day 10: the empty dashboard; contracts shared/dashboard.ts;
  * D18): GET …/dashboard/summary (any member).
  *
- * Until contacts, leads and ad spend exist (days 11, 13 and later weeks) every count is 0, every
- * amount is 0 in the business currency and `hasActivity` is false. "This month" is the calendar
- * month in the business's timezone.
+ * Contact metrics (day 11), over active contacts (not deleted, no erase requested):
+ * - `contacts`: how many;
+ * - `newLeadsThisMonth`: created this month;
+ * - `customersThisMonth`: lead status customer, became a customer this month (`customerSince`);
+ * - `revenueThisMonth`: the sum of those customers' values in the business currency (minor units).
+ * `hasActivity` is true once the business has a contact. Ad spend stays 0 until Meta ads (later
+ * weeks). "This month" is the calendar month in the business's timezone. The import step is done
+ * once the business has any contact.
  *
  * Next steps, in the order shown: finish onboarding, one per skipped question (done once its Brain
  * field has a value), check what the website scan found (when a scan completed), review Brain
@@ -48,6 +53,24 @@ export function dashboardSummaryHandler(deps: RouteDependencies): RequestHandler
       db.brainAudience.count({ where: notDeleted }),
     ]);
     const drafts = fieldDrafts + services + offers + audiences;
+
+    const active = { deletedAt: null, eraseRequestedAt: null } as const;
+    const thisMonth = { gte: period.start, lt: period.end };
+    const customerWhere = {
+      ...active,
+      leadStatus: 'customer',
+      customerSince: thisMonth,
+    } as const;
+    const [contacts, newLeads, customers, revenue] = await Promise.all([
+      db.contact.count({ where: active }),
+      db.contact.count({ where: { ...active, createdAt: thisMonth } }),
+      db.contact.count({ where: customerWhere }),
+      db.contact.aggregate({
+        where: { ...customerWhere, customerValueCurrency: currency },
+        _sum: { customerValueMinor: true },
+      }),
+    ]);
+    const revenueMinor = Number(revenue._sum.customerValueMinor ?? 0n);
 
     const finished = onboarding.status === 'finished';
     const steps: NextStep[] = [
@@ -113,7 +136,7 @@ export function dashboardSummaryHandler(deps: RouteDependencies): RequestHandler
         id: 'import_contacts',
         kind: 'import_contacts',
         label: 'Import your contacts',
-        done: false,
+        done: contacts > 0,
         target: 'contacts_import',
         permission: 'drafts.write',
       }),
@@ -130,15 +153,15 @@ export function dashboardSummaryHandler(deps: RouteDependencies): RequestHandler
     const zero = { amountMinor: 0, currency };
     const summary: DashboardSummary = {
       onboardingStatus: onboarding.status,
-      hasActivity: false,
+      hasActivity: contacts > 0,
       timezone,
       periodStart: period.start.toISOString(),
       periodEnd: period.end.toISOString(),
       metrics: {
-        contacts: 0,
-        newLeadsThisMonth: 0,
-        customersThisMonth: 0,
-        revenueThisMonth: zero,
+        contacts,
+        newLeadsThisMonth: newLeads,
+        customersThisMonth: customers,
+        revenueThisMonth: { amountMinor: revenueMinor, currency },
         adSpendThisMonth: zero,
       },
       nextSteps: steps,

@@ -1,5 +1,6 @@
 import type { Ai } from '@marketing-os/ai';
 import type { BrainMemoryStore } from '@marketing-os/db';
+import type { MaintenanceStore } from '@marketing-os/db/maintenance';
 import type { SafeFetcher } from '@marketing-os/core/fetch';
 import type { Storage } from '@marketing-os/storage';
 import { createLogEmailSender, createLogger } from '@marketing-os/core';
@@ -15,6 +16,7 @@ describe('worker job definitions', () => {
     brainMemory: {} as BrainMemoryStore,
     fetcher: {} as SafeFetcher,
     storage: {} as Storage,
+    maintenance: {} as MaintenanceStore,
   });
 
   it('registers every job once, on a known queue', () => {
@@ -32,6 +34,7 @@ describe('worker job definitions', () => {
       'brain.brochure_extract',
       'brain.brochure_cleanup',
       'media.process',
+      'contacts.erase',
     ]);
     for (const definition of definitions) {
       expect(['default', 'ai']).toContain(definition.type.queue);

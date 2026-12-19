@@ -102,6 +102,35 @@ export const ACTIVITY_ACTIONS = [
   'brain.brochure_deleted',
   /** entity brain_website_scan | brain_brochure; metadata { savedFields, savedItems } */
   'brain.found_items_confirmed',
+  // Contacts (day 11; D19). The log never holds a contact's personal data (name, phone, email,
+  // note or consent wording): only IDs and field names. The values are on the contact's timeline.
+  /** entity contact; metadata { source } */
+  'contact.created',
+  /** entity contact; metadata { fields: [name…, custom field ID…], tagsChanged } */
+  'contact.updated',
+  /** entity contact; metadata {} */
+  'contact.deleted',
+  'contact.restored',
+  /** entity contact; metadata { from, to } */
+  'contact.lead_status_changed',
+  /** entity contact; metadata {} */
+  'contact.note_added',
+  /** entity contact; metadata { channel, status, source } */
+  'contact.consent_recorded',
+  /** Owner. entity contact; metadata { jobId } */
+  'contact.erase_requested',
+  /** System (the erase job). entity contact; metadata: counts of what was removed */
+  'contact.erased',
+  /** entity contact_duplicate; metadata { contactIds, matchedOn } */
+  'contact.duplicate_dismissed',
+  /** entity contact_tag; metadata { from, to } (tag names) */
+  'contact.tag_renamed',
+  /** entity contact_tag; metadata { name, contacts } */
+  'contact.tag_deleted',
+  /** entity contact_custom_field; metadata { label, type } or { changes: [label | position | choices] } */
+  'contact.field_created',
+  'contact.field_updated',
+  'contact.field_archived',
 ] as const;
 
 export const activityEntitySchema = z.strictObject({

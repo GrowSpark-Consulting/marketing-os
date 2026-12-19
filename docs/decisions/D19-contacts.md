@@ -36,3 +36,70 @@ until Raja confirms**.
    100,000 rows. Formula cells (`=`, `+`, `-`, `@`, tab, carriage return) get a leading apostrophe,
    except cells that strictly match a plain number (`^\d+(\.\d+)?$`) or `^\+\d{6,15}$` (an E.164
    phone), which cannot hold a formula. Anything else (`+1+cmd`, `-1+2`, `=1`, `@x`) gets it.
+
+## Day 11 implementation (19 Dec 2026)
+
+Built by Developer A on branch `day-11-contacts`. Approved by Nithisha on 19 Dec: the seven tables and
+their delete rules, IDs-only activity entries, erase through the gateway, the strict phone check, and
+the consent rule for many recipients.
+
+- **Tables** (`a-contacts.prisma`, migration `day11_contacts`):
+  - `contacts`, `contact_consents` and `contact_events` use `Restrict` (personal data and proof). Only
+    the erase job removes them.
+  - `contact_tags`, `contact_tag_links`, `contact_custom_fields` and `contact_duplicates` use
+    `Cascade`.
+  - Composite foreign keys (D12) everywhere.
+  - Consent and timeline rows are append-only: the tenant client and a trigger both refuse UPDATE.
+  - CHECKs: phone or email; customer value only while the status is customer; JSON shapes; the
+    duplicate pair ordered.
+- **Phones:** `libphonenumber-js/max` (full metadata). The default build checks only the length, so a
+  number that cannot exist (`52345 67890` in India) would pass. Region: the business country.
+- **Search:** `pg_trgm` GIN indexes on name, phone and email, with `business_id` first through
+  `btree_gin` (rule 2).
+  - The migration creates both extensions `WITH SCHEMA extensions`.
+  - The search escapes `\`, `%` and `_`, so they match as text. Prisma's `contains` does not escape
+    them.
+- **Supabase:** the Supabase docs do not list `pg_trgm` and `btree_gin` by name. Both are trusted
+  contrib modules in PostgreSQL 17, so a database owner can create them.
+  - **Still to check on staging, before the migration runs there:**
+    `select name from pg_available_extensions where name in ('pg_trgm','btree_gin');`
+  - If either is missing, enable it under Database → Extensions in the `extensions` schema.
+- **Activity log:** entries hold IDs, field names, statuses and counts only, never names, phones,
+  emails, notes or consent wording. The timeline (`contact_events`) holds the values, and the erase
+  removes it.
+- **Latest consent** = the record with the latest `recordedAt` (ID breaks a tie), so a back-dated
+  import never overrides a newer withdrawal.
+- **Consent for many recipients** (gateway `consent.filterEligible(contactIds, channel)`):
+  - **Who is allowed:** an active contact with an address for the channel and a latest record of
+    `granted`.
+  - **Who is excluded, with a reason:** `not_found`, `no_phone`, `no_email`, `no_consent` or
+    `withdrawn`.
+  - **The action goes on with the allowed contacts only.** The approval payload and the job hold
+    only them. The approval details, `approval.requested` and `action.queued` store the counts
+    (`recipientsAllowed`, `recipientsExcluded`).
+  - **409 `no_eligible_recipients`** only when nobody is allowed (counts per reason, no IDs).
+  - **Checked three times:** on request, on approve, and in the job right before sending. If nobody
+    is left on approve, the answer is 409 `action_no_longer_allowed` and the approval stays pending.
+  - An action declares `recipients: { channel, contactIds, withContactIds }` in `defineAction`.
+- **Erase ("delete my data"):**
+  - `POST …/contacts/{id}/erase` is Owner + recent sign-in and runs the gateway action
+    `contacts.erase` (never approval-class; the AI may never request it).
+  - In the same transaction the contact is hidden (`erase_requested_at`, `deleted_at`). It can no
+    longer be restored.
+  - The `contacts.erase` job (worker, maintenance store) deletes, in one transaction: tag links,
+    duplicate flags, consent proof, timeline events, the business's idempotency records whose stored
+    response holds any of those IDs, and the contact.
+  - It logs `contact.erased` with counts. Activity entries stay; they hold no personal data, so no
+    `activity_log` bypass is needed for contacts.
+- **Idempotency clean-up:** the worker deletes expired idempotency records (both tables) every hour.
+  - It is a worker timer, not a `scheduleTask` row: `scheduled_tasks.business_id` is NOT NULL (rule 2) and this clean-up covers every business and the user routes. This is the same pattern as the
+    outbox relay.
+  - Only `apps/worker` may import `@marketing-os/db/maintenance` (ESLint and guard test).
+- **Tags** are renamed and deleted with `business.settings` (Owner, Admin). Editors set a contact's
+  tags (creating new ones) with `drafts.write`.
+- **Dashboard:** `contacts` counts active contacts. `newLeadsThisMonth` counts contacts created this
+  month. `customersThisMonth` and `revenueThisMonth` cover customers whose `customerSince` is this
+  month, valued in the business currency. `hasActivity` and the import step become true with the
+  first contact.
+- **DB enum:** `consent_channel` already holds `sms` (adding an enum value later is a migration).
+  The contract accepts only WhatsApp and email until V2.

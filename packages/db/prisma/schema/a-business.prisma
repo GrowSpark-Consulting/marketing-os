@@ -66,6 +66,13 @@ model Business {
   brainFieldWrites  BrainFieldWrite[]
   mediaFolders   MediaFolder[]
   mediaAssets    MediaAsset[]
+  contacts             Contact[]
+  contactTags          ContactTag[]
+  contactTagLinks      ContactTagLink[]
+  contactCustomFields  ContactCustomField[]
+  contactConsents      ContactConsent[]
+  contactEvents        ContactEvent[]
+  contactDuplicates    ContactDuplicate[]
 
   @@map("businesses")
 }

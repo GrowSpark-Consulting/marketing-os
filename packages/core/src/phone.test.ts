@@ -21,6 +21,25 @@ describe('normalizePhone', () => {
     expect(normalizePhone('+91 12345')).toBeNull();
     expect(normalizePhone('9'.repeat(50))).toBeNull();
   });
+
+  it('checks the digits, not only the length (max metadata)', () => {
+    // Ten digits, a possible Indian length (the default `min` metadata accepts it), but no Indian
+    // number starts with 5: `max` refuses it.
+    expect(normalizePhone('52345 67890')).toBeNull();
+    expect(normalizePhone('+91 52345 67890')).toBeNull();
+    expect(normalizePhone('+91 98400 11111')).toBe('+919840011111');
+  });
+
+  it('reads +91, 0 and spaced forms of the same number to one E.164 value', () => {
+    for (const typed of ['9840011111', '+91 98400 11111', '+91-98400-11111', '0 98400 11111']) {
+      expect(normalizePhone(typed)).toBe('+919840011111');
+    }
+  });
+
+  it('ignores a country that is not a two-letter code (international numbers still work)', () => {
+    expect(normalizePhone('+91 98400 11111', 'india')).toBe('+919840011111');
+    expect(normalizePhone('98400 11111', 'XYZ')).toBeNull();
+  });
 });
 
 describe('normalizeWhatsAppNumber', () => {

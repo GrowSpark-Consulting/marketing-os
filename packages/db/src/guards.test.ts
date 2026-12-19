@@ -32,6 +32,7 @@ const fixtureDir = fileURLToPath(new URL('./schema-guard-fixtures/', import.meta
 interface GuardLists {
   VAULT_STORE_MODULE: string;
   OUTBOX_RELAY_MODULE: string;
+  MAINTENANCE_MODULE: string;
   ALLOWED_SUBPATH_IMPORTERS: Record<string, string[]>;
   FORBIDDEN_MODULES: string[];
   RAW_SQL_METHODS: string[];
@@ -136,7 +137,9 @@ describe('schema guard', () => {
           attribute,
         )?.[1];
         if (columns === undefined) continue;
-        expect(columns.split(',')[0]?.trim(), `${model.name}: ${attribute}`).toBe('businessId');
+        // A column may carry an operator class, e.g. businessId(ops: raw("uuid_ops")) (day 11).
+        const first = columns.split(',')[0]?.trim().replace(/\(.*$/, '');
+        expect(first, `${model.name}: ${attribute}`).toBe('businessId');
       }
       // A single-column @unique would be unique across all businesses.
       for (const [field, line] of model.fieldLines) {
@@ -248,6 +251,7 @@ describe('import guard', async () => {
   it.each([
     ['the vault store (D13)', 'VAULT_STORE_MODULE', ['packages/vault/']],
     ['the outbox relay store (day 5)', 'OUTBOX_RELAY_MODULE', ['apps/worker/', 'packages/queue/']],
+    ['the maintenance store (day 11)', 'MAINTENANCE_MODULE', ['apps/worker/']],
   ] as const)('only the allowed folders may import %s', (_what, key, folders) => {
     const module = guard[key];
     expect(guard.ALLOWED_SUBPATH_IMPORTERS[module]).toEqual(folders);

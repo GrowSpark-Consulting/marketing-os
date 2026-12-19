@@ -15,6 +15,11 @@
       "types": "./dist/outbox-relay.d.ts",
       "default": "./dist/outbox-relay.js"
     },
+    "./maintenance": {
+      "@marketing-os/source": "./src/maintenance.ts",
+      "types": "./dist/maintenance.d.ts",
+      "default": "./dist/maintenance.js"
+    },
     "./vault-store": {
       "@marketing-os/source": "./src/vault-store.ts",
       "types": "./dist/vault-store.d.ts",

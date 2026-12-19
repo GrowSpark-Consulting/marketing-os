@@ -85,9 +85,9 @@ login address and every call. Upgraded on purpose in its own pull request, never
    10-minute state is the limit we control.
 3. **Page tokens** (`meta_page` vault kind): whether lead webhooks and Page posts need Page tokens
    with a system-user token, or the system-user token suffices.
-4. **Instagram permission**: listing Instagram accounts and reading their posts (D17, plan D8) likely
-   needs `instagram_basic` (and possibly `instagram_manage_insights`), which V1 plan 3.1 does not list.
-   Adding it is a scope change: Raja to confirm; the contract adds it to `META_PERMISSIONS` (additive).
+4. ~~**Instagram permission**~~ **Closed 19 Dec 2026 (Raja):** `instagram_basic` is added to
+   `META_PERMISSIONS` (read-only: the linked Instagram accounts and their usernames). Not
+   `instagram_manage_insights`; Instagram publishing permissions come later with the Social module.
 5. **Deauthorise callback**: Meta's page for it was unavailable on 18 Dec; the data-deletion callback
    (`signed_request`, HMAC-SHA256 with the app secret, answer `{ url, confirmation_code }`) is
    documented. Confirm the deauthorise payload on day 13.
@@ -96,7 +96,12 @@ login address and every call. Upgraded on purpose in its own pull request, never
 7. **Tables** (day 13, `a-meta.prisma`): `connected_accounts`, `connected_assets`,
    `meta_connect_states`, `meta_data_deletions`, with delete rules chosen per table (D11) and
    composite keys (D12).
-8. **Permission wording** and the text before connecting: Raja (the web app owns the labels).
+8. ~~**Permission wording** and the text before connecting~~ **Closed 19 Dec 2026 (Raja):** the text
+   before connecting is `META_CONNECT_INTRO` and the data-deletion page text is
+   `META_DATA_DELETION_TEXT` (contract data, `connections.ts`; the web app renders both and owns the
+   per-permission labels). The support address on the deletion page is not decided: it is the
+   platform setting `support.email` (`SUPPORT_EMAIL_SETTING`), sent as `supportEmail` (null until
+   set) by the public status route on day 13, never hard-coded.
 
 ## Not chosen
 

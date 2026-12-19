@@ -14,6 +14,7 @@ export {
   type ActionSpec,
   type ApprovalDescription,
   type Money,
+  type RecipientSpec,
 } from './actions.js';
 export {
   createApprovals,
@@ -21,6 +22,15 @@ export {
   type ApprovalsOptions,
   type ListApprovalsInput,
 } from './approvals.js';
+export { contactEraseAction, contactEraseJob } from './contact-erase.js';
+export {
+  contactConsent as consent,
+  EXCLUSION_REASONS,
+  exclusionCounts,
+  type ConsentFilter,
+  type Eligibility,
+  type ExclusionReason,
+} from './consent.js';
 export { aiEventRecorder, vaultChangeRecorder, type VaultChange } from './events.js';
 export {
   createGateway,
@@ -28,6 +38,7 @@ export {
   type ExecuteResult,
   type Gateway,
   type GatewayOptions,
+  type RecipientCounts,
 } from './gateway.js';
 export {
   approvalExpireHandler,
@@ -45,6 +56,7 @@ export {
   type EmailAlertResult,
 } from './jobs/email-alert.js';
 export { testBroadcastHandler, testBroadcastJob } from './jobs/test-broadcast.js';
+export { testContactMessageHandler, testContactMessageJob } from './jobs/test-contact-message.js';
 export {
   APPROVER_ROLES,
   createNotifications,
@@ -54,7 +66,7 @@ export {
   type NotificationsService,
   type NotificationView,
 } from './notifications.js';
-export { allowAllConsent, type ConsentCheck, type Refusal } from './policy.js';
+export { type Refusal } from './policy.js';
 export {
   APPROVAL_EXPIRY_SETTING,
   AUTOPILOT_LIMITS_SETTING,
@@ -67,4 +79,5 @@ export {
   defaultActionRegistry,
   testAiGenerationAction,
   testBroadcastAction,
+  testContactMessageAction,
 } from './test-actions.js';

@@ -14,6 +14,9 @@
  *   encrypted secret columns.
  * - Day 5: apps/worker and packages/queue may import `@marketing-os/db/outbox-relay`, the one
  *   documented place that reads across businesses (the outbox relay).
+ * - Day 11: apps/worker alone may import `@marketing-os/db/maintenance`: the contact erase (deletes
+ *   append-only consent proof and timeline rows of one contact) and the expired idempotency-key
+ *   clean-up (deletes expired rows across businesses).
  * Nothing else may.
  */
 
@@ -38,10 +41,15 @@ export const VAULT_STORE_FILES = ['packages/vault/**'];
 export const OUTBOX_RELAY_MODULE = '@marketing-os/db/outbox-relay';
 export const OUTBOX_RELAY_FILES = ['apps/worker/**', 'packages/queue/**'];
 
+/** The maintenance store subpath and the only files allowed to import it (day 11). */
+export const MAINTENANCE_MODULE = '@marketing-os/db/maintenance';
+export const MAINTENANCE_FILES = ['apps/worker/**'];
+
 /** Subpath → folders (repo-relative, with a trailing slash) allowed to import it. */
 export const ALLOWED_SUBPATH_IMPORTERS = {
   [VAULT_STORE_MODULE]: ['packages/vault/'],
   [OUTBOX_RELAY_MODULE]: ['apps/worker/', 'packages/queue/'],
+  [MAINTENANCE_MODULE]: ['apps/worker/'],
 };
 
 /** Raw-SQL members that only packages/db may call. */
@@ -100,3 +108,12 @@ export const vaultDatabaseGuardRules = guardRules([`!${VAULT_STORE_MODULE}`]);
  * @type {import('eslint').Linter.RulesRecord}
  */
 export const outboxRelayDatabaseGuardRules = guardRules([`!${OUTBOX_RELAY_MODULE}`]);
+
+/**
+ * apps/worker: the outbox relay subpath and the maintenance subpath (day 11).
+ * @type {import('eslint').Linter.RulesRecord}
+ */
+export const workerDatabaseGuardRules = guardRules([
+  `!${OUTBOX_RELAY_MODULE}`,
+  `!${MAINTENANCE_MODULE}`,
+]);

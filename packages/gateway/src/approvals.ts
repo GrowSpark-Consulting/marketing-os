@@ -29,17 +29,25 @@ import {
 import type { Approval } from '@marketing-os/db';
 import { enqueueInTransaction } from '@marketing-os/queue';
 import type { ActionRegistry } from './actions.js';
-import { logRefusal, parseActionInput, runChecks } from './gateway.js';
+import { contactConsent, type ConsentFilter } from './consent.js';
+import {
+  logRefusal,
+  parseActionInput,
+  recipientMetadata,
+  runChecks,
+  type Checked,
+} from './gateway.js';
 import { expireApproval } from './jobs/approval-expire.js';
 import { notifyUsers } from './notifications.js';
-import { allowAllConsent, GatewayRefusal, refusal, roleOf, type ConsentCheck } from './policy.js';
+import { GatewayRefusal, refusal, roleOf } from './policy.js';
 import { asSystem } from './system-context.js';
 
 export interface ApprovalsOptions {
   /** For work done as the system (an approval found expired while someone tries to decide). */
   database: TenantDatabase;
   actions: ActionRegistry;
-  consent?: ConsentCheck;
+  /** The consent filter, run again on approve (consent may be withdrawn while it waits). */
+  consent?: ConsentFilter;
   now?: () => Date;
 }
 
@@ -155,7 +163,7 @@ async function approver(): Promise<string> {
 }
 
 export function createApprovals(options: ApprovalsOptions): Approvals {
-  const consent = options.consent ?? allowAllConsent;
+  const consent = options.consent ?? contactConsent;
   const now = options.now ?? (() => new Date());
 
   async function view(approvalId: string): Promise<ApprovalView> {
@@ -171,8 +179,11 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
     throw conflict('approval_expired', 'expired', 'This approval has expired.');
   }
 
-  /** Re-checks the action on approve; returns its validated input. Throws a GatewayRefusal. */
-  async function recheck(row: Approval): Promise<unknown> {
+  /**
+   * Re-checks the action on approve; returns its validated input (for an action that messages
+   * contacts, only those still allowed now). Throws a GatewayRefusal.
+   */
+  async function recheck(row: Approval): Promise<Checked> {
     const action = options.actions.get(row.actionType);
     if (action === undefined) {
       throw refusal('unknown_action', new Error('unknown_action'));
@@ -185,8 +196,7 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
         throw refusal('role_not_allowed', new Error('role_not_allowed'));
       }
     }
-    await runChecks(action, input, consent);
-    return input;
+    return runChecks(action, input, consent);
   }
 
   /** Sends the requester an "approval.decided" notification (not to themselves). */
@@ -278,9 +288,9 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
       const at = now();
       await refuseIfExpired(row, at);
 
-      let input: unknown;
+      let checked: Checked;
       try {
-        input = await recheck(row);
+        checked = await recheck(row);
       } catch (error) {
         if (!(error instanceof GatewayRefusal)) throw error;
         await logRefusal(row.actionType, error, note, { approvalId: row.id });
@@ -292,6 +302,7 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
       }
       const action = options.actions.get(row.actionType);
       if (action === undefined) throw new NotFoundError();
+      const { input, recipients } = checked;
 
       const jobId = `action-${row.id}`;
       const approved = await ctx.db.$transaction(async (tx) => {
@@ -330,7 +341,12 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
           'action.queued',
           { type: 'job', id: jobId },
           null,
-          { actionType: row.actionType, approvalId: row.id, selfApproved: false },
+          {
+            actionType: row.actionType,
+            approvalId: row.id,
+            selfApproved: false,
+            ...recipientMetadata(recipients),
+          },
           tx,
         );
         await tellRequester(row, 'Request approved', `"${row.title}" was approved.`, tx);

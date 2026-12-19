@@ -6,12 +6,21 @@
  *   Its check admits the work first (AI allowance, heavy-task confirmation, rate limit).
  * - `test.broadcast`: a fake send to N people. Approval-class, `drafts.write`: an Editor's request
  *   waits for approval; it reaches people and changes something live (Autopilot limits).
+ * - `test.contact_message` (day 11): a fake message to contacts on one channel. Approval-class,
+ *   `drafts.write`. It declares its recipients, so the gateway keeps only the contacts who may be
+ *   messaged (consent.ts). Not callable over HTTP: it is for tests until the real senders arrive.
  */
 import type { Ai } from '@marketing-os/ai';
-import { testAiGenerationInputSchema, testBroadcastInputSchema } from '@marketing-os/contracts';
+import {
+  consentChannelSchema,
+  testAiGenerationInputSchema,
+  testBroadcastInputSchema,
+} from '@marketing-os/contracts';
 import { aiTestJob } from '@marketing-os/queue';
+import { z } from 'zod';
 import { createActionRegistry, defineAction, type ActionRegistry } from './actions.js';
 import { testBroadcastJob } from './jobs/test-broadcast.js';
+import { testContactMessageJob } from './jobs/test-contact-message.js';
 
 export const AI_TEST_TASK = 'ai.test';
 
@@ -51,6 +60,33 @@ export const testBroadcastAction = defineAction({
     details: [{ label: 'Recipients', value: String(input.recipients) }],
   }),
   limits: (input) => ({ peopleReached: input.recipients, changesLive: true }),
+});
+
+export const testContactMessageAction = defineAction({
+  type: 'test.contact_message',
+  permission: 'drafts.write',
+  needsApproval: true,
+  input: z.strictObject({
+    channel: consentChannelSchema,
+    contactIds: z.array(z.uuid()).min(1).max(1000),
+  }),
+  job: testContactMessageJob,
+  toJobPayload: (input, base) => ({
+    ...base,
+    channel: input.channel,
+    contactIds: input.contactIds,
+  }),
+  describe: (input) => ({
+    title: `Test message to ${String(input.contactIds.length)} contacts`,
+    summary: 'A fake message that sends nothing. It tests the consent rule.',
+    details: [{ label: 'Channel', value: input.channel }],
+  }),
+  limits: (input) => ({ peopleReached: input.contactIds.length, changesLive: true }),
+  recipients: {
+    channel: (input) => input.channel,
+    contactIds: (input) => input.contactIds,
+    withContactIds: (input, contactIds) => ({ ...input, contactIds }),
+  },
 });
 
 /** This week's registry: the AI test and the fake broadcast. */
