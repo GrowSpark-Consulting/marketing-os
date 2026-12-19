@@ -15,7 +15,8 @@
  * - an unknown and a malformed business ID → 404;
  * - for routes with an ID below the business (member, invitation, job, approval, notification, Brain
  *   service, offer, audience, brochure): the ID of another business's row → 404, and that row is
- *   unchanged. (`:task` names an AI task and `:fieldKey` a Brain field, not rows.)
+ *   unchanged. (`:task` names an AI task, `:fieldKey` a Brain field and `:questionId` an onboarding
+ *   question, not rows.)
  */
 import { randomUUID } from 'node:crypto';
 import type {
@@ -89,6 +90,8 @@ beforeAll(async () => {
   rowsOfB.task = 'content.website';
   // Day 9: `:fieldKey` names a Brain field (Write with AI), not a row.
   rowsOfB.fieldKey = 'profile.tagline';
+  // Day 10: `:questionId` names an onboarding question, not a row.
+  rowsOfB.questionId = 'description';
   // Day 6: an Editor's request waiting for approval, and the Owner's notification about it.
   await h.addMember(businessB, ownerB, editorB, 'editor');
   const actionB = await request(h.app)
@@ -208,7 +211,8 @@ describe.each(routes.map((r) => [label(r), r] as const))('%s', (_label, route) =
     expectError(await send(route, url(route, 'nope'), ownerA), 404, 'NOT_FOUND');
   });
 
-  if (/:\w+Id\b/.test(route.path)) {
+  // `:questionId` names an onboarding question (data in the contract), not a row of the business.
+  if (/:(?!questionId\b)\w+Id\b/.test(route.path)) {
     it("another business's row ID under my business is 404 and changes nothing", async () => {
       const res = await send(route, url(route, businessA, rowsOfB), ownerA);
       expectError(res, 404, 'NOT_FOUND');

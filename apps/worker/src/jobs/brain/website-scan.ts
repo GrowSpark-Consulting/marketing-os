@@ -8,7 +8,8 @@
  *    as found items (links, phone, email, tracking, platform: never AI), and `brain.draft` queued
  *    (outbox) to find the rest with AI. The scan stays `running` until brain.draft finishes it.
  *
- * Re-runs are safe: a finished scan is left alone, and a retried run replaces its own rows.
+ * Re-runs are safe: a finished scan is left alone, and a retried run replaces its own rows. A scan
+ * removed meanwhile (onboarding got a new address, day 10) is skipped.
  */
 import { recordActivity, type ExecutionContext } from '@marketing-os/core';
 import { readWebsite, type SafeFetcher, type WebsiteReadFailure } from '@marketing-os/core/fetch';
@@ -64,10 +65,13 @@ export function brainWebsiteScanHandler(deps: BrainWebsiteScanDependencies) {
       if (scan === null || scan.state === 'completed' || scan.state === 'failed') {
         return { outcome: 'skipped' };
       }
-      await ctx.db.brainWebsiteScan.update({
-        where: { id: scan.id },
+      // Onboarding removes the scan when the user gives a new address (D18): then there is nothing
+      // to do. A removal later in the run makes the save below fail; the retry then skips.
+      const marked = await ctx.db.brainWebsiteScan.updateMany({
+        where: { id: scan.id, state: { in: ['queued', 'running'] } },
         data: { state: 'running' },
       });
+      if (marked.count === 0) return { outcome: 'skipped' };
 
       let read;
       try {

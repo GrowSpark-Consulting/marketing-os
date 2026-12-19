@@ -1,0 +1,44 @@
+// Developer A: chat onboarding progress (Week 2 plan day 10; D18). Contract:
+// packages/contracts/src/shared/onboarding.ts. The answers themselves are saved in the Business
+// Brain as accepted values; this row keeps where the chat is. ON DELETE CASCADE from businesses
+// (D11): progress means nothing without its business, and the activity log keeps the history.
+
+enum OnboardingStatus {
+  in_progress
+  finished
+
+  @@map("onboarding_status")
+}
+
+/// One per business. Written in serializable transactions together with the Brain (read, change,
+/// write), so two answers at the same moment never lose each other.
+model BusinessOnboarding {
+  id                    String           @id @default(uuid(7)) @db.Uuid
+  businessId            String           @map("business_id") @db.Uuid
+  status                OnboardingStatus @default(in_progress)
+  /// The question the chat shows; null when every question is answered or skipped (the summary
+  /// card) and after finish.
+  currentQuestionId     String?          @map("current_question_id") @db.VarChar(40)
+  /// questionId → { value, given, answeredAt, answeredByType, answeredByUserId }: how each answer
+  /// was given, for the summary card. The value is also in the Brain field (accepted).
+  answers               Json             @default("{}")
+  skippedQuestionIds    String[]         @default([]) @map("skipped_question_ids") @db.VarChar(40)
+  /// The open follow-up { questionId, text } for the current describing question.
+  followUp              Json?            @map("follow_up")
+  /// Questions that already had their one follow-up.
+  followedUpQuestionIds String[]         @default([]) @map("followed_up_question_ids") @db.VarChar(40)
+  /// Website scans started by this onboarding (at most ONBOARDING_MAX_SCANS).
+  scanCount             Int              @default(0) @map("scan_count")
+  finishedAt            DateTime?        @map("finished_at") @db.Timestamptz(3)
+  /// Not a foreign key (D11).
+  finishedByUserId      String?          @map("finished_by_user_id") @db.Uuid
+  /// When the chat started (the first read or answer).
+  createdAt             DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): progress, not history.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([businessId])
+  @@map("business_onboarding")
+}

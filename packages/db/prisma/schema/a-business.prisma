@@ -53,6 +53,7 @@ model Business {
   idempotencyKeys IdempotencyKey[]
   scheduledTasks ScheduledTask[]
   brain          BusinessBrain?
+  onboarding     BusinessOnboarding?
   brainDrafts    BrainDraft[]
   brainServices  BrainService[]
   brainOffers    BrainOffer[]

@@ -61,6 +61,18 @@ import {
 import { brainItemHandlers } from './brain-items.js';
 import { createBusinessHandler, getBusinessHandler, updateBusinessHandler } from './businesses.js';
 import type { RouteDependencies } from './deps.js';
+import { dashboardSummaryHandler } from './dashboard.js';
+import {
+  answerOnboardingHandler,
+  backOnboardingHandler,
+  confirmOnboardingScanHandler,
+  finishOnboardingHandler,
+  getOnboardingHandler,
+  getOnboardingScanHandler,
+  onboardingSuggestionsHandler,
+  retryOnboardingScanHandler,
+  skipOnboardingHandler,
+} from './onboarding.js';
 import {
   createInvitationHandler,
   listInvitationsHandler,
@@ -424,6 +436,75 @@ export const BUSINESS_ROUTES = [
     path: '/brain/brochures/:brochureId',
     permission: 'drafts.write',
   },
+  // Chat onboarding (day 10; D18): every member reads it; Owner, Admin and Editor answer.
+  { operation: 'getOnboarding', method: 'GET', path: '/onboarding', permission: 'business.read' },
+  {
+    operation: 'answerOnboarding',
+    method: 'POST',
+    path: '/onboarding/answers',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { questionId: 'business_name', value: 'GrowSpark', given: 'typed' },
+  },
+  {
+    operation: 'skipOnboarding',
+    method: 'POST',
+    path: '/onboarding/skip',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { questionId: 'city' },
+  },
+  {
+    operation: 'backOnboarding',
+    method: 'POST',
+    path: '/onboarding/back',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { questionId: 'business_name' },
+  },
+  {
+    operation: 'getOnboardingSuggestions',
+    method: 'GET',
+    path: '/onboarding/suggestions/:questionId',
+    permission: 'drafts.write',
+  },
+  {
+    operation: 'finishOnboarding',
+    method: 'POST',
+    path: '/onboarding/finish',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: {},
+  },
+  {
+    operation: 'getOnboardingScan',
+    method: 'GET',
+    path: '/onboarding/scan',
+    permission: 'business.read',
+  },
+  {
+    operation: 'confirmOnboardingScan',
+    method: 'POST',
+    path: '/onboarding/scan/confirm',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { items: [] },
+  },
+  {
+    operation: 'retryOnboardingScan',
+    method: 'POST',
+    path: '/onboarding/scan/retry',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: {},
+  },
+  // The main dashboard (day 10: the empty dashboard).
+  {
+    operation: 'getDashboardSummary',
+    method: 'GET',
+    path: '/dashboard/summary',
+    permission: 'business.read',
+  },
   {
     operation: 'createMediaUpload',
     method: 'POST',
@@ -560,6 +641,16 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     getBrainBrochureFoundItems: [getBrochureFoundItemsHandler],
     confirmBrainBrochure: [confirmBrochureHandler(deps)],
     deleteBrainBrochure: [deleteBrochureHandler(deps)],
+    getOnboarding: [getOnboardingHandler],
+    answerOnboarding: [answerOnboardingHandler(deps)],
+    skipOnboarding: [skipOnboardingHandler()],
+    backOnboarding: [backOnboardingHandler()],
+    getOnboardingSuggestions: [onboardingSuggestionsHandler(deps)],
+    finishOnboarding: [finishOnboardingHandler(deps)],
+    getOnboardingScan: [getOnboardingScanHandler],
+    confirmOnboardingScan: [confirmOnboardingScanHandler(deps)],
+    retryOnboardingScan: [retryOnboardingScanHandler()],
+    getDashboardSummary: [dashboardSummaryHandler(deps)],
     createMediaUpload: [createMediaUploadHandler(deps)],
     listMediaTags: [listMediaTagsHandler],
     listMediaFolders: [listMediaFoldersHandler],
