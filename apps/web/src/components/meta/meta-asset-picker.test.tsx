@@ -10,7 +10,12 @@ import type { MetaAsset, MetaAssetKindOption } from './meta-model';
 const KINDS: MetaAssetKindOption[] = [
   { kind: 'ad_account', label: 'Ad accounts', singular: 'Ad account', multiple: false },
   { kind: 'page', label: 'Facebook Pages', singular: 'Facebook Page', multiple: true },
-  { kind: 'instagram', label: 'Instagram accounts', singular: 'Instagram account', multiple: true },
+  {
+    kind: 'instagram_account',
+    label: 'Instagram accounts',
+    singular: 'Instagram account',
+    multiple: true,
+  },
 ];
 
 const asset = (

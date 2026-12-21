@@ -1,0 +1,150 @@
+import {
+  META_ASSET_SELECTION_LIMITS,
+  connectedAssetsSchema,
+  metaConnectionSchema,
+  metaDataDeletionStatusSchema,
+} from '@marketing-os/contracts';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { createConnectionsEndpoints, getMetaDataDeletionStatus } from '@/lib/api/endpoints-connections';
+import { ApiRequestError } from '@/lib/api/errors';
+import { setupServer } from 'msw/node';
+import { accountHandlers } from './accounts';
+import { connectionHandlers, resetMockConnections, setMockMetaConnection } from './connections';
+import { getMockDb, resetMockDb } from './db';
+
+const server = setupServer(...accountHandlers, ...connectionHandlers);
+
+beforeAll(() => {
+  server.listen();
+});
+afterEach(() => {
+  server.resetHandlers();
+  resetMockDb();
+  resetMockConnections();
+});
+afterAll(() => {
+  server.close();
+});
+
+const api = createConnectionsEndpoints(() => Promise.resolve('mock-token'));
+
+function sunriseId(): string {
+  const biz = getMockDb().businesses[0];
+  if (!biz) throw new Error('missing sunrise business');
+  return biz.id;
+}
+
+function greenLeafId(): string {
+  // Current user is Admin in Green Leaf Café (not Owner).
+  const biz = getMockDb().businesses[1];
+  if (!biz) throw new Error('missing green leaf business');
+  return biz.id;
+}
+
+describe('mock Meta Connect API', () => {
+  it('reads connection and assets validated against official schemas', async () => {
+    const conn = await api.getMetaConnection(sunriseId());
+    expect(metaConnectionSchema.parse(conn).portfolio?.name).toBe('Sunrise Dental Portfolio');
+
+    const assets = await api.getMetaAssets(sunriseId());
+    expect(connectedAssetsSchema.parse(assets).assets.length).toBeGreaterThan(0);
+  });
+
+  it('allows any member to read status, but restricts mutations to Owner', async () => {
+    const adminBiz = greenLeafId();
+    const conn = await api.getMetaConnection(adminBiz);
+    expect(conn.status).toBe('active');
+
+    await expect(api.startMetaConnection(adminBiz)).rejects.toMatchObject({
+      status: 403,
+      code: 'FORBIDDEN',
+    });
+    await expect(api.disconnectMetaConnection(adminBiz)).rejects.toMatchObject({
+      status: 403,
+      code: 'FORBIDDEN',
+    });
+    await expect(api.updateMetaAssetSelection(adminBiz, { assetIds: [] })).rejects.toMatchObject({
+      status: 403,
+      code: 'FORBIDDEN',
+    });
+  });
+
+  it('enforces META_ASSET_SELECTION_LIMITS and unusable asset checks', async () => {
+    const biz = sunriseId();
+    await expect(
+      api.updateMetaAssetSelection(biz, {
+        assetIds: ['01950000-0000-7000-8000-000000001002'],
+      }),
+    ).rejects.toThrow(ApiRequestError);
+
+    expect(META_ASSET_SELECTION_LIMITS.ad_account).toBe(1);
+    const updated = await api.updateMetaAssetSelection(biz, {
+      assetIds: ['01950000-0000-7000-8000-000000001001'],
+    });
+    expect(updated.assets.find((a) => a.id.endsWith('1001'))?.selected).toBe(true);
+    expect(updated.assets.find((a) => a.id.endsWith('2001'))?.selected).toBe(false);
+  });
+
+  it('supports start, complete, disconnect, and callback conflict errors', async () => {
+    const biz = sunriseId();
+    const start = await api.startMetaConnection(biz);
+    expect(start.url).toContain('facebook.com');
+
+    await expect(
+      api.completeMetaConnection(biz, {
+        code: 'ok_code',
+        state: 'WrongStateTokenForMetaConnectFlow1234567890',
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+
+    const state = new URL(start.url).searchParams.get('state') ?? '';
+    const completed = await api.completeMetaConnection(biz, { code: 'ok_code', state });
+    expect(completed.status).toBe('active');
+
+    const disconnected = await api.disconnectMetaConnection(biz);
+    expect(disconnected.status).toBe('disconnected');
+    expect((await api.getMetaAssets(biz)).assets).toEqual([]);
+  });
+
+  it('supports all five connection statuses', async () => {
+    const biz = sunriseId();
+    for (const status of [
+      'not_connected',
+      'active',
+      'expiring',
+      'needs_reconnect',
+      'disconnected',
+    ] as const) {
+      setMockMetaConnection(biz, {
+        provider: 'meta',
+        status,
+        reconnectReason: status === 'needs_reconnect' ? 'token_expired' : null,
+        missingPermissions: [],
+        portfolio:
+          status === 'active' || status === 'expiring'
+            ? { externalId: '9876543210', name: 'Sunrise Dental Portfolio' }
+            : null,
+        connectedBy: null,
+        connectedAt: null,
+        accessExpiresAt: null,
+        lastCheckedAt: null,
+        disconnectedAt: status === 'disconnected' ? '2026-12-20T00:00:00Z' : null,
+        disconnectedBy: null,
+      });
+      const res = await api.getMetaConnection(biz);
+      expect(res.status).toBe(status);
+    }
+  });
+
+  it('returns public data-deletion statuses', async () => {
+    const received = await getMetaDataDeletionStatus('aaaaaaaaaaaaaaaaaaaaaa');
+    expect(metaDataDeletionStatusSchema.parse(received).status).toBe('received');
+
+    const inProgress = await getMetaDataDeletionStatus('bbbbbbbbbbbbbbbbbbbbbb');
+    expect(inProgress.status).toBe('in_progress');
+    expect(inProgress.supportEmail).toBeNull();
+
+    const completed = await getMetaDataDeletionStatus('cccccccccccccccccccccc');
+    expect(completed.status).toBe('completed');
+  });
+});

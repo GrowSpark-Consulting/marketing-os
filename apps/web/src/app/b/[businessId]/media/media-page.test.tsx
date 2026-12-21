@@ -8,8 +8,10 @@ const { mockList, mockListFolders, mockListTags } = vi.hoisted(() => ({
   mockListTags: vi.fn(),
 }));
 
+const mockGetToken = () => Promise.resolve('test-token');
+
 vi.mock('@clerk/nextjs', () => ({
-  useAuth: () => ({ getToken: () => Promise.resolve('test-token') }),
+  useAuth: () => ({ getToken: mockGetToken }),
 }));
 
 vi.mock('@/components/business/business-context', () => ({

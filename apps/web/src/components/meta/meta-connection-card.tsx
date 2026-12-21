@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { META_CONNECT_INTRO } from '@marketing-os/contracts';
 import { usePendingAction } from '@/components/brain/use-pending-action';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -110,7 +111,7 @@ function ConnectionBody({
   const connect = usePendingAction();
   const [confirming, setConfirming] = useState(false);
   const when = (iso: string) => formatDateTime(iso, business);
-  const connected = connection.status !== 'not_connected' && connection.status !== 'revoked';
+  const connected = connection.status !== 'not_connected' && connection.status !== 'disconnected';
 
   const startConnect = () => {
     void connect.run(() => withReverification(onConnect));
@@ -122,8 +123,8 @@ function ConnectionBody({
 
       {connected && (
         <dl className="grid gap-x-6 gap-y-2 text-body sm:grid-cols-2">
-          {connection.accountName && (
-            <Detail label="Facebook account" value={connection.accountName} />
+          {connection.portfolioName && (
+            <Detail label="Business portfolio" value={connection.portfolioName} />
           )}
           {connection.connectedByName && (
             <Detail label="Connected by" value={connection.connectedByName} />
@@ -179,7 +180,7 @@ function ConnectionBody({
       <DisconnectDialog
         open={confirming}
         onOpenChange={setConfirming}
-        accountName={connection.accountName}
+        portfolioName={connection.portfolioName}
         onDisconnect={onDisconnect}
       />
     </div>
@@ -191,7 +192,7 @@ function connectLabel(connection: MetaConnection, failed: string | null): string
   switch (connection.status) {
     case 'not_connected':
       return 'Connect with Facebook';
-    case 'revoked':
+    case 'disconnected':
       return 'Connect again';
     default:
       return 'Reconnect';
@@ -208,10 +209,15 @@ function StatusMessage({
   switch (connection.status) {
     case 'not_connected':
       return (
-        <p className="text-body text-fg-muted">
-          Not connected. When you connect, Facebook asks which business, ad accounts, Pages and
-          Instagram accounts to share, and which permissions to allow.
-        </p>
+        <div className="flex flex-col gap-2 text-body text-fg-muted">
+          <p className="font-medium text-fg">{META_CONNECT_INTRO.canDoHeading}</p>
+          <ul className="list-disc space-y-1 ps-5">
+            {META_CONNECT_INTRO.canDo.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+          <p className="text-caption text-fg-subtle">{META_CONNECT_INTRO.footnote}</p>
+        </div>
       );
     case 'active':
       return null;
@@ -223,11 +229,11 @@ function StatusMessage({
           ads and lead collection running.
         </p>
       );
-    case 'revoked':
+    case 'disconnected':
       return (
         <p className="text-body text-fg-muted">
-          Disconnected{connection.revokedAt ? ` on ${when(connection.revokedAt)}` : ''}. Nothing was
-          deleted on Facebook. Connect again to use it here.
+          Disconnected{connection.disconnectedAt ? ` on ${when(connection.disconnectedAt)}` : ''}.
+          Nothing was deleted on Facebook. Connect again to use it here.
         </p>
       );
     case 'needs_reconnect':
@@ -241,6 +247,20 @@ function StatusMessage({
               ))}
             </ul>
           </div>
+        );
+      }
+      if (connection.reconnectReason === 'token_expired') {
+        return (
+          <p role="alert" className="text-body text-danger-fg">
+            Facebook access expired. Reconnect to keep ads and lead collection working.
+          </p>
+        );
+      }
+      if (connection.reconnectReason === 'access_removed') {
+        return (
+          <p role="alert" className="text-body text-danger-fg">
+            Access was removed on Facebook. Reconnect to use it here again.
+          </p>
         );
       }
       return (
@@ -264,12 +284,12 @@ function Detail({ label, value }: { label: string; value: string }) {
 function DisconnectDialog({
   open,
   onOpenChange,
-  accountName,
+  portfolioName,
   onDisconnect,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  accountName: string | null;
+  portfolioName: string | null;
   onDisconnect: () => Promise<void>;
 }) {
   const action = usePendingAction();
@@ -283,7 +303,7 @@ function DisconnectDialog({
       open={open}
       onOpenChange={close}
       title="Disconnect Facebook?"
-      description={`Marketing OS will stop managing ads, reading Pages and collecting leads through ${accountName ?? 'this Facebook account'}. Nothing is deleted on Facebook. You can connect again later.`}
+      description={`Marketing OS will disconnect ${portfolioName ?? 'this business portfolio'}. Nothing is deleted on Facebook — running campaigns keep running and spending until you pause them in Ads Manager first. You can connect again later.`}
       footer={
         <>
           <Button

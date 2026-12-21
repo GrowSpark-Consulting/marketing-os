@@ -11,6 +11,7 @@ export {
 } from './meta-connection-card';
 export {
   ALL_ASSETS,
+  DEFAULT_META_ASSET_KINDS,
   META_PERMISSION_LABELS,
   NOT_CONNECTED,
   clearKind,
@@ -21,6 +22,8 @@ export {
   selectionChange,
   selectionSummary,
   statusBadge,
+  toMetaAssetView,
+  toMetaConnectionView,
   toggleAsset,
   type AssetFilter,
   type MetaAsset,

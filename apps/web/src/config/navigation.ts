@@ -35,6 +35,7 @@ export type NavItem = {
     | '/contacts'
     | '/media'
     | '/settings'
+    | '/settings/connections'
     | '/settings/team';
   /** Active only on this exact path (not on the pages below it). */
   exact?: boolean;
@@ -77,7 +78,7 @@ export const NAVIGATION: readonly NavGroup[] = [
     label: 'Administration',
     items: [
       { label: 'Team & Roles', icon: 'people', path: '/settings/team' },
-      { label: 'Connected Accounts', icon: 'link' },
+      { label: 'Connected Accounts', icon: 'link', path: '/settings/connections' },
       { label: 'Settings', icon: 'settings', path: '/settings', exact: true },
     ],
   },
