@@ -12,6 +12,8 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { cx } from '@/lib/cx';
 import { formatDate } from '@/lib/format';
+import { ApiRequestError } from '@/lib/api/errors';
+import { isReverificationCancelled } from '@/lib/api/hooks';
 import { AddNoteForm } from './add-note-form';
 import { ConsentPanel } from './consent-panel';
 import { ContactFormDialog } from './contact-form-dialog';
@@ -47,6 +49,8 @@ export type ContactDetailProps = {
   canEdit: boolean;
   /** Admin and above (Week 2 Backend Plan day 11): soft delete. */
   canDelete: boolean;
+  /** Owner only (D19): permanent erasure. */
+  canErase?: boolean | undefined;
   backHref: string;
   /** Shown while the contact has an open duplicate flag. */
   duplicatesHref?: string | undefined;
@@ -59,6 +63,7 @@ export type ContactDetailProps = {
   onSaveCustomFields: (changes: Record<string, CustomFieldValue>) => MaybePromise;
   /** Soft delete; the parent navigates back to the list after it succeeds. */
   onDelete: () => MaybePromise;
+  onErase?: (() => MaybePromise) | undefined;
   timelineHasMore?: boolean | undefined;
   timelineLoadingMore?: boolean | undefined;
   onLoadMoreTimeline?: (() => void) | undefined;
@@ -81,6 +86,7 @@ export function ContactDetail({
   tagSuggestions,
   canEdit,
   canDelete,
+  canErase = false,
   backHref,
   duplicatesHref,
   customFieldSettingsHref,
@@ -91,6 +97,7 @@ export function ContactDetail({
   onRemoveTag,
   onSaveCustomFields,
   onDelete,
+  onErase,
   timelineHasMore,
   timelineLoadingMore,
   onLoadMoreTimeline,
@@ -101,7 +108,9 @@ export function ContactDetail({
   const headingId = useId();
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [confirmingErase, setConfirmingErase] = useState(false);
   const deletion = usePendingAction();
+  const erasure = usePendingAction();
 
   const back = (
     <a href={backHref} className="text-body font-semibold text-brand hover:underline">
@@ -178,6 +187,17 @@ export function ContactDetail({
                 }}
               >
                 Delete
+              </Button>
+            )}
+            {canErase && onErase && (
+              <Button
+                variant="subtle"
+                onClick={() => {
+                  erasure.clearError();
+                  setConfirmingErase(true);
+                }}
+              >
+                Erase permanently
               </Button>
             )}
           </>
@@ -329,6 +349,60 @@ export function ContactDetail({
         {deletion.error && (
           <p role="alert" className="text-caption text-danger">
             {deletion.error}
+          </p>
+        )}
+      </Modal>
+      <Modal
+        open={confirmingErase}
+        onOpenChange={(open) => {
+          if (!erasure.pending) setConfirmingErase(open);
+        }}
+        title={`Erase ${name} permanently?`}
+        description="This removes the contact and their history immediately and cannot be undone. You may be asked to confirm it is you first."
+        size="sm"
+        footer={
+          <>
+            <Button
+              disabled={erasure.pending}
+              onClick={() => {
+                setConfirmingErase(false);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              disabled={erasure.pending || !onErase}
+              onClick={() => {
+                if (!onErase) return;
+                void erasure
+                  .run(async () => {
+                    try {
+                      await onErase();
+                    } catch (error) {
+                      if (!isReverificationCancelled(error)) throw error;
+                      throw new ApiRequestError({
+                        status: 403,
+                        code: 'FORBIDDEN',
+                        message: 'Please confirm it is you to continue.',
+                        details: { reason: 'reauth_required' },
+                        requestId: null,
+                      });
+                    }
+                  })
+                  .then((ok) => {
+                    if (ok) setConfirmingErase(false);
+                  });
+              }}
+            >
+              {erasure.pending ? 'Erasing…' : 'Erase permanently'}
+            </Button>
+          </>
+        }
+      >
+        {erasure.error && (
+          <p role="alert" className="text-caption text-danger">
+            {erasure.error}
           </p>
         )}
       </Modal>

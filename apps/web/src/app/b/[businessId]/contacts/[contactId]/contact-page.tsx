@@ -7,8 +7,9 @@ import {
   type CustomField,
 } from '@marketing-os/contracts';
 import type { Route } from 'next';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useBusiness } from '@/components/business/business-context';
 import { ContactDetail, type ContactDetailState } from '@/components/contacts/contact-detail';
 import {
@@ -20,8 +21,10 @@ import {
   withTag,
   withoutTag,
 } from '@/components/contacts/contacts-adapter';
+import { Card, CardHeader } from '@/components/ui/card';
 import { describeError, isNotFound } from '@/lib/api/errors';
-import { newIdempotencyKey, useApi } from '@/lib/api/hooks';
+import { newIdempotencyKey, useApi, useReverifiedAction } from '@/lib/api/hooks';
+import { useJobStatus } from '@/lib/api/jobs';
 
 type Loaded = {
   contact: Contact;
@@ -48,9 +51,19 @@ export function ContactPage({ contactId }: { contactId: string }) {
   const router = useRouter();
   const canEdit = hasPermission(business.role, 'drafts.write');
   const canDelete = hasPermission(business.role, 'contacts.delete');
+  const canErase = hasPermission(business.role, 'business.owner');
   const base = `/b/${business.id}/contacts`;
   const [state, setState] = useState<PageState>({ status: 'loading' });
   const [loadingMore, setLoadingMore] = useState(false);
+  const [erasedJobId, setErasedJobId] = useState<string | null>(null);
+  const eraseKeyRef = useRef<string>(newIdempotencyKey());
+  const eraseJob = useJobStatus(business.id, erasedJobId);
+
+  const runErase = useReverifiedAction(async () => {
+    const { jobId } = await api.eraseContact(business.id, contactId, eraseKeyRef.current);
+    eraseKeyRef.current = newIdempotencyKey();
+    setErasedJobId(jobId);
+  });
 
   const fetchAll = useCallback(
     async (signal?: AbortSignal): Promise<PageState> => {
@@ -115,6 +128,34 @@ export function ContactPage({ contactId }: { contactId: string }) {
     await applyContact(await api.getContact(business.id, contactId));
   }, [api, applyContact, business.id, contactId]);
 
+  if (erasedJobId !== null) {
+    const done = eraseJob.status === 'completed';
+    const failed = eraseJob.status === 'failed' || eraseJob.status === 'error';
+    return (
+      <Card className="mx-auto max-w-lg">
+        <CardHeader
+          title={
+            done
+              ? 'Contact permanently erased'
+              : failed
+                ? 'Could not finish erasing'
+                : 'Erasing contact…'
+          }
+          description={
+            done
+              ? 'The contact and their history have been permanently removed.'
+              : failed
+                ? 'The contact is no longer reachable, but background cleanup did not finish.'
+                : 'The contact is removed immediately while background cleanup finishes.'
+          }
+        />
+        <Link href={base as Route} className="text-body font-semibold text-brand underline">
+          Back to contacts
+        </Link>
+      </Card>
+    );
+  }
+
   const detailState: ContactDetailState =
     state.status === 'ready'
       ? {
@@ -138,6 +179,7 @@ export function ContactPage({ contactId }: { contactId: string }) {
       tagSuggestions={data?.tagNames}
       canEdit={canEdit}
       canDelete={canDelete}
+      canErase={canErase}
       backHref={base}
       duplicatesHref={`${base}/duplicates`}
       customFieldSettingsHref={`${base}/fields`}
@@ -197,6 +239,7 @@ export function ContactPage({ contactId }: { contactId: string }) {
         await api.deleteContact(business.id, contactId);
         router.push(`${base}?deleted=${encodeURIComponent(contactId)}` as Route);
       }}
+      onErase={() => runErase()}
       onRecordConsent={async (input) => {
         await api.recordContactConsent(business.id, contactId, input, newIdempotencyKey());
         await refresh();
