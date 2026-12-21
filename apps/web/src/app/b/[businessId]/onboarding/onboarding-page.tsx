@@ -16,6 +16,7 @@ import { PageError, PageLoading } from '@/components/business/page-states';
 import {
   currentFollowUp,
   hasSuggestions,
+  onboardingAnswerError,
   requiredMissingMessage,
   toAnswers,
   toContractSource,
@@ -305,17 +306,23 @@ function Chat({ businessId, onboarding, canEdit, onState, onFinished }: ChatProp
       notice={notice}
       canEdit={canEdit && !finished}
       onAnswer={async (questionId, value, source) => {
-        onState(
-          await api.answerOnboarding(
-            businessId,
-            {
-              questionId,
-              value: typeof value === 'string' ? value : [...value],
-              given: toContractSource(source),
-            },
-            newIdempotencyKey(),
-          ),
-        );
+        try {
+          onState(
+            await api.answerOnboarding(
+              businessId,
+              {
+                questionId,
+                value: typeof value === 'string' ? value : [...value],
+                given: toContractSource(source),
+              },
+              newIdempotencyKey(),
+            ),
+          );
+        } catch (error) {
+          const message = onboardingAnswerError(error);
+          if (message !== undefined) throw new UserFacingError(message);
+          throw error;
+        }
       }}
       onSkip={async (questionId) => {
         onState(await api.skipOnboardingQuestion(businessId, questionId, newIdempotencyKey()));

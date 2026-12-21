@@ -1,9 +1,14 @@
-import type { DashboardSummary, OnboardingState } from '@marketing-os/contracts';
+import {
+  ONBOARDING_ANSWER_ISSUE_CODES,
+  type DashboardSummary,
+  type OnboardingState,
+} from '@marketing-os/contracts';
 import { describe, expect, it } from 'vitest';
 import { ApiRequestError, UserFacingError } from '@/lib/api/errors';
 import {
   currentFollowUp,
   hasSuggestions,
+  onboardingAnswerError,
   requiredMissingMessage,
   shouldOpenChat,
   toAnswers,
@@ -79,6 +84,30 @@ describe('onboarding adapter', () => {
     expect(hasSuggestions('description')).toBe(true);
     expect(hasSuggestions('city')).toBe(false);
     expect(hasSuggestions(null)).toBe(false);
+    expect(
+      currentFollowUp(state({ followUp: { questionId: 'description', text: '   ' } })),
+    ).toBe('Could you say a little more about what you do, for whom, and where?');
+  });
+
+  it('maps ONBOARDING_ANSWER_ISSUE_CODES on path value', () => {
+    for (const code of ONBOARDING_ANSWER_ISSUE_CODES) {
+      const error = new ApiRequestError({
+        status: 400,
+        code: 'VALIDATION_ERROR',
+        message: 'Invalid input',
+        details: { issues: [{ path: 'value', code, message: 'Fallback' }] },
+        requestId: 'req-1',
+      });
+      expect(onboardingAnswerError(error)).toBeTruthy();
+    }
+    const otherPath = new ApiRequestError({
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      message: 'Invalid input',
+      details: { issues: [{ path: 'questionId', code: 'invalid_type', message: 'Bad' }] },
+      requestId: 'req-1',
+    });
+    expect(onboardingAnswerError(otherPath)).toBeUndefined();
   });
 
   it('names the missing required questions of a 409 required_missing', () => {

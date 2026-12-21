@@ -7,6 +7,7 @@
  */
 import {
   hasPermission,
+  ONBOARDING_ANSWER_ISSUE_CODES,
   ONBOARDING_QUESTIONS,
   type DashboardSummary,
   type NextStep as ContractNextStep,
@@ -14,7 +15,13 @@ import {
   type OnboardingState,
   type Role,
 } from '@marketing-os/contracts';
-import { moduleConflictReason, UserFacingError, type ApiRequestError } from '@/lib/api/errors';
+import {
+  describeIssueCode,
+  moduleConflictReason,
+  UserFacingError,
+  validationIssues,
+  type ApiRequestError,
+} from '@/lib/api/errors';
 import type { NextStep } from './next-steps-checklist';
 import type {
   OnboardingAnswer,
@@ -104,11 +111,42 @@ export function toAnswers(state: OnboardingState): Record<string, OnboardingAnsw
   return answers;
 }
 
-/** The follow-up text for the current question, if the server asked one. */
+/** The follow-up text for the current question, falling back to `followUpPrompt`. */
 export function currentFollowUp(state: OnboardingState): string | null {
-  return state.followUp !== null && state.followUp.questionId === state.currentQuestionId
-    ? state.followUp.text
-    : null;
+  if (state.followUp === null || state.followUp.questionId !== state.currentQuestionId) {
+    return null;
+  }
+  const text = state.followUp.text.trim();
+  if (text !== '') return text;
+  return CONTRACT_QUESTIONS.get(state.currentQuestionId)?.followUpPrompt ?? null;
+}
+
+type OnboardingAnswerIssueCode = (typeof ONBOARDING_ANSWER_ISSUE_CODES)[number];
+
+export const ONBOARDING_ANSWER_ISSUE_MESSAGES: Readonly<
+  Record<OnboardingAnswerIssueCode, string>
+> = {
+  invalid_type: 'Please enter a valid answer for this question.',
+  invalid_option: 'One of the chosen options is not available. Please pick from the list.',
+  too_many_choices: 'Please select fewer options.',
+  too_long: 'Your answer is too long. Please shorten it.',
+  invalid_url: 'Enter a valid website address (for example https://example.com).',
+  invalid_phone: 'Enter a valid phone number.',
+};
+
+const ONBOARDING_ISSUE_SET = new Set<string>(ONBOARDING_ANSWER_ISSUE_CODES);
+
+/**
+ * Extracts a user-facing validation message for a 400 `VALIDATION_ERROR` on `value`
+ * (`ONBOARDING_ANSWER_ISSUE_CODES`).
+ */
+export function onboardingAnswerError(error: unknown): string | undefined {
+  const issue = validationIssues(error).find((item) => item.path === 'value');
+  if (!issue) return undefined;
+  if (ONBOARDING_ISSUE_SET.has(issue.code)) {
+    return ONBOARDING_ANSWER_ISSUE_MESSAGES[issue.code as OnboardingAnswerIssueCode];
+  }
+  return describeIssueCode(issue);
 }
 
 /**
