@@ -24,6 +24,7 @@ import {
   duplicateCountSchema,
   duplicateListSchema,
   duplicateSchema,
+  eraseContactResponseSchema,
   listConsentsQuerySchema,
   listContactTagsQuerySchema,
   listContactsQuerySchema,
@@ -36,7 +37,7 @@ import {
   updateCustomFieldRequestSchema,
   type ContactFilters,
 } from '@marketing-os/contracts';
-import { delay, http } from 'msw';
+import { HttpResponse, delay, http } from 'msw';
 import { API_BASE_URL } from '@/lib/api/client';
 import { authenticate, idempotent, requireBusiness, requirePermission } from './accounts';
 import { actorFor, type MockActor } from './brain-state';
@@ -575,6 +576,29 @@ export const contactHandlers = [
       addTimelineEvent(data, contact, 'contact.deleted', actorFor(db, auth.userId), {});
       saveMockDb();
       return noContent();
+    }),
+  ),
+
+  http.post(`${CONTACTS}/:contactId/erase`, ({ request, params }) =>
+    handle(async () => {
+      await delay();
+      const { db, auth, data, business, role } = contactsContext(
+        request,
+        String(params.businessId),
+      );
+      const contact = data.contacts.find(
+        (c) => c.id === params.contactId && c.businessId === business.id,
+      );
+      if (contact === undefined) throw notFound('Contact not found.');
+      requirePermission(role, 'business.owner');
+      return idempotent(request, auth, db, () => {
+        data.contacts = data.contacts.filter((c) => c.id !== contact.id);
+        saveMockDb();
+        return HttpResponse.json(
+          eraseContactResponseSchema.parse({ jobId: '01950000-0000-7000-8000-000000009998' }),
+          { status: 202 },
+        );
+      });
     }),
   ),
 

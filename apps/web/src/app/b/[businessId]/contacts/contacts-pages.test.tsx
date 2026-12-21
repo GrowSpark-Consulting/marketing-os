@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { BusinessProvider } from '@/components/business/business-context';
 import { createEndpoints } from '@/lib/api/endpoints';
 import { accountHandlers } from '@/mocks/accounts';
+import { aiHandlers } from '@/mocks/ai';
 import { contactHandlers } from '@/mocks/contacts';
 import { resetMockDb, type MockDb } from '@/mocks/db';
 import { ContactPage } from './[contactId]/contact-page';
@@ -20,9 +21,10 @@ const router = { push: vi.fn(), replace: vi.fn() };
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
 vi.mock('@clerk/nextjs', () => ({
   useAuth: () => ({ getToken: () => Promise.resolve('mock-token'), isSignedIn: true }),
+  useReverification: <T extends (...args: never[]) => unknown>(fn: T) => fn,
 }));
 
-const server = setupServer(...accountHandlers, ...contactHandlers);
+const server = setupServer(...accountHandlers, ...aiHandlers, ...contactHandlers);
 beforeAll(() => {
   server.listen({ onUnhandledFrame: 'error' });
 });
@@ -176,13 +178,30 @@ describe('contact page', () => {
     expect(await screen.findByText('Contact not found')).toBeTruthy();
   });
 
-  it('gives an Editor edits but no Delete', async () => {
+  it('gives an Editor edits but no Delete or Erase', async () => {
     signInAs('arjun@example.com'); // Editor
     const business = businessOf('Sunrise Dental');
     const id = await contactIdNamed(business.id, 'Rohit');
     renderIn('Sunrise Dental', <ContactPage contactId={id} />);
     expect(await screen.findByRole('button', { name: 'Record consent' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Erase permanently' })).toBeNull();
+  });
+
+  it('allows an Owner to permanently erase a contact and hides it immediately', async () => {
+    const user = userEvent.setup({ delay: null });
+    const business = businessOf('Sunrise Dental');
+    const id = await contactIdNamed(business.id, 'Rohit');
+    renderIn('Sunrise Dental', <ContactPage contactId={id} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Erase permanently' }));
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Erase permanently' }));
+
+    expect(
+      await screen.findByText(/Erasing contact|Contact permanently erased/),
+    ).toBeTruthy();
+    await expect(api.getContact(business.id, id)).rejects.toMatchObject({ status: 404 });
   });
 });
 

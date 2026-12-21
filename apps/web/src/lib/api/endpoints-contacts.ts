@@ -20,6 +20,7 @@ import {
   duplicateCountSchema,
   duplicateListSchema,
   duplicateSchema,
+  eraseContactResponseSchema,
   type ConsentChannel,
   type ContactSource,
   type CreateContactRequest,
@@ -107,6 +108,14 @@ export function createContactsEndpoints(getToken: GetToken) {
         method: 'POST',
         path: `${contactPath(businessId, contactId)}/restore`,
         schema: contactSchema,
+        idempotencyKey,
+      }),
+
+    eraseContact: (businessId: string, contactId: string, idempotencyKey: string) =>
+      apiRequest(getToken, {
+        method: 'POST',
+        path: `${contactPath(businessId, contactId)}/erase`,
+        schema: eraseContactResponseSchema,
         idempotencyKey,
       }),
 
