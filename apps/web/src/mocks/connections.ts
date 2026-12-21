@@ -1,0 +1,386 @@
+/**
+ * MSW handlers for Meta Connect routes (contracts shared/connections.ts; D23).
+ * Every fixture and response is validated against the real Zod schemas.
+ */
+import {
+  META_ASSET_SELECTION_LIMITS,
+  completeMetaConnectionRequestSchema,
+  connectedAssetsSchema,
+  metaConnectionSchema,
+  metaDataDeletionStatusSchema,
+  refreshConnectedAssetsResponseSchema,
+  startMetaConnectionResponseSchema,
+  updateAssetSelectionRequestSchema,
+  type ConnectedAsset,
+  type ConnectedAssets,
+  type MetaConnection,
+  type MetaDataDeletionStatus,
+} from '@marketing-os/contracts';
+import { http, HttpResponse } from 'msw';
+import { getMockDb } from './db';
+
+const BASE = '*/api/v1/businesses/:businessId/connections/meta';
+const PUBLIC_DELETION = '*/api/v1/connections/meta/data-deletion/:confirmationCode';
+
+const INITIAL_CONNECTION: MetaConnection = metaConnectionSchema.parse({
+  provider: 'meta',
+  status: 'active',
+  reconnectReason: null,
+  missingPermissions: [],
+  portfolio: { externalId: '9876543210', name: 'Sunrise Dental Portfolio' },
+  connectedBy: { type: 'user', userId: '01950000-0000-7000-8000-000000000001', name: 'Priya Raman' },
+  connectedAt: '2026-12-15T10:00:00Z',
+  accessExpiresAt: null,
+  lastCheckedAt: '2026-12-21T06:00:00Z',
+  disconnectedAt: null,
+  disconnectedBy: null,
+});
+
+const INITIAL_ASSETS: ConnectedAssets = connectedAssetsSchema.parse({
+  syncedAt: '2026-12-21T06:00:00Z',
+  syncing: false,
+  assets: [
+    {
+      id: '01950000-0000-7000-8000-000000001001',
+      externalId: '1001001001',
+      name: 'Sunrise Dental Ads',
+      selected: true,
+      usable: true,
+      problems: [],
+      warnings: [],
+      kind: 'ad_account',
+      accountStatus: 'active',
+      currency: 'INR',
+      timezone: 'Asia/Kolkata',
+      hasPaymentMethod: true,
+      pixelExternalIds: ['4001001001'],
+    },
+    {
+      id: '01950000-0000-7000-8000-000000001002',
+      externalId: '1001001002',
+      name: 'Sunrise Old Account',
+      selected: false,
+      usable: false,
+      problems: ['account_disabled'],
+      warnings: [],
+      kind: 'ad_account',
+      accountStatus: 'disabled',
+      currency: 'INR',
+      timezone: 'Asia/Kolkata',
+      hasPaymentMethod: false,
+      pixelExternalIds: [],
+    },
+    {
+      id: '01950000-0000-7000-8000-000000002001',
+      externalId: '2001001001',
+      name: 'Sunrise Dental Clinic',
+      selected: true,
+      usable: true,
+      problems: [],
+      warnings: [],
+      kind: 'page',
+      instagramAccountExternalId: '3001001001',
+    },
+    {
+      id: '01950000-0000-7000-8000-000000003001',
+      externalId: '3001001001',
+      name: 'Sunrise Dental IG',
+      selected: true,
+      usable: true,
+      problems: [],
+      warnings: [],
+      kind: 'instagram_account',
+      username: 'sunrisedental.in',
+      pageExternalId: '2001001001',
+    },
+    {
+      id: '01950000-0000-7000-8000-000000004001',
+      externalId: '4001001001',
+      name: 'Sunrise Clinic Pixel',
+      selected: true,
+      usable: true,
+      problems: [],
+      warnings: [],
+      kind: 'pixel',
+      lastEventAt: '2026-12-21T05:30:00Z',
+      adAccountExternalIds: ['1001001001'],
+    },
+  ],
+});
+
+const DELETION_RECORDS: Record<string, MetaDataDeletionStatus> = {
+  aaaaaaaaaaaaaaaaaaaaaa: metaDataDeletionStatusSchema.parse({
+    status: 'received',
+    receivedAt: '2026-12-20T09:00:00Z',
+    completedAt: null,
+    supportEmail: 'support@growspark.example',
+  }),
+  bbbbbbbbbbbbbbbbbbbbbb: metaDataDeletionStatusSchema.parse({
+    status: 'in_progress',
+    receivedAt: '2026-12-19T09:00:00Z',
+    completedAt: null,
+    supportEmail: null,
+  }),
+  cccccccccccccccccccccc: metaDataDeletionStatusSchema.parse({
+    status: 'completed',
+    receivedAt: '2026-12-01T09:00:00Z',
+    completedAt: '2026-12-10T14:30:00Z',
+    supportEmail: 'support@growspark.example',
+  }),
+};
+
+const connectionsByBusiness = new Map<string, MetaConnection>();
+const assetsByBusiness = new Map<string, ConnectedAssets>();
+const pendingStates = new Map<string, string>();
+
+export function resetMockConnections() {
+  connectionsByBusiness.clear();
+  assetsByBusiness.clear();
+  pendingStates.clear();
+}
+
+export function setMockMetaConnection(businessId: string, connection: MetaConnection) {
+  connectionsByBusiness.set(businessId, metaConnectionSchema.parse(connection));
+}
+
+export function setMockMetaAssets(businessId: string, assets: ConnectedAssets) {
+  assetsByBusiness.set(businessId, connectedAssetsSchema.parse(assets));
+}
+
+function getConnection(businessId: string): MetaConnection {
+  return connectionsByBusiness.get(businessId) ?? INITIAL_CONNECTION;
+}
+
+function getAssets(businessId: string): ConnectedAssets {
+  return assetsByBusiness.get(businessId) ?? INITIAL_ASSETS;
+}
+
+function memberRole(businessId: string) {
+  const db = getMockDb();
+  const business = db.businesses.find((b) => b.id === businessId);
+  if (!business) return null;
+  const membership = db.memberships.find(
+    (m) => m.businessId === businessId && m.userId === db.currentUserId && m.status === 'active',
+  );
+  return membership?.role ?? null;
+}
+
+function err(status: number, code: string, message: string, details?: unknown) {
+  return HttpResponse.json(
+    {
+      error: {
+        code,
+        message,
+        ...(details === undefined ? {} : { details }),
+        requestId: 'req-mock-meta',
+      },
+    },
+    { status },
+  );
+}
+
+export const connectionHandlers = [
+  http.get(BASE, ({ params }) => {
+    const businessId = String(params.businessId);
+    const role = memberRole(businessId);
+    if (role === null) return err(404, 'NOT_FOUND', 'Business not found');
+    return HttpResponse.json(metaConnectionSchema.parse(getConnection(businessId)));
+  }),
+
+  http.post(`${BASE}/start`, ({ params }) => {
+    const businessId = String(params.businessId);
+    const role = memberRole(businessId);
+    if (role === null) return err(404, 'NOT_FOUND', 'Business not found');
+    if (role !== 'owner') {
+      return err(403, 'FORBIDDEN', 'Only an Owner can connect Facebook.', {
+        reason: 'role_not_allowed',
+      });
+    }
+    const state = 'MockStateTokenForMetaConnectFlow12345678901';
+    pendingStates.set(businessId, state);
+    return HttpResponse.json(
+      startMetaConnectionResponseSchema.parse({
+        url: `https://www.facebook.com/v21.0/dialog/oauth?state=${state}`,
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      }),
+    );
+  }),
+
+  http.post(`${BASE}/complete`, async ({ params, request }) => {
+    const businessId = String(params.businessId);
+    const role = memberRole(businessId);
+    if (role === null) return err(404, 'NOT_FOUND', 'Business not found');
+    if (role !== 'owner') {
+      return err(403, 'FORBIDDEN', 'Only an Owner can connect Facebook.', {
+        reason: 'role_not_allowed',
+      });
+    }
+    const parsed = completeMetaConnectionRequestSchema.safeParse(await request.json());
+    if (!parsed.success) {
+      return err(409, 'CONFLICT', 'The connection was not saved, start again.', {
+        reason: 'connect_state_invalid',
+      });
+    }
+    if (parsed.data.code === 'rejected_code') {
+      return err(409, 'CONFLICT', 'The connection was not saved, start again.', {
+        reason: 'meta_code_rejected',
+      });
+    }
+    const expectedState = pendingStates.get(businessId);
+    if (expectedState !== undefined && parsed.data.state !== expectedState) {
+      return err(409, 'CONFLICT', 'The connection was not saved, start again.', {
+        reason: 'connect_state_invalid',
+      });
+    }
+    pendingStates.delete(businessId);
+    const now = new Date().toISOString();
+    const next = metaConnectionSchema.parse({
+      ...INITIAL_CONNECTION,
+      status: 'active',
+      connectedAt: now,
+      lastCheckedAt: now,
+    });
+    connectionsByBusiness.set(businessId, next);
+    return HttpResponse.json(next);
+  }),
+
+  http.delete(BASE, ({ params }) => {
+    const businessId = String(params.businessId);
+    const role = memberRole(businessId);
+    if (role === null) return err(404, 'NOT_FOUND', 'Business not found');
+    if (role !== 'owner') {
+      return err(403, 'FORBIDDEN', 'Only an Owner can disconnect Facebook.', {
+        reason: 'role_not_allowed',
+      });
+    }
+    const now = new Date().toISOString();
+    const next = metaConnectionSchema.parse({
+      provider: 'meta',
+      status: 'disconnected',
+      reconnectReason: null,
+      missingPermissions: [],
+      portfolio: null,
+      connectedBy: null,
+      connectedAt: null,
+      accessExpiresAt: null,
+      lastCheckedAt: null,
+      disconnectedAt: now,
+      disconnectedBy: {
+        type: 'user',
+        userId: '01950000-0000-7000-8000-000000000001',
+        name: 'Priya Raman',
+      },
+    });
+    connectionsByBusiness.set(businessId, next);
+    assetsByBusiness.set(
+      businessId,
+      connectedAssetsSchema.parse({ syncedAt: null, syncing: false, assets: [] }),
+    );
+    return HttpResponse.json(next);
+  }),
+
+  http.get(`${BASE}/assets`, ({ params }) => {
+    const businessId = String(params.businessId);
+    const role = memberRole(businessId);
+    if (role === null) return err(404, 'NOT_FOUND', 'Business not found');
+    const conn = getConnection(businessId);
+    if (conn.status === 'not_connected' || conn.status === 'disconnected') {
+      return HttpResponse.json(
+        connectedAssetsSchema.parse({ syncedAt: null, syncing: false, assets: [] }),
+      );
+    }
+    return HttpResponse.json(connectedAssetsSchema.parse(getAssets(businessId)));
+  }),
+
+  http.put(`${BASE}/assets/selection`, async ({ params, request }) => {
+    const businessId = String(params.businessId);
+    const role = memberRole(businessId);
+    if (role === null) return err(404, 'NOT_FOUND', 'Business not found');
+    if (role !== 'owner') {
+      return err(403, 'FORBIDDEN', 'Only an Owner can change connected accounts.', {
+        reason: 'role_not_allowed',
+      });
+    }
+    const conn = getConnection(businessId);
+    if (conn.status !== 'active' && conn.status !== 'expiring') {
+      return err(409, 'CONFLICT', 'Connect Facebook before choosing accounts.', {
+        reason: 'connection_not_active',
+      });
+    }
+    const parsed = updateAssetSelectionRequestSchema.safeParse(await request.json());
+    if (!parsed.success) {
+      return err(400, 'VALIDATION_ERROR', 'Invalid asset selection.');
+    }
+
+    const current = getAssets(businessId);
+    const byId = new Map(current.assets.map((a) => [a.id, a]));
+    const counts: Record<ConnectedAsset['kind'], number> = {
+      ad_account: 0,
+      page: 0,
+      instagram_account: 0,
+      pixel: 0,
+    };
+
+    for (let i = 0; i < parsed.data.assetIds.length; i += 1) {
+      const id = parsed.data.assetIds[i];
+      if (id === undefined) continue;
+      const asset = byId.get(id);
+      if (!asset) {
+        return err(400, 'VALIDATION_ERROR', 'Unknown asset.', {
+          issues: [{ path: `assetIds.${i}`, code: 'unknown_asset', message: 'Unknown asset' }],
+        });
+      }
+      if (!asset.usable) {
+        return err(400, 'VALIDATION_ERROR', 'Asset cannot be selected.', {
+          issues: [
+            { path: `assetIds.${i}`, code: 'asset_not_usable', message: 'Asset is not usable' },
+          ],
+        });
+      }
+      counts[asset.kind] += 1;
+      if (counts[asset.kind] > META_ASSET_SELECTION_LIMITS[asset.kind]) {
+        return err(400, 'VALIDATION_ERROR', 'Too many assets selected.', {
+          issues: [
+            {
+              path: 'assetIds',
+              code: 'too_many_selected',
+              message: `Too many ${asset.kind} assets selected`,
+            },
+          ],
+        });
+      }
+    }
+
+    const selectedSet = new Set(parsed.data.assetIds);
+    const updated = connectedAssetsSchema.parse({
+      ...current,
+      assets: current.assets.map((a) => ({ ...a, selected: selectedSet.has(a.id) })),
+    });
+    assetsByBusiness.set(businessId, updated);
+    return HttpResponse.json(updated);
+  }),
+
+  http.post(`${BASE}/assets/refresh`, ({ params }) => {
+    const businessId = String(params.businessId);
+    const role = memberRole(businessId);
+    if (role === null) return err(404, 'NOT_FOUND', 'Business not found');
+    if (role !== 'owner' && role !== 'admin') {
+      return err(403, 'FORBIDDEN', 'Only an Owner or Admin can refresh assets.', {
+        reason: 'role_not_allowed',
+      });
+    }
+    return HttpResponse.json(
+      refreshConnectedAssetsResponseSchema.parse({
+        jobId: '01950000-0000-7000-8000-000000009999',
+      }),
+      { status: 202 },
+    );
+  }),
+
+  http.get(PUBLIC_DELETION, ({ params }) => {
+    const code = String(params.confirmationCode);
+    const record = DELETION_RECORDS[code];
+    if (!record) return err(404, 'NOT_FOUND', 'Deletion request not found');
+    return HttpResponse.json(metaDataDeletionStatusSchema.parse(record));
+  }),
+];

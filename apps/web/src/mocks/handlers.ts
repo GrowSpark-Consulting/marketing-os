@@ -4,6 +4,7 @@ import { activityHandlers } from './activity';
 import { aiHandlers } from './ai';
 import { approvalHandlers } from './approvals';
 import { brainHandlers } from './brain';
+import { connectionHandlers } from './connections';
 import { contactImportHandlers } from './contact-imports';
 import { contactHandlers } from './contacts';
 import { dashboardHandlers } from './dashboard';
@@ -20,6 +21,7 @@ const GROUP_HANDLERS: Record<MockGroup, readonly RequestHandler[]> = {
   notifications: notificationHandlers,
   activity: activityHandlers,
   brain: brainHandlers,
+  connections: connectionHandlers,
   'contact-imports': contactImportHandlers,
   contacts: contactHandlers,
   media: mediaHandlers,

@@ -99,11 +99,7 @@ function toViewFolder(folder: ContractMediaFolder): MediaFolder {
 
 export function MediaPage() {
   const { getToken } = useAuth();
-  const getTokenRef = useRef(getToken);
-  useEffect(() => {
-    getTokenRef.current = getToken;
-  }, [getToken]);
-  const api = useMemo(() => createMediaEndpoints(() => getTokenRef.current()), []);
+  const api = useMemo(() => createMediaEndpoints(() => getToken()), [getToken]);
   const { business } = useBusiness();
   const businessId = business.id;
 

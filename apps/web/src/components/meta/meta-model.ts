@@ -1,30 +1,26 @@
 /**
- * View model for Connect with Facebook and the Meta asset picker (Week 2, day 13).
- *
- * There is no Meta contract on `main` yet (apps/web/docs/contract-requests/meta-connect-and-assets.md).
- * These are UI types, not API shapes: one adapter will map Developer A's contract to them. Names
- * follow the Week 2 Backend Plan (day 13) and the vault's token statuses, and are pending
- * confirmation. Nothing here holds or shows a token, an authorization code or a state value.
+ * View model and adapter helpers for Connect with Facebook and the Meta asset picker (Week 2, day 13; D23).
+ * Types and constants align with `@marketing-os/contracts` (`shared/connections.ts`).
  */
+import {
+  CONNECTED_ASSET_KINDS,
+  META_ASSET_SELECTION_LIMITS,
+  type ConnectedAsset,
+  type ConnectedAssetKind,
+  type ConnectionStatus,
+  type MetaConnection as ContractMetaConnection,
+  type MetaPermission,
+  type ReconnectReason,
+} from '@marketing-os/contracts';
 
-/**
- * Where the business's Meta connection stands.
- * - `not_connected`: never connected, or the record is gone.
- * - `active`: connected and working.
- * - `expiring`: works, but Facebook access ends soon; a reconnect is due.
- * - `needs_reconnect`: saved without every permission, or Facebook no longer accepts it.
- * - `revoked`: disconnected in Marketing OS (or removed on Facebook).
- */
-export type MetaConnectionStatus =
-  'not_connected' | 'active' | 'expiring' | 'needs_reconnect' | 'revoked';
-
-/** Why a connection needs a reconnect, when the server says. */
-export type MetaReconnectReason = 'missing_permissions' | 'token_invalid';
+export type MetaConnectionStatus = ConnectionStatus;
+export type MetaReconnectReason = ReconnectReason;
+export type MetaAssetKind = ConnectedAssetKind;
 
 export type MetaConnection = {
   status: MetaConnectionStatus;
-  /** The Facebook account's display name, as Meta returns it. */
-  accountName: string | null;
+  /** The Meta business portfolio name (D23; no personal Facebook name is stored). */
+  portfolioName: string | null;
   /** The Marketing OS member who connected it. */
   connectedByName: string | null;
   connectedAt: string | null;
@@ -35,27 +31,42 @@ export type MetaConnection = {
   reconnectReason: MetaReconnectReason | null;
   /** Meta permission names that were not granted (empty unless missing_permissions). */
   missingPermissions: readonly string[];
-  /** When it was disconnected (status revoked). */
-  revokedAt: string | null;
+  /** When it was disconnected (status disconnected). */
+  disconnectedAt: string | null;
+  /** Who disconnected it (member or system). */
+  disconnectedByName: string | null;
 };
 
 export const NOT_CONNECTED: MetaConnection = {
   status: 'not_connected',
-  accountName: null,
+  portfolioName: null,
   connectedByName: null,
   connectedAt: null,
   expiresAt: null,
   lastCheckedAt: null,
   reconnectReason: null,
   missingPermissions: [],
-  revokedAt: null,
+  disconnectedAt: null,
+  disconnectedByName: null,
 };
 
-/**
- * The permissions Marketing OS asks for (V1 plan 3.1, step 3), with what each one lets us do, in
- * plain words. The list in the contract wins once it exists.
- */
-export const META_PERMISSION_LABELS: Readonly<Record<string, string>> = {
+export function toMetaConnectionView(connection: ContractMetaConnection): MetaConnection {
+  return {
+    status: connection.status,
+    portfolioName: connection.portfolio?.name ?? null,
+    connectedByName: connection.connectedBy?.name ?? null,
+    connectedAt: connection.connectedAt,
+    expiresAt: connection.accessExpiresAt,
+    lastCheckedAt: connection.lastCheckedAt,
+    reconnectReason: connection.reconnectReason,
+    missingPermissions: connection.missingPermissions,
+    disconnectedAt: connection.disconnectedAt,
+    disconnectedByName: connection.disconnectedBy?.name ?? null,
+  };
+}
+
+/** Plain-word labels for each permission in `META_PERMISSIONS`. */
+export const META_PERMISSION_LABELS: Readonly<Record<MetaPermission, string>> = {
   ads_management: 'Create and manage your ads',
   ads_read: 'Read your ad results',
   business_management: 'See your business portfolio',
@@ -64,11 +75,12 @@ export const META_PERMISSION_LABELS: Readonly<Record<string, string>> = {
   pages_manage_ads: 'Run ads for your Pages',
   pages_manage_metadata: 'Receive updates from your Pages, such as new leads',
   leads_retrieval: 'Collect leads from your lead forms',
+  instagram_basic: 'Read your linked Instagram accounts',
 };
 
 /** A plain label for a Meta permission; an unknown name is shown as it is. */
 export function permissionLabel(name: string): string {
-  return META_PERMISSION_LABELS[name] ?? name;
+  return (META_PERMISSION_LABELS as Readonly<Record<string, string>>)[name] ?? name;
 }
 
 export type StatusTone = 'neutral' | 'success' | 'warning' | 'danger';
@@ -82,7 +94,7 @@ export function statusBadge(status: MetaConnectionStatus): { label: string; tone
       return { label: 'Reconnect soon', tone: 'warning' };
     case 'needs_reconnect':
       return { label: 'Needs reconnect', tone: 'danger' };
-    case 'revoked':
+    case 'disconnected':
       return { label: 'Disconnected', tone: 'neutral' };
     case 'not_connected':
       return { label: 'Not connected', tone: 'neutral' };
@@ -96,9 +108,6 @@ export function isUsable(status: MetaConnectionStatus): boolean {
 
 // ---- Assets ----------------------------------------------------------------------------------------
 
-/** Kinds the plan names (day 13, step 4). Which of them the picker offers is a prop. */
-export type MetaAssetKind = 'business' | 'ad_account' | 'page' | 'instagram' | 'pixel';
-
 export type MetaAssetKindOption = {
   kind: MetaAssetKind;
   /** Plural label, e.g. "Facebook Pages". */
@@ -107,18 +116,86 @@ export type MetaAssetKindOption = {
   singular: string;
   /** More than one can be chosen; otherwise choosing one replaces the other. */
   multiple: boolean;
+  /** Maximum selectable assets of this kind (`META_ASSET_SELECTION_LIMITS`). */
+  maxSelected?: number | undefined;
 };
 
+const KIND_LABELS: Readonly<Record<ConnectedAssetKind, { label: string; singular: string }>> = {
+  ad_account: { label: 'Ad accounts', singular: 'Ad account' },
+  page: { label: 'Facebook Pages', singular: 'Facebook Page' },
+  instagram_account: { label: 'Instagram accounts', singular: 'Instagram account' },
+  pixel: { label: 'Pixels', singular: 'Pixel' },
+};
+
+export const DEFAULT_META_ASSET_KINDS: readonly MetaAssetKindOption[] = CONNECTED_ASSET_KINDS.map(
+  (kind) => ({
+    kind,
+    label: KIND_LABELS[kind].label,
+    singular: KIND_LABELS[kind].singular,
+    multiple: META_ASSET_SELECTION_LIMITS[kind] > 1,
+    maxSelected: META_ASSET_SELECTION_LIMITS[kind],
+  }),
+);
+
 export type MetaAsset = {
-  /** Meta's ID for the asset (for example act_123 for an ad account). Not a secret. */
+  /** Our ID (`id` from `connectedAssetsSchema`). */
   id: string;
+  /** Meta's external ID (for display/search). */
+  externalId?: string | undefined;
   kind: MetaAssetKind;
   name: string;
-  /** One line from the server, e.g. "INR · Active" for an ad account. */
+  /** One line built from contract fields, e.g. "INR · Active" for an ad account. */
   detail: string | null;
-  /** Why it cannot be chosen (for example the ad account is disabled), from the server. */
+  /** Why it cannot be chosen (`usable: false`), from `problems`. */
   unavailableReason: string | null;
+  /** Non-blocking warnings (e.g. `no_payment_method`), still selectable. */
+  warning?: string | null | undefined;
 };
+
+const PROBLEM_LABELS: Readonly<Record<string, string>> = {
+  account_disabled: 'This ad account is disabled on Facebook.',
+  account_payment_issue: 'This ad account has a payment issue on Facebook.',
+  account_under_review: 'This ad account is under review by Facebook.',
+  account_closed: 'This ad account is closed.',
+  insufficient_access: 'Marketing OS was not given enough access to this asset.',
+  permission_missing: 'A required Facebook permission was not granted.',
+};
+
+const WARNING_LABELS: Readonly<Record<string, string>> = {
+  no_payment_method: 'No payment method on Facebook — add one before publishing ads.',
+  payment_method_unknown: 'Could not check payment method on Facebook.',
+  pixel_not_receiving_events: 'This Pixel has not received recent events.',
+};
+
+export function toMetaAssetView(asset: ConnectedAsset): MetaAsset {
+  const unavailableReason =
+    asset.usable || asset.problems.length === 0
+      ? null
+      : (PROBLEM_LABELS[asset.problems[0] ?? ''] ?? 'This asset cannot be used right now.');
+  const warning =
+    asset.warnings.length > 0
+      ? (WARNING_LABELS[asset.warnings[0] ?? ''] ?? null)
+      : null;
+
+  let detail: string | null = null;
+  if (asset.kind === 'ad_account') {
+    detail = `${asset.currency} · ${asset.accountStatus.replace(/_/g, ' ')}`;
+  } else if (asset.kind === 'instagram_account' && asset.username) {
+    detail = `@${asset.username}`;
+  } else if (asset.kind === 'pixel') {
+    detail = asset.lastEventAt ? 'Receiving events' : 'No recent events';
+  }
+
+  return {
+    id: asset.id,
+    externalId: asset.externalId,
+    kind: asset.kind,
+    name: asset.name,
+    detail,
+    unavailableReason,
+    warning,
+  };
+}
 
 export type AssetFilter = { kind: MetaAssetKind | 'all'; query: string };
 
@@ -135,13 +212,15 @@ export function filterAssets(
       (filter.kind === 'all' || asset.kind === filter.kind) &&
       (query === '' ||
         asset.name.toLowerCase().includes(query) ||
-        asset.id.toLowerCase().includes(query)),
+        asset.id.toLowerCase().includes(query) ||
+        (asset.externalId?.toLowerCase().includes(query) ?? false)),
   );
 }
 
 /**
  * The selection after toggling `asset`. For a kind that allows one, choosing an asset replaces the
- * other of that kind. Assets that cannot be chosen are never added.
+ * other of that kind. Respects `maxSelected` (or `META_ASSET_SELECTION_LIMITS`). Assets that cannot
+ * be chosen are never added.
  */
 export function toggleAsset(
   selected: ReadonlySet<string>,
@@ -155,9 +234,16 @@ export function toggleAsset(
     return next;
   }
   if (asset.unavailableReason !== null) return selected;
-  const multiple = kinds.find((option) => option.kind === asset.kind)?.multiple ?? true;
+  const option = kinds.find((item) => item.kind === asset.kind);
+  const multiple = option?.multiple ?? true;
   if (!multiple) {
     for (const other of assets) if (other.kind === asset.kind) next.delete(other.id);
+  } else {
+    const maxSelected = option?.maxSelected ?? META_ASSET_SELECTION_LIMITS[asset.kind];
+    const currentCount = assets.filter(
+      (other) => other.kind === asset.kind && next.has(other.id),
+    ).length;
+    if (currentCount >= maxSelected) return selected;
   }
   next.add(asset.id);
   return next;

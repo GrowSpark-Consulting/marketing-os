@@ -26,7 +26,12 @@ const BUSINESS = { locale: 'en-IN', timezone: 'Asia/Kolkata' };
 const KINDS: readonly MetaAssetKindOption[] = [
   { kind: 'ad_account', label: 'Ad accounts', singular: 'Ad account', multiple: false },
   { kind: 'page', label: 'Facebook Pages', singular: 'Facebook Page', multiple: true },
-  { kind: 'instagram', label: 'Instagram accounts', singular: 'Instagram account', multiple: true },
+  {
+    kind: 'instagram_account',
+    label: 'Instagram accounts',
+    singular: 'Instagram account',
+    multiple: true,
+  },
   { kind: 'pixel', label: 'Pixels', singular: 'Pixel', multiple: false },
 ];
 
@@ -68,7 +73,7 @@ const SAMPLE_ASSETS: readonly MetaAsset[] = [
   },
   {
     id: 'ig_sample_1',
-    kind: 'instagram',
+    kind: 'instagram_account',
     name: '@sample.smileclinic',
     detail: null,
     unavailableReason: null,
@@ -77,17 +82,18 @@ const SAMPLE_ASSETS: readonly MetaAsset[] = [
 
 const SAMPLE_CONNECTED: MetaConnection = {
   status: 'active',
-  accountName: 'Sample Owner (not a real account)',
+  portfolioName: 'Sample Smile Portfolio',
   connectedByName: 'Sample Owner',
   connectedAt: '2026-12-17T05:00:00.000Z',
   expiresAt: '2027-02-15T05:00:00.000Z',
   lastCheckedAt: '2026-12-17T06:00:00.000Z',
   reconnectReason: null,
   missingPermissions: [],
-  revokedAt: null,
+  disconnectedAt: null,
+  disconnectedByName: null,
 };
 
-type Scenario = 'not_connected' | 'active' | 'expiring' | 'missing' | 'invalid' | 'revoked';
+type Scenario = 'not_connected' | 'active' | 'expiring' | 'missing' | 'invalid' | 'disconnected';
 const SCENARIOS: readonly { value: Scenario; label: string; connection: MetaConnection }[] = [
   { value: 'not_connected', label: 'Not connected', connection: NOT_CONNECTED },
   { value: 'active', label: 'Connected', connection: SAMPLE_CONNECTED },
@@ -116,9 +122,13 @@ const SCENARIOS: readonly { value: Scenario; label: string; connection: MetaConn
     },
   },
   {
-    value: 'revoked',
+    value: 'disconnected',
     label: 'Disconnected',
-    connection: { ...NOT_CONNECTED, status: 'revoked', revokedAt: '2026-12-16T10:00:00.000Z' },
+    connection: {
+      ...NOT_CONNECTED,
+      status: 'disconnected',
+      disconnectedAt: '2026-12-16T10:00:00.000Z',
+    },
   },
 ];
 
@@ -229,8 +239,8 @@ export function MetaConnectDay13Demo() {
           await wait(800);
           setConnection({
             ...NOT_CONNECTED,
-            status: 'revoked',
-            revokedAt: new Date().toISOString(),
+            status: 'disconnected',
+            disconnectedAt: new Date().toISOString(),
           });
           setSaved([]);
         }}

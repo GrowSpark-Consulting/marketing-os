@@ -35,14 +35,16 @@ describe('status', () => {
     expect(statusBadge('active')).toEqual({ label: 'Connected', tone: 'success' });
     expect(statusBadge('needs_reconnect').tone).toBe('danger');
     expect(statusBadge('not_connected').label).toBe('Not connected');
+    expect(statusBadge('disconnected').label).toBe('Disconnected');
     expect(isUsable('expiring')).toBe(true);
     expect(isUsable('needs_reconnect')).toBe(false);
-    expect(isUsable('revoked')).toBe(false);
+    expect(isUsable('disconnected')).toBe(false);
   });
 
-  it('describes permissions in plain words, keeping unknown names', () => {
+  it('describes permissions in plain words, including instagram_basic, keeping unknown names', () => {
     expect(permissionLabel('leads_retrieval')).toBe('Collect leads from your lead forms');
-    expect(permissionLabel('instagram_basic')).toBe('instagram_basic');
+    expect(permissionLabel('instagram_basic')).toBe('Read your linked Instagram accounts');
+    expect(permissionLabel('unknown_perm')).toBe('unknown_perm');
   });
 });
 
@@ -75,9 +77,17 @@ describe('toggleAsset', () => {
     expect([...selected].sort()).toEqual(['act_3', 'p1']);
   });
 
-  it('never adds an unavailable asset, but lets it be cleared', () => {
+  it('never adds an unavailable asset, and enforces maxSelected limits', () => {
     const before = new Set<string>();
     expect(toggleAsset(before, OLD, ASSETS, KINDS)).toBe(before);
+
+    const limitedKinds: MetaAssetKindOption[] = [
+      { kind: 'page', label: 'Pages', singular: 'Page', multiple: true, maxSelected: 1 },
+    ];
+    const one = toggleAsset(new Set(), PAGE, ASSETS, limitedKinds);
+    expect([...one]).toEqual(['p1']);
+    const atLimit = toggleAsset(one, KIDS_PAGE, ASSETS, limitedKinds);
+    expect([...atLimit]).toEqual(['p1']);
     expect([...toggleAsset(new Set(['act_2']), OLD, ASSETS, KINDS)]).toEqual([]);
   });
 });
