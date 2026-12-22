@@ -23,12 +23,13 @@ export type CardHeaderProps = {
 
 export function CardHeader({ title, description, actions, className }: CardHeaderProps) {
   return (
-    <header className={cx('mb-3 flex items-start justify-between gap-3', className)}>
-      <div className="min-w-0">
+    // On a phone the actions move under the title instead of pushing the card wider (Day 14).
+    <header className={cx('mb-3 flex flex-wrap items-start justify-between gap-3', className)}>
+      <div className="min-w-0 flex-1 basis-48">
         <h2 className="text-subtitle font-semibold text-fg">{title}</h2>
         {description && <p className="mt-0.5 text-body text-fg-subtle">{description}</p>}
       </div>
-      {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>
   );
 }
