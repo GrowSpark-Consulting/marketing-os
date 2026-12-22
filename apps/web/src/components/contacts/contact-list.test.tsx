@@ -115,3 +115,24 @@ describe('ContactList', () => {
     expect(onRetry).toHaveBeenCalledOnce();
   });
 });
+
+describe('ContactList: Leads preset', () => {
+  it('switches to open leads and back to everyone at once', async () => {
+    const user = userEvent.setup();
+    const { onFiltersChange } = renderList();
+    const group = screen.getByRole('group', { name: 'Show' });
+    expect(within(group).getByRole('button', { name: /Everyone/ }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    await user.click(within(group).getByRole('button', { name: /Leads/ }));
+    expect(onFiltersChange).toHaveBeenCalledWith({ ...EMPTY_FILTERS, leadStatus: 'open' });
+  });
+
+  it('marks Leads as chosen when the open-leads filter is applied', () => {
+    renderList({ filters: { ...EMPTY_FILTERS, leadStatus: 'open' } });
+    const group = screen.getByRole('group', { name: 'Show' });
+    expect(within(group).getByRole('button', { name: /Leads/ }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+  });
+});

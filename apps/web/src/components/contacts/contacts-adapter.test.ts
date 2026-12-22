@@ -282,3 +282,11 @@ describe('consent history', () => {
     });
   });
 });
+
+describe('Leads preset', () => {
+  it('asks for New or Contacted', () => {
+    expect(toContactListQuery({ ...EMPTY_FILTERS, leadStatus: 'open' }, new Map())).toEqual({
+      leadStatus: ['new', 'contacted'],
+    });
+  });
+});

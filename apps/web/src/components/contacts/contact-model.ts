@@ -155,7 +155,8 @@ export type ContactFilters = {
   search: string;
   tag: string;
   source: ContactSource | '';
-  leadStatus: LeadStatus | '';
+  /** 'open': the "Leads" preset (LEADS_PRESET: New or Contacted). */
+  leadStatus: LeadStatus | 'open' | '';
   city: string;
   /** Calendar days "YYYY-MM-DD" in the business timezone; "" for no limit. */
   createdFrom: string;

@@ -10,6 +10,7 @@
  */
 import {
   CONTACT_LIMITS,
+  LEADS_PRESET,
   type ConsentRecord as ContractConsentRecord,
   type Contact,
   type ContactListItem,
@@ -299,7 +300,8 @@ export function toContactListQuery(
     query.tag = [id];
   }
   if (filters.source !== '') query.source = [filters.source];
-  if (filters.leadStatus !== '') query.leadStatus = [filters.leadStatus];
+  if (filters.leadStatus === 'open') query.leadStatus = [...(LEADS_PRESET.leadStatus ?? [])];
+  else if (filters.leadStatus !== '') query.leadStatus = [filters.leadStatus];
   if (filters.city.trim() !== '') query.city = filters.city.trim();
   if (filters.createdFrom !== '') query.createdFrom = filters.createdFrom;
   if (filters.createdTo !== '') query.createdTo = filters.createdTo;

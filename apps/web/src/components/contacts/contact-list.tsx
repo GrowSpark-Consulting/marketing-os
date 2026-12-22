@@ -3,6 +3,7 @@
 import { useId, useState, type SubmitEvent } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Chip, ChipGroup } from '@/components/ui/chip';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ContactsIcon, ErrorIcon } from '@/components/ui/icons';
@@ -141,6 +142,29 @@ export function ContactList({
         </Card>
       )}
 
+      <ChipGroup label="Show">
+        <Chip
+          label="Everyone"
+          selected={filters.leadStatus !== 'open'}
+          onSelectedChange={() => {
+            if (filters.leadStatus !== 'open') return;
+            const next = { ...filters, leadStatus: '' as const };
+            setDraft(next);
+            onFiltersChange(next);
+          }}
+        />
+        <Chip
+          label="Leads"
+          selected={filters.leadStatus === 'open'}
+          onSelectedChange={() => {
+            if (filters.leadStatus === 'open') return;
+            const next = { ...filters, leadStatus: 'open' as const };
+            setDraft(next);
+            onFiltersChange(next);
+          }}
+        />
+      </ChipGroup>
+
       <form
         role="search"
         aria-label="Search contacts"
@@ -180,10 +204,11 @@ export function ContactList({
               label="Lead status"
               value={draft.leadStatus}
               onChange={(event) => {
-                set('leadStatus', event.target.value as LeadStatus | '');
+                set('leadStatus', event.target.value as LeadStatus | 'open' | '');
               }}
             >
               <option value="">Any status</option>
+              <option value="open">Open leads (New or Contacted)</option>
               {LEAD_STATUSES.map((status) => (
                 <option key={status} value={status}>
                   {LEAD_STATUS_LABELS[status]}
