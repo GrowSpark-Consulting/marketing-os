@@ -555,3 +555,57 @@ The consent wording is the contract's and stays **draft until Raja confirms** (D
 
 - The import and export routes and jobs (Week 2 day 12). When they merge, remove
   `contact-imports` from `NEXT_PUBLIC_API_MOCKS` and re-run the page tests.
+
+## 11. Day 14 and Week 2 summary (22 Dec 2026)
+
+Branch `dev-b/day14-week2-wrapup`, from `main` at c605ec2 (#45 merged).
+
+**Status: Review.** The Week 2 screens left open on routes that are already live are built and
+tested; the Week 2 staging suite is written; one phone-width fix. Not run on staging (see Evidence).
+
+### Built on Day 14
+
+| Piece                                                                                                                                                                                                | Files (`apps/web/src/`)                                                                                                                              |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Consent history on the contact page (`GET …/consents`): every grant and withdrawal with how, when, wording, IP and who recorded it; loaded only when opened; Load more; reloads after Record consent | `components/contacts/consent-history.tsx` (+ test), `contact-detail.tsx` (slot), `[contactId]/contact-page.tsx`                                      |
+| Tags: list with contact counts, rename (dialog, duplicate-name check), delete with "removed from N contacts" confirmation; Owner and Admin only                                                      | `components/contacts/tag-settings.tsx` (+ test)                                                                                                      |
+| Custom fields: rename, change choices (a renamed choice keeps its ID, so contacts keep it; `choice_in_use` shown in the dialog), move up and down (positions swapped, ties given distinct values)    | `custom-field-settings.tsx`, `contact-model.ts` (`validateCustomFieldEdit`), `contacts-adapter.ts` (`toUpdateCustomFieldBody`, `swapFieldPositions`) |
+| `/contacts/fields` is now "Tags and custom fields" (both cards)                                                                                                                                      | `contacts/fields/contact-fields-page.tsx`, `page.tsx`, link on the list                                                                              |
+| Leads preset: Everyone / Leads switch on the list and an "Open leads" lead status, sent as `LEADS_PRESET` (new or contacted)                                                                         | `contact-list.tsx`, `contact-model.ts`, `contacts-adapter.ts`                                                                                        |
+| Stop a running contact import (`POST …/imports/{id}/cancel`) after a confirmation; contacts already imported stay                                                                                    | `import-wizard.tsx`, `contacts/import/contact-import-page.tsx`                                                                                       |
+| Card header actions wrap under the title on narrow screens (fixes the Brain editor overflow at 375 px noted on Day 10)                                                                               | `components/ui/card.tsx`                                                                                                                             |
+| Week 2 staging suite: onboarding chat and Brain open, add contact + record consent + consent history, Leads view and settings page, media upload, no sideways scroll at 375 px on Week 2 pages       | `e2e/week2.spec.ts`                                                                                                                                  |
+
+Also: Prettier applied to nine `apps/web` files merged unformatted on 21 Dec (formatting only).
+
+### Evidence
+
+- `apps/web`: `pnpm typecheck`, `pnpm lint`, `pnpm format:check` clean; `pnpm vitest run`: **72 files,
+  605 tests pass** (was 70 / 570); `pnpm build` passes.
+- `playwright test --list` picks up the 5 new tests. **Not run against staging**: this machine has
+  no staging URL, Clerk test seats or browsers. Run `pnpm test:e2e` with the Week 1 variables.
+- No visual check in a browser; the 375 px check is in the e2e suite.
+
+### Week 2 by day (Dev B)
+
+| Day | Deliverable                                       | State                                                                                           |
+| --- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| 8   | Brain editor, AI draft Accept/Reject              | Done, on A's live routes (#20, #33)                                                             |
+| 9   | Write with AI, brochure upload, confirm card      | Done, on A's live routes (#22, #33)                                                             |
+| 10  | Chat onboarding, scan, empty dashboard            | Done, on A's live routes (#23, #27, #34, #44)                                                   |
+| 11  | Contacts list, page, consent, tags, fields, dupes | Done (#24, #35, #45; Day 14 adds history, tag and field management, Leads preset)               |
+| 12  | Import and export; media library full stack       | Media done on B's own API (#38). Import/export screens done (#28, #36); **A's routes not live** |
+| 13  | Meta connect and asset picker                     | Screens on the D23 contract (#29, #43); **A's Meta routes not live**                            |
+| 14  | Staging E2E, a11y/responsive pass, summary        | This branch; staging run pending                                                                |
+
+**Exit gate.** "User completes onboarding" and "AI drafts visibly unaccepted until confirmed": met on
+live routes (unit and page tests). "Contacts and media work on staging": covered by the new suite,
+not yet run there.
+
+### Open
+
+- Developer A: contact import/export routes and jobs (Week 2 day 12); Meta connector routes (day 13).
+  When each lands, run the import and Meta screens against it (no mock group is on by default).
+- Raja: onboarding wording (D18) and consent wording (D19) are still draft.
+- Week 1 Day 1: no Vercel preview project.
+- Week 3 Day 15 (ad account picker and health checks) needs A's Week 3 day 15 contracts.
