@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { MAX_CUSTOM_FIELDS, type CustomFieldDefinition } from './contact-model';
@@ -56,5 +56,92 @@ describe('CustomFieldSettings', () => {
     renderSettings({ canManage: false });
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add field' })).toBeNull();
+  });
+});
+
+describe('CustomFieldSettings: editing and order', () => {
+  function renderEditable(props: Partial<CustomFieldSettingsProps> = {}) {
+    const handlers = { onCreate: vi.fn(), onDelete: vi.fn(), onUpdate: vi.fn(), onMove: vi.fn() };
+    render(<CustomFieldSettings definitions={DEFINITIONS} canManage {...handlers} {...props} />);
+    return handlers;
+  }
+
+  it('renames a field', async () => {
+    const user = userEvent.setup();
+    const { onUpdate } = renderEditable();
+    await user.click(screen.getByRole('button', { name: 'Edit Visits' }));
+    const dialog = screen.getByRole('dialog');
+    const name = within(dialog).getByRole('textbox', { name: 'Field name' });
+    await user.clear(name);
+    await user.type(name, 'Visits this year');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(onUpdate).toHaveBeenCalledWith('f-visits', { label: 'Visits this year' });
+  });
+
+  it('renames, removes and adds choices, keeping which choice each one was', async () => {
+    const user = userEvent.setup();
+    const { onUpdate } = renderEditable();
+    await user.click(screen.getByRole('button', { name: 'Edit Budget' }));
+    const dialog = screen.getByRole('dialog');
+    const first = within(dialog).getByRole('textbox', { name: 'Choice 1' });
+    await user.clear(first);
+    await user.type(first, 'Small');
+    await user.click(within(dialog).getByRole('button', { name: 'Remove choice 2' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add choice' }));
+    await user.type(within(dialog).getByRole('textbox', { name: 'Choice 2' }), 'Medium');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(onUpdate).toHaveBeenCalledWith('f-budget', {
+      label: 'Budget',
+      choices: [
+        { originalIndex: 0, label: 'Small' },
+        { originalIndex: null, label: 'Medium' },
+      ],
+    });
+  });
+
+  it('refuses a name another field has, and repeated choices', async () => {
+    const user = userEvent.setup();
+    const { onUpdate } = renderEditable();
+    await user.click(screen.getByRole('button', { name: 'Edit Budget' }));
+    const dialog = screen.getByRole('dialog');
+    const name = within(dialog).getByRole('textbox', { name: 'Field name' });
+    await user.clear(name);
+    await user.type(name, 'visits');
+    const second = within(dialog).getByRole('textbox', { name: 'Choice 2' });
+    await user.clear(second);
+    await user.type(second, 'low');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(within(dialog).getByText('A field with this name already exists.')).toBeTruthy();
+    expect(within(dialog).getByText('Each choice can appear only once.')).toBeTruthy();
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  it('keeps the dialog open with the server’s error (a choice still in use)', async () => {
+    const user = userEvent.setup();
+    renderEditable({ onUpdate: vi.fn().mockRejectedValue(new Error('Choice in use')) });
+    await user.click(screen.getByRole('button', { name: 'Edit Budget' }));
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Remove choice 1' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByRole('alert')).toBeTruthy();
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('moves fields up and down, with no Up on the first or Down on the last', async () => {
+    const user = userEvent.setup();
+    const { onMove } = renderEditable();
+    expect(
+      (screen.getByRole('button', { name: 'Move Budget up' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByRole('button', { name: 'Move Birthday down' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Move Visits up' }));
+    expect(onMove).toHaveBeenCalledWith('f-visits', 'up');
+  });
+
+  it('offers no editing to members who cannot manage fields', () => {
+    renderEditable({ canManage: false });
+    expect(screen.queryByRole('button', { name: /Edit|Move/ })).toBeNull();
   });
 });

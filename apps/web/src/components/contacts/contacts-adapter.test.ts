@@ -4,12 +4,15 @@ import { ApiRequestError } from '@/lib/api/errors';
 import { EMPTY_FILTERS } from './contact-model';
 import {
   contactFieldErrors,
+  swapFieldPositions,
+  toConsentHistoryEntry,
   toContactListQuery,
   toContractCustomFieldValues,
   toCreateCustomFieldBody,
   toCustomFieldDefinition,
   toTimelineEvent,
   toUpdateContactBody,
+  toUpdateCustomFieldBody,
   toViewCustomFieldValues,
   withTag,
   withoutTag,
@@ -193,6 +196,89 @@ describe('contacts adapter', () => {
       summary: 'Form submitted',
       detail: 'Matched by phone',
       actorLabel: 'AI',
+    });
+  });
+});
+
+describe('custom field edits', () => {
+  it('sends only what changed, and nothing when nothing did', () => {
+    expect(toUpdateCustomFieldBody({ label: 'Last visit' }, DATE_FIELD)).toBeNull();
+    expect(toUpdateCustomFieldBody({ label: 'First visit' }, DATE_FIELD)).toEqual({
+      label: 'First visit',
+    });
+    expect(
+      toUpdateCustomFieldBody(
+        {
+          label: 'Preferred time',
+          choices: [
+            { originalIndex: 0, label: 'Morning' },
+            { originalIndex: 1, label: 'Evening' },
+          ],
+        },
+        CHOICE_FIELD,
+      ),
+    ).toBeNull();
+  });
+
+  it('keeps the ID of a renamed choice and adds a new one without an ID', () => {
+    expect(
+      toUpdateCustomFieldBody(
+        {
+          label: 'Preferred time',
+          choices: [
+            { originalIndex: 1, label: 'Late evening' },
+            { originalIndex: null, label: 'Afternoon' },
+          ],
+        },
+        CHOICE_FIELD,
+      ),
+    ).toEqual({
+      choices: [
+        { id: '01900000-0000-7000-8000-0000000000a2', label: 'Late evening' },
+        { label: 'Afternoon' },
+      ],
+    });
+  });
+
+  it('swaps positions with the neighbour, and gives tied positions distinct values', () => {
+    const a = { ...DATE_FIELD, id: 'a', position: 0 };
+    const b = { ...DATE_FIELD, id: 'b', position: 3 };
+    expect(swapFieldPositions([a, b], 'b', 'up')).toEqual([
+      { id: 'b', position: 0 },
+      { id: 'a', position: 3 },
+    ]);
+    expect(swapFieldPositions([a, b], 'a', 'up')).toBeNull();
+    expect(swapFieldPositions([a, b], 'b', 'down')).toBeNull();
+    const tied = { ...b, position: 0 };
+    expect(swapFieldPositions([a, tied], 'b', 'up')).toEqual([
+      { id: 'b', position: 0 },
+      { id: 'a', position: 1 },
+    ]);
+  });
+});
+
+describe('consent history', () => {
+  it('maps a record with who recorded it', () => {
+    expect(
+      toConsentHistoryEntry({
+        id: '01900000-0000-7000-8000-0000000000c1',
+        channel: 'email',
+        status: 'withdrawn',
+        source: 'manual',
+        wording: 'Asked us to stop',
+        ipAddress: null,
+        recordedAt: at,
+        recordedBy: { type: 'user', userId: '01900000-0000-7000-8000-0000000000d1', name: 'Priya' },
+      }),
+    ).toEqual({
+      id: '01900000-0000-7000-8000-0000000000c1',
+      channel: 'email',
+      status: 'withdrawn',
+      source: 'manual',
+      wording: 'Asked us to stop',
+      ipAddress: null,
+      recordedAt: at,
+      recordedByLabel: 'Priya',
     });
   });
 });

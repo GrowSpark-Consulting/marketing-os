@@ -13,6 +13,7 @@ import { resetMockDb, type MockDb } from '@/mocks/db';
 import { ContactPage } from './[contactId]/contact-page';
 import { ContactsPage } from './contacts-page';
 import { DuplicatesPage } from './duplicates/duplicates-page';
+import { ContactFieldsPage } from './fields/contact-fields-page';
 
 // Whole pages with the seeded list (22 contacts) render slowly when the full suite runs in parallel.
 vi.setConfig({ testTimeout: 15_000 });
@@ -202,6 +203,79 @@ describe('contact page', () => {
       await screen.findByText(/Erasing contact|Contact permanently erased/),
     ).toBeTruthy();
     await expect(api.getContact(business.id, id)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('consent history', () => {
+  it('lists every record, and the new one after recording consent', async () => {
+    const user = userEvent.setup({ delay: null });
+    const business = businessOf('Sunrise Dental');
+    const id = await contactIdNamed(business.id, 'Rohit');
+    renderIn('Sunrise Dental', <ContactPage contactId={id} />);
+    await user.click(await screen.findByRole('button', { name: 'Show consent history' }));
+    const history = await screen.findByRole('region', { name: 'Consent history' });
+    const before = await within(history).findAllByRole('listitem').catch(() => []);
+
+    await user.click(screen.getByRole('button', { name: 'Record consent' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Channel' }), 'email');
+    await user.type(screen.getByLabelText(/How and when/), 'Agreed on a call, 22 Dec');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(within(history).getAllByRole('listitem')).toHaveLength(before.length + 1);
+    });
+    expect(within(history).getByText('“Agreed on a call, 22 Dec”')).toBeTruthy();
+  });
+});
+
+describe('tags and custom fields page', () => {
+  it('renames and deletes a tag as the Owner', async () => {
+    const user = userEvent.setup({ delay: null });
+    const business = renderIn('Sunrise Dental', <ContactFieldsPage />);
+    await user.click(await screen.findByRole('button', { name: 'Rename Braces' }));
+    const dialog = screen.getByRole('dialog');
+    const input = within(dialog).getByRole('textbox', { name: 'New name' });
+    await user.clear(input);
+    await user.type(input, 'Orthodontics');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('listitem', { name: 'Orthodontics' })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Delete Orthodontics' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete tag' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('listitem', { name: 'Orthodontics' })).toBeNull();
+    });
+    const tags = await api.listContactTags(business.id);
+    expect(tags.data.some((tag) => tag.name === 'Orthodontics')).toBe(false);
+  });
+
+  it('renames a field’s choice and moves a field', async () => {
+    const user = userEvent.setup({ delay: null });
+    const business = renderIn('Sunrise Dental', <ContactFieldsPage />);
+    await user.click(await screen.findByRole('button', { name: 'Edit Preferred time' }));
+    const dialog = screen.getByRole('dialog');
+    const first = within(dialog).getByRole('textbox', { name: 'Choice 1' });
+    await user.clear(first);
+    await user.type(first, 'Early morning');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    const field = (await api.listCustomFields(business.id)).data.find(
+      (item) => item.label === 'Preferred time',
+    );
+    expect(field?.choices.map((choice) => choice.label)).toEqual(['Early morning', 'Evening']);
+
+    await user.click(screen.getByRole('button', { name: 'Move Last visit up' }));
+    await waitFor(async () => {
+      const labels = (await api.listCustomFields(business.id)).data.map((item) => item.label);
+      expect(labels.indexOf('Last visit')).toBeLessThan(labels.indexOf('Preferred time'));
+    });
+  });
+
+  it('shows a Viewer the lists without changes', async () => {
+    renderIn('Metro Fitness', <ContactFieldsPage />);
+    expect(await screen.findByText(/custom fields used/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Rename|Edit|Delete|Move/ })).toBeNull();
   });
 });
 

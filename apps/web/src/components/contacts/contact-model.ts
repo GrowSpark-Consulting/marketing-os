@@ -335,6 +335,71 @@ export function validateCustomFieldDefinition(
   return Object.keys(errors).length > 0 ? { ok: false, errors } : { ok: true, value };
 }
 
+/**
+ * An edit of an existing custom field. The type never changes (D19). For single choice, `choices`
+ * is the full new list: `originalIndex` points at the choice it renames (so contacts keep it),
+ * null for a new choice; a choice left out is removed (the server refuses with `choice_in_use`
+ * while contacts still have it).
+ */
+export type CustomFieldEdit = {
+  label: string;
+  choices?: { originalIndex: number | null; label: string }[] | undefined;
+};
+
+export type CustomFieldEditInput = {
+  label: string;
+  type: CustomFieldType;
+  choices: { originalIndex: number | null; label: string }[];
+};
+
+export type CustomFieldEditErrors = Partial<Record<'label' | 'choices', string>>;
+
+export type CustomFieldEditValidation =
+  | { ok: true; value: CustomFieldEdit }
+  | { ok: false; errors: CustomFieldEditErrors };
+
+const FIELD_LABEL_MAX = 50;
+const CHOICE_LABEL_MAX = 50;
+
+/** Client-side checks for an edit (the API checks again). Blank new choices are dropped. */
+export function validateCustomFieldEdit(
+  input: CustomFieldEditInput,
+  id: string,
+  existing: readonly CustomFieldDefinition[],
+): CustomFieldEditValidation {
+  const errors: CustomFieldEditErrors = {};
+  const label = input.label.trim();
+  if (label === '') {
+    errors.label = 'Enter a name.';
+  } else if (label.length > FIELD_LABEL_MAX) {
+    errors.label = `Use at most ${FIELD_LABEL_MAX} characters.`;
+  } else if (
+    existing.some((field) => field.id !== id && field.label.toLowerCase() === label.toLowerCase())
+  ) {
+    errors.label = 'A field with this name already exists.';
+  }
+
+  const value: CustomFieldEdit = { label };
+  if (input.type === 'single_choice') {
+    const choices = input.choices
+      .map((choice) => ({ originalIndex: choice.originalIndex, label: choice.label.trim() }))
+      .filter((choice) => !(choice.originalIndex === null && choice.label === ''));
+    const lower = choices.map((choice) => choice.label.toLowerCase());
+    if (choices.length === 0) {
+      errors.choices = 'Keep at least one choice.';
+    } else if (choices.some((choice) => choice.label === '')) {
+      errors.choices = 'A choice cannot be empty. Remove it instead.';
+    } else if (choices.some((choice) => choice.label.length > CHOICE_LABEL_MAX)) {
+      errors.choices = `Each choice can have at most ${CHOICE_LABEL_MAX} characters.`;
+    } else if (new Set(lower).size !== lower.length) {
+      errors.choices = 'Each choice can appear only once.';
+    }
+    value.choices = choices;
+  }
+
+  return Object.keys(errors).length > 0 ? { ok: false, errors } : { ok: true, value };
+}
+
 export type ContactInput = { name: string; phone: string; email: string; city: string };
 
 export type ContactInputErrors = Partial<Record<'phone' | 'email', string>>;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { usePendingAction, type MaybePromise } from '@/components/brain/use-pending-action';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -71,6 +71,8 @@ export type ContactDetailProps = {
   onRecordConsent?: ((input: ConsentInput) => MaybePromise) | undefined;
   /** Adds a note to the timeline (shown with `canEdit`). */
   onAddNote?: ((text: string) => MaybePromise) | undefined;
+  /** Every consent record (`ConsentHistory`), shown under the latest per channel. */
+  consentHistory?: ReactNode;
   className?: string | undefined;
 };
 
@@ -103,6 +105,7 @@ export function ContactDetail({
   onLoadMoreTimeline,
   onRecordConsent,
   onAddNote,
+  consentHistory,
   className,
 }: ContactDetailProps) {
   const headingId = useId();
@@ -279,6 +282,7 @@ export function ContactDetail({
             <div className="flex flex-col gap-4">
               <ConsentPanel records={contact.consent} business={business} />
               {canEdit && onRecordConsent && <RecordConsentForm onRecord={onRecordConsent} />}
+              {consentHistory}
             </div>
           </Card>
         </div>
