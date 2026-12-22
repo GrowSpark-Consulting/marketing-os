@@ -609,3 +609,26 @@ not yet run there.
 - Raja: onboarding wording (D18) and consent wording (D19) are still draft.
 - Week 1 Day 1, Vercel preview: done. Pull requests now get a Vercel preview (project `marketing-os-staging`, first seen on #46). Section 1 above was written before it existed.
 - Week 3 Day 15 (ad account picker and health checks) needs A's Week 3 day 15 contracts.
+
+## 12. Day 15 handoff (22 Dec 2026, Week 3)
+
+Branch `dev-b/day15-ad-account-checks`, from `main` at 4133d39 (#47 merged).
+
+**Status: Review.** Built against the D23 contract and the `connections` mocks. Developer A's Meta
+routes are not on `main` yet, so nothing here has run against Meta or staging.
+
+### Built
+
+| Piece                                                                                                                                                                                                 | Files (`apps/web/src/`)                                                                      |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Ad account checks from contract fields only: status (and missing access), currency and time zone against the business's, payment method, Pixel (shared, chosen, events in the last 7 days), Page; `fail` blocks ads, `warning` does not, `unknown` when Meta did not say | `components/meta/ad-account-checks.ts` (+ test)                                              |
+| "Can ads run?" card: Ready for ads / Ads cannot run, the reasons to fix first, then each check with OK / Check / Blocks ads / Unknown                                                                    | `components/meta/ad-account-health-card.tsx` (+ test)                                        |
+| Picker: every problem and warning on an asset, not only the first; warnings now shown (they were computed but never displayed)                                                                       | `components/meta/meta-model.ts`, `meta-asset-picker.tsx` (+ tests)                           |
+| Settings → Connected accounts shows the card above the picker; Refresh reads the accounts again every 2 s until `syncing` is false (at most 2 minutes) instead of once                                | `settings/connections/connections-page.tsx` (+ test)                                         |
+| Contract request for spend cap, linked Page, Meta's reason, default Page and the refresh job                                                                                                          | `docs/contract-requests/meta-ad-account-checks.md`                                           |
+
+### Not built (waits on Developer A, see the request)
+
+- Spend cap, the account's linked Page, Meta's own reason, and choosing a default Page: no fields or
+  route in the contract yet.
+- Running the checks on GrowSpark's real account: the Meta routes (Week 2 day 13) are not live.

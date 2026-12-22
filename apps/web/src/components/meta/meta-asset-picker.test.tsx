@@ -231,3 +231,21 @@ describe('MetaAssetPicker', () => {
     ).toBeTruthy();
   });
 });
+
+describe('MetaAssetPicker: warnings', () => {
+  it('shows a warning under an asset that can still be chosen', () => {
+    renderPicker({
+      state: {
+        status: 'ready',
+        assets: [
+          {
+            ...asset('act_9', 'ad_account', 'No card ads'),
+            warning: 'No payment method on Facebook. Add one before publishing ads.',
+          },
+        ],
+      },
+    });
+    expect(screen.getByText(/No payment method on Facebook/)).toBeTruthy();
+    expect(radio(/No card ads/).disabled).toBe(false);
+  });
+});
