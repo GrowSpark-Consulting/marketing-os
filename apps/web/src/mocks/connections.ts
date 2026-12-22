@@ -28,7 +28,11 @@ const INITIAL_CONNECTION: MetaConnection = metaConnectionSchema.parse({
   reconnectReason: null,
   missingPermissions: [],
   portfolio: { externalId: '9876543210', name: 'Sunrise Dental Portfolio' },
-  connectedBy: { type: 'user', userId: '01950000-0000-7000-8000-000000000001', name: 'Priya Raman' },
+  connectedBy: {
+    type: 'user',
+    userId: '01950000-0000-7000-8000-000000000001',
+    name: 'Priya Raman',
+  },
   connectedAt: '2026-12-15T10:00:00Z',
   accessExpiresAt: null,
   lastCheckedAt: '2026-12-21T06:00:00Z',

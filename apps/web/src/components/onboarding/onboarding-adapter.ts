@@ -123,16 +123,15 @@ export function currentFollowUp(state: OnboardingState): string | null {
 
 type OnboardingAnswerIssueCode = (typeof ONBOARDING_ANSWER_ISSUE_CODES)[number];
 
-export const ONBOARDING_ANSWER_ISSUE_MESSAGES: Readonly<
-  Record<OnboardingAnswerIssueCode, string>
-> = {
-  invalid_type: 'Please enter a valid answer for this question.',
-  invalid_option: 'One of the chosen options is not available. Please pick from the list.',
-  too_many_choices: 'Please select fewer options.',
-  too_long: 'Your answer is too long. Please shorten it.',
-  invalid_url: 'Enter a valid website address (for example https://example.com).',
-  invalid_phone: 'Enter a valid phone number.',
-};
+export const ONBOARDING_ANSWER_ISSUE_MESSAGES: Readonly<Record<OnboardingAnswerIssueCode, string>> =
+  {
+    invalid_type: 'Please enter a valid answer for this question.',
+    invalid_option: 'One of the chosen options is not available. Please pick from the list.',
+    too_many_choices: 'Please select fewer options.',
+    too_long: 'Your answer is too long. Please shorten it.',
+    invalid_url: 'Enter a valid website address (for example https://example.com).',
+    invalid_phone: 'Enter a valid phone number.',
+  };
 
 const ONBOARDING_ISSUE_SET = new Set<string>(ONBOARDING_ANSWER_ISSUE_CODES);
 
