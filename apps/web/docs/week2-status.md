@@ -607,5 +607,5 @@ not yet run there.
 - Developer A: contact import/export routes and jobs (Week 2 day 12); Meta connector routes (day 13).
   When each lands, run the import and Meta screens against it (no mock group is on by default).
 - Raja: onboarding wording (D18) and consent wording (D19) are still draft.
-- Week 1 Day 1: no Vercel preview project.
+- Week 1 Day 1, Vercel preview: done. Pull requests now get a Vercel preview (project `marketing-os-staging`, first seen on #46). Section 1 above was written before it existed.
 - Week 3 Day 15 (ad account picker and health checks) needs A's Week 3 day 15 contracts.
