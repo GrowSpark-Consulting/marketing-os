@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { CheckIcon, InfoIcon } from '@/components/ui/icons';
+import { Modal } from '@/components/ui/modal';
 import { Select } from '@/components/ui/select';
 import {
   Table,
@@ -67,6 +68,11 @@ export type ImportWizardProps = {
   onDownloadErrors?: (() => Promise<void>) | undefined;
   /** Clears the import so another file can be chosen. */
   onStartOver: () => void;
+  /**
+   * Stops a running import after its current batch (`POST …/imports/{id}/cancel`). Contacts
+   * already imported stay. Shown to members who can import.
+   */
+  onCancelImport?: (() => Promise<void>) | undefined;
   /** Hiding the wizard is not the security check (rule 11). */
   canImport: boolean;
 };
@@ -542,24 +548,85 @@ function ConsentSummary({
   );
 }
 
-function ImportProgress({ run, locale, onDownloadErrors, onStartOver }: ImportWizardProps) {
+function ImportProgress({
+  run,
+  locale,
+  onDownloadErrors,
+  onStartOver,
+  onCancelImport,
+  canImport,
+}: ImportWizardProps) {
   const download = usePendingAction();
+  const cancel = usePendingAction();
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
   const number = new Intl.NumberFormat(locale);
 
   if (run.status === 'running') {
     const processed = run.processedRows;
     return (
-      <AiWorkingState
-        phase="working"
-        taskLabel="Importing contacts…"
-        statusLabel={
-          typeof processed === 'number'
-            ? `${number.format(processed)} rows done so far. You can leave this page; the import keeps going.`
-            : run.state === 'queued'
-              ? 'Waiting to start. You can leave this page; the import keeps going.'
-              : 'You can leave this page; the import keeps going.'
-        }
-      />
+      <div className="flex flex-col items-start gap-3">
+        <AiWorkingState
+          phase="working"
+          taskLabel="Importing contacts…"
+          statusLabel={
+            typeof processed === 'number'
+              ? `${number.format(processed)} rows done so far. You can leave this page; the import keeps going.`
+              : run.state === 'queued'
+                ? 'Waiting to start. You can leave this page; the import keeps going.'
+                : 'You can leave this page; the import keeps going.'
+          }
+        />
+        {canImport && onCancelImport && (
+          <Button
+            disabled={cancel.pending}
+            onClick={() => {
+              cancel.clearError();
+              setConfirmingCancel(true);
+            }}
+          >
+            Stop import
+          </Button>
+        )}
+        <Modal
+          open={confirmingCancel}
+          onOpenChange={(open) => {
+            if (!cancel.pending) setConfirmingCancel(open);
+          }}
+          title="Stop this import?"
+          description="It stops after the rows it is working on now. Contacts already imported stay in your list."
+          size="sm"
+          footer={
+            <>
+              <Button
+                disabled={cancel.pending}
+                onClick={() => {
+                  setConfirmingCancel(false);
+                }}
+              >
+                Keep importing
+              </Button>
+              <Button
+                variant="danger"
+                disabled={cancel.pending}
+                onClick={() => {
+                  if (!onCancelImport) return;
+                  void cancel.run(onCancelImport).then((ok) => {
+                    if (ok) setConfirmingCancel(false);
+                  });
+                }}
+              >
+                {cancel.pending ? 'Stopping…' : 'Stop import'}
+              </Button>
+            </>
+          }
+        >
+          {cancel.error && (
+            <p role="alert" className="text-caption text-danger">
+              {cancel.error}
+            </p>
+          )}
+        </Modal>
+      </div>
     );
   }
 

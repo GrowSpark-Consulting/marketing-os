@@ -84,9 +84,9 @@ describe('onboarding adapter', () => {
     expect(hasSuggestions('description')).toBe(true);
     expect(hasSuggestions('city')).toBe(false);
     expect(hasSuggestions(null)).toBe(false);
-    expect(
-      currentFollowUp(state({ followUp: { questionId: 'description', text: '   ' } })),
-    ).toBe('Could you say a little more about what you do, for whom, and where?');
+    expect(currentFollowUp(state({ followUp: { questionId: 'description', text: '   ' } }))).toBe(
+      'Could you say a little more about what you do, for whom, and where?',
+    );
   });
 
   it('maps ONBOARDING_ANSWER_ISSUE_CODES on path value', () => {

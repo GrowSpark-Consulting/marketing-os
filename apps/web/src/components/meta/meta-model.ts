@@ -173,9 +173,7 @@ export function toMetaAssetView(asset: ConnectedAsset): MetaAsset {
       ? null
       : (PROBLEM_LABELS[asset.problems[0] ?? ''] ?? 'This asset cannot be used right now.');
   const warning =
-    asset.warnings.length > 0
-      ? (WARNING_LABELS[asset.warnings[0] ?? ''] ?? null)
-      : null;
+    asset.warnings.length > 0 ? (WARNING_LABELS[asset.warnings[0] ?? ''] ?? null) : null;
 
   let detail: string | null = null;
   if (asset.kind === 'ad_account') {

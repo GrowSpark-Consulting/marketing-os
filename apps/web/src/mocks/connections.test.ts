@@ -5,7 +5,10 @@ import {
   metaDataDeletionStatusSchema,
 } from '@marketing-os/contracts';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { createConnectionsEndpoints, getMetaDataDeletionStatus } from '@/lib/api/endpoints-connections';
+import {
+  createConnectionsEndpoints,
+  getMetaDataDeletionStatus,
+} from '@/lib/api/endpoints-connections';
 import { ApiRequestError } from '@/lib/api/errors';
 import { setupServer } from 'msw/node';
 import { accountHandlers } from './accounts';

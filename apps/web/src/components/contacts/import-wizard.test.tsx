@@ -297,3 +297,38 @@ describe('ImportWizard', () => {
     expect(screen.getByText(/Ask an Owner, Admin or Editor/)).toBeTruthy();
   });
 });
+
+describe('ImportWizard: stopping a running import', () => {
+  it('stops after a confirmation that says imported contacts stay', async () => {
+    const user = userEvent.setup();
+    const onCancelImport = vi.fn(() => Promise.resolve());
+    renderWizard({ run: { status: 'running', state: 'running' }, onCancelImport });
+    await user.click(screen.getByRole('button', { name: 'Stop import' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.textContent).toContain('Contacts already imported stay in your list.');
+    expect(onCancelImport).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('button', { name: 'Stop import' }));
+    expect(onCancelImport).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the dialog open with the server’s error', async () => {
+    const user = userEvent.setup();
+    renderWizard({
+      run: { status: 'running', state: 'running' },
+      onCancelImport: vi.fn(() => Promise.reject(new Error('Already finished'))),
+    });
+    await user.click(screen.getByRole('button', { name: 'Stop import' }));
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Stop import' }));
+    expect(await within(dialog).findByRole('alert')).toBeTruthy();
+  });
+
+  it('offers no Stop to members who cannot import', () => {
+    renderWizard({
+      run: { status: 'running', state: 'running' },
+      onCancelImport: vi.fn(() => Promise.resolve()),
+      canImport: false,
+    });
+    expect(screen.queryByRole('button', { name: 'Stop import' })).toBeNull();
+  });
+});

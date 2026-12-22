@@ -11,9 +11,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useBusiness } from '@/components/business/business-context';
+import { ConsentHistory } from '@/components/contacts/consent-history';
 import { ContactDetail, type ContactDetailState } from '@/components/contacts/contact-detail';
 import {
   contactFieldErrors,
+  toConsentHistoryEntry,
   toContactDetail,
   toContractCustomFieldValues,
   toCustomFieldDefinition,
@@ -56,6 +58,7 @@ export function ContactPage({ contactId }: { contactId: string }) {
   const [state, setState] = useState<PageState>({ status: 'loading' });
   const [loadingMore, setLoadingMore] = useState(false);
   const [erasedJobId, setErasedJobId] = useState<string | null>(null);
+  const [consentReloadKey, setConsentReloadKey] = useState(0);
   const eraseKeyRef = useRef<string>(newIdempotencyKey());
   const eraseJob = useJobStatus(business.id, erasedJobId);
 
@@ -127,6 +130,18 @@ export function ContactPage({ contactId }: { contactId: string }) {
   const refresh = useCallback(async () => {
     await applyContact(await api.getContact(business.id, contactId));
   }, [api, applyContact, business.id, contactId]);
+
+  const loadConsentHistory = useCallback(
+    async (cursor: string | null) => {
+      const page = await api.getContactConsents(
+        business.id,
+        contactId,
+        cursor === null ? { limit: 20 } : { limit: 20, cursor },
+      );
+      return { entries: page.data.map(toConsentHistoryEntry), nextCursor: page.nextCursor };
+    },
+    [api, business.id, contactId],
+  );
 
   if (erasedJobId !== null) {
     const done = eraseJob.status === 'completed';
@@ -243,11 +258,19 @@ export function ContactPage({ contactId }: { contactId: string }) {
       onRecordConsent={async (input) => {
         await api.recordContactConsent(business.id, contactId, input, newIdempotencyKey());
         await refresh();
+        setConsentReloadKey((key) => key + 1);
       }}
       onAddNote={async (text) => {
         await api.addContactNote(business.id, contactId, text, newIdempotencyKey());
         await refresh();
       }}
+      consentHistory={
+        <ConsentHistory
+          business={business}
+          onLoad={loadConsentHistory}
+          reloadKey={consentReloadKey}
+        />
+      }
       timelineHasMore={data !== null && data.nextCursor !== null}
       timelineLoadingMore={loadingMore}
       onLoadMoreTimeline={() => {

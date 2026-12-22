@@ -10,6 +10,7 @@ import {
   parseCustomFieldInput,
   validateContactInput,
   validateCustomFieldDefinition,
+  validateCustomFieldEdit,
   validateLeadStatus,
   type ConsentRecord,
   type CustomFieldDefinition,
@@ -189,5 +190,59 @@ describe('validateContactInput', () => {
       expect(result.errors.phone).toMatch(/phone number such as/);
       expect(result.errors.email).toMatch(/email such as/);
     }
+  });
+});
+
+describe('validateCustomFieldEdit', () => {
+  const existing = [
+    { id: 'a', label: 'Budget', type: 'single_choice' as const, choices: ['Low', 'High'] },
+    { id: 'b', label: 'Visits', type: 'number' as const },
+  ];
+
+  it('allows keeping the field’s own name and drops blank new choices', () => {
+    const result = validateCustomFieldEdit(
+      {
+        label: ' Budget ',
+        type: 'single_choice',
+        choices: [
+          { originalIndex: 0, label: 'Low ' },
+          { originalIndex: null, label: '  ' },
+        ],
+      },
+      'a',
+      existing,
+    );
+    expect(result).toEqual({
+      ok: true,
+      value: { label: 'Budget', choices: [{ originalIndex: 0, label: 'Low' }] },
+    });
+  });
+
+  it('refuses another field’s name, an emptied existing choice and repeats', () => {
+    const taken = validateCustomFieldEdit(
+      { label: 'visits', type: 'number', choices: [] },
+      'a',
+      existing,
+    );
+    expect(taken.ok).toBe(false);
+    const emptied = validateCustomFieldEdit(
+      { label: 'Budget', type: 'single_choice', choices: [{ originalIndex: 0, label: '' }] },
+      'a',
+      existing,
+    );
+    expect(!emptied.ok && emptied.errors.choices).toMatch(/cannot be empty/);
+    const repeated = validateCustomFieldEdit(
+      {
+        label: 'Budget',
+        type: 'single_choice',
+        choices: [
+          { originalIndex: 0, label: 'Low' },
+          { originalIndex: null, label: 'LOW' },
+        ],
+      },
+      'a',
+      existing,
+    );
+    expect(!repeated.ok && repeated.errors.choices).toMatch(/only once/);
   });
 });

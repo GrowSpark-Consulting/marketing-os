@@ -198,6 +198,10 @@ export function ContactImportPage({ importId }: ContactImportPageProps) {
             : undefined
         }
         onStartOver={startOver}
+        onCancelImport={async () => {
+          if (record === null) return;
+          setRecord(await api.cancelContactImport(business.id, record.id, newIdempotencyKey()));
+        }}
         canImport={canImport}
       />
       {run.status === 'completed' && (

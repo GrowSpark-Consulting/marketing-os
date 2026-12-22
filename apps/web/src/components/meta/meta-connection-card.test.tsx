@@ -182,7 +182,11 @@ describe('MetaConnectionCard', () => {
 
     rerender(
       <MetaConnectionCard
-        state={ready({ ...CONNECTED, status: 'needs_reconnect', reconnectReason: 'access_removed' })}
+        state={ready({
+          ...CONNECTED,
+          status: 'needs_reconnect',
+          reconnectReason: 'access_removed',
+        })}
         canManage
         business={BUSINESS}
         onConnect={vi.fn()}

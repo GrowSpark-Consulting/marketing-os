@@ -41,13 +41,13 @@ Source: Week 2 Backend Plan, day 12; `docs/DEV-B-EXECUTION-PLAN.md` day 12; CLAU
 
 ## 2. Limits
 
-| Kind  | Types                  | Max size | Source                |
-| ----- | ---------------------- | -------- | --------------------- |
-| Image | JPEG, PNG, WebP, GIF   | 10 MB    | Week 2 plan, day 12   |
-| Video | MP4                    | 200 MB   | Week 2 plan, day 12   |
-| Text  | Alt text 300 chars     |          | **proposed** (B)      |
-| Tags  | 20 per item, 40 chars  |          | **proposed** (B)      |
-| Folder| Name 60 chars, unique per business (case-insensitive), one level | | **proposed** (B) |
+| Kind   | Types                                                            | Max size | Source              |
+| ------ | ---------------------------------------------------------------- | -------- | ------------------- |
+| Image  | JPEG, PNG, WebP, GIF                                             | 10 MB    | Week 2 plan, day 12 |
+| Video  | MP4                                                              | 200 MB   | Week 2 plan, day 12 |
+| Text   | Alt text 300 chars                                               |          | **proposed** (B)    |
+| Tags   | 20 per item, 40 chars                                            |          | **proposed** (B)    |
+| Folder | Name 60 chars, unique per business (case-insensitive), one level |          | **proposed** (B)    |
 
 Limits are data (rule 7): kept in the module contract's constants for V1 and moved to plan
 settings when plans arrive. The screens take formats and limits as props.
@@ -75,17 +75,17 @@ MediaAsset {
 MediaFolder { id: uuid; name: string; createdAt: string }
 ```
 
-| Route (`/api/v1/businesses/{businessId}/…`) | Body / query                                                    | Returns                                   | Permission     |
-| ------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------- | -------------- |
-| `POST media/uploads`                        | `fileName`, `contentType`, `sizeBytes`, `folderId?`             | `{ media: MediaAsset, upload: { url, method, headers, expiresAt } }` | `drafts.write` |
-| `POST media/{id}/complete`                  | none                                                            | `MediaAsset` (`processing`)               | `drafts.write` |
-| `GET media`                                 | `folderId?`, `kind?`, `tag?`, `cursor?`, `limit?` (20, max 100)  | `{ data: MediaAsset[], nextCursor }`      | `business.read` |
-| `GET media/{id}`                            |                                                                 | `MediaAsset`                              | `business.read` |
-| `PATCH media/{id}`                          | `altText?`, `tags?`, `folderId?` (null = no folder)             | `MediaAsset`                              | `drafts.write` |
-| `DELETE media/{id}`                         |                                                                 | 204                                       | Admin and above (see 7) |
-| `GET media/tags`                            |                                                                 | `{ data: string[] }` (distinct, sorted)   | `business.read` |
-| `GET media/folders`                         |                                                                 | `{ data: MediaFolder[] }`                 | `business.read` |
-| `POST media/folders`                        | `name`                                                          | `MediaFolder` (409 `CONFLICT` if the name exists) | `drafts.write` |
+| Route (`/api/v1/businesses/{businessId}/…`) | Body / query                                                    | Returns                                                              | Permission              |
+| ------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------- | ----------------------- |
+| `POST media/uploads`                        | `fileName`, `contentType`, `sizeBytes`, `folderId?`             | `{ media: MediaAsset, upload: { url, method, headers, expiresAt } }` | `drafts.write`          |
+| `POST media/{id}/complete`                  | none                                                            | `MediaAsset` (`processing`)                                          | `drafts.write`          |
+| `GET media`                                 | `folderId?`, `kind?`, `tag?`, `cursor?`, `limit?` (20, max 100) | `{ data: MediaAsset[], nextCursor }`                                 | `business.read`         |
+| `GET media/{id}`                            |                                                                 | `MediaAsset`                                                         | `business.read`         |
+| `PATCH media/{id}`                          | `altText?`, `tags?`, `folderId?` (null = no folder)             | `MediaAsset`                                                         | `drafts.write`          |
+| `DELETE media/{id}`                         |                                                                 | 204                                                                  | Admin and above (see 7) |
+| `GET media/tags`                            |                                                                 | `{ data: string[] }` (distinct, sorted)                              | `business.read`         |
+| `GET media/folders`                         |                                                                 | `{ data: MediaFolder[] }`                                            | `business.read`         |
+| `POST media/folders`                        | `name`                                                          | `MediaFolder` (409 `CONFLICT` if the name exists)                    | `drafts.write`          |
 
 Errors use the one format (rule 25). Another business's ID is 404 (rule 4). A wrong type or size at
 step 1 is `VALIDATION_ERROR` with `details` naming the field; R2 down is `SERVICE_UNAVAILABLE`.
@@ -183,12 +183,12 @@ media ID and file name (no file content).
 
 ## 7. Roles
 
-| Action                               | Owner | Admin | Editor | Viewer |
-| ------------------------------------ | ----- | ----- | ------ | ------ |
-| See the library                      | ✓     | ✓     | ✓      | ✓      |
-| Upload, edit alt text/tags/folder    | ✓     | ✓     | ✓      |        |
-| Create folders                       | ✓     | ✓     | ✓      |        |
-| Delete media                         | ✓     | ✓     | ?      |        |
+| Action                            | Owner | Admin | Editor | Viewer |
+| --------------------------------- | ----- | ----- | ------ | ------ |
+| See the library                   | ✓     | ✓     | ✓      | ✓      |
+| Upload, edit alt text/tags/folder | ✓     | ✓     | ✓      |        |
+| Create folders                    | ✓     | ✓     | ✓      |        |
+| Delete media                      | ✓     | ✓     | ?      |        |
 
 Delete is **proposed Admin and above** (no permission in `shared/permissions.ts` means exactly that
 for content; `business.settings` is the nearest, A to say) (a deleted image disappears from ads, pages and posts that

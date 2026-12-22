@@ -10,6 +10,8 @@
  */
 import {
   CONTACT_LIMITS,
+  LEADS_PRESET,
+  type ConsentRecord as ContractConsentRecord,
   type Contact,
   type ContactListItem,
   type ContactTimelineEvent,
@@ -20,7 +22,7 @@ import {
   type UpdateContactRequest,
 } from '@marketing-os/contracts';
 import { describeIssueCode, validationIssues } from '@/lib/api/errors';
-import type { ContactListQuery } from '@/lib/api/endpoints-contacts';
+import type { ContactListQuery, UpdateCustomFieldRequest } from '@/lib/api/endpoints-contacts';
 import { formatMoney } from '@/lib/format';
 import {
   CONSENT_CHANNEL_LABELS,
@@ -34,10 +36,12 @@ import {
   type ContactInputValue,
   type ContactSummary,
   type CustomFieldDefinition,
+  type CustomFieldEdit,
   type CustomFieldValue,
   type DuplicateFlag,
   type TimelineEvent,
 } from './contact-model';
+import type { ConsentHistoryEntry } from './consent-history';
 
 // ---- Contacts -----------------------------------------------------------------------------------
 
@@ -158,6 +162,68 @@ export function toCreateCustomFieldBody(
     : { label: definition.label, type: definition.type };
 }
 
+/**
+ * An edit → the PATCH body, with only what changed; null when nothing did. A renamed choice keeps
+ * its ID so the contacts that have it keep it.
+ */
+export function toUpdateCustomFieldBody(
+  edit: CustomFieldEdit,
+  field: CustomField,
+): UpdateCustomFieldRequest | null {
+  const body: UpdateCustomFieldRequest = {};
+  if (edit.label !== field.label) body.label = edit.label;
+  if (field.type === 'single_choice' && edit.choices) {
+    const choices = edit.choices.map((choice) => {
+      const original =
+        choice.originalIndex === null ? undefined : field.choices[choice.originalIndex];
+      return original ? { id: original.id, label: choice.label } : { label: choice.label };
+    });
+    const unchanged =
+      choices.length === field.choices.length &&
+      choices.every(
+        (choice, index) =>
+          'id' in choice &&
+          choice.id === field.choices[index]?.id &&
+          choice.label === field.choices[index].label,
+      );
+    if (!unchanged) body.choices = choices;
+  }
+  return Object.keys(body).length > 0 ? body : null;
+}
+
+/**
+ * Moving a field up or down swaps its position with its neighbour's: two PATCHes, the moved field
+ * first. Null at either end of the list.
+ */
+export function swapFieldPositions(
+  fields: readonly CustomField[],
+  id: string,
+  direction: 'up' | 'down',
+): [{ id: string; position: number }, { id: string; position: number }] | null {
+  const index = fields.findIndex((field) => field.id === id);
+  const other = direction === 'up' ? index - 1 : index + 1;
+  const moved = fields[index];
+  const neighbour = fields[other];
+  if (index < 0 || moved === undefined || neighbour === undefined) return null;
+  // Positions can tie (the server then orders by ID) or have gaps after an archive, so a tie gets
+  // distinct values that keep the new order.
+  if (moved.position === neighbour.position) {
+    return direction === 'up'
+      ? [
+          { id: moved.id, position: neighbour.position },
+          { id: neighbour.id, position: neighbour.position + 1 },
+        ]
+      : [
+          { id: moved.id, position: moved.position + 1 },
+          { id: neighbour.id, position: moved.position },
+        ];
+  }
+  return [
+    { id: moved.id, position: neighbour.position },
+    { id: neighbour.id, position: moved.position },
+  ];
+}
+
 // ---- Edits --------------------------------------------------------------------------------------
 
 export function toCreateContactBody(value: ContactInputValue): CreateContactRequest {
@@ -235,11 +301,26 @@ export function toContactListQuery(
     query.tag = [id];
   }
   if (filters.source !== '') query.source = [filters.source];
-  if (filters.leadStatus !== '') query.leadStatus = [filters.leadStatus];
+  if (filters.leadStatus === 'open') query.leadStatus = [...(LEADS_PRESET.leadStatus ?? [])];
+  else if (filters.leadStatus !== '') query.leadStatus = [filters.leadStatus];
   if (filters.city.trim() !== '') query.city = filters.city.trim();
   if (filters.createdFrom !== '') query.createdFrom = filters.createdFrom;
   if (filters.createdTo !== '') query.createdTo = filters.createdTo;
   return query;
+}
+
+/** One record of `GET …/consents` (D19) for the consent history. */
+export function toConsentHistoryEntry(record: ContractConsentRecord): ConsentHistoryEntry {
+  return {
+    id: record.id,
+    channel: record.channel,
+    status: record.status,
+    source: record.source,
+    wording: record.wording,
+    recordedAt: record.recordedAt,
+    ipAddress: record.ipAddress,
+    recordedByLabel: actorLabel(record.recordedBy),
+  };
 }
 
 // ---- Timeline -----------------------------------------------------------------------------------

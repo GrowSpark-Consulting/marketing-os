@@ -306,7 +306,7 @@ export function ContactsPage({ deletedContactId }: ContactsPageProps) {
       />
       <p className="text-caption text-fg-muted">
         <Link href={`${base}/fields` as Route} className="font-semibold text-brand underline">
-          Custom contact fields
+          Tags and custom fields
         </Link>
       </p>
       {canEdit && (

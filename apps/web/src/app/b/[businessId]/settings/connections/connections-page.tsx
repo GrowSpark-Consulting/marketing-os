@@ -1,7 +1,11 @@
 'use client';
 
 import { useAuth } from '@clerk/nextjs';
-import { hasPermission, type ConnectedAssets, type MetaConnection as ContractMetaConnection } from '@marketing-os/contracts';
+import {
+  hasPermission,
+  type ConnectedAssets,
+  type MetaConnection as ContractMetaConnection,
+} from '@marketing-os/contracts';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useBusiness } from '@/components/business/business-context';
 import {
