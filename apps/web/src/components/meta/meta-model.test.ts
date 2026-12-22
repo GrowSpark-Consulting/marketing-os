@@ -9,6 +9,7 @@ import {
   selectionChange,
   selectionSummary,
   statusBadge,
+  toMetaAssetView,
   toggleAsset,
   type MetaAsset,
   type MetaAssetKindOption,
@@ -139,5 +140,29 @@ describe('readMetaCallback', () => {
     expect(readMetaCallback('')).toEqual({ kind: 'invalid' });
     expect(readMetaCallback('?code=abc')).toEqual({ kind: 'invalid' });
     expect(readMetaCallback('?code=&state=x')).toEqual({ kind: 'invalid' });
+  });
+});
+
+describe('toMetaAssetView: every problem and warning', () => {
+  it('lists all of them, not only the first', () => {
+    const view = toMetaAssetView({
+      id: '01950000-0000-7000-8000-000000001009',
+      externalId: '1001001009',
+      name: 'Two problems',
+      selected: false,
+      usable: false,
+      problems: ['account_payment_issue', 'insufficient_access'],
+      warnings: ['no_payment_method', 'payment_method_unknown'],
+      kind: 'ad_account',
+      accountStatus: 'payment_issue',
+      currency: 'INR',
+      timezone: null,
+      hasPaymentMethod: false,
+      pixelExternalIds: [],
+    });
+    expect(view.unavailableReason).toContain('payment issue');
+    expect(view.unavailableReason).toContain('enough access');
+    expect(view.warning).toContain('No payment method');
+    expect(view.warning).toContain('Could not check payment method');
   });
 });

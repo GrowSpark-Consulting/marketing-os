@@ -364,6 +364,9 @@ function AssetGroup({
                           {asset.unavailableReason}
                         </span>
                       )}
+                      {asset.warning && (
+                        <span className="text-caption text-warning-fg">{asset.warning}</span>
+                      )}
                     </span>
                   </span>
                 </label>

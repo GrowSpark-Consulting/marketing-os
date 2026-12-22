@@ -6,11 +6,13 @@ import {
   type ConnectedAssets,
   type MetaConnection as ContractMetaConnection,
 } from '@marketing-os/contracts';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBusiness } from '@/components/business/business-context';
 import {
+  AdAccountHealthCard,
   DEFAULT_META_ASSET_KINDS,
   MetaAssetPicker,
+  adAccountHealth,
   MetaConnectionCard,
   isUsable,
   toMetaAssetView,
@@ -26,6 +28,24 @@ import { useReverifiedAction } from '@/lib/api/hooks';
 import { formatDateTime } from '@/lib/format';
 
 export const META_CONNECT_BUSINESS_STORAGE_KEY = 'mos.meta-connect.businessId';
+
+/** While a refresh runs, the assets are read again this often, for at most REFRESH_MAX_MS. */
+export const REFRESH_POLL_MS = 2_000;
+export const REFRESH_MAX_MS = 120_000;
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      { once: true },
+    );
+  });
+}
 
 export function ConnectionsPage() {
   const { getToken } = useAuth();
@@ -43,6 +63,15 @@ export function ConnectionsPage() {
   const [syncing, setSyncing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
+  const [rawAssets, setRawAssets] = useState<ConnectedAssets | null>(null);
+  const refreshAbort = useRef<AbortController | null>(null);
+
+  useEffect(
+    () => () => {
+      refreshAbort.current?.abort();
+    },
+    [],
+  );
 
   const applyConnection = useCallback((raw: ContractMetaConnection) => {
     setConnState({ status: 'ready', connection: toMetaConnectionView(raw) });
@@ -54,6 +83,7 @@ export function ConnectionsPage() {
     setSavedIds(raw.assets.filter((a) => a.selected).map((a) => a.id));
     setSyncedAt(raw.syncedAt);
     setSyncing(raw.syncing);
+    setRawAssets(raw);
   }, []);
 
   useEffect(() => {
@@ -101,6 +131,7 @@ export function ConnectionsPage() {
     setSavedIds([]);
     setSyncedAt(null);
     setSyncing(false);
+    setRawAssets(null);
   });
 
   const saveSelectionAction = useReverifiedAction(async (assetIds: readonly string[]) => {
@@ -110,18 +141,45 @@ export function ConnectionsPage() {
     applyAssets(updated);
   });
 
+  // The refresh job runs on the server; the assets say `syncing` until it ends, so they are read
+  // again until it is false (contract: "poll until false"), or for at most two minutes.
   const handleRefresh = async () => {
+    refreshAbort.current?.abort();
+    const controller = new AbortController();
+    refreshAbort.current = controller;
+    // A function, so the check is read again after each await.
+    const stopped = () => controller.signal.aborted;
     setRefreshError(null);
     setSyncing(true);
     try {
       await api.refreshMetaAssets(businessId);
-      const updated = await api.getMetaAssets(businessId);
-      applyAssets(updated);
+      const started = Date.now();
+      for (;;) {
+        const updated = await api.getMetaAssets(businessId, controller.signal);
+        if (stopped()) return;
+        applyAssets(updated);
+        if (!updated.syncing) return;
+        if (Date.now() - started >= REFRESH_MAX_MS) {
+          setRefreshError('The refresh is taking longer than usual. Check back in a few minutes.');
+          return;
+        }
+        await sleep(REFRESH_POLL_MS, controller.signal);
+        if (stopped()) return;
+      }
     } catch (error) {
+      if (stopped()) return;
       setSyncing(false);
       setRefreshError(describeError(error));
     }
   };
+
+  const health = useMemo(
+    () =>
+      rawAssets === null
+        ? null
+        : adAccountHealth(rawAssets, { currency: business.currency, timezone: business.timezone }),
+    [rawAssets, business.currency, business.timezone],
+  );
 
   const showAssets =
     connState.status === 'ready' &&
@@ -173,6 +231,7 @@ export function ConnectionsPage() {
               {refreshError}
             </p>
           )}
+          {health !== null && <AdAccountHealthCard health={health} />}
           <MetaAssetPicker
             state={assetsState}
             kinds={DEFAULT_META_ASSET_KINDS}

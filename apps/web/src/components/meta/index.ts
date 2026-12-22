@@ -3,6 +3,16 @@ export {
   type MetaAssetPickerProps,
   type MetaAssetsState,
 } from './meta-asset-picker';
+export {
+  CHECK_LABELS,
+  PIXEL_RECENT_DAYS,
+  adAccountHealth,
+  type AdAccountCheck,
+  type AdAccountHealth,
+  type CheckId,
+  type CheckTone,
+} from './ad-account-checks';
+export { AdAccountHealthCard, type AdAccountHealthCardProps } from './ad-account-health-card';
 export { MetaCallback, type MetaCallbackProps } from './meta-callback';
 export {
   MetaConnectionCard,

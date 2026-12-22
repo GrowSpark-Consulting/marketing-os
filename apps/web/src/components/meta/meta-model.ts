@@ -162,18 +162,24 @@ const PROBLEM_LABELS: Readonly<Record<string, string>> = {
 };
 
 const WARNING_LABELS: Readonly<Record<string, string>> = {
-  no_payment_method: 'No payment method on Facebook — add one before publishing ads.',
+  no_payment_method: 'No payment method on Facebook. Add one before publishing ads.',
   payment_method_unknown: 'Could not check payment method on Facebook.',
   pixel_not_receiving_events: 'This Pixel has not received recent events.',
 };
 
 export function toMetaAssetView(asset: ConnectedAsset): MetaAsset {
+  // Every problem and warning, not only the first (Day 15): each is a separate thing to fix.
   const unavailableReason =
     asset.usable || asset.problems.length === 0
       ? null
-      : (PROBLEM_LABELS[asset.problems[0] ?? ''] ?? 'This asset cannot be used right now.');
-  const warning =
-    asset.warnings.length > 0 ? (WARNING_LABELS[asset.warnings[0] ?? ''] ?? null) : null;
+      : asset.problems
+          .map((problem) => PROBLEM_LABELS[problem] ?? 'This asset cannot be used right now.')
+          .join(' ');
+  const warnings = asset.warnings.flatMap((code) => {
+    const label = WARNING_LABELS[code];
+    return label === undefined ? [] : [label];
+  });
+  const warning = warnings.length > 0 ? warnings.join(' ') : null;
 
   let detail: string | null = null;
   if (asset.kind === 'ad_account') {
