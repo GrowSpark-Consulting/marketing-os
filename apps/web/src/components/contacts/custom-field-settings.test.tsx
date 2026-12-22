@@ -130,11 +130,11 @@ describe('CustomFieldSettings: editing and order', () => {
   it('moves fields up and down, with no Up on the first or Down on the last', async () => {
     const user = userEvent.setup();
     const { onMove } = renderEditable();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Move Budget up' }).disabled).toBe(
+      true,
+    );
     expect(
-      (screen.getByRole('button', { name: 'Move Budget up' }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-    expect(
-      (screen.getByRole('button', { name: 'Move Birthday down' }) as HTMLButtonElement).disabled,
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Move Birthday down' }).disabled,
     ).toBe(true);
     await user.click(screen.getByRole('button', { name: 'Move Visits up' }));
     expect(onMove).toHaveBeenCalledWith('f-visits', 'up');

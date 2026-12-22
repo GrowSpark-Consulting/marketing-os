@@ -121,9 +121,11 @@ describe('ContactList: Leads preset', () => {
     const user = userEvent.setup();
     const { onFiltersChange } = renderList();
     const group = screen.getByRole('group', { name: 'Show' });
-    expect(within(group).getByRole('button', { name: /Everyone/ }).getAttribute('aria-pressed')).toBe(
-      'true',
-    );
+    expect(
+      within(group)
+        .getByRole('button', { name: /Everyone/ })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
     await user.click(within(group).getByRole('button', { name: /Leads/ }));
     expect(onFiltersChange).toHaveBeenCalledWith({ ...EMPTY_FILTERS, leadStatus: 'open' });
   });

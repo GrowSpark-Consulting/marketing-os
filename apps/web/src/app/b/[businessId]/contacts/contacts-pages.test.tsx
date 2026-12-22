@@ -199,9 +199,7 @@ describe('contact page', () => {
     const dialog = screen.getByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Erase permanently' }));
 
-    expect(
-      await screen.findByText(/Erasing contact|Contact permanently erased/),
-    ).toBeTruthy();
+    expect(await screen.findByText(/Erasing contact|Contact permanently erased/)).toBeTruthy();
     await expect(api.getContact(business.id, id)).rejects.toMatchObject({ status: 404 });
   });
 });
@@ -214,7 +212,9 @@ describe('consent history', () => {
     renderIn('Sunrise Dental', <ContactPage contactId={id} />);
     await user.click(await screen.findByRole('button', { name: 'Show consent history' }));
     const history = await screen.findByRole('region', { name: 'Consent history' });
-    const before = await within(history).findAllByRole('listitem').catch(() => []);
+    const before = await within(history)
+      .findAllByRole('listitem')
+      .catch(() => []);
 
     await user.click(screen.getByRole('button', { name: 'Record consent' }));
     await user.selectOptions(screen.getByRole('combobox', { name: 'Channel' }), 'email');
@@ -240,7 +240,9 @@ describe('tags and custom fields page', () => {
     expect(await screen.findByRole('listitem', { name: 'Orthodontics' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Delete Orthodontics' }));
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete tag' }));
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete tag' }),
+    );
     await waitFor(() => {
       expect(screen.queryByRole('listitem', { name: 'Orthodontics' })).toBeNull();
     });

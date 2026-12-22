@@ -174,7 +174,8 @@ export function toUpdateCustomFieldBody(
   if (edit.label !== field.label) body.label = edit.label;
   if (field.type === 'single_choice' && edit.choices) {
     const choices = edit.choices.map((choice) => {
-      const original = choice.originalIndex === null ? undefined : field.choices[choice.originalIndex];
+      const original =
+        choice.originalIndex === null ? undefined : field.choices[choice.originalIndex];
       return original ? { id: original.id, label: choice.label } : { label: choice.label };
     });
     const unchanged =
@@ -183,7 +184,7 @@ export function toUpdateCustomFieldBody(
         (choice, index) =>
           'id' in choice &&
           choice.id === field.choices[index]?.id &&
-          choice.label === field.choices[index]?.label,
+          choice.label === field.choices[index].label,
       );
     if (!unchanged) body.choices = choices;
   }
@@ -324,7 +325,7 @@ export function toConsentHistoryEntry(record: ContractConsentRecord): ConsentHis
 
 // ---- Timeline -----------------------------------------------------------------------------------
 
-function actorLabel(actor: ContactTimelineEvent['actor'] | ContractConsentRecord['recordedBy']): string {
+function actorLabel(actor: ContactTimelineEvent['actor']): string {
   if (actor.type === 'ai') return 'AI';
   if (actor.type === 'system') return 'System';
   return actor.name ?? 'A team member';

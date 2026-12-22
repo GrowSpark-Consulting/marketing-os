@@ -356,8 +356,7 @@ export type CustomFieldEditInput = {
 export type CustomFieldEditErrors = Partial<Record<'label' | 'choices', string>>;
 
 export type CustomFieldEditValidation =
-  | { ok: true; value: CustomFieldEdit }
-  | { ok: false; errors: CustomFieldEditErrors };
+  { ok: true; value: CustomFieldEdit } | { ok: false; errors: CustomFieldEditErrors };
 
 const FIELD_LABEL_MAX = 50;
 const CHOICE_LABEL_MAX = 50;

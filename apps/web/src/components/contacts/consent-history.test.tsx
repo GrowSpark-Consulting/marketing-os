@@ -1,7 +1,11 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { ConsentHistory, type ConsentHistoryEntry, type ConsentHistoryPage } from './consent-history';
+import {
+  ConsentHistory,
+  type ConsentHistoryEntry,
+  type ConsentHistoryPage,
+} from './consent-history';
 import { BUSINESS } from './test-fixtures';
 
 const GRANTED: ConsentHistoryEntry = {
@@ -26,7 +30,10 @@ const WITHDRAWN: ConsentHistoryEntry = {
   recordedByLabel: 'Priya Sharma',
 };
 
-function page(entries: ConsentHistoryEntry[], nextCursor: string | null = null): ConsentHistoryPage {
+function page(
+  entries: ConsentHistoryEntry[],
+  nextCursor: string | null = null,
+): ConsentHistoryPage {
   return { entries, nextCursor };
 }
 
@@ -85,7 +92,9 @@ describe('ConsentHistory', () => {
   it('reloads an open history when reloadKey changes, and not a closed one', async () => {
     const user = userEvent.setup();
     const onLoad = vi.fn().mockResolvedValue(page([GRANTED]));
-    const { rerender } = render(<ConsentHistory business={BUSINESS} onLoad={onLoad} reloadKey={0} />);
+    const { rerender } = render(
+      <ConsentHistory business={BUSINESS} onLoad={onLoad} reloadKey={0} />,
+    );
     rerender(<ConsentHistory business={BUSINESS} onLoad={onLoad} reloadKey={1} />);
     expect(onLoad).not.toHaveBeenCalled();
 
@@ -99,7 +108,9 @@ describe('ConsentHistory', () => {
 
   it('hides again', async () => {
     const user = userEvent.setup();
-    render(<ConsentHistory business={BUSINESS} onLoad={vi.fn().mockResolvedValue(page([GRANTED]))} />);
+    render(
+      <ConsentHistory business={BUSINESS} onLoad={vi.fn().mockResolvedValue(page([GRANTED]))} />,
+    );
     await user.click(screen.getByRole('button', { name: 'Show consent history' }));
     await user.click(await screen.findByRole('button', { name: 'Hide consent history' }));
     expect(screen.queryByText('Given')).toBeNull();

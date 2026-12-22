@@ -5,11 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { describeError } from '@/lib/api/errors';
 import { formatDateTime } from '@/lib/format';
-import {
-  CONSENT_CHANNEL_LABELS,
-  CONSENT_SOURCE_LABELS,
-  type ConsentRecord,
-} from './contact-model';
+import { CONSENT_CHANNEL_LABELS, CONSENT_SOURCE_LABELS, type ConsentRecord } from './contact-model';
 
 /** One record in a contact's consent history, oldest last (the server's order). */
 export type ConsentHistoryEntry = ConsentRecord & {
@@ -122,7 +118,9 @@ export function ConsentHistory({ business, onLoad, reloadKey = 0 }: ConsentHisto
 
       {state.status === 'error' && (
         <div role="alert" className="flex flex-col items-start gap-2">
-          <p className="text-small text-danger">Could not load the consent history. {state.message}</p>
+          <p className="text-small text-danger">
+            Could not load the consent history. {state.message}
+          </p>
           <Button size="sm" onClick={loadFirst}>
             Try again
           </Button>
@@ -146,9 +144,7 @@ export function ConsentHistory({ business, onLoad, reloadKey = 0 }: ConsentHisto
                 ) : (
                   <Badge tone="danger">Withdrawn</Badge>
                 )}
-                <span className="text-fg-muted">
-                  {formatDateTime(entry.recordedAt, business)}
-                </span>
+                <span className="text-fg-muted">{formatDateTime(entry.recordedAt, business)}</span>
               </div>
               <p className="mt-1 text-fg-muted">
                 {CONSENT_SOURCE_LABELS[entry.source]} · {entry.recordedByLabel}

@@ -73,9 +73,7 @@ export function TagSettings({
       return;
     }
     if (
-      tags.some(
-        (tag) => tag.id !== renaming.id && tag.name.toLowerCase() === name.toLowerCase(),
-      )
+      tags.some((tag) => tag.id !== renaming.id && tag.name.toLowerCase() === name.toLowerCase())
     ) {
       setNameError('A tag with this name already exists.');
       return;
@@ -220,9 +218,11 @@ export function TagSettings({
               onClick={() => {
                 if (deleting === null) return;
                 const id = deleting.id;
-                void deletion.run(() => onDelete(id)).then((ok) => {
-                  if (ok) setDeleting(null);
-                });
+                void deletion
+                  .run(() => onDelete(id))
+                  .then((ok) => {
+                    if (ok) setDeleting(null);
+                  });
               }}
             >
               {deletion.pending ? 'Deleting…' : 'Delete tag'}

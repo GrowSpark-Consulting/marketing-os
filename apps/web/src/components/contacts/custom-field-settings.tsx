@@ -303,7 +303,9 @@ export function CustomFieldSettings({
                     onChange={(event) => {
                       const label = event.target.value;
                       setEditChoices((current) =>
-                        current.map((item) => (item.key === choice.key ? { ...item, label } : item)),
+                        current.map((item) =>
+                          item.key === choice.key ? { ...item, label } : item,
+                        ),
                       );
                     }}
                   />
@@ -313,7 +315,9 @@ export function CustomFieldSettings({
                     aria-label={`Remove choice ${index + 1}`}
                     disabled={edit.pending || editChoices.length <= 1}
                     onClick={() => {
-                      setEditChoices((current) => current.filter((item) => item.key !== choice.key));
+                      setEditChoices((current) =>
+                        current.filter((item) => item.key !== choice.key),
+                      );
                     }}
                   >
                     Remove
