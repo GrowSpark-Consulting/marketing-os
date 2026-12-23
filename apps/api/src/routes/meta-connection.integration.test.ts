@@ -307,6 +307,7 @@ describe('connect, reconnect and the assets', () => {
 
   it('reconnect reuses the same connection', async () => {
     const before = await request(h.app).get(base()).set(auth(owner));
+    h.clock.now = new Date(h.clock.now.getTime() + 60_000);
     const again = await connect();
     expect(again.status).toBe('active');
     expect(again.connectedAt).not.toBe(metaConnectionSchema.parse(before.body).connectedAt);
@@ -317,7 +318,8 @@ describe('connect, reconnect and the assets', () => {
     expect(res).toMatchObject({
       status: 'needs_reconnect',
       reconnectReason: 'missing_permissions',
-      missingPermissions: ['leads_retrieval'],
+      // The recorded permissions predate instagram_basic, so it is missing too.
+      missingPermissions: ['leads_retrieval', 'instagram_basic'],
     });
     await connect();
   });
