@@ -26,7 +26,13 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, expectError, type TestUser } from '../test/accounts-harness.js';
 
-const h = createHarness({ meta: true, capture: true });
+// This file starts and completes far more connects than the per-user limit (RATE_LIMITS.metaConnect)
+// allows; the limits themselves are tested in auth/rate-limit tests.
+const h = createHarness({
+  meta: true,
+  capture: true,
+  rateLimits: { hit: () => Promise.resolve({ count: 1, resetMs: 60_000 }) },
+});
 const meta = (() => {
   if (h.meta === undefined) throw new Error('meta harness missing');
   return h.meta;

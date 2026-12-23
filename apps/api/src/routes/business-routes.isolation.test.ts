@@ -215,6 +215,10 @@ describe('business route registry', () => {
         'GET /api/v1/me',
         'POST /api/v1/businesses',
         'POST /api/v1/invitations/accept',
+        // Meta's callbacks and the public deletion status (day 13): signed by Meta, no sign-in.
+        'POST /api/v1/connections/meta/deauthorize',
+        'POST /api/v1/connections/meta/data-deletion',
+        'GET /api/v1/connections/meta/data-deletion/:code',
       ].sort(),
     );
   });
