@@ -104,6 +104,13 @@ services:
       # Optional on staging: empty runs the fake AI provider. Our staging OpenAI project's key.
       - key: OPENAI_API_KEY
         sync: false
+      # Meta app (day 13, D23): all three or none (none = Meta routes answer 503 meta_not_configured).
+      - key: META_APP_ID
+        sync: false
+      - key: META_APP_SECRET
+        sync: false
+      - key: META_LOGIN_CONFIG_ID
+        sync: false
       # Object storage (D20): Cloudflare R2. Optional until the R2 account exists: without
       # STORAGE_ENDPOINT, file routes answer 503 (docs/staging-runbook.md section 10).
       - key: STORAGE_ENDPOINT
@@ -163,6 +170,13 @@ services:
       - key: RESEND_API_KEY
         sync: false
       - key: OPENAI_API_KEY
+        sync: false
+      # Meta app (day 13, D23): all three or none (none = Meta routes answer 503 meta_not_configured).
+      - key: META_APP_ID
+        sync: false
+      - key: META_APP_SECRET
+        sync: false
+      - key: META_LOGIN_CONFIG_ID
         sync: false
       # Object storage (D20): Cloudflare R2. Optional until the R2 account exists: without
       # STORAGE_ENDPOINT, file routes answer 503 (docs/staging-runbook.md section 10).

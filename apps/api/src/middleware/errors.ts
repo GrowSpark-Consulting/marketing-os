@@ -122,10 +122,14 @@ export function createErrorHandler(
     }
     const { status, body } = toErrorBody(appError, requestId);
     // A 429 that says when to retry (the AI rate limit) also sets Retry-After, like the API's own
-    // limits (auth/rate-limit.ts).
+    // limits (auth/rate-limit.ts); so does a 503 when the provider said how long (Meta, day 13).
     const retryAfter = (appError.details as { retryAfterSeconds?: unknown } | undefined)
       ?.retryAfterSeconds;
-    if (status === 429 && typeof retryAfter === 'number' && Number.isInteger(retryAfter)) {
+    if (
+      (status === 429 || status === 503) &&
+      typeof retryAfter === 'number' &&
+      Number.isInteger(retryAfter)
+    ) {
       res.setHeader('Retry-After', String(Math.max(1, retryAfter)));
     }
     res.status(status).json(body);

@@ -21,13 +21,12 @@
   },
   "dependencies": {
     "@marketing-os/ai": "workspace:*",
+    "@marketing-os/connector-meta": "workspace:*",
     "@marketing-os/contracts": "workspace:*",
     "@marketing-os/core": "workspace:*",
     "@marketing-os/db": "workspace:*",
     "@marketing-os/queue": "workspace:*",
+    "@marketing-os/vault": "workspace:*",
     "zod": "~4.6.7"
-  },
-  "devDependencies": {
-    "@marketing-os/vault": "workspace:*"
   }
 }

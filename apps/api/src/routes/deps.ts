@@ -5,7 +5,13 @@
 import type { Ai } from '@marketing-os/ai';
 import type { Logger, SignInAdapter, TenantDatabase } from '@marketing-os/core';
 import type { IdentityStore, UserIdempotencyStore } from '@marketing-os/db';
-import type { Approvals, Gateway, NotificationsService } from '@marketing-os/gateway';
+import type { MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
+import type {
+  Approvals,
+  Gateway,
+  MetaConnections,
+  NotificationsService,
+} from '@marketing-os/gateway';
 import type { Queues } from '@marketing-os/queue';
 import type { Storage } from '@marketing-os/storage';
 import type { Vault } from '@marketing-os/vault';
@@ -36,12 +42,33 @@ export interface AccountDependencies {
    */
   vault?: Vault;
   /**
+   * Connect with Facebook (day 13): the gateway's MetaConnections service, built with the vault and
+   * the Meta client. Without it the Meta routes answer 503 meta_not_configured.
+   */
+  metaConnections?: MetaConnections;
+  /**
+   * Meta's deauthorise and data-deletion callbacks and the public status page (day 13). Without it
+   * they answer 503 meta_not_configured.
+   */
+  metaCallbacks?: MetaCallbackDependencies;
+  /**
    * Object storage (packages/storage, D20): brochure uploads (day 9), the media library (day 12) and
    * later files. Without it (or without STORAGE_ENDPOINT) file routes answer 503.
    */
   storage?: Storage;
   /** Clock, for tests. Default: the system clock. */
   now?: () => Date;
+}
+
+export interface MetaCallbackDependencies {
+  /** The one cross-business read of Meta connections (packages/db, meta-callbacks.ts). */
+  store: MetaCallbackStore;
+  /** Our Meta app secret, to verify signed_request. Platform config; never logged. */
+  appSecret: string;
+  /** Base URL of the web app, without a trailing slash (the status page). */
+  webAppUrl: string;
+  /** Platform setting support.email (SUPPORT_EMAIL_SETTING); null until set. */
+  supportEmail: () => Promise<string | null>;
 }
 
 export interface RouteDependencies extends AccountDependencies {

@@ -6,7 +6,11 @@ import type { Ai } from '@marketing-os/ai';
 import {
   approvalExpireHandler,
   emailAlertHandler,
+  metaAssetsSyncHandler,
+  metaDataDeletionHandler,
+  metaTokenHealthHandler,
   testBroadcastHandler,
+  type MetaConnections,
 } from '@marketing-os/gateway';
 import type { BrainMemoryStore } from '@marketing-os/db';
 import type { MaintenanceStore } from '@marketing-os/db/maintenance';
@@ -30,6 +34,7 @@ import {
   contactImportRunHandler,
 } from './jobs/contacts/import.js';
 import { mediaProcessHandler } from './jobs/media/process.js';
+import type { MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
 
 export interface WorkerDependencies extends InvitationEmailDependencies {
   ai: Ai;
@@ -41,6 +46,10 @@ export interface WorkerDependencies extends InvitationEmailDependencies {
   storage: Storage;
   /** The maintenance store (day 11): the contact erase job. */
   maintenance: Pick<MaintenanceStore, 'eraseContact'>;
+  /** Connect with Facebook (day 13): asset sync and the daily token check. */
+  metaConnections: MetaConnections;
+  /** Meta's callbacks (day 13): the request's count of businesses left. */
+  metaCallbacks: Pick<MetaCallbackStore, 'markBusinessDone'>;
 }
 
 export function jobDefinitions(deps: WorkerDependencies) {
@@ -63,5 +72,8 @@ export function jobDefinitions(deps: WorkerDependencies) {
     contactImportCleanupHandler({ storage: deps.storage }),
     contactExportRunHandler({ storage: deps.storage }),
     contactExportCleanupHandler({ storage: deps.storage }),
+    metaAssetsSyncHandler(deps.metaConnections),
+    metaTokenHealthHandler(deps.metaConnections),
+    metaDataDeletionHandler(deps.metaConnections, deps.metaCallbacks),
   ];
 }

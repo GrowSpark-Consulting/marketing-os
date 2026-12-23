@@ -36,6 +36,10 @@ export const NOTIFICATION_TYPES = [
   'ai.allowance_reached',
   /** To Owners and Admins: AI is paused for the moment; our team is on it. */
   'ai.paused',
+  /** To Owners: the Meta connection's access ends soon (daily check). entity connected_account */
+  'meta.connection_expiring',
+  /** To Owners: Meta no longer accepts the connection; reconnect. entity connected_account */
+  'meta.connection_needs_reconnect',
 ] as const;
 
 export const notificationEntitySchema = z.strictObject({

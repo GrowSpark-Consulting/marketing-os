@@ -6,6 +6,7 @@ import { defineConfig, globalIgnores } from 'eslint/config';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 import {
+  apiDatabaseGuardRules,
   databaseGuardRules,
   MAINTENANCE_FILES,
   outboxRelayDatabaseGuardRules,
@@ -98,6 +99,16 @@ export default defineConfig([
       ...outboxRelayDatabaseGuardRules,
       'no-restricted-imports': withStorageGuard(
         withAiGuard(withSignInGuard(outboxRelayDatabaseGuardRules['no-restricted-imports'])),
+      ),
+    },
+  },
+  // Day 13: apps/api may import @marketing-os/db/meta-callbacks (Meta's callbacks, D23).
+  {
+    files: ['apps/api/**'],
+    rules: {
+      ...apiDatabaseGuardRules,
+      'no-restricted-imports': withStorageGuard(
+        withAiGuard(withSignInGuard(apiDatabaseGuardRules['no-restricted-imports'])),
       ),
     },
   },

@@ -1,0 +1,192 @@
+// Developer A: the Meta connection (Week 2 plan day 13; V1 plan 3.1 steps 1–5; D23).
+//
+// The token itself is never here: it lives only in the vault (`secrets`, kind `meta`, D13); a
+// connection points at its secret. Contract: packages/contracts/src/shared/connections.ts.
+
+/// The connection's own state (D23). "Not connected" is no row. `disconnected` is ours, separate
+/// from the vault's `revoked`.
+enum ConnectionStatus {
+  active
+  expiring
+  needs_reconnect
+  disconnected
+
+  @@map("connection_status")
+}
+
+enum ConnectionReconnectReason {
+  missing_permissions
+  token_expired
+  token_invalid
+  access_removed
+
+  @@map("connection_reconnect_reason")
+}
+
+enum ConnectedAssetKind {
+  ad_account
+  page
+  instagram_account
+  pixel
+
+  @@map("connected_asset_kind")
+}
+
+/// One business's connection to a provider (one per provider). Reconnect reuses the row;
+/// disconnect keeps it (status `disconnected`) as the record of who disconnected and when.
+model ConnectedAccount {
+  id                    String                     @id @default(uuid(7)) @db.Uuid
+  businessId            String                     @map("business_id") @db.Uuid
+  /// Lower-case provider name: `meta` (Google and LinkedIn later).
+  provider              String                     @db.VarChar(32)
+  status                ConnectionStatus
+  reconnectReason       ConnectionReconnectReason? @map("reconnect_reason")
+  /// Permissions from META_PERMISSIONS that were not granted (contracts names).
+  missingPermissions    String[]                   @default([]) @map("missing_permissions")
+  /// Meta's IDs for this connection: the system user (`/me`) and debug_token's `user_id`. Used to
+  /// match Meta's deauthorise and data-deletion callbacks. Never returned by the API.
+  externalUserIds       String[]                   @default([]) @map("external_user_ids")
+  portfolioExternalId   String?                    @map("portfolio_external_id") @db.VarChar(32)
+  portfolioName         String?                    @map("portfolio_name") @db.VarChar(255)
+  /// The token in the vault (kind `meta`). Null once disconnected.
+  secretId              String?                    @map("secret_id") @db.Uuid
+  /// Who connected it (last complete). Not a foreign key: history (D11).
+  connectedByUserId     String?                    @map("connected_by_user_id") @db.Uuid
+  connectedAt           DateTime?                  @map("connected_at") @db.Timestamptz(3)
+  /// When access ends by date (debug_token `expires_at` / `data_access_expires_at`, the earlier).
+  accessExpiresAt       DateTime?                  @map("access_expires_at") @db.Timestamptz(3)
+  /// The token-health check (complete, Refresh, daily job).
+  lastCheckedAt         DateTime?                  @map("last_checked_at") @db.Timestamptz(3)
+  disconnectedAt        DateTime?                  @map("disconnected_at") @db.Timestamptz(3)
+  disconnectedByType    ActorType?                 @map("disconnected_by_type")
+  /// Not a foreign key: history (D11).
+  disconnectedByUserId  String?                    @map("disconnected_by_user_id") @db.Uuid
+  assetsSyncedAt        DateTime?                  @map("assets_synced_at") @db.Timestamptz(3)
+  /// The asset sync job running now (Refresh), so a second Refresh returns the same job.
+  syncJobId             String?                    @map("sync_job_id") @db.VarChar(200)
+  /// Defaults (D23 day 13): one ad account and one Page per business, among the selected assets.
+  defaultAdAccountId    String?                    @map("default_ad_account_id") @db.Uuid
+  defaultPageId         String?                    @map("default_page_id") @db.Uuid
+  createdAt             DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime                   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): like the token itself (secrets cascade), the connection means nothing
+  // without its business; the history of connects and disconnects is in the activity log.
+  business         Business        @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  // Composite keys (D12). NO ACTION: checked at the end of the statement, so deleting a business
+  // (which cascades to all three tables) works; the app clears the pointer before removing what it
+  // points at. Never SET NULL on a composite key (it would clear business_id).
+  secret           Secret?         @relation(fields: [businessId, secretId], references: [businessId, id], onDelete: NoAction, onUpdate: Restrict)
+  defaultAdAccount ConnectedAsset? @relation("DefaultAdAccount", fields: [businessId, defaultAdAccountId], references: [businessId, id], onDelete: NoAction, onUpdate: Restrict)
+  defaultPage      ConnectedAsset? @relation("DefaultPage", fields: [businessId, defaultPageId], references: [businessId, id], onDelete: NoAction, onUpdate: Restrict)
+
+  assets ConnectedAsset[] @relation("ConnectionAssets")
+
+  @@unique([businessId, provider])
+  @@unique([businessId, id])
+  // Daily token-health job and the callbacks: connections by status.
+  @@index([businessId, status])
+  @@map("connected_accounts")
+}
+
+/// What the client shared with Marketing OS (our copy, D23: never read live on a GET).
+model ConnectedAsset {
+  id                  String             @id @default(uuid(7)) @db.Uuid
+  businessId          String             @map("business_id") @db.Uuid
+  connectedAccountId  String             @map("connected_account_id") @db.Uuid
+  kind                ConnectedAssetKind
+  /// Meta's numeric ID (an ad account without `act_`).
+  externalId          String             @map("external_id") @db.VarChar(32)
+  name                String             @db.VarChar(255)
+  /// Marketing OS uses it (the picker's choice, META_ASSET_SELECTION_LIMITS).
+  selected            Boolean            @default(false)
+  /// contracts ASSET_PROBLEMS / ASSET_WARNINGS.
+  problems            String[]           @default([])
+  warnings            String[]           @default([])
+  /// Ad accounts: ISO 4217 code of the account and its money in minor units (rule 16).
+  currency            String?            @db.Char(3)
+  spendCapMinor       BigInt?            @map("spend_cap_minor")
+  amountSpentMinor    BigInt?            @map("amount_spent_minor")
+  /// The other per-kind facts (status, time zone, payment method, links, check result), validated
+  /// with Zod on read. IDs, names and codes only: no tokens, no personal data.
+  details             Json               @default("{}")
+  checkedAt           DateTime           @map("checked_at") @db.Timestamptz(3)
+  createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): assets are our copy of Meta's list; they go with the business or the
+  // connection. Composite key (D12) to the connection.
+  business   Business         @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  connection ConnectedAccount @relation("ConnectionAssets", fields: [businessId, connectedAccountId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  defaultAdAccountOf ConnectedAccount[] @relation("DefaultAdAccount")
+  defaultPageOf      ConnectedAccount[] @relation("DefaultPage")
+
+  @@unique([businessId, kind, externalId])
+  @@unique([businessId, id])
+  @@index([businessId, connectedAccountId, kind])
+  @@map("connected_assets")
+}
+
+/// One-time state of a connect (D23): only the SHA-256 of the 32 random bytes is stored; 10 minutes;
+/// tied to this business and user; single use (used_at set in the same UPDATE that checks it).
+model MetaConnectState {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  /// The user who started it. Not a foreign key: the row lives 10 minutes.
+  userId     String    @map("user_id") @db.Uuid
+  /// SHA-256 of the state, hex. Looked up with the business from the URL of `complete`.
+  stateHash  String    @map("state_hash") @db.Char(64)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt     DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): a short-lived secret-like value with no history value.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([businessId, stateHash])
+  @@index([businessId, usedAt])
+  @@map("meta_connect_states")
+}
+
+enum MetaDataDeletionKind {
+  /// Meta's deauthorise callback: the person removed our app.
+  deauthorize
+  /// Meta's data-deletion request callback.
+  data_deletion
+
+  @@map("meta_data_deletion_kind")
+}
+
+enum MetaDataDeletionStatus {
+  received
+  in_progress
+  completed
+
+  @@map("meta_data_deletion_status")
+}
+
+/// A request from Meta's deauthorise or data-deletion callback (D23). GLOBAL (docs/global-tables.md):
+/// it arrives for a Meta user, not a business, and may touch several businesses; the public status
+/// page reads it by confirmation code. Holds no personal data: Meta's user ID is kept only as a
+/// SHA-256 hash. Each affected business is worked by its own job (business context).
+model MetaDataDeletion {
+  id                 String                 @id @default(uuid(7)) @db.Uuid
+  kind               MetaDataDeletionKind
+  /// 16 random bytes, base64url (DATA_DELETION_CODE_PATTERN): shown on Meta's status page.
+  confirmationCode   String                 @unique @map("confirmation_code") @db.VarChar(22)
+  /// SHA-256 (hex) of kind + Meta's user ID + issued_at: the same request twice gets the same code.
+  requestHash        String                 @unique @map("request_hash") @db.Char(64)
+  /// SHA-256 (hex) of Meta's user ID, to find the connections.
+  externalUserHash   String                 @map("external_user_hash") @db.Char(64)
+  status             MetaDataDeletionStatus @default(received)
+  /// Businesses still to process; `completed` at 0.
+  pendingBusinesses  Int                    @default(0) @map("pending_businesses")
+  completedAt        DateTime?              @map("completed_at") @db.Timestamptz(3)
+  /// When Meta's request arrived (the status page's `receivedAt`).
+  createdAt          DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("meta_data_deletions")
+}

@@ -51,6 +51,9 @@ importers:
       '@marketing-os/ai':
         specifier: workspace:*
         version: link:../../packages/ai
+      '@marketing-os/connector-meta':
+        specifier: workspace:*
+        version: link:../../packages/connectors/meta
       '@marketing-os/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -170,6 +173,9 @@ importers:
       '@marketing-os/ai':
         specifier: workspace:*
         version: link:../../packages/ai
+      '@marketing-os/connector-meta':
+        specifier: workspace:*
+        version: link:../../packages/connectors/meta
       '@marketing-os/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -188,6 +194,9 @@ importers:
       '@marketing-os/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@marketing-os/vault':
+        specifier: workspace:*
+        version: link:../../packages/vault
       csv-parse:
         specifier: ~7.0.3
         version: 7.0.3
@@ -297,6 +306,9 @@ importers:
       '@marketing-os/ai':
         specifier: workspace:*
         version: link:../ai
+      '@marketing-os/connector-meta':
+        specifier: workspace:*
+        version: link:../connectors/meta
       '@marketing-os/contracts':
         specifier: workspace:*
         version: link:../contracts
@@ -309,13 +321,12 @@ importers:
       '@marketing-os/queue':
         specifier: workspace:*
         version: link:../queue
-      zod:
-        specifier: ~4.6.7
-        version: 4.6.7
-    devDependencies:
       '@marketing-os/vault':
         specifier: workspace:*
         version: link:../vault
+      zod:
+        specifier: ~4.6.7
+        version: 4.6.7
 
   packages/queue:
     dependencies:

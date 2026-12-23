@@ -66,3 +66,4 @@ export {
   signRequestForTest,
   type SignedRequest,
 } from './signed-request.js';
+export { createMetaClientFromEnv } from './from-env.js';

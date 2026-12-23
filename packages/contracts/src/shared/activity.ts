@@ -149,6 +149,22 @@ export const ACTIVITY_ACTIONS = [
   'contacts.export_failed',
   /** entity contact_export | contact_import; metadata { file: export | error_report } */
   'contacts.file_link_created',
+  // ---- Meta connection (day 13, D23). entity connected_account. Never a token or Meta user ID.
+  /** metadata { status, missingPermissions } */
+  'meta.connected',
+  'meta.reconnected',
+  /** User (the Owner) or system (Meta's callbacks); metadata { reason, assetsRemoved } */
+  'meta.disconnected',
+  /** metadata { assetIds } (the full new selection) */
+  'meta.assets_selected',
+  /** metadata { adAccountId, pageId, from } or, by the system, { cleared, cause } */
+  'meta.defaults_changed',
+  /** System (daily check or a failed call). metadata { status, reason, from } or { reason } */
+  'meta.needs_reconnect',
+  /** System (daily check): the status changed otherwise (e.g. to expiring). metadata { status, reason, from } */
+  'meta.token_checked',
+  /** System (Meta's deauthorise or data-deletion callback). entity meta_data_deletion; metadata { kind } */
+  'meta.data_deletion_completed',
 ] as const;
 
 export const activityEntitySchema = z.strictObject({

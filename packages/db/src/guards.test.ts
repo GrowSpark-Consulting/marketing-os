@@ -33,6 +33,7 @@ interface GuardLists {
   VAULT_STORE_MODULE: string;
   OUTBOX_RELAY_MODULE: string;
   MAINTENANCE_MODULE: string;
+  META_CALLBACKS_MODULE: string;
   ALLOWED_SUBPATH_IMPORTERS: Record<string, string[]>;
   FORBIDDEN_MODULES: string[];
   RAW_SQL_METHODS: string[];
@@ -66,6 +67,7 @@ describe('schema guard', () => {
         'ai_model_defaults',
         'ai_feature_tiers',
         'user_idempotency_keys',
+        'meta_data_deletions',
       ]),
     );
   });
@@ -252,6 +254,7 @@ describe('import guard', async () => {
     ['the vault store (D13)', 'VAULT_STORE_MODULE', ['packages/vault/']],
     ['the outbox relay store (day 5)', 'OUTBOX_RELAY_MODULE', ['apps/worker/', 'packages/queue/']],
     ['the maintenance store (day 11)', 'MAINTENANCE_MODULE', ['apps/worker/']],
+    ['the Meta callback store (day 13)', 'META_CALLBACKS_MODULE', ['apps/api/', 'apps/worker/']],
   ] as const)('only the allowed folders may import %s', (_what, key, folders) => {
     const module = guard[key];
     expect(guard.ALLOWED_SUBPATH_IMPORTERS[module]).toEqual(folders);

@@ -9,6 +9,11 @@
       "@marketing-os/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./testing": {
+      "@marketing-os/source": "./src/test-support.ts",
+      "types": "./dist/test-support.d.ts",
+      "default": "./dist/test-support.js"
     }
   },
   "files": [

@@ -4,6 +4,11 @@
  */
 import { AiProviderConfigError, createAi, createAiProvider } from '@marketing-os/ai';
 import {
+  createMetaClientFromEnv,
+  MetaConfigError,
+  type MetaClient,
+} from '@marketing-os/connector-meta';
+import {
   ConfigError,
   createClerkSignIn,
   createLogger,
@@ -11,10 +16,13 @@ import {
   type Config,
 } from '@marketing-os/core';
 import { createDatabase, createDatabaseProbe } from '@marketing-os/db';
+import { createMetaCallbackStore } from '@marketing-os/db/meta-callbacks';
+import { SUPPORT_EMAIL_SETTING } from '@marketing-os/contracts';
 import {
   aiEventRecorder,
   createApprovals,
   createGateway,
+  createMetaConnections,
   createNotifications,
   vaultChangeRecorder,
 } from '@marketing-os/gateway';
@@ -91,6 +99,35 @@ const vault = createVault({
   onChange: vaultChangeRecorder(),
 });
 
+// Connect with Facebook (day 13, D23): our Meta app from platform config; without it the Meta
+// routes answer 503 meta_not_configured. Half-set Meta settings stop the start.
+function readMetaClient(): MetaClient | null {
+  try {
+    return createMetaClientFromEnv(process.env, config.webAppUrl);
+  } catch (error) {
+    if (error instanceof MetaConfigError) {
+      process.stderr.write(`${error.message}\n`);
+      process.exit(1);
+    }
+    throw error;
+  }
+}
+const metaClient = readMetaClient();
+const metaConnections = createMetaConnections({ vault, meta: metaClient });
+// Meta's deauthorise and data-deletion callbacks (day 13): only with our Meta app's secret.
+const metaCallbacks =
+  metaClient === null
+    ? undefined
+    : {
+        store: createMetaCallbackStore(database),
+        appSecret: metaClient.config.appSecret,
+        webAppUrl: config.webAppUrl,
+        supportEmail: async () => {
+          const value = await database.platform.getSetting(SUPPORT_EMAIL_SETTING);
+          return typeof value === 'string' ? value : null;
+        },
+      };
+
 // Sign-in (D1). Without CLERK_SECRET_KEY (allowed only locally, see config) sign-in routes answer 503.
 const signIn =
   config.clerk.secretKey === undefined
@@ -123,6 +160,8 @@ const app = createApp({
     approvals,
     notifications,
     vault,
+    metaConnections,
+    ...(metaCallbacks === undefined ? {} : { metaCallbacks }),
     // Object storage (D20; day 9): 503 for file routes when STORAGE_ENDPOINT is not set.
     storage: createStorageFromEnv(logger),
   },

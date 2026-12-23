@@ -23,8 +23,15 @@ import {
 import { createSafeFetcher } from '@marketing-os/core/fetch';
 import { createStorageFromEnv } from '@marketing-os/storage';
 import { createDatabase } from '@marketing-os/db';
-import { aiEventRecorder } from '@marketing-os/gateway';
+import {
+  createMetaClientFromEnv,
+  MetaConfigError,
+  type MetaClient,
+} from '@marketing-os/connector-meta';
+import { aiEventRecorder, createMetaConnections, vaultChangeRecorder } from '@marketing-os/gateway';
+import { createVault } from '@marketing-os/vault';
 import { createMaintenanceStore } from '@marketing-os/db/maintenance';
+import { createMetaCallbackStore } from '@marketing-os/db/meta-callbacks';
 import { createOutboxRelayStore } from '@marketing-os/db/outbox-relay';
 import {
   createOutboxRelay,
@@ -84,6 +91,26 @@ const ai = createAi({
   events: aiEventRecorder(database),
 });
 
+// The vault (D13) and Connect with Facebook (day 13): the Meta jobs read the token at the moment
+// of a call. Every vault change is logged and Owners get an email alert, as in the API.
+const vault = createVault({
+  keyring: config.vaultKeyring,
+  database,
+  onChange: vaultChangeRecorder(),
+});
+function readMetaClient(): MetaClient | null {
+  try {
+    return createMetaClientFromEnv(process.env, config.webAppUrl);
+  } catch (error) {
+    if (error instanceof MetaConfigError) {
+      process.stderr.write(`${error.message}\n`);
+      process.exit(1);
+    }
+    throw error;
+  }
+}
+const metaConnections = createMetaConnections({ vault, meta: readMetaClient() });
+
 const fetcher = createSafeFetcher();
 const maintenanceStore = createMaintenanceStore(database);
 const definitions = jobDefinitions({
@@ -102,6 +129,8 @@ const definitions = jobDefinitions({
   storage: createStorageFromEnv(logger),
   // Day 11: the contact erase job ("delete my data").
   maintenance: maintenanceStore,
+  metaConnections,
+  metaCallbacks: createMetaCallbackStore(database),
 });
 const workers = startWorkers({ redisUrl: config.redisUrl, definitions, runtime });
 const relay = createOutboxRelay({

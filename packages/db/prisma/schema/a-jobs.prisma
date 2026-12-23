@@ -93,6 +93,9 @@ model ScheduledTask {
   approvalId      String?              @map("approval_id") @db.Uuid
   /// The current BullMQ job (delayed, repeat or run-now), to remove or replace it.
   queueJobId      String?              @map("queue_job_id") @db.VarChar(200)
+  /// A system task (e.g. the daily Meta token-health check, day 13): recorded for rule 8 but hidden
+  /// from Module 6's list and actions, because the team must not pause or cancel it.
+  hidden          Boolean              @default(false)
   createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
