@@ -76,6 +76,9 @@ model Business {
   contactImports       ContactImport[]
   contactImportIssues  ContactImportIssue[]
   contactExports       ContactExport[]
+  connectedAccounts    ConnectedAccount[]
+  connectedAssets      ConnectedAsset[]
+  metaConnectStates    MetaConnectState[]
 
   @@map("businesses")
 }

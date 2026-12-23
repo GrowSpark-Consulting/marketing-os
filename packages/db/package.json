@@ -24,6 +24,11 @@
       "@marketing-os/source": "./src/vault-store.ts",
       "types": "./dist/vault-store.d.ts",
       "default": "./dist/vault-store.js"
+    },
+    "./meta-callbacks": {
+      "@marketing-os/source": "./src/meta-callbacks.ts",
+      "types": "./dist/meta-callbacks.d.ts",
+      "default": "./dist/meta-callbacks.js"
     }
   },
   "files": [

@@ -81,3 +81,19 @@ export {
   testBroadcastAction,
   testContactMessageAction,
 } from './test-actions.js';
+export {
+  CONNECT_STATE_TTL_MS,
+  createMetaConnections,
+  EXPIRING_WINDOW_MS,
+  sha256Hex,
+  type MetaConnections,
+  type MetaConnectionsOptions,
+} from './meta/connections.js';
+export {
+  metaAssetsSyncHandler,
+  metaDataDeletionHandler,
+  metaTokenHealthHandler,
+  type MetaDataDeletionHandlerDependencies,
+} from './meta/handlers.js';
+export { metaAssetsSyncJob, metaDataDeletionJob, metaTokenHealthJob } from './meta/jobs.js';
+export { scheduleTokenHealth, TOKEN_HEALTH_INTERVAL_MS } from './meta/token-health.js';

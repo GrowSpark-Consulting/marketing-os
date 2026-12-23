@@ -1,0 +1,48 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "app_id": "111222333444555",
+      "type": "SYSTEM_USER",
+      "application": "Marketing OS",
+      "data_access_expires_at": 0,
+      "expires_at": 0,
+      "is_valid": true,
+      "issued_at": 1766400000,
+      "scopes": [
+        "ads_management",
+        "ads_read",
+        "business_management",
+        "pages_show_list",
+        "pages_read_engagement",
+        "pages_manage_ads",
+        "pages_manage_metadata",
+        "leads_retrieval",
+        "instagram_basic"
+      ],
+      "granular_scopes": [
+        {
+          "scope": "ads_management",
+          "target_ids": ["1001001001", "1001001002"]
+        },
+        {
+          "scope": "ads_read",
+          "target_ids": ["1001001001"]
+        },
+        {
+          "scope": "business_management",
+          "target_ids": ["9876543210"]
+        },
+        {
+          "scope": "pages_show_list",
+          "target_ids": ["2001001001"]
+        },
+        {
+          "scope": "instagram_basic",
+          "target_ids": ["3001001001"]
+        }
+      ],
+      "user_id": "61550000000001"
+    }
+  }
+}

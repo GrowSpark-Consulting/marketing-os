@@ -51,6 +51,20 @@ export const RATE_LIMITS = {
     maxPerUser: 10,
     maxPerIp: 30,
   },
+  /** Start and complete of Connect with Facebook (day 13): each calls Meta or makes a state. */
+  metaConnect: {
+    name: 'meta-connect',
+    windowMs: 15 * 60 * 1000,
+    maxPerUser: 20,
+    maxPerIp: 40,
+  },
+  /** Refresh of the Meta assets (day 13): a job that reads Meta for every asset. */
+  metaRefresh: {
+    name: 'meta-refresh',
+    windowMs: 60 * 60 * 1000,
+    maxPerUser: 20,
+    maxPerIp: 40,
+  },
 } as const satisfies Record<string, RateLimitRule>;
 
 /** General limits on every API route except /health and /ready (requests per minute). */

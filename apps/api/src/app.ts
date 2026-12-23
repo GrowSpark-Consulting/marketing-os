@@ -23,6 +23,7 @@ import { docsRouter } from './routes/docs.js';
 import type { AccountDependencies, RouteDependencies } from './routes/deps.js';
 import { healthRouter, type ReadinessDependencies } from './routes/health.js';
 import { meRouter } from './routes/me.js';
+import { metaCallbacksRouter } from './routes/meta-callbacks.js';
 
 export const JSON_BODY_LIMIT = '1mb';
 
@@ -92,6 +93,8 @@ export function createApp(deps: AppDependencies): Express {
     v1.use('/me', meRouter(routeDeps));
     v1.use('/businesses', businessesRouter(routeDeps));
     v1.use('/invitations', invitationsRouter(routeDeps));
+    // Meta's callbacks and the public deletion status (day 13): no sign-in, signed by Meta.
+    v1.use('/connections/meta', metaCallbacksRouter(routeDeps));
   }
   app.use('/api/v1', v1);
 

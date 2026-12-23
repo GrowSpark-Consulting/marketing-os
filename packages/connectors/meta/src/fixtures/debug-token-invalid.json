@@ -1,0 +1,15 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "app_id": "111222333444555",
+      "is_valid": false,
+      "scopes": [],
+      "error": {
+        "code": 190,
+        "message": "(recorded) session invalidated",
+        "subcode": 460
+      }
+    }
+  }
+}

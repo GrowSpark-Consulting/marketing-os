@@ -56,7 +56,7 @@ const SECRET_VALUE_PATTERNS: readonly [RegExp, string][] = [
   // Token-like query parameters in URLs. Not fragments (#…): browsers never send them to a server,
   // and the local log-only email sender prints invitation links (#token=…) on purpose (day 3).
   [
-    /([?&](?:access_token|refresh_token|id_token|token|code|client_secret|api_key|apikey|key|secret|password)=)[^&#\s"']+/gi,
+    /([?&](?:access_token|refresh_token|id_token|token|input_token|appsecret_proof|signed_request|code|client_secret|api_key|apikey|key|secret|password)=)[^&#\s"']+/gi,
     `$1${REDACTED}`,
   ],
   // Vault master key entries (VAULT_MASTER_KEYS format).

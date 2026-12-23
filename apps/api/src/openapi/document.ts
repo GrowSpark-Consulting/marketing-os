@@ -130,6 +130,15 @@ import {
   listContactImportsQuerySchema,
   signedDownloadSchema,
   startContactImportRequestSchema,
+  completeMetaConnectionRequestSchema,
+  connectedAssetsSchema,
+  metaConnectionSchema,
+  metaDefaultsSchema,
+  refreshConnectedAssetsResponseSchema,
+  startMetaConnectionRequestSchema,
+  startMetaConnectionResponseSchema,
+  updateAssetSelectionRequestSchema,
+  updateMetaDefaultsRequestSchema,
 } from '@marketing-os/contracts';
 import { z } from 'zod';
 import {
@@ -653,6 +662,58 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
   deleteMedia: {
     summary: 'Soft-delete a media asset',
     status: 204,
+  },
+  getMetaConnection: {
+    summary: 'The Meta (Facebook) connection and its token health; never a token',
+    status: 200,
+    response: metaConnectionSchema,
+  },
+  startMetaConnection: {
+    summary:
+      "Start Connect with Facebook: Meta's login address with a 10-minute state (Owner, recent sign-in)",
+    body: startMetaConnectionRequestSchema,
+    status: 200,
+    response: startMetaConnectionResponseSchema,
+  },
+  completeMetaConnection: {
+    summary:
+      'Finish Connect with Facebook with the code and state from the callback (Owner, recent sign-in)',
+    body: completeMetaConnectionRequestSchema,
+    status: 200,
+    response: metaConnectionSchema,
+  },
+  disconnectMeta: {
+    summary:
+      'Disconnect Meta: token deleted from the vault, assets and defaults cleared (Owner, recent sign-in)',
+    status: 200,
+    response: metaConnectionSchema,
+  },
+  listMetaAssets: {
+    summary: 'The connected Meta assets (our copy) with the ad account checks',
+    status: 200,
+    response: connectedAssetsSchema,
+  },
+  updateMetaAssetSelection: {
+    summary: 'Choose which connected assets Marketing OS uses (Owner, recent sign-in)',
+    body: updateAssetSelectionRequestSchema,
+    status: 200,
+    response: connectedAssetsSchema,
+  },
+  refreshMetaAssets: {
+    summary: 'Re-read the assets and ad account checks from Meta (a job)',
+    status: 202,
+    response: refreshConnectedAssetsResponseSchema,
+  },
+  getMetaDefaults: {
+    summary: 'The default ad account and Facebook Page',
+    status: 200,
+    response: metaDefaultsSchema,
+  },
+  updateMetaDefaults: {
+    summary: 'Set the default ad account and Facebook Page (Owner, Admin)',
+    body: updateMetaDefaultsRequestSchema,
+    status: 200,
+    response: metaDefaultsSchema,
   },
 };
 

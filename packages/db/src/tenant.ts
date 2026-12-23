@@ -97,7 +97,12 @@ type LifecycleMethods = '$connect' | '$disconnect' | '$on';
  * global model's delegate here; the runtime check rejects it regardless.
  */
 type GlobalDelegates =
-  'platformSetting' | 'user' | 'aiModelDefault' | 'aiFeatureTier' | 'userIdempotencyKey';
+  | 'platformSetting'
+  | 'user'
+  | 'aiModelDefault'
+  | 'aiFeatureTier'
+  | 'userIdempotencyKey'
+  | 'metaDataDeletion';
 /** Sealed models: only packages/vault reaches them, through the vault store (D13). */
 type SealedDelegates = 'secret';
 

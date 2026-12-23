@@ -24,6 +24,11 @@ export interface ScheduleTaskOptions {
   module: (typeof SCHEDULED_TASK_MODULES)[number];
   /** Shown in Module 6, e.g. "Remove an unfinished brochure upload". No customer data. */
   title: string;
+  /**
+   * A system task (e.g. the daily Meta token check): recorded for rule 8 but not listed in Module 6.
+   * Default false.
+   */
+  hidden?: boolean;
 }
 
 export async function scheduleTask<S extends JobPayloadSchema>(
@@ -48,6 +53,7 @@ export async function scheduleTask<S extends JobPayloadSchema>(
       createdByType: ctx.actorType,
       createdByUserId: ctx.userId ?? null,
       queueJobId: jobId,
+      hidden: options.hidden ?? false,
     },
     select: { id: true },
   });

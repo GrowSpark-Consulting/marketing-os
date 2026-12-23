@@ -49,6 +49,9 @@ export interface EmailAlertDependencies {
 export type EmailAlertResult =
   { sent: number } | { sent: 0; reason: 'nothing_to_send' | 'turned_off' };
 
+/** How a provider is named to the client. */
+const PROVIDER_NAMES: Readonly<Record<string, string>> = { meta: 'Facebook (Meta)' };
+
 const metadataSchema = z.object({ kind: z.string(), provider: z.string() }).loose();
 
 interface AlertMessage {
@@ -70,9 +73,10 @@ async function vaultChangedMessage(
   return {
     subject: `A connected account changed in ${businessName}`,
     text:
-      `A ${meta.data.provider} account (${meta.data.kind}) ${what} in ${businessName} on ` +
+      `A ${PROVIDER_NAMES[meta.data.provider] ?? meta.data.provider} account (${meta.data.kind}) ${what} in ${businessName} on ` +
       `Marketing OS, at ${entry.createdAt.toISOString()} (UTC).\n\n` +
-      `See who did it in the activity log: ${appLink('/activity')}\n\n` +
+      `See who did it in the activity log: ${appLink('/activity')}\n` +
+      `Your connected accounts: ${appLink('/settings/connections')}\n\n` +
       'If you or your team did not make this change, sign in and check your connected accounts.\n',
   };
 }

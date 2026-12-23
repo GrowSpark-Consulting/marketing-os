@@ -1,0 +1,12 @@
+{
+  "status": 400,
+  "body": {
+    "error": {
+      "message": "(recorded) Meta message text that must never reach our logs EAAleakedToken0123456789abcdef",
+      "type": "OAuthException",
+      "code": 190,
+      "error_subcode": 463,
+      "fbtrace_id": "AbCdEf123_trace"
+    }
+  }
+}

@@ -2,6 +2,8 @@ import type { Ai } from '@marketing-os/ai';
 import type { BrainMemoryStore } from '@marketing-os/db';
 import type { MaintenanceStore } from '@marketing-os/db/maintenance';
 import type { SafeFetcher } from '@marketing-os/core/fetch';
+import type { MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
+import type { MetaConnections } from '@marketing-os/gateway';
 import type { Storage } from '@marketing-os/storage';
 import { createLogEmailSender, createLogger } from '@marketing-os/core';
 import { definitionsByName } from '@marketing-os/queue';
@@ -17,6 +19,8 @@ describe('worker job definitions', () => {
     fetcher: {} as SafeFetcher,
     storage: {} as Storage,
     maintenance: {} as MaintenanceStore,
+    metaConnections: {} as MetaConnections,
+    metaCallbacks: {} as MetaCallbackStore,
   });
 
   it('registers every job once, on a known queue', () => {
@@ -40,6 +44,9 @@ describe('worker job definitions', () => {
       'contacts.import_cleanup',
       'contacts.export_run',
       'contacts.export_cleanup',
+      'meta.assets_sync',
+      'meta.token_health',
+      'meta.data_deletion',
     ]);
     for (const definition of definitions) {
       expect(['default', 'ai']).toContain(definition.type.queue);

@@ -1,0 +1,15 @@
+{
+  "status": 400,
+  "body": {
+    "error": {
+      "message": "(recorded) Meta message text that must never reach our logs EAAleakedToken0123456789abcdef",
+      "type": "OAuthException",
+      "code": 613,
+      "error_subcode": 1487742,
+      "fbtrace_id": "AbCdEf123_trace"
+    }
+  },
+  "headers": {
+    "x-business-use-case-usage": "{\"9876543210\":[{\"type\":\"ads_management\",\"call_count\":100,\"total_cputime\":40,\"total_time\":60,\"estimated_time_to_regain_access\":5}]}"
+  }
+}

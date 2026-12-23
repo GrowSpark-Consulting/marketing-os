@@ -25,3 +25,5 @@ e27448c68eec0a3cf16bfdac54f7f176a0f1bdfb:packages/core/src/logger.test.ts:generi
 207ee77babedfa95a9295bea0dbdccbed29800c9:packages/core/src/logger.test.ts:generic-api-key:20
 # Day 9: a doc comment ("The storage the API and worker use: … STORAGE_* variables"), not a secret.
 8ab60fc45283eaf31ea7df7208d232052bd0d987:packages/storage/src/index.ts:generic-api-key:12
+# Day 13: a fake Meta app secret for the recorded-response tests (never a real app's secret).
+7f46889a168ffd23323e4d4640bf593f499eda9b:packages/connectors/meta/src/test-support.ts:generic-api-key:19

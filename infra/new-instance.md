@@ -40,9 +40,24 @@ Postgres (D8); the Render Blueprint has no database.
 5. **Clerk**: production instance, domain, keys; `CORS_ORIGINS` and `WEB_APP_URL` = the web address.
 6. **Resend**: verified domain, sending key, `EMAIL_FROM`.
 7. **OpenAI**: the instance's project and key (V1 plan 9.8), spend limit and alerts.
-8. **Sentry**: DSN on both services, alert rules.
+8. **Sentry**: DSN on both services, alert rules. Errors are always all sent; tracing is sampled at
+   0.1 by default (`SENTRY_TRACES_SAMPLE_RATE` to change it; never set it above 0.1 on the free
+   plan). Set a per-key rate limit under Project Settings → Client Keys (docs/ops/cost-and-limits.md).
+   **Storage lifecycle backup**: not applied yet. Lifecycle rules match key prefixes only and our
+   keys start with the business ID, so a rule cannot target exports or imports across businesses
+   without deleting brochures. Options and the pending decision: docs/ops/cost-and-limits.md
+   ("Lifecycle backup for temporary files"). Until then the clean-up jobs are the only deletion.
 9. **Shared apps**: add the instance's address to the shared Meta, Google and LinkedIn apps
-   (V1 plan 9.4 item 7; from Week 2).
+   (V1 plan 9.4 item 7; from Week 2). Meta (day 13, D23), in the Meta app dashboard, with
+   `WEB` = the instance's `WEB_APP_URL` and `API` = its API address:
+   - Facebook Login for Business → Settings → Valid OAuth Redirect URIs: `WEB/connections/meta/callback`
+     (exact, https; one per deployment).
+   - Deauthorize callback URL: `API/api/v1/connections/meta/deauthorize`.
+   - Data Deletion Request URL: `API/api/v1/connections/meta/data-deletion` (Meta then links users
+     to `WEB/meta/data-deletion?code=…`).
+   - Render (API and worker): `META_APP_ID`, `META_APP_SECRET`, `META_LOGIN_CONFIG_ID` (all three,
+     same values on both services). The support address on the deletion page is the platform
+     setting `support.email` (seeded by migration; change it with a migration).
 10. **Smoke test**: `/health`, `/ready`, `pnpm db:check-hosted` in the API Shell, a real sign-in, a
     test AI job, an invitation email, logs free of secrets (staging runbook, step 8; no seed).
 11. Record the instance (URLs, Render/Supabase/Vercel project names, plan, owner) in the team's

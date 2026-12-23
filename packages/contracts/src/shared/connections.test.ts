@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
+  AD_ACCOUNT_CANNOT_RUN_REASONS,
+  DEFAULTS_ISSUE_CODES,
+  META_DISABLE_REASONS,
+  META_PIXEL_QUIET_DAYS,
+  metaDefaultsSchema,
+  updateMetaDefaultsRequestSchema,
   completeMetaConnectionRequestSchema,
   connectedAssetsSchema,
   META_ASSET_SELECTION_LIMITS,
@@ -233,5 +239,82 @@ describe('approved wording and permissions (Raja, 19 Dec 2026)', () => {
     expect(
       metaDataDeletionStatusSchema.safeParse({ ...base, supportEmail: 'not-an-email' }).success,
     ).toBe(false);
+  });
+});
+
+describe('ad account checks and defaults (day 13, for day 15)', () => {
+  const adAccount = {
+    id: ID,
+    externalId: '120000000000001',
+    name: 'GrowSpark Ads',
+    selected: true,
+    usable: true,
+    problems: [],
+    warnings: ['currency_mismatch', 'timezone_mismatch'],
+    kind: 'ad_account',
+    accountStatus: 'active',
+    currency: 'USD',
+    timezone: 'America/New_York',
+    hasPaymentMethod: true,
+    pixelExternalIds: [],
+  } as const;
+  const parse = (asset: object) =>
+    connectedAssetsSchema.safeParse({ syncedAt: NOW, syncing: false, assets: [asset] });
+
+  it('an ad account without the new fields still parses (additive, optional)', () => {
+    expect(parse(adAccount).success).toBe(true);
+  });
+
+  it('carries spend cap, amount spent, linked Pages and the can-run summary', () => {
+    const result = parse({
+      ...adAccount,
+      spendCap: { amountMinor: 500000, currency: 'USD' },
+      amountSpent: { amountMinor: 500000, currency: 'USD' },
+      linkedPageExternalIds: ['200000000000001'],
+      canRunAds: false,
+      cannotRunReason: 'spend_cap_reached',
+      disableReason: null,
+      metaReasonText: 'The account reached its spending limit.',
+      nextStep: 'Raise or remove the spending limit in Meta Billing.',
+      lastCheckedAt: NOW,
+    });
+    expect(result.success).toBe(true);
+    expect(parse({ ...adAccount, spendCap: null, amountSpent: null }).success).toBe(true);
+  });
+
+  it('refuses money as a float, unknown reasons and an act_ linked Page', () => {
+    expect(parse({ ...adAccount, spendCap: { amountMinor: 1.5, currency: 'USD' } }).success).toBe(
+      false,
+    );
+    expect(parse({ ...adAccount, cannotRunReason: 'meta_said_so' }).success).toBe(false);
+    expect(parse({ ...adAccount, disableReason: 'Some Meta text' }).success).toBe(false);
+    expect(parse({ ...adAccount, linkedPageExternalIds: ['act_1'] }).success).toBe(false);
+  });
+
+  it('lists every cannot-run reason and Meta disable reason as our own codes', () => {
+    expect(AD_ACCOUNT_CANNOT_RUN_REASONS).toEqual(
+      expect.arrayContaining([
+        'disabled',
+        'unsettled_payment',
+        'no_payment_method',
+        'spend_cap_reached',
+      ]),
+    );
+    expect(META_DISABLE_REASONS).toContain('other');
+    expect(META_PIXEL_QUIET_DAYS).toBe(7);
+  });
+
+  it('defaults are two nullable asset IDs, both required', () => {
+    expect(metaDefaultsSchema.safeParse({ adAccountId: ID, pageId: null }).success).toBe(true);
+    expect(updateMetaDefaultsRequestSchema.safeParse({ adAccountId: null }).success).toBe(false);
+    expect(
+      updateMetaDefaultsRequestSchema.safeParse({ adAccountId: '1200', pageId: null }).success,
+    ).toBe(false);
+    expect(DEFAULTS_ISSUE_CODES).toEqual([
+      'unknown_asset',
+      'wrong_kind',
+      'not_selected',
+      'asset_not_usable',
+    ]);
   });
 });

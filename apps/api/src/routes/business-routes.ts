@@ -20,6 +20,7 @@ import { RATE_LIMITS, rateLimit } from '../auth/rate-limit.js';
 import { requireBusiness } from '../auth/require-business.js';
 import { requirePermission } from '../auth/require-permission.js';
 import { requireRecentLogin } from '../auth/require-recent-login.js';
+import { CONNECTED_ACCOUNT_CHANGE } from '../auth/connected-account-change.js';
 import { businessIdempotency, userIdempotency } from '../middleware/idempotency.js';
 import { listActivityHandler } from './activity.js';
 import {
@@ -61,6 +62,17 @@ import {
 import { brainItemHandlers } from './brain-items.js';
 import { createBusinessHandler, getBusinessHandler, updateBusinessHandler } from './businesses.js';
 import type { RouteDependencies } from './deps.js';
+import {
+  completeMetaConnectionHandler,
+  disconnectMetaHandler,
+  getMetaConnectionHandler,
+  getMetaDefaultsHandler,
+  listMetaAssetsHandler,
+  refreshMetaAssetsHandler,
+  startMetaConnectionHandler,
+  updateMetaAssetSelectionHandler,
+  updateMetaDefaultsHandler,
+} from './meta-connection.js';
 import { dashboardSummaryHandler } from './dashboard.js';
 import {
   addNoteHandler,
@@ -831,6 +843,66 @@ export const BUSINESS_ROUTES = [
     path: '/media/:mediaId',
     permission: 'media.delete',
   },
+  // Connect with Facebook (day 13; D23). Connected-account changes: Owner + recent sign-in.
+  {
+    operation: 'getMetaConnection',
+    method: 'GET',
+    path: '/connections/meta',
+    permission: 'business.read',
+  },
+  {
+    operation: 'startMetaConnection',
+    method: 'POST',
+    path: '/connections/meta/start',
+    ...CONNECTED_ACCOUNT_CHANGE,
+    sampleBody: {},
+  },
+  {
+    operation: 'completeMetaConnection',
+    method: 'POST',
+    path: '/connections/meta/complete',
+    ...CONNECTED_ACCOUNT_CHANGE,
+    sampleBody: { code: 'AQBsampleCode', state: 'S'.repeat(43) },
+  },
+  {
+    operation: 'disconnectMeta',
+    method: 'DELETE',
+    path: '/connections/meta',
+    ...CONNECTED_ACCOUNT_CHANGE,
+  },
+  {
+    operation: 'listMetaAssets',
+    method: 'GET',
+    path: '/connections/meta/assets',
+    permission: 'business.read',
+  },
+  {
+    operation: 'updateMetaAssetSelection',
+    method: 'PUT',
+    path: '/connections/meta/assets/selection',
+    ...CONNECTED_ACCOUNT_CHANGE,
+    sampleBody: { assetIds: [] },
+  },
+  {
+    operation: 'refreshMetaAssets',
+    method: 'POST',
+    path: '/connections/meta/assets/refresh',
+    permission: 'business.settings',
+    sampleBody: {},
+  },
+  {
+    operation: 'getMetaDefaults',
+    method: 'GET',
+    path: '/connections/meta/defaults',
+    permission: 'business.read',
+  },
+  {
+    operation: 'updateMetaDefaults',
+    method: 'PUT',
+    path: '/connections/meta/defaults',
+    permission: 'business.settings',
+    sampleBody: { adAccountId: null, pageId: null },
+  },
 ] as const satisfies readonly BusinessRouteSpec[];
 
 /** Rule 12: every Owner-only route also needs a recent sign-in. Throws on a misdeclared route. */
@@ -961,6 +1033,24 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     getMedia: [getMediaHandler(deps)],
     updateMedia: [updateMediaHandler(deps)],
     deleteMedia: [deleteMediaHandler(deps)],
+    getMetaConnection: [getMetaConnectionHandler(deps)],
+    startMetaConnection: [
+      rateLimit(deps.rateLimits, RATE_LIMITS.metaConnect),
+      startMetaConnectionHandler(deps),
+    ],
+    completeMetaConnection: [
+      rateLimit(deps.rateLimits, RATE_LIMITS.metaConnect),
+      completeMetaConnectionHandler(deps),
+    ],
+    disconnectMeta: [disconnectMetaHandler(deps)],
+    listMetaAssets: [listMetaAssetsHandler(deps)],
+    updateMetaAssetSelection: [updateMetaAssetSelectionHandler(deps)],
+    refreshMetaAssets: [
+      rateLimit(deps.rateLimits, RATE_LIMITS.metaRefresh),
+      refreshMetaAssetsHandler(deps),
+    ],
+    getMetaDefaults: [getMetaDefaultsHandler(deps)],
+    updateMetaDefaults: [updateMetaDefaultsHandler(deps)],
   };
 }
 

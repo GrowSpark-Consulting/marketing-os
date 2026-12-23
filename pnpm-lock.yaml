@@ -51,6 +51,9 @@ importers:
       '@marketing-os/ai':
         specifier: workspace:*
         version: link:../../packages/ai
+      '@marketing-os/connector-meta':
+        specifier: workspace:*
+        version: link:../../packages/connectors/meta
       '@marketing-os/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -170,6 +173,9 @@ importers:
       '@marketing-os/ai':
         specifier: workspace:*
         version: link:../../packages/ai
+      '@marketing-os/connector-meta':
+        specifier: workspace:*
+        version: link:../../packages/connectors/meta
       '@marketing-os/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -188,6 +194,9 @@ importers:
       '@marketing-os/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@marketing-os/vault':
+        specifier: workspace:*
+        version: link:../../packages/vault
       csv-parse:
         specifier: ~7.0.3
         version: 7.0.3
@@ -221,6 +230,15 @@ importers:
       openai:
         specifier: ~7.74.1
         version: 7.74.1(@aws-sdk/credential-provider-node@3.973.1)(@smithy/signature-v4@5.7.6)(undici@8.14.1)(zod@4.6.7)
+      zod:
+        specifier: ~4.6.7
+        version: 4.6.7
+
+  packages/connectors/meta:
+    dependencies:
+      '@marketing-os/contracts':
+        specifier: workspace:*
+        version: link:../../contracts
       zod:
         specifier: ~4.6.7
         version: 4.6.7
@@ -288,6 +306,9 @@ importers:
       '@marketing-os/ai':
         specifier: workspace:*
         version: link:../ai
+      '@marketing-os/connector-meta':
+        specifier: workspace:*
+        version: link:../connectors/meta
       '@marketing-os/contracts':
         specifier: workspace:*
         version: link:../contracts
@@ -300,13 +321,12 @@ importers:
       '@marketing-os/queue':
         specifier: workspace:*
         version: link:../queue
-      zod:
-        specifier: ~4.6.7
-        version: 4.6.7
-    devDependencies:
       '@marketing-os/vault':
         specifier: workspace:*
         version: link:../vault
+      zod:
+        specifier: ~4.6.7
+        version: 4.6.7
 
   packages/queue:
     dependencies:

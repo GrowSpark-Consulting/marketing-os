@@ -17,6 +17,9 @@
  * - Day 11: apps/worker alone may import `@marketing-os/db/maintenance`: the contact erase (deletes
  *   append-only consent proof and timeline rows of one contact) and the expired idempotency-key
  *   clean-up (deletes expired rows across businesses).
+ * - Day 13: apps/api and apps/worker may import `@marketing-os/db/meta-callbacks`: Meta's
+ *   deauthorise and data-deletion callbacks name a Meta user, not a business, so finding the
+ *   affected connections reads `(business_id, id)` of Meta connections across businesses (D23).
  * Nothing else may.
  */
 
@@ -45,11 +48,16 @@ export const OUTBOX_RELAY_FILES = ['apps/worker/**', 'packages/queue/**'];
 export const MAINTENANCE_MODULE = '@marketing-os/db/maintenance';
 export const MAINTENANCE_FILES = ['apps/worker/**'];
 
+/** The Meta callback store subpath and the only files allowed to import it (day 13). */
+export const META_CALLBACKS_MODULE = '@marketing-os/db/meta-callbacks';
+export const META_CALLBACKS_FILES = ['apps/api/**', 'apps/worker/**'];
+
 /** Subpath → folders (repo-relative, with a trailing slash) allowed to import it. */
 export const ALLOWED_SUBPATH_IMPORTERS = {
   [VAULT_STORE_MODULE]: ['packages/vault/'],
   [OUTBOX_RELAY_MODULE]: ['apps/worker/', 'packages/queue/'],
   [MAINTENANCE_MODULE]: ['apps/worker/'],
+  [META_CALLBACKS_MODULE]: ['apps/api/', 'apps/worker/'],
 };
 
 /** Raw-SQL members that only packages/db may call. */
@@ -116,4 +124,11 @@ export const outboxRelayDatabaseGuardRules = guardRules([`!${OUTBOX_RELAY_MODULE
 export const workerDatabaseGuardRules = guardRules([
   `!${OUTBOX_RELAY_MODULE}`,
   `!${MAINTENANCE_MODULE}`,
+  `!${META_CALLBACKS_MODULE}`,
 ]);
+
+/**
+ * apps/api: the Meta callback store subpath (day 13).
+ * @type {import('eslint').Linter.RulesRecord}
+ */
+export const apiDatabaseGuardRules = guardRules([`!${META_CALLBACKS_MODULE}`]);

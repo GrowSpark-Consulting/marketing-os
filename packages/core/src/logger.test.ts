@@ -157,6 +157,12 @@ describe('scrubSecretValues (token shapes in free text, D13)', () => {
     ['LinkedIn token', `AQ${'Vx3_k-9'.repeat(12)}`],
     ['bearer token', 'Authorization: Bearer abc.def.ghi-123456'],
     ['URL query token', 'https://graph.facebook.com/me?fields=id&access_token=plainvalue123'],
+    ['Meta app secret proof', 'https://graph.facebook.com/v27.0/me?appsecret_proof=plainvalue123'],
+    [
+      'Meta debug_token input',
+      'https://graph.facebook.com/v27.0/debug_token?input_token=plainvalue123',
+    ],
+    ['Meta signed request', 'https://api.example.com/cb?signed_request=plainvalue123.payload'],
     ['vault master key entry', `VAULT_MASTER_KEYS=${masterKeyEntry}`],
   ])('removes a %s', (_what, text) => {
     const scrubbed = scrubSecretValues(text);

@@ -11,18 +11,28 @@
  * database (the API cannot use the raw client to clean up, CLAUDE.md rule 3); `pnpm db:reset`
  * clears them, and CI starts from an empty database.
  */
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
 import type { BusinessResponse, Member, Role } from '@marketing-os/contracts';
 import {
   createLogger,
   createTestSignIn,
   noopErrorReporter,
+  parseVaultKeys,
   type EmailMessage,
   type TenantDatabase,
   type TestTokenClaims,
 } from '@marketing-os/core';
 import { createDatabase, type Database } from '@marketing-os/db';
+import { createMetaCallbackStore, type MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
+import { createMetaClient } from '@marketing-os/connector-meta';
+import {
+  fixtureFetch,
+  TEST_CONFIG,
+  type FixtureFetch,
+  type Recorded,
+} from '@marketing-os/connector-meta/testing';
+import { createVault, type Vault } from '@marketing-os/vault';
 import {
   createAi,
   createFakeProvider,
@@ -35,9 +45,15 @@ import {
   approvalExpireHandler,
   createApprovals,
   createGateway,
+  createMetaConnections,
   createNotifications,
   emailAlertHandler,
+  metaAssetsSyncHandler,
+  metaDataDeletionHandler,
+  metaTokenHealthHandler,
   testBroadcastHandler,
+  vaultChangeRecorder,
+  type MetaConnections,
 } from '@marketing-os/gateway';
 import { createQueues, invitationEmailHandler, type Queues } from '@marketing-os/queue';
 import {
@@ -95,6 +111,12 @@ export interface Harness {
   storage: Storage;
   /** What the app was built with (for tests that build a second app). */
   accounts: AccountDependencies;
+  /** Connect with Facebook (option `meta`): recorded Meta responses, never live calls. */
+  meta: MetaHarness | undefined;
+  /** Log lines (option `capture`). */
+  logs: string[];
+  /** Errors the app reported to Sentry, with their context (option `capture`). */
+  reported: { error: unknown; context: unknown }[];
   user(label: string): TestUser;
   /** Creates a business as `owner`; returns it. */
   createBusiness(owner: TestUser, name?: string): Promise<BusinessResponse>;
@@ -111,7 +133,24 @@ export interface Harness {
   close(): Promise<void>;
 }
 
+export interface MetaHarness {
+  vault: Vault;
+  connections: MetaConnections;
+  store: MetaCallbackStore;
+  /** Replaces the recorded responses (Graph path → response, see fixtureFetch). */
+  setRoutes(routes: Record<string, Recorded | Recorded[]>): void;
+  /** Every Meta URL requested since the last setRoutes. */
+  urls(): URL[];
+}
+
 export interface HarnessOptions {
+  /**
+   * Builds the vault (a fresh test key), the Meta client on recorded responses (no network), the
+   * connection service and the callback store, and runs the Meta jobs in deliverEmails().
+   */
+  meta?: boolean;
+  /** Keeps every log line (level trace) in `logs` and every error sent to Sentry in `reported`. */
+  capture?: boolean;
   rateLimits?: RateLimitStore;
   /**
    * General limits by IP and user (day 7). Default: high enough that no test suite reaches them
@@ -147,10 +186,23 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     },
   });
 
-  const logger = createLogger({
-    level: process.env.TEST_LOG === '1' ? 'error' : 'silent',
-    ...(process.env.TEST_LOG === '1' ? {} : { destination: silent }),
-  });
+  const logs: string[] = [];
+  const reported: { error: unknown; context: unknown }[] = [];
+  const logger =
+    options.capture === true
+      ? createLogger({
+          level: 'trace',
+          destination: new Writable({
+            write(chunk: Buffer, _encoding, callback) {
+              logs.push(chunk.toString('utf8'));
+              callback();
+            },
+          }),
+        })
+      : createLogger({
+          level: process.env.TEST_LOG === '1' ? 'error' : 'silent',
+          ...(process.env.TEST_LOG === '1' ? {} : { destination: silent }),
+        });
   // Every business the app opens a tenant client for; their outboxes are delivered on demand.
   const businesses = new Set<string>();
   const trackingDatabase: TenantDatabase = {
@@ -166,7 +218,45 @@ export function createHarness(options: HarnessOptions = {}): Harness {
       return Promise.resolve();
     },
   };
+  let meta: MetaHarness | undefined;
+  if (options.meta === true) {
+    const parsed = parseVaultKeys(`v1:${randomBytes(32).toString('base64')}`, 'v1');
+    if (!parsed.ok) throw new Error('bad test keyring');
+    const vault = createVault({
+      keyring: parsed.keyring,
+      database,
+      onChange: vaultChangeRecorder(),
+      now: () => clock.now,
+    });
+    let recorded: FixtureFetch = fixtureFetch({});
+    const client = createMetaClient({
+      config: { ...TEST_CONFIG, redirectUri: 'http://app.test/connections/meta/callback' },
+      fetch: (input, init) => recorded.fetch(input, init),
+      sleep: () => Promise.resolve(),
+      maxWaitMs: 0,
+    });
+    const connections = createMetaConnections({ vault, meta: client, now: () => clock.now });
+    const store = createMetaCallbackStore(database);
+    meta = {
+      vault,
+      connections,
+      store,
+      setRoutes: (routes) => {
+        recorded = fixtureFetch(routes);
+      },
+      urls: () => recorded.urls,
+    };
+  }
+  const metaJobs =
+    meta === undefined
+      ? []
+      : [
+          metaAssetsSyncHandler(meta.connections),
+          metaTokenHealthHandler(meta.connections),
+          metaDataDeletionHandler(meta.connections, meta.store),
+        ];
   const jobs = [
+    ...metaJobs,
     invitationEmailHandler({
       email: captureEmail,
       webAppUrl: 'http://app.test',
@@ -222,6 +312,18 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     gateway: createGateway({ actions, now: () => clock.now }),
     approvals: createApprovals({ database, actions, now: () => clock.now }),
     notifications: createNotifications(() => clock.now),
+    ...(meta === undefined
+      ? {}
+      : {
+          vault: meta.vault,
+          metaConnections: meta.connections,
+          metaCallbacks: {
+            store: meta.store,
+            appSecret: TEST_CONFIG.appSecret,
+            webAppUrl: 'http://app.test',
+            supportEmail: () => Promise.resolve('support@example.com'),
+          },
+        }),
     now: () => clock.now,
     generalRateLimits: options.generalRateLimits ?? {
       perIpPerMinute: 1_000_000,
@@ -232,6 +334,17 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     config: { corsOrigins: ['http://localhost:3000'], trustProxyHops: options.trustProxyHops ?? 0 },
     apiDocs: true,
     logger,
+    ...(options.capture === true
+      ? {
+          errorReporter: {
+            enabled: true,
+            captureException: (error: unknown, context: unknown) => {
+              reported.push({ error, context });
+            },
+            close: () => Promise.resolve(),
+          },
+        }
+      : {}),
     readiness: { database: () => Promise.resolve(), redis: () => Promise.resolve() },
     database: trackingDatabase,
     accounts,
@@ -271,6 +384,9 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     queues,
     storage,
     accounts,
+    meta,
+    logs,
+    reported,
     user,
     async createBusiness(owner, name = `Business ${run}`) {
       const res = await request(app)

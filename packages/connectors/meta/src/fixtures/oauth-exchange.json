@@ -1,0 +1,7 @@
+{
+  "status": 200,
+  "body": {
+    "access_token": "EAAtestSystemUserToken0123456789abcdefABCDEF",
+    "token_type": "bearer"
+  }
+}

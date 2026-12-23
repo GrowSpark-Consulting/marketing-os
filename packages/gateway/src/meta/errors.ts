@@ -1,0 +1,52 @@
+/**
+ * From the Meta connector's errors to our API errors (D23): 409 with META_CONFLICT_REASONS, 503 with
+ * META_UNAVAILABLE_REASONS (+ `retryAfterSeconds`, which the API sends as Retry-After). Meta's own
+ * text never reaches the client.
+ */
+import { ConflictError, ServiceUnavailableError, type AppError } from '@marketing-os/core';
+import { MetaApiError } from '@marketing-os/connector-meta';
+
+export function metaNotConfigured(): AppError {
+  return new ServiceUnavailableError('Facebook connection is not set up on this server yet.', {
+    details: { reason: 'meta_not_configured' },
+  });
+}
+
+export function connectionNotActive(): AppError {
+  return new ConflictError('Connect Facebook first.', {
+    details: { reason: 'connection_not_active' },
+  });
+}
+
+/** Errors other than these (outage, rate limit) after the code exchange. */
+export function metaOutage(error: MetaApiError): AppError | null {
+  if (error.kind === 'rate_limited') {
+    const retry = error.info.retryAfterSeconds;
+    return new ServiceUnavailableError('Facebook asked us to slow down. Try again shortly.', {
+      details: {
+        reason: 'meta_rate_limited',
+        ...(retry === null ? {} : { retryAfterSeconds: Math.max(1, Math.ceil(retry)) }),
+      },
+      cause: error,
+    });
+  }
+  if (error.kind === 'unavailable') {
+    return new ServiceUnavailableError('Facebook did not answer. Try again shortly.', {
+      details: { reason: 'meta_unavailable' },
+      cause: error,
+    });
+  }
+  return null;
+}
+
+/** The code exchange: anything but an outage means Meta refused the code (expired or used). */
+export function codeExchangeError(error: unknown): unknown {
+  if (!(error instanceof MetaApiError)) return error;
+  return (
+    metaOutage(error) ??
+    new ConflictError('Facebook did not accept the sign-in. Start again.', {
+      details: { reason: 'meta_code_rejected' },
+      cause: error,
+    })
+  );
+}

@@ -1,0 +1,10 @@
+{
+  "status": 200,
+  "body": {
+    "id": "2001001001",
+    "name": "Sunrise Dental Clinic",
+    "instagram_business_account": {
+      "id": "3001001001"
+    }
+  }
+}
