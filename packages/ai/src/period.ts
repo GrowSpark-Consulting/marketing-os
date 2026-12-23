@@ -3,39 +3,12 @@
  * at local midnight on the 1st. Returned as UTC instants. Uses Intl only (no date library).
  */
 
-interface LocalParts {
-  year: number;
-  month: number;
-  day: number;
-}
+import { zonedMidnight, zonedParts } from '@marketing-os/core';
 
-function partsOf(instant: number, timeZone: string): LocalParts & { offsetMs: number } {
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  });
-  const get = (type: string) =>
-    Number(formatter.formatToParts(instant).find((p) => p.type === type)?.value ?? NaN);
-  const year = get('year');
-  const month = get('month');
-  const day = get('day');
-  const asUtc = Date.UTC(year, month - 1, day, get('hour'), get('minute'), get('second'));
-  const offsetMs = asUtc - Math.floor(instant / 1000) * 1000;
-  return { year, month, day, offsetMs };
-}
+export { zonedMidnight };
 
-/** The UTC instant of local midnight on a calendar day in `timeZone`. */
-export function zonedMidnight(year: number, month: number, day: number, timeZone: string): Date {
-  const guess = Date.UTC(year, month - 1, day);
-  const first = guess - partsOf(guess, timeZone).offsetMs;
-  const second = guess - partsOf(first, timeZone).offsetMs;
-  return new Date(second);
+function partsOf(instant: number, timeZone: string) {
+  return zonedParts(instant, timeZone);
 }
 
 export interface Period {

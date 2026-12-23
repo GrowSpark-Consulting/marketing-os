@@ -27,14 +27,7 @@ import {
   setLeadStatusRequestSchema,
   updateContactRequestSchema,
 } from '@marketing-os/contracts';
-import { zonedMidnight } from '@marketing-os/ai';
-import {
-  ConflictError,
-  getContext,
-  NotFoundError,
-  normalizePhone,
-  recordActivity,
-} from '@marketing-os/core';
+import { ConflictError, getContext, NotFoundError, recordActivity } from '@marketing-os/core';
 import { runSerializable, type Contact, type TenantTransaction } from '@marketing-os/db';
 import type { RequestHandler } from 'express';
 import { parseInput, sendJson, sendNoContent } from '../http.js';
@@ -44,6 +37,7 @@ import {
   applyCustomValues,
   businessFacts,
   buildContact,
+  contactFilterConditions,
   CONTACT_RESTORE_WINDOW_MS,
   contactPhone,
   flagDuplicates,
@@ -71,17 +65,6 @@ export async function findActiveContact(db: ContactsDb, contactId: string): Prom
 
 const entity = (id: string) => ({ type: 'contact', id });
 
-/** Next calendar day, `YYYY-MM-DD` → [y, m, d]. */
-function dayParts(day: string): [number, number, number] {
-  const [y, m, d] = day.split('-').map(Number);
-  return [y ?? 0, m ?? 0, d ?? 0];
-}
-
-/** Escapes LIKE wildcards: a search for `50%` means the text "50%". */
-function literal(text: string): string {
-  return text.replace(/[\\%_]/g, (c) => `\\${c}`);
-}
-
 // ---- List --------------------------------------------------------------------------------------------
 
 export const listContactsHandler: RequestHandler = async (req, res) => {
@@ -90,47 +73,7 @@ export const listContactsHandler: RequestHandler = async (req, res) => {
   if (query.cursor !== undefined && !isUuid(query.cursor)) {
     throw invalid('cursor', 'invalid_cursor', 'Invalid cursor');
   }
-  const facts = await businessFacts(db);
-  const and: object[] = [];
-  if (query.q !== undefined) {
-    const q = query.q;
-    const or: object[] = [
-      { name: { contains: literal(q), mode: 'insensitive' } },
-      { email: { contains: literal(q.toLowerCase()) } },
-    ];
-    // A phone typed with spaces, dashes or +91: the full number, or its digits inside the E.164 value.
-    if (/^[+0-9 ().-]+$/.test(q)) {
-      const full = normalizePhone(q, facts.country);
-      if (full !== null) or.push({ phone: full });
-      const digits = q.replace(/\D/g, '').replace(/^0+/, '');
-      if (digits.length >= 2) or.push({ phone: { contains: digits } });
-    }
-    and.push({ OR: or });
-  }
-  if (query.tag !== undefined) and.push({ tagLinks: { some: { tagId: { in: query.tag } } } });
-  if (query.source !== undefined) and.push({ source: { in: query.source } });
-  if (query.leadStatus !== undefined) and.push({ leadStatus: { in: query.leadStatus } });
-  if (query.city !== undefined) {
-    and.push({ city: { equals: query.city, mode: 'insensitive' } });
-  }
-  if (query.createdFrom !== undefined) {
-    and.push({ createdAt: { gte: zonedMidnight(...dayParts(query.createdFrom), facts.timezone) } });
-  }
-  if (query.createdTo !== undefined) {
-    const [y, m, d] = dayParts(query.createdTo);
-    // The day after, at local midnight (zonedMidnight handles month and year ends through Date.UTC).
-    const next = new Date(Date.UTC(y, m - 1, d + 1));
-    and.push({
-      createdAt: {
-        lt: zonedMidnight(
-          next.getUTCFullYear(),
-          next.getUTCMonth() + 1,
-          next.getUTCDate(),
-          facts.timezone,
-        ),
-      },
-    });
-  }
+  const and = contactFilterConditions(query, await businessFacts(db));
   const rows = await db.contact.findMany({
     where: {
       ...ACTIVE,

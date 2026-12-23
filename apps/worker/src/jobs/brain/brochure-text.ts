@@ -14,7 +14,7 @@
  *
  * The stored text is capped (MAX_TEXT_CHARS); the AI reads at most DRAFT_INPUT_MAX_CHARS of it.
  */
-import { inflateRawSync } from 'node:zlib';
+import { checkZip, ZipCheckError } from '../zip-check.js';
 import mammoth from 'mammoth';
 import { extractText, getDocumentProxy } from 'unpdf';
 
@@ -118,76 +118,18 @@ async function readPdf(bytes: Uint8Array): Promise<BrochureText> {
 }
 
 /**
- * Walks the zip's central directory and inflates every entry with a size cap, so a file whose
- * entries expand far beyond their declared size (a zip bomb) is refused before mammoth reads it.
+ * The zip-bomb guard (../zip-check.ts) with the DOCX limits, plus word/document.xml must exist.
  * Throws NotDocx when the zip is malformed, too large, or has no word/document.xml.
  */
 export function checkDocxZip(bytes: Uint8Array): void {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  // End of central directory: 22 bytes plus a comment of up to 65,535 bytes, at the end.
-  let eocd = -1;
-  for (let at = bytes.length - 22; at >= Math.max(0, bytes.length - 22 - 0xffff); at--) {
-    if (view.getUint32(at, true) === 0x06054b50) {
-      eocd = at;
-      break;
-    }
+  let names: Set<string>;
+  try {
+    names = checkZip(bytes, DOCX_LIMITS);
+  } catch (error) {
+    if (error instanceof ZipCheckError) throw new NotDocx(error.message);
+    throw error;
   }
-  if (eocd === -1) throw new NotDocx('No end of central directory');
-  const entries = view.getUint16(eocd + 10, true);
-  const directoryOffset = view.getUint32(eocd + 16, true);
-  if (entries === 0xffff || directoryOffset === 0xffffffff) throw new NotDocx('Zip64');
-  if (entries > DOCX_LIMITS.maxEntries) throw new NotDocx('Too many entries');
-
-  let at = directoryOffset;
-  let total = 0;
-  let hasDocument = false;
-  for (let index = 0; index < entries; index++) {
-    if (at + 46 > bytes.length || view.getUint32(at, true) !== 0x02014b50) {
-      throw new NotDocx('Bad central directory');
-    }
-    const flags = view.getUint16(at + 8, true);
-    const method = view.getUint16(at + 10, true);
-    const compressedSize = view.getUint32(at + 20, true);
-    const size = view.getUint32(at + 24, true);
-    const nameLength = view.getUint16(at + 28, true);
-    const extraLength = view.getUint16(at + 30, true);
-    const commentLength = view.getUint16(at + 32, true);
-    const localOffset = view.getUint32(at + 42, true);
-    const name = new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + nameLength));
-    at += 46 + nameLength + extraLength + commentLength;
-
-    if ((flags & 0x1) !== 0) throw new NotDocx('Encrypted entry');
-    if (size > DOCX_LIMITS.maxEntryBytes) throw new NotDocx('Entry too large');
-    total += size;
-    if (total > DOCX_LIMITS.maxTotalBytes) throw new NotDocx('Too large in total');
-    if (name === 'word/document.xml') hasDocument = true;
-
-    if (localOffset + 30 > bytes.length || view.getUint32(localOffset, true) !== 0x04034b50) {
-      throw new NotDocx('Bad local header');
-    }
-    const dataStart =
-      localOffset +
-      30 +
-      view.getUint16(localOffset + 26, true) +
-      view.getUint16(localOffset + 28, true);
-    const data = bytes.subarray(dataStart, dataStart + compressedSize);
-    if (data.length !== compressedSize) throw new NotDocx('Truncated entry');
-    let actual: number;
-    if (method === 0) {
-      actual = data.length;
-    } else if (method === 8) {
-      try {
-        // One byte over the declared size is enough to know the entry lies about it.
-        actual = inflateRawSync(data, { maxOutputLength: size + 1 }).length;
-      } catch {
-        throw new NotDocx('Entry does not inflate to its declared size');
-      }
-    } else {
-      throw new NotDocx('Unsupported compression');
-    }
-    if (actual !== size) throw new NotDocx('Entry size differs from the declared size');
-  }
-  if (!hasDocument) throw new NotDocx('No word/document.xml');
+  if (!names.has('word/document.xml')) throw new NotDocx('No word/document.xml');
 }
 
 async function readDocx(bytes: Uint8Array): Promise<BrochureText> {
