@@ -92,3 +92,12 @@ export {
   type OnboardingQuestionText,
   type SuggestOnboardingInput,
 } from './onboarding.js';
+export {
+  CONTACT_IMPORT_MAPPING_AI_TASK,
+  IMPORT_MAPPING_SAMPLE_ROWS,
+  readImportMappingAnswer,
+  suggestImportMapping,
+  type ImportMappingColumn,
+  type ImportMappingField,
+  type ImportMappingSuggestion,
+} from './contact-import.js';

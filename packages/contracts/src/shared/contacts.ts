@@ -420,11 +420,11 @@ export const LEADS_PRESET: Readonly<ContactFilters> = Object.freeze({
  * `message.sent`, …: show unknown types with a generic sentence, never hide them). `data` per type:
  */
 export const CONTACT_TIMELINE_TYPES = [
-  /** data { source } */
+  /** data { source, importId? } (importId when source is import) */
   'contact.created',
   /** data { changes: { <field>: { from, to } } } (name, phone, email, city, custom field IDs) */
   'contact.updated',
-  /** data { importId, fileName } */
+  /** data { importId, fileName, tags, filled? } (filled: fields an import filled in) */
   'contact.imported',
   /** data { from, to, customerValue? } */
   'lead_status.changed',

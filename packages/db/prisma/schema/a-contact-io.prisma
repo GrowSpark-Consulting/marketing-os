@@ -1,0 +1,165 @@
+// Developer A: contact import and export (Week 2 plan day 12; V1 plan 9.2; D19, D20, D24).
+// Contract: packages/contracts/src/shared/contact-imports.ts.
+//
+// Delete rules (D11), chosen per table:
+// - contact_imports, contact_exports → businesses CASCADE: work records of one business (counts,
+//   mapping, file keys). They hold no consent proof (that is in contact_consents) and the activity log
+//   keeps the history. Their files are removed by the clean-up jobs or the business hard-delete job.
+// - contact_import_issues → contact_imports CASCADE: rows of the error report, deleted once the report
+//   file is written (they hold cell values) and with their import.
+// Between business tables every key is composite (D12).
+
+/// Contract CONTACT_IMPORT_STATUSES: uploading → reading (preview job) → preview_ready (awaiting the
+/// mapping) → importing → completed | failed | cancelled.
+enum ContactImportStatus {
+  uploading
+  reading
+  preview_ready
+  importing
+  completed
+  failed
+  cancelled
+
+  @@map("contact_import_status")
+}
+
+/// Contract CONTACT_IMPORT_MATCH_RULES.
+enum ContactImportMatchRule {
+  fill_empty
+  skip
+  create_duplicate
+
+  @@map("contact_import_match_rule")
+}
+
+enum ContactExportStatus {
+  queued
+  running
+  completed
+  failed
+
+  @@map("contact_export_status")
+}
+
+/// One import of a CSV or XLSX file. The file is in the private bucket under the key the server chose
+/// (businesses/{businessId}/imports/{id}/original.csv|xlsx); the key is never returned (D20).
+model ContactImport {
+  id                String                  @id @default(uuid(7)) @db.Uuid
+  businessId        String                  @map("business_id") @db.Uuid
+  /// The user's file name, shown in the app only; never part of a key, never in the activity log.
+  fileName          String                  @map("file_name") @db.VarChar(255)
+  /// The declared type (signed into the upload); the real type is checked from the first bytes.
+  contentType       String                  @map("content_type") @db.VarChar(100)
+  sizeBytes         Int                     @map("size_bytes")
+  storageKey        String                  @map("storage_key") @db.VarChar(500)
+  status            ContactImportStatus     @default(uploading)
+  /// Contract CONTACT_IMPORT_FAILURE_REASONS; null unless failed.
+  failureReason     String?                 @map("failure_reason") @db.VarChar(40)
+  /// The preview (columns, 20 rows, suggestions, header row, how a CSV was read). The 20 sample rows
+  /// are cleared when the import ends.
+  preview           Json?
+  /// 0-based index of the header row in the sheet (rows above it are skipped).
+  headerRowIndex    Int?                    @map("header_row_index")
+  /// The light AI mapping task may run (admitted when the upload was completed).
+  aiMappingAllowed  Boolean                 @default(false) @map("ai_mapping_allowed")
+  /// Once started: the confirmed mapping, consent basis per channel and match rule.
+  mapping           Json?
+  consent           Json?
+  matchRule         ContactImportMatchRule? @map("match_rule")
+  /// The tag every imported contact gets ("Import 19 Dec 2026"); its ID once created.
+  importTagName     String?                 @map("import_tag_name") @db.VarChar(50)
+  importTagId       String?                 @map("import_tag_id") @db.Uuid
+  /// Data rows in the file (header excluded).
+  totalRows         Int                     @default(0) @map("total_rows")
+  /// Data rows handled so far: the resume point. Saved in the same transaction as each batch, so a
+  /// retried job never imports a row twice.
+  processedRows     Int                     @default(0) @map("processed_rows")
+  createdCount      Int                     @default(0) @map("created_count")
+  updatedCount      Int                     @default(0) @map("updated_count")
+  skippedCount      Int                     @default(0) @map("skipped_count")
+  duplicateCount    Int                     @default(0) @map("duplicate_count")
+  failedCount       Int                     @default(0) @map("failed_count")
+  /// Notes on rows imported in part (a second phone left out, …).
+  noteCount         Int                     @default(0) @map("note_count")
+  /// The error report CSV (businesses/{businessId}/imports/{id}/errors.csv), once written.
+  errorReportKey    String?                 @map("error_report_key") @db.VarChar(500)
+  /// The preview or import job while it runs.
+  jobId             String?                 @map("job_id") @db.VarChar(200)
+  /// Cancel asked while importing: the job stops after the current batch.
+  cancelRequestedAt DateTime?               @map("cancel_requested_at") @db.Timestamptz(3)
+  /// Not a foreign key (D11).
+  createdByUserId   String?                 @map("created_by_user_id") @db.Uuid
+  startedAt         DateTime?               @map("started_at") @db.Timestamptz(3)
+  finishedAt        DateTime?               @map("finished_at") @db.Timestamptz(3)
+  /// The uploaded file and the error report were deleted (7 days after the end).
+  filesDeletedAt    DateTime?               @map("files_deleted_at") @db.Timestamptz(3)
+  createdAt         DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime                @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): a work record; history is in the activity log.
+  business Business             @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  issues   ContactImportIssue[]
+
+  // Also serves the list: newest first (UUID v7 follows creation time), cursor on id.
+  @@unique([businessId, id])
+  @@map("contact_imports")
+}
+
+/// One line of an import's error report: a row not imported, or a note on a row imported in part.
+/// Written in the same transaction as its batch (resume-safe); deleted once the report file is written.
+model ContactImportIssue {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  importId   String   @map("import_id") @db.Uuid
+  /// 1-based row number in the file as the user sees it (header row included).
+  rowNumber  Int      @map("row_number")
+  /// The column header, or null for the whole row.
+  column     String?  @db.VarChar(200)
+  /// The cell value (cut to 200 characters).
+  value      String?  @db.VarChar(200)
+  /// Contract CONTACT_IMPORT_ROW_ISSUES.
+  code       String   @db.VarChar(40)
+  /// True when the row was not imported at all.
+  rowFailed  Boolean  @map("row_failed")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): report lines mean nothing without their import.
+  business Business      @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  import   ContactImport @relation(fields: [businessId, importId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([businessId, importId, rowNumber])
+  @@map("contact_import_issues")
+}
+
+/// One CSV export of contacts or leads. The file is in the private bucket
+/// (businesses/{businessId}/exports/{id}/contacts.csv) for 24 hours; links last 15 minutes.
+model ContactExport {
+  id              String              @id @default(uuid(7)) @db.Uuid
+  businessId      String              @map("business_id") @db.Uuid
+  /// The filters (contracts contactFiltersSchema), as sent.
+  filters         Json
+  status          ContactExportStatus @default(queued)
+  /// too_many_rows or export_failed; null unless failed.
+  failureReason   String?             @map("failure_reason") @db.VarChar(40)
+  rowCount        Int?                @map("row_count")
+  /// The download name, e.g. "contacts-2026-12-19.csv".
+  fileName        String?             @map("file_name") @db.VarChar(255)
+  storageKey      String?             @map("storage_key") @db.VarChar(500)
+  fileExpiresAt   DateTime?           @map("file_expires_at") @db.Timestamptz(3)
+  /// The file was deleted (after fileExpiresAt).
+  fileDeletedAt   DateTime?           @map("file_deleted_at") @db.Timestamptz(3)
+  jobId           String?             @map("job_id") @db.VarChar(200)
+  /// Not a foreign key (D11).
+  createdByUserId String?             @map("created_by_user_id") @db.Uuid
+  finishedAt      DateTime?           @map("finished_at") @db.Timestamptz(3)
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): a work record; history is in the activity log.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  // Also serves the list, newest first.
+  @@unique([businessId, id])
+  @@map("contact_exports")
+}

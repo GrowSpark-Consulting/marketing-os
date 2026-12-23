@@ -105,6 +105,21 @@ import {
   listInvitationsHandler,
   revokeInvitationHandler,
 } from './invitations.js';
+import {
+  contactExportLinkHandler,
+  createContactExportHandler,
+  getContactExportHandler,
+  listContactExportsHandler,
+} from './contact-exports.js';
+import {
+  cancelContactImportHandler,
+  completeContactImportHandler,
+  contactImportErrorReportLinkHandler,
+  createContactImportHandler,
+  getContactImportHandler,
+  listContactImportsHandler,
+  startContactImportHandler,
+} from './contact-imports.js';
 import { getJobHandler } from './jobs.js';
 import { listMembersHandler, removeMemberHandler, updateMemberHandler } from './members.js';
 import {
@@ -608,6 +623,84 @@ export const BUSINESS_ROUTES = [
     idempotent: true,
     sampleBody: {},
   },
+  // Import and export (day 12; D19, D24). Before /contacts/:contactId.
+  {
+    operation: 'createContactImport',
+    method: 'POST',
+    path: '/contacts/imports',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { fileName: 'contacts.csv', contentType: 'text/csv', sizeBytes: 1024 },
+  },
+  {
+    operation: 'listContactImports',
+    method: 'GET',
+    path: '/contacts/imports',
+    permission: 'business.read',
+  },
+  {
+    operation: 'getContactImport',
+    method: 'GET',
+    path: '/contacts/imports/:importId',
+    permission: 'business.read',
+  },
+  {
+    operation: 'completeContactImport',
+    method: 'POST',
+    path: '/contacts/imports/:importId/complete',
+    permission: 'drafts.write',
+    idempotent: true,
+  },
+  {
+    operation: 'startContactImport',
+    method: 'POST',
+    path: '/contacts/imports/:importId/start',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: {
+      mapping: [{ column: 0, field: 'phone' }],
+      consent: { whatsapp: { basis: 'unknown' }, email: { basis: 'unknown' } },
+    },
+  },
+  {
+    operation: 'cancelContactImport',
+    method: 'POST',
+    path: '/contacts/imports/:importId/cancel',
+    permission: 'drafts.write',
+    idempotent: true,
+  },
+  {
+    operation: 'getContactImportErrorReportLink',
+    method: 'POST',
+    path: '/contacts/imports/:importId/error-report-link',
+    permission: 'drafts.write',
+  },
+  {
+    operation: 'createContactExport',
+    method: 'POST',
+    path: '/contacts/exports',
+    permission: 'contacts.export',
+    idempotent: true,
+    sampleBody: { leadStatus: ['new', 'contacted'] },
+  },
+  {
+    operation: 'listContactExports',
+    method: 'GET',
+    path: '/contacts/exports',
+    permission: 'contacts.export',
+  },
+  {
+    operation: 'getContactExport',
+    method: 'GET',
+    path: '/contacts/exports/:exportId',
+    permission: 'contacts.export',
+  },
+  {
+    operation: 'getContactExportLink',
+    method: 'POST',
+    path: '/contacts/exports/:exportId/link',
+    permission: 'contacts.export',
+  },
   {
     operation: 'getContact',
     method: 'GET',
@@ -838,6 +931,17 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     listContactDuplicates: [listDuplicatesHandler],
     countContactDuplicates: [countDuplicatesHandler],
     dismissContactDuplicate: [dismissDuplicateHandler(deps)],
+    createContactImport: [createContactImportHandler(deps)],
+    listContactImports: [listContactImportsHandler],
+    getContactImport: [getContactImportHandler],
+    completeContactImport: [completeContactImportHandler(deps)],
+    startContactImport: [startContactImportHandler(deps)],
+    cancelContactImport: [cancelContactImportHandler(deps)],
+    getContactImportErrorReportLink: [contactImportErrorReportLinkHandler(deps)],
+    createContactExport: [createContactExportHandler(deps)],
+    listContactExports: [listContactExportsHandler],
+    getContactExport: [getContactExportHandler],
+    getContactExportLink: [contactExportLinkHandler(deps)],
     getContact: [getContactHandler],
     updateContact: [updateContactHandler()],
     deleteContact: [deleteContactHandler(deps)],

@@ -35,6 +35,11 @@ describe('worker job definitions', () => {
       'brain.brochure_cleanup',
       'media.process',
       'contacts.erase',
+      'contacts.import_preview',
+      'contacts.import_run',
+      'contacts.import_cleanup',
+      'contacts.export_run',
+      'contacts.export_cleanup',
     ]);
     for (const definition of definitions) {
       expect(['default', 'ai']).toContain(definition.type.queue);

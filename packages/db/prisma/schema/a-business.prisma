@@ -73,6 +73,9 @@ model Business {
   contactConsents      ContactConsent[]
   contactEvents        ContactEvent[]
   contactDuplicates    ContactDuplicate[]
+  contactImports       ContactImport[]
+  contactImportIssues  ContactImportIssue[]
+  contactExports       ContactExport[]
 
   @@map("businesses")
 }

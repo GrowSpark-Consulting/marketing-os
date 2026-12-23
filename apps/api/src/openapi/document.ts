@@ -119,6 +119,17 @@ import {
   createBrochureRequestSchema,
   createBrochureResponseSchema,
   foundItemsSchema,
+  contactImportListSchema,
+  contactExportListSchema,
+  contactExportSchema,
+  contactFiltersSchema,
+  listContactExportsQuerySchema,
+  contactImportSchema,
+  createContactImportRequestSchema,
+  createContactImportResponseSchema,
+  listContactImportsQuerySchema,
+  signedDownloadSchema,
+  startContactImportRequestSchema,
 } from '@marketing-os/contracts';
 import { z } from 'zod';
 import {
@@ -490,6 +501,66 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
     summary: 'Mark a pair as not a duplicate',
     status: 200,
     response: duplicateSchema,
+  },
+  createContactImport: {
+    summary: 'Start a contact import (CSV or XLSX; returns a signed upload link)',
+    body: createContactImportRequestSchema,
+    status: 201,
+    response: createContactImportResponseSchema,
+  },
+  listContactImports: {
+    summary: 'Contact imports, newest first (preview not included)',
+    query: listContactImportsQuerySchema,
+    status: 200,
+    response: contactImportListSchema,
+  },
+  getContactImport: {
+    summary: 'One import: status, preview with suggested mapping, progress and counts',
+    status: 200,
+    response: contactImportSchema,
+  },
+  completeContactImport: {
+    summary: 'Tell the server the file was uploaded (queues the preview)',
+    status: 202,
+    response: contactImportSchema,
+  },
+  startContactImport: {
+    summary: 'Confirm the mapping, consent basis per channel and match rule (queues the import)',
+    body: startContactImportRequestSchema,
+    status: 202,
+    response: contactImportSchema,
+  },
+  cancelContactImport: {
+    summary: 'Cancel an import (before it starts, or stop after the current batch)',
+    status: 200,
+    response: contactImportSchema,
+  },
+  createContactExport: {
+    summary: 'Export contacts or leads to CSV (same filters as the list; Owner, Admin)',
+    body: contactFiltersSchema,
+    status: 202,
+    response: contactExportSchema,
+  },
+  listContactExports: {
+    summary: 'Contact exports, newest first',
+    query: listContactExportsQuerySchema,
+    status: 200,
+    response: contactExportListSchema,
+  },
+  getContactExport: {
+    summary: 'One export (poll while queued or running)',
+    status: 200,
+    response: contactExportSchema,
+  },
+  getContactExportLink: {
+    summary: 'A 15-minute download link for the export CSV (kept 24 hours)',
+    status: 200,
+    response: signedDownloadSchema,
+  },
+  getContactImportErrorReportLink: {
+    summary: 'A 15-minute download link for the error report CSV',
+    status: 200,
+    response: signedDownloadSchema,
   },
   getContact: { summary: 'One contact', status: 200, response: contactSchema },
   updateContact: {

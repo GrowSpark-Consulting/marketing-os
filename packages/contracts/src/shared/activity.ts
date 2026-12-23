@@ -131,6 +131,24 @@ export const ACTIVITY_ACTIONS = [
   'contact.field_created',
   'contact.field_updated',
   'contact.field_archived',
+  // Import and export (day 12; D24): IDs and counts only, never the file name or personal data.
+  /** entity contact_import; metadata { contentType, sizeBytes } */
+  'contacts.import_created',
+  /** entity contact_import; metadata { totalRows, matchRule, mappedFields: [field…], consent: { whatsapp, email } (bases) } */
+  'contacts.import_started',
+  /** System. entity contact_import; metadata { totalRows, created, updated, skipped, duplicates, failed, notes } */
+  'contacts.import_completed',
+  /** System. entity contact_import; metadata { reason } */
+  'contacts.import_failed',
+  /** entity contact_import; metadata { status } (the status it was cancelled from) or the counts so far */
+  'contacts.import_cancelled',
+  /** entity contact_export; metadata { filters } (filter names and IDs, never the search text) */
+  'contacts.export_requested',
+  /** System. entity contact_export; metadata { rowCount } or { reason } */
+  'contacts.export_completed',
+  'contacts.export_failed',
+  /** entity contact_export | contact_import; metadata { file: export | error_report } */
+  'contacts.file_link_created',
 ] as const;
 
 export const activityEntitySchema = z.strictObject({

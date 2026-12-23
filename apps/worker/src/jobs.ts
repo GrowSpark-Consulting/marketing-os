@@ -23,6 +23,12 @@ import { brainDraftHandler } from './jobs/brain/draft.js';
 import { brainWebsiteScanHandler } from './jobs/brain/website-scan.js';
 import { brainWriteHandler } from './jobs/brain/write.js';
 import { contactEraseHandler } from './jobs/contacts/erase.js';
+import { contactExportCleanupHandler, contactExportRunHandler } from './jobs/contacts/export.js';
+import {
+  contactImportCleanupHandler,
+  contactImportPreviewHandler,
+  contactImportRunHandler,
+} from './jobs/contacts/import.js';
 import { mediaProcessHandler } from './jobs/media/process.js';
 
 export interface WorkerDependencies extends InvitationEmailDependencies {
@@ -52,5 +58,10 @@ export function jobDefinitions(deps: WorkerDependencies) {
     brainBrochureCleanupHandler({ storage: deps.storage }),
     mediaProcessHandler({ storage: deps.storage }),
     contactEraseHandler({ maintenance: deps.maintenance }),
+    contactImportPreviewHandler({ storage: deps.storage, ai: deps.ai }),
+    contactImportRunHandler({ storage: deps.storage, ai: deps.ai }),
+    contactImportCleanupHandler({ storage: deps.storage }),
+    contactExportRunHandler({ storage: deps.storage }),
+    contactExportCleanupHandler({ storage: deps.storage }),
   ];
 }

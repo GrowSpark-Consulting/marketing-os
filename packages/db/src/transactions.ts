@@ -36,6 +36,11 @@ export interface SerializableRetryOptions {
   wait?: (ms: number) => Promise<unknown>;
   /** A number in [0, 1) (tests replace it). */
   random?: () => number;
+  /**
+   * Longest run of one attempt, in ms (Prisma's default is 5 s). Day 12: an import batch of 500 rows
+   * may need longer.
+   */
+  timeoutMs?: number;
 }
 
 /** How long to wait before retry number `retry` (1 for the first retry): full jitter. */
@@ -59,7 +64,10 @@ export async function runSerializable<T>(
   const wait = options.wait ?? sleep;
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await db.$transaction(fn, { isolationLevel: 'Serializable' });
+      return await db.$transaction(fn, {
+        isolationLevel: 'Serializable',
+        ...(options.timeoutMs === undefined ? {} : { timeout: options.timeoutMs }),
+      });
     } catch (error) {
       if (!isTransactionConflict(error) || attempt >= attempts) throw error;
       await wait(serializableRetryDelayMs(attempt, options.random));

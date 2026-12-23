@@ -614,6 +614,55 @@ Built (Week 2 plan day 11; D19, D23):
   rows and the log, logs nothing personal, and a second run does nothing.
 - **Hourly clean-up** and the dashboard metrics.
 
+## Week 2, day 12: done (Dev A; the `day-12-import-export` PR)
+
+Built (Week 2 plan day 12, import and export parts; D24, D19, D20):
+
+- **Contact import:** CSV and `.xlsx` up to 20 MB and 50,000 rows, uploaded straight to the private
+  bucket.
+  - The preview job finds the header row, shows 20 rows and suggests a mapping: header and value
+    rules first, then the light AI task `contacts.import_mapping` for the rest (5 sample values per
+    column at most; without AI the rules alone).
+  - The import runs in batches of 500 with the Day 11 contact rules (moved to
+    `packages/core/src/contacts.ts`), is resume-safe, can be cancelled, tags every contact
+    `Import <date>`, and writes an error report (Row, Column, Value, Reason).
+  - Match rule per import: fill empty fields (default), skip, or create and flag as duplicate.
+  - Consent per channel for the whole import; never replaces an existing record.
+  - No new-lead behaviour from imports (docs/events/README.md).
+- **Contact export:** list filters, CSV (UTF-8 with BOM, formula guard), 15-minute links, file kept
+  24 hours; Owner and Admin.
+- **Clean-up** of uploads never completed (1 h), import files (7 days) and export files (24 h) as
+  `scheduled_tasks` rows.
+- **Docs for Developer B:** `docs/api/storage-conventions.md` (rules for the media library),
+  `docs/events/README.md`, "Day 12 notes" in `docs/api/week-2-contract-answers.md`.
+
+### Closed on day 12
+
+- **`pg_trgm` and `btree_gin` are confirmed enabled on Supabase staging** (`extensions` schema), so the
+  day 11 contacts migration can run there. Open item removed.
+
+### Decisions made on day 12 (D24)
+
+- **Excel reader: `read-excel-file` 9.3**, not `exceljs` (4.4.0 from 2023 fails `npm audit`: high
+  GHSA-2756-j7rr-9464, moderate GHSA-w5hq-g745-h8pq) and not npm `xlsx`. Our own zip-bomb check
+  runs first; formulas are never evaluated.
+- **The error report holds the values** (Row, Column, Value, Reason), as asked on day 12; this
+  replaces D19's "row number and reason only".
+- **Statuses kept** as in the contract Developer B built against.
+- **"Leads only" export stays the D19 preset** (new or contacted).
+- **No event bus yet:** "events" are the contact timeline and one activity entry per import.
+- **A stored key of another business gives 404** (`ownStorageKey`), not 500.
+
+### Tests (day 12)
+
+- Every new route: success, invalid input, wrong role, another business (404); the isolation suite
+  covers them; 503 without storage.
+- Files: UTF-8 BOM, UTF-16, Windows-1252, delimiters, quoted newlines, `.xlsx` with formula cells,
+  zip bombs, fake extensions, password-protected Excel.
+- Pipeline: AI suggestions and fallback, every match rule, resume after a crash (no duplicates),
+  cancel, no lead events, error report, 50,000 rows (about 80 s locally; budget 240 s).
+- Export: columns, formula guard, BOM, leads preset, clean-up.
+
 ## Week 1 status (exit criteria, Week 1 plan section 2)
 
 **Verdict: everything that runs in the repository is done; the live staging criteria are pending:
@@ -713,7 +762,6 @@ PostgreSQL **5434** and Redis **6380** on 127.0.0.1. On the Day 1 machine, 5432 
 | **For Raja (D18):** the industry starter pack (`ONBOARDING_STARTER_PACK`) and the fallback follow-ups (`followUpPrompt`), draft data from day 10                                                                    | Raja's confirmation          | Raja            | Before onboarding ships             |
 | Run the three day 10 end-to-end flows on staging (Week 2 plan day 10 "done when"); locally they pass in `onboarding-flow.e2e.test.ts`                                                                               | Render card                  | A               | With the deploy                     |
 | Meta connection open points (D23, day 13): listing shared assets, `redirect_uri`, Page tokens, deauthorise payload, token expiry setting, `a-meta.prisma` tables (`instagram_basic` and the wording: closed 19 Dec) | Meta app, Raja               | A / Raja        | Day 13                              |
-| Check `pg_trgm` and `btree_gin` are available on Supabase staging before the day 11 migration runs there (D19 "Day 11 implementation")                                                                              | Supabase staging             | A               | Before the next staging deploy      |
 | **For Raja (D19):** the consent-basis wording shown on import and on hand-recorded consent                                                                                                                          | Raja's confirmation          | Raja            | Before onboarding ships (days 9–10) |
 
 ---

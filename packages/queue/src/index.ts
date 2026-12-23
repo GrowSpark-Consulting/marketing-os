@@ -41,6 +41,17 @@ export {
   type BrainWriteResult,
 } from './jobs/brain-sources.js';
 export {
+  CONTACT_EXPORT_FILE_KEPT_MS,
+  CONTACT_IMPORT_FILES_KEPT_MS,
+  CONTACT_IMPORT_UPLOAD_EXPIRY_MS,
+  contactExportCleanupJob,
+  contactExportRunJob,
+  contactImportCleanupJob,
+  contactImportPreviewJob,
+  contactImportRunJob,
+  type ContactImportRunResult,
+} from './jobs/contacts-io.js';
+export {
   mediaProcessJob,
   mediaProcessPayloadSchema,
   type MediaProcessPayload,
