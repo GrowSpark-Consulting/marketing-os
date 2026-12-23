@@ -30,7 +30,7 @@
     "staging:seed": "pnpm --filter @marketing-os/api run staging:seed",
     "staging:cleanup": "pnpm --filter @marketing-os/api run staging:cleanup",
     "db:check-hosted": "pnpm --filter @marketing-os/db run db:check-hosted",
-    "lint": "node --max-old-space-size=4096 ./node_modules/eslint/bin/eslint.js .",
+    "lint": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "pnpm -r --if-present run typecheck",
