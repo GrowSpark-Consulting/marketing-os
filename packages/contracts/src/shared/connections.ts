@@ -10,7 +10,11 @@
  * GET    /api/v1/businesses/{businessId}/connections/meta/assets           → connectedAssetsSchema (any member)
  * PUT    /api/v1/businesses/{businessId}/connections/meta/assets/selection  updateAssetSelectionRequestSchema → connectedAssetsSchema (Owner + recent sign-in)
  * POST   /api/v1/businesses/{businessId}/connections/meta/assets/refresh   → 202 refreshConnectedAssetsResponseSchema (Owner, Admin: business.settings)
+ * GET    /api/v1/businesses/{businessId}/connections/meta/defaults         → metaDefaultsSchema (any member)            [day 13, for day 15]
+ * PUT    /api/v1/businesses/{businessId}/connections/meta/defaults  updateMetaDefaultsRequestSchema → metaDefaultsSchema (Owner, Admin: business.settings) [day 13]
  * GET    /api/v1/connections/meta/data-deletion/{confirmationCode}         → metaDataDeletionStatusSchema (public, no sign-in)
+ * POST   /api/v1/connections/meta/deauthorize      (Meta's server only: form field signed_request) → 200 {}
+ * POST   /api/v1/connections/meta/data-deletion    (Meta's server only: form field signed_request) → 200 { url, confirmation_code }
  *
  * "Owner + recent sign-in" = `...CONNECTED_ACCOUNT_CHANGE` (CLAUDE.md rule 12): 403 `role_not_allowed`
  * for other roles, 403 `reauth_required` without a sign-in in the last 10 minutes. These checks run
@@ -49,6 +53,7 @@
  */
 import { z } from 'zod';
 import { activityActorSchema } from './activity.js';
+import { moneySchema } from './money.js';
 
 const uuid = z.uuid();
 const isoDate = z.iso.datetime({ offset: false });
@@ -263,8 +268,64 @@ export const ASSET_WARNINGS = [
   'no_payment_method',
   /** We could not see the payment method (needs full control of the ad account). */
   'payment_method_unknown',
+  /** No event for META_PIXEL_QUIET_DAYS days (or never): set by the sync, so screens agree. */
   'pixel_not_receiving_events',
+  /** Added day 13: the ad account's currency is not the business's (shown, never blocking). */
+  'currency_mismatch',
+  /** Added day 13: the ad account's time zone is not the business's (shown, never blocking). */
+  'timezone_mismatch',
 ] as const;
+
+/** A Pixel with no event for this many days gets `pixel_not_receiving_events` (day 13; data). */
+export const META_PIXEL_QUIET_DAYS = 7;
+
+/**
+ * Why ads cannot run on an ad account (day 13 for day 15; Dev B's meta-ad-account-checks.md).
+ * Mapped from Meta's `account_status` (Marketing API ad account reference, read 23 Dec 2026):
+ * 2 DISABLED → `disabled`; 3 UNSETTLED and 8 PENDING_SETTLEMENT → `unsettled_payment`;
+ * 9 IN_GRACE_PERIOD → `in_grace_period`; 7 PENDING_RISK_REVIEW → `pending_review`;
+ * 100 PENDING_CLOSURE → `pending_closure`; 101 CLOSED → `closed`; any other code → `other`.
+ * An ACTIVE (1) account still cannot run ads with no payment method (`no_payment_method`) or when
+ * `amountSpent` has reached `spendCap` (`spend_cap_reached`).
+ */
+export const AD_ACCOUNT_CANNOT_RUN_REASONS = [
+  'disabled',
+  'unsettled_payment',
+  'in_grace_period',
+  'pending_review',
+  'pending_closure',
+  'closed',
+  'no_payment_method',
+  'spend_cap_reached',
+  'other',
+] as const;
+export const adAccountCannotRunReasonSchema = z.enum(AD_ACCOUNT_CANNOT_RUN_REASONS);
+export type AdAccountCannotRunReason = z.infer<typeof adAccountCannotRunReasonSchema>;
+
+/**
+ * Meta's `disable_reason` (why a disabled account was disabled), as our names: the codes 1–15 of
+ * the ad account reference, lower-cased. 0 NONE is null; an unknown code is `other`.
+ */
+export const META_DISABLE_REASONS = [
+  'ads_integrity_policy',
+  'ads_ip_review',
+  'risk_payment',
+  'gray_account_shut_down',
+  'ads_afc_review',
+  'business_integrity_rar',
+  'permanent_close',
+  'unused_reseller_account',
+  'unused_account',
+  'umbrella_ad_account',
+  'business_manager_integrity_policy',
+  'misrepresented_ad_account',
+  'aoab_deshare_legal_entity',
+  'ctx_thread_review',
+  'compromised_ad_account',
+  'other',
+] as const;
+export const metaDisableReasonSchema = z.enum(META_DISABLE_REASONS);
+export type MetaDisableReason = z.infer<typeof metaDisableReasonSchema>;
 export const assetWarningSchema = z.enum(ASSET_WARNINGS);
 
 const assetBase = {
@@ -293,6 +354,28 @@ export const adAccountAssetSchema = z.strictObject({
   hasPaymentMethod: z.boolean().nullable(),
   /** Pixels shared with this ad account. */
   pixelExternalIds: z.array(metaExternalIdSchema),
+  // ---- Day 13, for day 15's checks (Dev B's meta-ad-account-checks.md). Optional for now so the
+  // web app's mocks keep parsing; the API always sends them (made required in a later PR). ----
+  /** Meta's spend cap in the account's currency, minor units; null when there is none (Meta's 0). */
+  spendCap: moneySchema.nullable().optional(),
+  /** Spent against the spend cap (or in total without one), minor units; null when Meta did not say. */
+  amountSpent: moneySchema.nullable().optional(),
+  /**
+   * Pages this ad account can run ads for: Meta's `promote_pages` edge ("all pages that have been
+   * promoted under the ad account"), limited to Pages shared with Marketing OS. A list, not one.
+   */
+  linkedPageExternalIds: z.array(metaExternalIdSchema).optional(),
+  /** False when `cannotRunReason` is set. Our own check; Meta is never called on a GET. */
+  canRunAds: z.boolean().optional(),
+  cannotRunReason: adAccountCannotRunReasonSchema.nullable().optional(),
+  /** Why Meta disabled it (`disable_reason`), when it did. */
+  disableReason: metaDisableReasonSchema.nullable().optional(),
+  /** Plain words for the reason (ours, from Meta's documented codes; never Meta's free text). */
+  metaReasonText: z.string().nullable().optional(),
+  /** What the client should do next, in plain words; null when ads can run. */
+  nextStep: z.string().nullable().optional(),
+  /** When this account was last checked with Meta (after connect, Refresh, or the daily job). */
+  lastCheckedAt: isoDate.nullable().optional(),
 });
 
 export const pageAssetSchema = z.strictObject({
@@ -369,6 +452,40 @@ export const refreshConnectedAssetsResponseSchema = z.strictObject({
   /** Poll GET …/jobs/{jobId}. A refresh already running returns its job. */
   jobId: uuid,
 });
+
+// ---- Defaults (day 13, for day 15) -----------------------------------------------------------------
+
+/**
+ * The business's default ad account and default Facebook Page (our asset IDs), used when a campaign
+ * does not choose one. At most one of each per business. A separate resource, not a flag on assets.
+ *
+ * PUT replaces both (null clears one). Each must be a `selected`, usable asset of the right kind in
+ * the business's `active` or `expiring` connection (else 400 with DEFAULTS_ISSUE_CODES, or 409
+ * `connection_not_active`). Owner or Admin (`business.settings`); no recent sign-in needed because
+ * choosing among already-selected assets changes no connected account (the selection does, Owner +
+ * recent sign-in). Logged (`meta.defaults_changed`). Disconnecting, a reconnect that drops the
+ * asset, or deselecting it clears the default.
+ */
+export const metaDefaultsSchema = z.strictObject({
+  adAccountId: uuid.nullable(),
+  pageId: uuid.nullable(),
+});
+export type MetaDefaults = z.infer<typeof metaDefaultsSchema>;
+
+export const updateMetaDefaultsRequestSchema = metaDefaultsSchema;
+export type UpdateMetaDefaultsRequest = z.infer<typeof updateMetaDefaultsRequestSchema>;
+
+/** `details.issues[].code` on a 400 for the defaults; `path` is `adAccountId` or `pageId`. */
+export const DEFAULTS_ISSUE_CODES = [
+  /** Not one of this business's connected assets. */
+  'unknown_asset',
+  /** An asset of another kind (e.g. a Pixel as the default Page). */
+  'wrong_kind',
+  /** Not in the selection: select it first (Owner + recent sign-in). */
+  'not_selected',
+  /** The asset has `problems`. */
+  'asset_not_usable',
+] as const;
 
 // ---- Errors ----------------------------------------------------------------------------------------
 

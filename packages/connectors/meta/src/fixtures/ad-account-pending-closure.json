@@ -1,0 +1,16 @@
+{
+  "status": 200,
+  "body": {
+    "id": "act_1001001001",
+    "account_id": "1001001001",
+    "name": "Sunrise Dental Ads",
+    "account_status": 100,
+    "disable_reason": 0,
+    "currency": "INR",
+    "timezone_name": "Asia/Kolkata",
+    "spend_cap": "0",
+    "amount_spent": "1250000",
+    "funding_source": "5550001",
+    "user_tasks": ["MANAGE", "ADVERTISE", "ANALYZE"]
+  }
+}

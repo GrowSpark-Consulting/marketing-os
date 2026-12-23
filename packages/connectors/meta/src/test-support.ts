@@ -1,0 +1,89 @@
+/**
+ * Recorded-response testing for the Meta connector (no live calls in CI, D23). A fixture is a JSON
+ * file under src/fixtures/: `{ status, headers?, body }`. `fixtureFetch` answers each Graph path
+ * with the fixture registered for it and records every URL it was asked for; any other URL fails
+ * the test. `blockRealFetch` makes the global fetch throw, so a test that forgets a fixture fails
+ * instead of calling Meta.
+ */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import type { MetaAppConfig } from './config.js';
+import type { FetchLike } from './client.js';
+
+export interface Recorded {
+  status: number;
+  headers?: Record<string, string>;
+  body: unknown;
+}
+
+export const TEST_APP_SECRET = 'testappsecret0123456789abcdef0123';
+
+export const TEST_CONFIG: MetaAppConfig = Object.freeze({
+  appId: '111222333444555',
+  appSecret: TEST_APP_SECRET,
+  loginConfigId: '999888777666555',
+  graphApiVersion: 'v27.0',
+  redirectUri: 'http://localhost:3000/connections/meta/callback',
+});
+
+/** A fake system-user token: Meta-shaped (EAA…), so the scrubbers recognise it. */
+export const TEST_TOKEN = 'EAAtestSystemUserToken0123456789abcdefABCDEF';
+
+export function fixture(name: string): Recorded {
+  const path = fileURLToPath(new URL(`./fixtures/${name}.json`, import.meta.url));
+  return JSON.parse(readFileSync(path, 'utf8')) as Recorded;
+}
+
+export function respond(recorded: Recorded): Response {
+  return new Response(JSON.stringify(recorded.body), {
+    status: recorded.status,
+    headers: { 'content-type': 'application/json', ...recorded.headers },
+  });
+}
+
+export interface FixtureFetch {
+  fetch: FetchLike;
+  /** Every URL requested, in order. */
+  urls: URL[];
+}
+
+/**
+ * Routes: Graph path (without the version, e.g. `me/permissions` or `act_123`) → one recorded
+ * response, or a list served in order (the last one repeats). A route can match on a query
+ * parameter with `path?key=value`.
+ */
+export function fixtureFetch(routes: Record<string, Recorded | Recorded[]>): FixtureFetch {
+  const urls: URL[] = [];
+  const served = new Map<string, number>();
+  const fetch: FetchLike = (input) => {
+    const url = new URL(input);
+    urls.push(url);
+    const path = url.pathname.replace(/^\/v\d+\.\d+\//, '');
+    const candidates = Object.keys(routes).filter((key) => {
+      const [p, q] = key.split('?');
+      if (p !== path) return false;
+      if (q === undefined) return true;
+      const [k, v] = q.split('=');
+      return k !== undefined && url.searchParams.get(k) === (v ?? '');
+    });
+    // Most specific (with a query condition) first.
+    candidates.sort((a, b) => b.length - a.length);
+    const key = candidates[0];
+    if (key === undefined) return Promise.reject(new Error(`No fixture for ${path}`));
+    const entry = routes[key];
+    if (entry === undefined) return Promise.reject(new Error(`No fixture for ${path}`));
+    const list = Array.isArray(entry) ? entry : [entry];
+    const index = served.get(key) ?? 0;
+    served.set(key, index + 1);
+    const recorded = list[Math.min(index, list.length - 1)];
+    if (recorded === undefined) return Promise.reject(new Error(`Empty fixture for ${path}`));
+    return Promise.resolve(respond(recorded));
+  };
+  return { fetch, urls };
+}
+
+/** Makes the global fetch throw for the rest of the test file. */
+export function blockRealFetch(): void {
+  globalThis.fetch = () =>
+    Promise.reject(new Error('Real network calls are not allowed in tests.'));
+}

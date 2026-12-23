@@ -1,6 +1,8 @@
 packages:
   - 'apps/*'
   - 'packages/*'
+  # Provider connectors (V1 plan 9.3): one package per provider, e.g. packages/connectors/meta.
+  - 'packages/connectors/*'
 
 # pnpm 11 reads settings from this file, not from .npmrc.
 

@@ -1,0 +1,26 @@
+{
+  "name": "@marketing-os/connector-meta",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The one Meta (Facebook) connector: Graph API client with pinned version, appsecret_proof, timeouts, back-off and error mapping",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@marketing-os/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@marketing-os/contracts": "workspace:*",
+    "zod": "~4.6.7"
+  }
+}
