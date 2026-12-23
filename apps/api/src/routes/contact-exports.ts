@@ -136,7 +136,6 @@ export const getContactExportHandler: RequestHandler<ExportParams> = async (req,
 export function contactExportLinkHandler(deps: RouteDependencies): RequestHandler<ExportParams> {
   return async (req, res) => {
     const id = exportIdOf(req);
-    const ctx = getContext();
     const row = await findExport(id);
     if (row.status !== 'completed') {
       throw new ConflictError('The export is not ready yet.', {

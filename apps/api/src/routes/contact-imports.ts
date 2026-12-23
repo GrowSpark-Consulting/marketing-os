@@ -460,7 +460,6 @@ export function contactImportErrorReportLinkHandler(
 ): RequestHandler<ImportParams> {
   return async (req, res) => {
     const id = importIdOf(req);
-    const ctx = getContext();
     const row = await findImport(id);
     if (row.errorReportKey === null || row.filesDeletedAt !== null) {
       throw invalidState('This import has no error report.');
