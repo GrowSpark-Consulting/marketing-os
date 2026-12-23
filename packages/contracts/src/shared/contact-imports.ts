@@ -8,13 +8,29 @@
  * GET  …/contacts/imports/{importId}                      → contactImportSchema (any member; poll every 2 s while reading/importing)
  * POST …/contacts/imports/{importId}/start   startContactImportRequestSchema → 202 contactImportSchema (status `importing`)
  * POST …/contacts/imports/{importId}/cancel               → contactImportSchema (before start, or stops after the current batch)
- * POST …/contacts/imports/{importId}/error-report-link    → signedDownloadSchema (CSV: row number and reason only; 15 minutes)
+ * POST …/contacts/imports/{importId}/error-report-link    → signedDownloadSchema (CSV; 15 minutes) (drafts.write)
+ * GET  …/contacts/imports              ?cursor&limit       → contactImportListSchema (day 12; any member; newest first)
  *
  * Export (contacts.export: Owner, Admin; logged with the filters and row count)
  * POST …/contacts/exports              contactFiltersSchema → 202 contactExportSchema
+ * GET  …/contacts/exports              ?cursor&limit       → contactExportListSchema (day 12; newest first)
  * GET  …/contacts/exports/{exportId}                       → contactExportSchema (poll while queued/running)
  * POST …/contacts/exports/{exportId}/link                  → signedDownloadSchema (15 minutes; a new link
  *                                                           can be made while the file exists, 24 hours)
+ *
+ * Day 12 additions (all optional in responses, so older mocks still parse; D24):
+ * - Start takes `matchRule` (CONTACT_IMPORT_MATCH_RULES, default `fill_empty`).
+ * - Suggestions carry `confidence`, `reason` and `source` (header, values, ai or none). AI is used
+ *   only for columns the header and value rules could not place, with at most 5 sample rows, and
+ *   only when the business's AI is available; otherwise the rules alone answer. Never blocks.
+ * - The import carries `matchRule`, `importTag`, `cancelRequested`, `progressPercent`, `counts.skipped`.
+ * - Error report CSV columns: Row, Column, Value, Reason (CONTACT_IMPORT_ROW_ISSUES, plain words).
+ *   It lists rows not imported and notes on rows imported in part (a second phone left out, …).
+ *   Values are neutralised against formulas. The file and the report are deleted 7 days after the
+ *   import ends.
+ * - Imported contacts never count as new leads: no `lead.received`, no lead automations (docs/events).
+ * - With storage not configured (no STORAGE_ENDPOINT) create, complete, error-report-link, export
+ *   and link answer 503 SERVICE_UNAVAILABLE.
  *
  * Import flow: one call creates the import and returns the signed upload link (CONTACT_IMPORT_FILE_TYPES,
  * 20 MB); the browser PUTs the file; …/complete starts the preview job (the first sheet of a workbook;
@@ -22,18 +38,22 @@
  * and a suggested mapping; …/start sends the confirmed mapping and the consent basis per channel; the
  * job imports in batches of 500, normalises phones and emails, and reports counts.
  *
- * Matching: a row whose phone (else email) matches one existing contact updates it: only empty fields
- * are filled, tags are added, consent is added; nothing is overwritten (`updated`). A row whose phone
- * matches one contact and email another updates the phone match and flags the pair (`duplicates`).
+ * Matching (`matchRule`, default `fill_empty`): a row whose phone (else email) matches one existing
+ * contact updates it: only empty fields are filled, tags are added, consent is added only on a
+ * channel with no record yet; nothing is overwritten (`updated`). A row whose phone matches one
+ * contact and email another updates the phone match and flags the pair (`duplicates`). `skip` leaves
+ * a matching contact alone (`skipped`); `create_duplicate` creates a new contact flagged for review.
  * A row repeating an earlier row of the same file is merged into it. Rows with neither a valid phone
  * nor a valid email are not imported (`failed`, in the error report).
  *
  * Consent: `consented` writes a `granted` record (source `import`, wording = the basis label plus the
  * user's note). `not_consented` and `unknown` write nothing (no record = no messages); an import never
- * withdraws consent a contact already has.
+ * withdraws consent a contact already has, and never replaces an existing record of that channel.
+ * Consent is never read from the file.
  *
- * Activity: one entry when an import starts and one when it ends (file name, counts); each contact
- * gets a `contact.imported` timeline event. Export: one entry with the filters and row count.
+ * Activity: one entry when an import starts and one when it ends (IDs and counts, never the file name
+ * or personal data); each contact gets a `contact.imported` timeline event (new contacts also
+ * `contact.created` with source `import`). Export: one entry with the filters and row count.
  *
  * Export file: CSV, UTF-8 with BOM, columns CONTACT_EXPORT_COLUMNS then one per active custom field
  * (header = its label). Cells starting with = + - @ tab or carriage return get a leading apostrophe
@@ -47,6 +67,7 @@
  * 409 CONFLICT `invalid_state` (e.g. start before preview_ready) or `export_expired`, 503.
  */
 import { z } from 'zod';
+import { apiListSchema, paginationQuerySchema } from './api.js';
 import { CONSENT_CHANNELS, type ConsentChannel } from './contacts.js';
 import { CONTACT_IMPORT_FILE_TYPES, signedUploadSchema, uploadRequestSchema } from './storage.js';
 
@@ -86,8 +107,23 @@ export const CONTACT_IMPORT_FAILURE_REASONS = [
 
 // ---- Fields and mapping --------------------------------------------------------------------------------
 
-/** Built-in importable fields. Custom fields are `custom:{fieldId}`. */
-export const CONTACT_IMPORT_BASE_FIELDS = ['name', 'phone', 'email', 'city', 'tags'] as const;
+/**
+ * Built-in importable fields. Custom fields are `custom:{fieldId}`. Added on day 12 (additive):
+ * `firstName` and `lastName` (joined into the name when no full-name column is mapped; a full name
+ * wins), `leadStatus` (synonyms such as "won" → customer, "follow up" → contacted) and
+ * `customerValue` (an amount in the business currency, e.g. "₹1,500.50"; kept only for customers).
+ */
+export const CONTACT_IMPORT_BASE_FIELDS = [
+  'name',
+  'phone',
+  'email',
+  'city',
+  'tags',
+  'firstName',
+  'lastName',
+  'leadStatus',
+  'customerValue',
+] as const;
 export const importFieldIdSchema = z.union([
   z.enum(CONTACT_IMPORT_BASE_FIELDS),
   z.templateLiteral(['custom:', z.uuid()]),
@@ -103,6 +139,29 @@ export const importFieldSchema = z.strictObject({
   note: z.string().nullable(),
 });
 
+/** How sure a mapping suggestion is (day 12). */
+export const IMPORT_SUGGESTION_CONFIDENCES = ['high', 'medium', 'low'] as const;
+/**
+ * Where a suggestion came from: `header` (the column name, e.g. "Mobile No" → phone), `values`
+ * (what the cells hold, e.g. emails), `ai` (a light AI task given the headers and at most 5 sample
+ * rows; only for columns still unmapped) or `none` (no suggestion).
+ */
+export const IMPORT_SUGGESTION_SOURCES = ['header', 'values', 'ai', 'none'] as const;
+
+export const importSuggestionSchema = z.strictObject({
+  column: z.int().nonnegative(),
+  field: importFieldIdSchema.nullable(),
+  /** Day 12 (additive): null when `field` is null. */
+  confidence: z.enum(IMPORT_SUGGESTION_CONFIDENCES).nullable().optional(),
+  /** Day 12 (additive): one plain sentence, e.g. "The column is called “Mobile No”". */
+  reason: z.string().max(200).nullable().optional(),
+  source: z.enum(IMPORT_SUGGESTION_SOURCES).optional(),
+});
+export type ImportSuggestion = z.infer<typeof importSuggestionSchema>;
+
+export const CSV_ENCODINGS = ['utf-8', 'utf-16le', 'utf-16be', 'windows-1252'] as const;
+export const CSV_DELIMITERS = [',', ';', '\t'] as const;
+
 export const importPreviewSchema = z.strictObject({
   /** The sheet read from a workbook (the first one); null for CSV. */
   sheetName: z.string().nullable(),
@@ -114,9 +173,17 @@ export const importPreviewSchema = z.strictObject({
   totalRows: z.int().nonnegative(),
   /** What can be mapped: the base fields and this business's active custom fields. */
   fields: z.array(importFieldSchema),
-  suggestedMapping: z.array(
-    z.strictObject({ column: z.int().nonnegative(), field: importFieldIdSchema.nullable() }),
-  ),
+  suggestedMapping: z.array(importSuggestionSchema),
+  /** Day 12 (additive). 1-based row of the header in the file (rows above it are skipped). */
+  headerRowNumber: z.int().positive().optional(),
+  /** Day 12 (additive). How a CSV was read; null for a workbook. */
+  csv: z
+    .strictObject({
+      encoding: z.enum(CSV_ENCODINGS),
+      delimiter: z.enum(CSV_DELIMITERS),
+    })
+    .nullable()
+    .optional(),
 });
 export type ImportPreview = z.infer<typeof importPreviewSchema>;
 
@@ -157,6 +224,41 @@ const channelConsentSchema = z
     path: ['note'],
   });
 
+/**
+ * A row whose phone (else email) matches an existing contact (day 12; chosen per import):
+ * - `fill_empty` (default): only empty fields are filled; the row's tags and the import tag are added
+ *   and a timeline entry is written. Nothing is ever overwritten (`updated`).
+ * - `skip`: the contact is left exactly as it is (`skipped`).
+ * - `create_duplicate`: a new contact is created and flagged as a duplicate for review (`created`
+ *   and `duplicates`). Two contacts are never merged.
+ * Rows repeating an earlier row of the same file are always merged into it (fill empty fields).
+ */
+export const CONTACT_IMPORT_MATCH_RULES = ['fill_empty', 'skip', 'create_duplicate'] as const;
+export type ContactImportMatchRule = (typeof CONTACT_IMPORT_MATCH_RULES)[number];
+
+/** Labels for the match-rule step (plain words). */
+export const CONTACT_IMPORT_MATCH_RULE_OPTIONS = Object.freeze([
+  {
+    value: 'fill_empty',
+    label: 'Fill in missing details',
+    description: 'Keep what you already have and only add details that are empty. Recommended.',
+  },
+  {
+    value: 'skip',
+    label: 'Skip them',
+    description: 'Contacts you already have are left exactly as they are.',
+  },
+  {
+    value: 'create_duplicate',
+    label: 'Add them again and flag as duplicates',
+    description: 'A second contact is created; you review the pair in Duplicates.',
+  },
+] as const satisfies readonly {
+  value: ContactImportMatchRule;
+  label: string;
+  description: string;
+}[]);
+
 export const startContactImportRequestSchema = z
   .strictObject({
     /** Every column once; `field: null` skips the column. */
@@ -170,6 +272,8 @@ export const startContactImportRequestSchema = z
       whatsapp: channelConsentSchema,
       email: channelConsentSchema,
     } satisfies Record<ConsentChannel, typeof channelConsentSchema>),
+    /** Day 12 (additive): what a row matching an existing contact does. Default `fill_empty`. */
+    matchRule: z.enum(CONTACT_IMPORT_MATCH_RULES).optional(),
   })
   .superRefine((body, ctx) => {
     const columns = body.mapping.map((entry) => entry.column);
@@ -212,6 +316,8 @@ export const contactImportCountsSchema = z.strictObject({
   duplicates: z.int().nonnegative(),
   /** Rows not imported (in the error report). */
   failed: z.int().nonnegative(),
+  /** Day 12 (additive): rows matching an existing contact left alone (`skip`). */
+  skipped: z.int().nonnegative().optional(),
 });
 
 export const contactImportSchema = z.strictObject({
@@ -232,12 +338,45 @@ export const contactImportSchema = z.strictObject({
     .nullable(),
   /** Once started (processedRows grows while importing). */
   counts: contactImportCountsSchema.nullable(),
-  /** `counts.failed > 0` and the report is ready. */
+  /** The report is ready: rows not imported, and notes on rows imported in part (day 12). */
   hasErrorReport: z.boolean(),
   createdAt: isoDate,
   finishedAt: isoDate.nullable(),
+  /** Day 12 (additive): once started. */
+  matchRule: z.enum(CONTACT_IMPORT_MATCH_RULES).nullable().optional(),
+  /** Day 12 (additive): the tag every imported contact gets, e.g. "Import 19 Dec 2026"; once started. */
+  importTag: z.string().nullable().optional(),
+  /** Day 12 (additive): a cancel was asked while importing; it stops after the current batch. */
+  cancelRequested: z.boolean().optional(),
+  /** Day 12 (additive): 0–100 while importing (processedRows / totalRows). */
+  progressPercent: z.int().min(0).max(100).nullable().optional(),
 });
 export type ContactImport = z.infer<typeof contactImportSchema>;
+
+/** GET …/contacts/imports: newest first; `preview` is null in the list (read one import for it). */
+export const contactImportListSchema = apiListSchema(contactImportSchema);
+export const listContactImportsQuerySchema = paginationQuerySchema.extend({
+  cursor: uuid.optional(),
+});
+
+/** Plain-words reasons of the error report (column "Reason"), by code. */
+export const CONTACT_IMPORT_ROW_ISSUES = Object.freeze({
+  no_identifier: 'No valid phone number or email: row not imported',
+  invalid_phone: 'Not a valid phone number',
+  invalid_email: 'Not a valid email address',
+  extra_phone_ignored: 'More than one phone number: only the first valid one was imported',
+  extra_email_ignored: 'More than one email: only the first valid one was imported',
+  too_long: 'Too long: left out',
+  invalid_number: 'Not a number: left out',
+  invalid_date: 'Not a date: left out',
+  unknown_choice: 'Not one of the field’s choices: left out',
+  unknown_lead_status: 'Lead status not recognised: kept as New',
+  invalid_amount: 'Not an amount: customer value left out',
+  too_many_tags: 'More than 20 tags: the rest were left out',
+  kept_existing: 'The contact already has a different value: kept the existing one',
+  row_failed: 'This row could not be saved',
+} as const);
+export type ContactImportRowIssue = keyof typeof CONTACT_IMPORT_ROW_ISSUES;
 
 export const createContactImportResponseSchema = z.strictObject({
   import: contactImportSchema,
@@ -263,8 +402,11 @@ export const CONTACT_EXPORT_COLUMNS = Object.freeze([
   { key: 'tags', header: 'Tags' },
   /** granted, withdrawn or empty. */
   { key: 'consentWhatsapp', header: 'WhatsApp consent' },
+  /** Day 12: when the latest WhatsApp record was made, `YYYY-MM-DD HH:mm` in the business's timezone. */
+  { key: 'consentWhatsappAt', header: 'WhatsApp consent date' },
   { key: 'consentEmail', header: 'Email consent' },
-  /** ISO 8601 in the business's timezone. */
+  { key: 'consentEmailAt', header: 'Email consent date' },
+  /** `YYYY-MM-DD HH:mm` in the business's timezone (Excel reads it as a date). */
   { key: 'createdAt', header: 'Created' },
 ] as const);
 
@@ -284,6 +426,12 @@ export const contactExportSchema = z.strictObject({
   fileExpiresAt: isoDate.nullable(),
 });
 export type ContactExport = z.infer<typeof contactExportSchema>;
+
+/** GET …/contacts/exports: newest first. */
+export const contactExportListSchema = apiListSchema(contactExportSchema);
+export const listContactExportsQuerySchema = paginationQuerySchema.extend({
+  cursor: uuid.optional(),
+});
 
 /** A plain number with no sign: `1500` or `1500.00`. */
 const PLAIN_NUMBER = /^\d+(\.\d+)?$/;
