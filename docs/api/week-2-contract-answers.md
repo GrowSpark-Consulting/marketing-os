@@ -14,6 +14,77 @@ downloads work locally against MinIO (`pnpm infra:up`, then `pnpm storage:setup`
 `http://localhost:3000`). Developer B can start the media library's server side now (D22, day 9
 note). The R2 buckets on staging wait for the Cloudflare account (staging runbook section 10).
 
+## Day 12 notes for Developer B (contact import and export are live)
+
+The routes in `shared/contact-imports.ts` now work against the real API (branch `day-12-import-export`).
+Rules: D24 (new), D19, D20. Every change is additive: your mocks still parse. Storage rules for the
+media library: `docs/api/storage-conventions.md`. Events: `docs/events/README.md`.
+
+**Import wizard flow** (base `/api/v1/businesses/{businessId}/contacts`):
+
+1. **Choose a file:** `POST /imports` `{ fileName, contentType, sizeBytes }` → 201 `{ import, upload }`.
+   CSV or `.xlsx`, 20 MB. 400 issues on `contentType`/`sizeBytes`: `file_type_not_allowed`,
+   `extension_mismatch`, `file_too_large`.
+2. **Upload:** `PUT upload.url` with exactly `upload.headers` and the file (15 minutes).
+3. **Done uploading:** `POST /imports/{id}/complete` → 202, status `reading`. Poll `GET /imports/{id}`
+   every 2 s. It ends at `preview_ready` or `failed` with a `failureReason` (`wrong_type`,
+   `empty_file`, `no_header_row`, `too_many_rows` (over 50,000), `unreadable`,
+   `password_protected`, `upload_missing`, `upload_expired`).
+4. **Mapping step:** the `preview` has `columns`, `rows` (up to 20), `totalRows`, `fields`,
+   `suggestedMapping`, and the new `headerRowNumber?` and `csv?`.
+   - Each suggestion: `{ column, field, confidence?, reason?, source? }`. `field: null` = not placed.
+   - `source`: `header` (the column name), `values` (looks like emails/phones), `ai` (light AI task,
+     at most 5 sample values per column), `none`. Show `reason` as a hint and `confidence`
+     (`high`, `medium`, `low`) as a badge; pre-select only `high` and `medium` if you like.
+   - Without AI (over allowance, AI down) the suggestions come from the rules alone; nothing fails.
+   - `headerRowNumber`: the row (1-based) taken as the header, when it was not row 1.
+   - `csv { encoding, delimiter }`: what was detected, for a "Read as …" note.
+   - Fields include `firstName`, `lastName`, `leadStatus`, `customerValue` (new) and custom fields
+     (`custom:{fieldId}`).
+5. **Existing contacts step:** `matchRule`, labels in `CONTACT_IMPORT_MATCH_RULE_OPTIONS`:
+   `fill_empty` (default, recommended), `skip`, `create_duplicate`. Two contacts are never merged.
+6. **Consent step:** per channel (WhatsApp, email) for the whole import, `CONSENT_BASIS_OPTIONS`.
+   `consented` needs the exact wording (`note`). An import never replaces a consent record a contact
+   already has. Wording of the options: still Raja's to confirm (D19).
+7. **Start:** `POST /imports/{id}/start` `{ mapping, consent, matchRule? }` → 202 `importing`.
+   400 issues: `unknown_column`, `unknown_field` (on `mapping.i.column` / `mapping.i.field`),
+   `field_mapped_twice`, `identifier_missing`, and a missing wording on `consent.<channel>.note`.
+   409 `invalid_state` if not `preview_ready`.
+8. **Progress:** poll `GET /imports/{id}`: `progressPercent`, `counts` (`processedRows` of
+   `totalRows`; `created`, `updated`, `skipped`, `duplicates`, `failed`), `importTag` (e.g. "Import 19 Dec 2026": every
+   imported contact gets this tag, so "View imported contacts" = the list filtered by that tag).
+9. **Cancel:** `POST /imports/{id}/cancel`. Before start it ends at once (`cancelled`). While importing
+   it sets `cancelRequested: true` and stops after the current batch of 500; contacts already imported
+   stay. 409 once ended.
+10. **Result:** `completed` (or `cancelled`/`failed`). When `hasErrorReport`,
+    `POST /imports/{id}/error-report-link` → `{ url, fileName, expiresAt }` (15 minutes). The CSV has
+    Row, Column, Value, Reason in plain words (rows not imported, and notes such as "second phone
+    left out"). Report and file are deleted 7 days after the import.
+11. **History:** `GET /imports?cursor&limit` (newest first; `preview` is null in the list).
+
+**Export:**
+
+- `POST /exports` with the list's filters (`contactFiltersSchema`; "Leads only" = `LEADS_PRESET`,
+  lead status new or contacted) → 202 `queued`. Poll `GET /exports/{id}` until `completed`
+  (`rowCount`, `fileName`, `fileExpiresAt`) or `failed` (`too_many_rows` over 100,000: narrow the
+  filters).
+- `POST /exports/{id}/link` → `{ url, fileName, expiresAt }`, 15 minutes; a new link can be made
+  until `fileExpiresAt` (24 hours), then 409 `export_expired` (start a new export).
+- `GET /exports` lists them. Owner and Admin only (`contacts.export`); Editors and Viewers get 403,
+  so hide the button for them.
+- The CSV opens in Excel with Indian scripts intact (UTF-8 with BOM); formula-looking cells start with `'`.
+
+**Imported contacts are not new leads.** The timeline shows `contact.created` with
+`{ source: "import", importId }` and `contact.imported`. Nothing for an imported contact may start a
+lead reply, welcome message or "new lead" notification: anything you build on `contact.created` must
+ignore `source: "import"` (docs/events/README.md).
+
+**Statuses are unchanged** (`uploading`, `reading`, `preview_ready`, `importing`, `completed`,
+`failed`, `cancelled`), as your screens use them.
+
+**No local storage?** With `STORAGE_ENDPOINT` empty, import create/complete, error-report link,
+export create and link answer 503 `SERVICE_UNAVAILABLE`; the rest works.
+
 ## Day 11 notes for Developer B (contacts core is live)
 
 The contact routes in `shared/contacts.ts` now work against the real API (branch `day-11-contacts`).

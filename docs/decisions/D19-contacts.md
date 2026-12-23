@@ -31,7 +31,8 @@ until Raja confirms**.
    mapping (each field once, phone or email required) and a consent basis per channel (`consented`
    needs a note on how and when; `not_consented` and `unknown` write no record; an import never
    withdraws existing consent). Existing contacts are only filled in, never overwritten. Error report
-   (row number and reason only) via a 15-minute signed link.
+   (row number and reason only) via a 15-minute signed link. **Day 12: superseded in part by D24**
+   (match rule per import, error report with the values, consent never over an existing record).
 8. **Export:** CSV in the private bucket, 15-minute signed links, file kept 24 hours, at most
    100,000 rows. Formula cells (`=`, `+`, `-`, `@`, tab, carriage return) get a leading apostrophe,
    except cells that strictly match a plain number (`^\d+(\.\d+)?$`) or `^\+\d{6,15}$` (an E.164
@@ -61,9 +62,10 @@ the consent rule for many recipients.
     them.
 - **Supabase:** the Supabase docs do not list `pg_trgm` and `btree_gin` by name. Both are trusted
   contrib modules in PostgreSQL 17, so a database owner can create them.
-  - **Still to check on staging, before the migration runs there:**
-    `select name from pg_available_extensions where name in ('pg_trgm','btree_gin');`
-  - If either is missing, enable it under Database → Extensions in the `extensions` schema.
+  - **Confirmed 23 Dec 2026:** both are enabled on Supabase staging, in the `extensions` schema.
+    For a new environment, check with
+    `select name from pg_available_extensions where name in ('pg_trgm','btree_gin');` and enable
+    any missing one under Database → Extensions in the `extensions` schema.
 - **Activity log:** entries hold IDs, field names, statuses and counts only, never names, phones,
   emails, notes or consent wording. The timeline (`contact_events`) holds the values, and the erase
   removes it.

@@ -24,10 +24,11 @@ import { randomUUIDv7 } from 'node:crypto';
 import { ConflictError, getContext, NotFoundError, recordActivity } from '@marketing-os/core';
 import type { ContactExport } from '@marketing-os/db';
 import { contactExportRunJob, enqueueInTransaction } from '@marketing-os/queue';
-import { assertKeyInBusiness, buildObjectKey } from '@marketing-os/storage';
+import { buildObjectKey } from '@marketing-os/storage';
 import type { Request, RequestHandler } from 'express';
 import { parseInput, sendJson } from '../http.js';
 import { isUuid } from '../services/contacts.js';
+import { ownStorageKey } from '../services/storage-keys.js';
 import type { RouteDependencies } from './deps.js';
 
 type ExportParams = { exportId: string };
@@ -152,10 +153,9 @@ export function contactExportLinkHandler(deps: RouteDependencies): RequestHandle
         details: { reason: 'export_expired' },
       });
     }
-    const link = await deps.storage.createDownload(
-      assertKeyInBusiness(row.storageKey, ctx.requireBusinessId()),
-      { fileName: row.fileName ?? 'contacts.csv' },
-    );
+    const link = await deps.storage.createDownload(ownStorageKey(row.storageKey), {
+      fileName: row.fileName ?? 'contacts.csv',
+    });
     await recordActivity('contacts.file_link_created', entity(id), null, { file: 'export' });
     sendJson(res, signedDownloadSchema, link);
   };

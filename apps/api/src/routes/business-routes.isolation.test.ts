@@ -166,6 +166,19 @@ beforeAll(async () => {
     .get(`/api/v1/businesses/${businessB}/contacts/duplicates`)
     .set('Authorization', `Bearer ${ownerB.token}`);
   rowsOfB.duplicateId = (duplicatesB.body as { data: { id: string }[] }).data[0]?.id ?? '';
+  // Day 12: a contact import and a contact export in Business B.
+  const importB = await request(h.app)
+    .post(`/api/v1/businesses/${businessB}/contacts/imports`)
+    .set('Authorization', `Bearer ${ownerB.token}`)
+    .send({ fileName: 'B leads.csv', contentType: 'text/csv', sizeBytes: 1024 });
+  expect(importB.status, JSON.stringify(importB.body)).toBe(201);
+  rowsOfB.importId = (importB.body as { import: { id: string } }).import.id;
+  const exportB = await request(h.app)
+    .post(`/api/v1/businesses/${businessB}/contacts/exports`)
+    .set('Authorization', `Bearer ${ownerB.token}`)
+    .send({});
+  expect(exportB.status, JSON.stringify(exportB.body)).toBe(202);
+  rowsOfB.exportId = (exportB.body as { id: string }).id;
 });
 
 afterAll(() => h.close());

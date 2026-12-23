@@ -48,10 +48,11 @@ import {
   enqueueInTransaction,
   scheduleTask,
 } from '@marketing-os/queue';
-import { assertKeyInBusiness } from '@marketing-os/storage';
 import type { Request, RequestHandler } from 'express';
+import { z } from 'zod';
 import { parseInput, sendJson } from '../http.js';
 import { businessFacts, invalid, isUuid } from '../services/contacts.js';
+import { ownStorageKey } from '../services/storage-keys.js';
 import type { RouteDependencies } from './deps.js';
 
 type ImportParams = { importId: string };
@@ -278,10 +279,7 @@ export function completeContactImportHandler(
     if (row.status !== 'uploading') {
       throw invalidState('This upload was already completed or has ended.');
     }
-    const object = await deps.storage.confirmUpload(
-      assertKeyInBusiness(row.storageKey, ctx.requireBusinessId()),
-      row.sizeBytes,
-    );
+    const object = await deps.storage.confirmUpload(ownStorageKey(row.storageKey), row.sizeBytes);
     let aiMappingAllowed = false;
     if (object !== null) {
       try {
@@ -339,7 +337,7 @@ export function startContactImportHandler(deps: RouteDependencies): RequestHandl
     if (row.status !== 'preview_ready') {
       throw invalidState('The import can start once the preview is ready.');
     }
-    const preview = importPreviewSchema.pick({ columns: true }).safeParse(row.preview);
+    const preview = z.object({ columns: importPreviewSchema.shape.columns }).safeParse(row.preview);
     const columnCount = preview.success ? preview.data.columns.length : 0;
     const fields = new Set((await importFields()).map((field) => field.id));
     body.mapping.forEach((entry, index) => {
@@ -467,10 +465,9 @@ export function contactImportErrorReportLinkHandler(
     if (row.errorReportKey === null || row.filesDeletedAt !== null) {
       throw invalidState('This import has no error report.');
     }
-    const link = await deps.storage.createDownload(
-      assertKeyInBusiness(row.errorReportKey, ctx.requireBusinessId()),
-      { fileName: reportName(row.fileName) },
-    );
+    const link = await deps.storage.createDownload(ownStorageKey(row.errorReportKey), {
+      fileName: reportName(row.fileName),
+    });
     await recordActivity('contacts.file_link_created', entity(id), null, { file: 'error_report' });
     sendJson(res, signedDownloadSchema, link);
   };
