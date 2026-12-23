@@ -106,6 +106,12 @@ import {
   revokeInvitationHandler,
 } from './invitations.js';
 import {
+  contactExportLinkHandler,
+  createContactExportHandler,
+  getContactExportHandler,
+  listContactExportsHandler,
+} from './contact-exports.js';
+import {
   cancelContactImportHandler,
   completeContactImportHandler,
   contactImportErrorReportLinkHandler,
@@ -670,6 +676,32 @@ export const BUSINESS_ROUTES = [
     permission: 'drafts.write',
   },
   {
+    operation: 'createContactExport',
+    method: 'POST',
+    path: '/contacts/exports',
+    permission: 'contacts.export',
+    idempotent: true,
+    sampleBody: { leadStatus: ['new', 'contacted'] },
+  },
+  {
+    operation: 'listContactExports',
+    method: 'GET',
+    path: '/contacts/exports',
+    permission: 'contacts.export',
+  },
+  {
+    operation: 'getContactExport',
+    method: 'GET',
+    path: '/contacts/exports/:exportId',
+    permission: 'contacts.export',
+  },
+  {
+    operation: 'getContactExportLink',
+    method: 'POST',
+    path: '/contacts/exports/:exportId/link',
+    permission: 'contacts.export',
+  },
+  {
     operation: 'getContact',
     method: 'GET',
     path: '/contacts/:contactId',
@@ -906,6 +938,10 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     startContactImport: [startContactImportHandler(deps)],
     cancelContactImport: [cancelContactImportHandler(deps)],
     getContactImportErrorReportLink: [contactImportErrorReportLinkHandler(deps)],
+    createContactExport: [createContactExportHandler(deps)],
+    listContactExports: [listContactExportsHandler],
+    getContactExport: [getContactExportHandler],
+    getContactExportLink: [contactExportLinkHandler(deps)],
     getContact: [getContactHandler],
     updateContact: [updateContactHandler()],
     deleteContact: [deleteContactHandler(deps)],

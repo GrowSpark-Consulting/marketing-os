@@ -23,6 +23,7 @@ import { brainDraftHandler } from './jobs/brain/draft.js';
 import { brainWebsiteScanHandler } from './jobs/brain/website-scan.js';
 import { brainWriteHandler } from './jobs/brain/write.js';
 import { contactEraseHandler } from './jobs/contacts/erase.js';
+import { contactExportCleanupHandler, contactExportRunHandler } from './jobs/contacts/export.js';
 import {
   contactImportCleanupHandler,
   contactImportPreviewHandler,
@@ -60,5 +61,7 @@ export function jobDefinitions(deps: WorkerDependencies) {
     contactImportPreviewHandler({ storage: deps.storage, ai: deps.ai }),
     contactImportRunHandler({ storage: deps.storage, ai: deps.ai }),
     contactImportCleanupHandler({ storage: deps.storage }),
+    contactExportRunHandler({ storage: deps.storage }),
+    contactExportCleanupHandler({ storage: deps.storage }),
   ];
 }
