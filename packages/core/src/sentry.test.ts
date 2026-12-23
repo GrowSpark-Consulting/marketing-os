@@ -1,7 +1,13 @@
 import { createTransport, type Event } from '@sentry/node';
 import { afterEach, describe, expect, it } from 'vitest';
 import { REDACTED } from './logger.js';
-import { initSentry, noopErrorReporter, scrubEvent } from './sentry.js';
+import {
+  initSentry,
+  noopErrorReporter,
+  scrubEvent,
+  SENTRY_ERROR_SAMPLE_RATE,
+  tracesSampleRateFor,
+} from './sentry.js';
 
 const META_TOKEN = 'EAAGm0PX4ZCpsBAKZCZBxyz1234567890';
 
@@ -91,5 +97,25 @@ describe('scrubEvent', () => {
     expect(scrubbed.exception?.values?.[0]?.value).toBe(
       `Meta API error: invalid token ${REDACTED}`,
     );
+  });
+});
+
+describe('Sentry sampling (cost guard)', () => {
+  it('never samples errors', () => {
+    expect(SENTRY_ERROR_SAMPLE_RATE).toBe(1);
+  });
+
+  it('samples traces at 0.1 on staging and production, 0 locally and in CI', () => {
+    expect(tracesSampleRateFor('staging', {})).toBe(0.1);
+    expect(tracesSampleRateFor('production', {})).toBe(0.1);
+    expect(tracesSampleRateFor('local', {})).toBe(0);
+    expect(tracesSampleRateFor('anything-else', {})).toBe(0);
+  });
+
+  it('takes SENTRY_TRACES_SAMPLE_RATE when it is a number from 0 to 1', () => {
+    expect(tracesSampleRateFor('staging', { SENTRY_TRACES_SAMPLE_RATE: '0.25' })).toBe(0.25);
+    expect(tracesSampleRateFor('staging', { SENTRY_TRACES_SAMPLE_RATE: '0' })).toBe(0);
+    expect(tracesSampleRateFor('staging', { SENTRY_TRACES_SAMPLE_RATE: '2' })).toBe(0.1);
+    expect(tracesSampleRateFor('staging', { SENTRY_TRACES_SAMPLE_RATE: 'lots' })).toBe(0.1);
   });
 });

@@ -40,7 +40,13 @@ Postgres (D8); the Render Blueprint has no database.
 5. **Clerk**: production instance, domain, keys; `CORS_ORIGINS` and `WEB_APP_URL` = the web address.
 6. **Resend**: verified domain, sending key, `EMAIL_FROM`.
 7. **OpenAI**: the instance's project and key (V1 plan 9.8), spend limit and alerts.
-8. **Sentry**: DSN on both services, alert rules.
+8. **Sentry**: DSN on both services, alert rules. Errors are always all sent; tracing is sampled at
+   0.1 by default (`SENTRY_TRACES_SAMPLE_RATE` to change it; never set it above 0.1 on the free
+   plan). Set a per-key rate limit under Project Settings → Client Keys (docs/ops/cost-and-limits.md).
+   **Storage lifecycle backup**: not applied yet. Lifecycle rules match key prefixes only and our
+   keys start with the business ID, so a rule cannot target exports or imports across businesses
+   without deleting brochures. Options and the pending decision: docs/ops/cost-and-limits.md
+   ("Lifecycle backup for temporary files"). Until then the clean-up jobs are the only deletion.
 9. **Shared apps**: add the instance's address to the shared Meta, Google and LinkedIn apps
    (V1 plan 9.4 item 7; from Week 2).
 10. **Smoke test**: `/health`, `/ready`, `pnpm db:check-hosted` in the API Shell, a real sign-in, a

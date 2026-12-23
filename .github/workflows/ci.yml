@@ -11,13 +11,54 @@ on:
 permissions:
   contents: read
 
+# Cost guard (23 Dec 2026, docs/ops/cost-and-limits.md): one run per branch. A new push to a pull
+# request cancels its older run; runs on main are never cancelled, so every merge is checked.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Cost guard: the heavy job is skipped when a change touches only documentation (docs/** or any
+  # *.md file). The secret scan always runs: a secret pasted into a document is still a secret.
+  changes:
+    name: Detect code changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - name: Check out (full history, to compare with the base)
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: List changed files
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            base="$PR_BASE"; head="$PR_HEAD"
+          else
+            base="$PUSH_BEFORE"; head="$PUSH_AFTER"
+          fi
+          # A new branch or a force push has no usable base: run everything.
+          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          changed=$(git diff --name-only "$base" "$head")
+          printf '%s\n' "$changed"
+          code=$(printf '%s\n' "$changed" | grep -v -E '^docs/|\.md$' | grep -c . || true)
+          if [ "$code" -gt 0 ]; then echo "code=true" >> "$GITHUB_OUTPUT"; else echo "code=false" >> "$GITHUB_OUTPUT"; fi
+
   check:
     name: Lint, type-check, test, build
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -56,6 +97,11 @@ jobs:
       DIRECT_URL: postgresql://marketing_os:marketing_os@localhost:5432/marketing_os
       REDIS_URL: redis://localhost:6379
       LOG_LEVEL: warn
+      # No real provider is ever called from CI (docs/ops/cost-and-limits.md): OPENAI_API_KEY,
+      # RESEND_API_KEY, SENTRY_DSN and the META_* app settings are never set here (this workflow
+      # reads no repository secrets), so the AI layer uses its fake provider, email uses the log
+      # sender, Sentry is off and the Meta connector runs only against recorded fixtures. The step
+      # "Refuse real provider keys" fails the build if any of them appears.
       # Object storage (D20): MinIO started below, same image and credentials as docker-compose.yml.
       STORAGE_ENDPOINT: http://localhost:9000
       STORAGE_REGION: us-east-1
@@ -85,6 +131,13 @@ jobs:
           done
           docker logs minio
           exit 1
+
+      - name: Refuse real provider keys
+        run: |
+          for name in OPENAI_API_KEY RESEND_API_KEY SENTRY_DSN META_APP_ID META_APP_SECRET META_LOGIN_CONFIG_ID; do
+            if [ -n "$(printenv "$name")" ]; then echo "::error::$name must not be set in CI"; exit 1; fi
+          done
+          if [ "${EMAIL_PROVIDER:-log}" != "log" ]; then echo "::error::EMAIL_PROVIDER must be log in CI"; exit 1; fi
 
       # pnpm version comes from "packageManager" in package.json.
       - name: Set up pnpm
