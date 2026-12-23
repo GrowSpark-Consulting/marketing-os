@@ -14,6 +14,99 @@ downloads work locally against MinIO (`pnpm infra:up`, then `pnpm storage:setup`
 `http://localhost:3000`). Developer B can start the media library's server side now (D22, day 9
 note). The R2 buckets on staging wait for the Cloudflare account (staging runbook section 10).
 
+## Day 13/15 answers for Developer B (Connect with Facebook is live; ad account checks)
+
+23 Dec 2026, day 13. Branch `day-13-meta-connect`. Answers to
+`apps/web/docs/contract-requests/meta-ad-account-checks.md` (numbers match) and notes on the routes in
+`shared/connections.ts` (D23). Every contract change is **additive and optional**: your mocks
+(`apps/web/src/mocks/connections.ts`) still parse.
+
+### Answers
+
+1. **Spend cap: yes.** `adAccountAssetSchema` has `spendCap: Money | null` (null when the account has
+   none; Meta's `"0"` means none) and `amountSpent: Money | null`, both in the account's currency,
+   minor units (rule 16). "Spend cap reached" is `cannotRunReason: 'spend_cap_reached'` (below), so
+   you do not compare the two yourself.
+2. **Linked Page: a list.** `linkedPageExternalIds: string[]`: the Pages the ad account may promote
+   (Meta's `promote_pages`), filtered to the Pages the client shared with us. Rule for the screen: the
+   Page check passes when at least one **selected, usable** Page is in that list; an empty list means
+   none of the shared Pages can be used with this account.
+3. **Meta's reason: yes, as our own fields.** `disableReason` (enum `META_DISABLE_REASONS`, mapped from
+   Meta's numeric `disable_reason`, `null` when none), plus the summary the screen needs:
+   `canRunAds: boolean`, `cannotRunReason` (enum `AD_ACCOUNT_CANNOT_RUN_REASONS`, `null` when
+   `canRunAds`), `metaReasonText` (our plain-words sentence for that reason, never Meta's free text) and
+   `nextStep` (what the client does, e.g. "Add a payment method in Meta Billing"). Mapping:
+
+   | Meta `account_status`             | `cannotRunReason`                 |
+   | --------------------------------- | --------------------------------- |
+   | 1 active, no payment method       | `no_payment_method`               |
+   | 1 active, spent ≥ spend cap       | `spend_cap_reached`               |
+   | 1 active otherwise                | `null` (`canRunAds: true`)        |
+   | 2 disabled                        | `disabled` (with `disableReason`) |
+   | 3 unsettled, 8 pending settlement | `unsettled_payment`               |
+   | 9 in grace period                 | `in_grace_period`                 |
+   | 7 pending risk review             | `pending_review`                  |
+   | 100 pending closure               | `pending_closure`                 |
+   | 101 closed                        | `closed`                          |
+   | anything else                     | `other`                           |
+
+   A payment method we cannot see (the connection lacks the Manage task on the account) is
+   `hasPaymentMethod: null` with the warning `payment_method_unknown`, not a refusal.
+
+4. **Default Page: a separate resource.** `GET`/`PUT …/connections/meta/defaults`
+   `{ adAccountId, pageId }` (our asset IDs, `null` clears). Owner or Admin (`business.settings`), no
+   recent sign-in: choosing among already-selected assets changes no connected account (the selection
+   still needs Owner + recent sign-in). Each must be selected, usable and of the right kind in an
+   `active` or `expiring` connection; else 400 with `details.issues[].code` in `DEFAULTS_ISSUE_CODES`
+   (`unknown_asset`, `wrong_kind`, `not_selected`, `asset_not_usable`) or 409 `connection_not_active`.
+   Disconnect, a deauthorise, deselecting the asset, or a sync that finds it gone or unusable clears it
+   (logged `meta.defaults_changed`). One default ad account and one default Page per business.
+5. **Currency and time zone: warnings, not refusals.** The sync adds `currency_mismatch` and
+   `timezone_mismatch` to the ad account's `warnings` when they differ from the business's, so every
+   screen agrees. You can drop your own comparison.
+6. **Pixel window: 7 days, set by the sync.** `META_PIXEL_QUIET_DAYS = 7` in the contract; the sync
+   adds `pixel_not_receiving_events` when the Pixel has never fired or last fired more than 7 days
+   before the sync. Drop `PIXEL_RECENT_DAYS` and trust the warning (it is as fresh as `syncedAt`).
+7. **Refresh: yes.** `POST …/assets/refresh` → 202 `{ jobId }` (Owner, Admin; rate-limited 20 an hour
+   per user). `GET …/jobs/{jobId}` serves it (`name: 'meta.assets_sync'`), and `syncing` on
+   `GET …/assets` is `true` from the moment the job is queued until it finishes or finally fails. A
+   second Refresh while one runs returns the same `jobId`. Each ad account also has `lastCheckedAt`.
+8. **Routes:** all of `shared/connections.ts` lands with this pull request (day 13), including the
+   defaults route and the checks above. The daily re-check of ad accounts (day 15 sync) is a TODO in the
+   daily token-health job; today assets and checks refresh on connect and on Refresh.
+
+### Contract changes against your mocks (all optional, additive)
+
+- `adAccountAssetSchema`: `spendCap`, `amountSpent`, `linkedPageExternalIds`, `canRunAds`,
+  `cannotRunReason`, `disableReason`, `metaReasonText`, `nextStep`, `lastCheckedAt`.
+- `ASSET_WARNINGS`: + `currency_mismatch`, `timezone_mismatch`.
+- New: `AD_ACCOUNT_CANNOT_RUN_REASONS`, `META_DISABLE_REASONS`, `META_PIXEL_QUIET_DAYS`,
+  `metaDefaultsSchema`, `updateMetaDefaultsRequestSchema`, `DEFAULTS_ISSUE_CODES`.
+- `NOTIFICATION_TYPES`: + `meta.connection_expiring`, `meta.connection_needs_reconnect` (to Owners,
+  link `/settings/connections`).
+- `ACTIVITY_ACTIONS`: + `meta.connected`, `meta.reconnected`, `meta.disconnected`,
+  `meta.assets_selected`, `meta.defaults_changed`, `meta.needs_reconnect`, `meta.token_checked`,
+  `meta.data_deletion_completed`.
+
+### How the web app uses the flow
+
+- **Callback page** passes only `{ code, state }` to `POST …/connections/meta/complete` (as it does
+  now); the business ID comes from your sessionStorage. Never send anything else from the URL.
+- **Re-login:** start, complete, disconnect and the selection are Owner + recent sign-in: 403
+  `reauth_required` before the body is read, so `useReverifiedAction` can re-verify and retry
+  `complete` with the same state (it is not used up). Other roles get 403 `role_not_allowed`.
+- **Errors:** 409 `connect_state_invalid` (expired, used, or another user's state: start again), 409
+  `meta_code_rejected`, 409 `connection_not_active`, 409 `meta_reconnect_required` (a Meta call found
+  the token dead; the connection is now `needs_reconnect`), 503 `meta_not_configured` /
+  `meta_unavailable` / `meta_rate_limited` (with `Retry-After` when Meta says how long).
+- **Statuses:** `not_connected`, `active`, `expiring` (access ends within 7 days), `needs_reconnect`
+  (`reconnectReason`: `missing_permissions` with `missingPermissions`, `token_expired`,
+  `token_invalid`, `access_removed`), `disconnected` (`disconnectedBy` is a member, or the system for
+  Meta's data-deletion callback).
+- **Deletion status page** `/meta/data-deletion?code=…` reads the public
+  `GET /api/v1/connections/meta/data-deletion/{code}`; `supportEmail` is now always sent (platform
+  setting `support.email`, proposed `mccarthylabs.sg@gmail.com`, pending Raja).
+
 ## Day 12 notes for Developer B (contact import and export are live)
 
 The routes in `shared/contact-imports.ts` now work against the real API (branch `day-12-import-export`).

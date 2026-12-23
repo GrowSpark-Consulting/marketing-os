@@ -1,7 +1,9 @@
 # D23: Meta connection: token type, Graph API version, connect contract
 
-**Status:** Contract decided, 18 Dec 2026 (day 10, Developer A). Token type and API version are
-**recommended** here and locked on day 13 with the real Meta app (Week 2 plan: "lock D11 and D12
+**Status:** Contract decided, 18 Dec 2026 (day 10, Developer A). **Token type and API version
+locked 23 Dec 2026 (day 13)**: system-user token, Graph API v27.0 (sections below; docs re-checked
+23 Dec). Live test with the real Meta app still to do (see "Day 13 results"). Originally recommended
+here and locked on day 13 with the real Meta app (Week 2 plan: "lock D11 and D12
 before writing code"). This record is the Week 2 plan's "D11" (Graph API version) and "D12" (token
 type); the repo had already used those numbers. Implements V1 plan 3.1 steps 1–5 and 9.7, CLAUDE.md
 rules 4, 9, 12, D13. Contract: `packages/contracts/src/shared/connections.ts`.
@@ -11,7 +13,7 @@ login flow, access tokens and long-lived tokens, `debug_token`, permissions requ
 securing requests (`appsecret_proof`), the data-deletion callback, the ad account reference and the
 Graph API changelog.
 
-## Plan D12: token type → system-user access token (recommended)
+## Plan D12: token type → system-user access token (locked day 13)
 
 Facebook Login for Business configurations issue either a **user access token** or a
 **business integration system-user access token** (BISU). Meta recommends the system-user token for
@@ -29,7 +31,7 @@ removal by the client (→ `access_removed`), invalidation (→ `token_invalid`)
 Consequence: the client needs a Meta business portfolio (V1 plan 3.1 says "recommended"; with this
 token type Meta requires it, and the client can create one in Meta's window).
 
-## Plan D11: Graph API version → v27.0 (recommended)
+## Plan D11: Graph API version → v27.0 (locked day 13)
 
 Newest stable on 18 Dec 2026: **v27.0** (released 4 Nov 2026; v26.0 29 Jul 2026). Pinned as one
 platform config value read by `packages/connectors/meta` (default `v27.0` in code), used for the
@@ -102,6 +104,41 @@ login address and every call. Upgraded on purpose in its own pull request, never
    per-permission labels). The support address on the deletion page is not decided: it is the
    platform setting `support.email` (`SUPPORT_EMAIL_SETTING`), sent as `supportEmail` (null until
    set) by the public status route on day 13, never hard-coded.
+
+## Day 13 results (23 Dec 2026)
+
+Built: `packages/connectors/meta` (pinned version, `appsecret_proof` on every call, 10 s timeouts,
+back-off from `X-App-Usage` / `X-Business-Use-Case-Usage` / `X-Ad-Account-Usage`, paging to the end,
+error mapping to `token_expired`, `rate_limited`, `permission_missing`, `account_disabled`,
+`unavailable`, `unknown`; recorded-response tests only, no live calls in CI), the connect routes, the
+assets with the ad account checks, the defaults route, Meta's callbacks and the daily token check.
+Answers to the open points, as built (each to be confirmed in the live test):
+
+1. **Listing what the client shared:** Meta documents no read edge for "ad accounts shared with this
+   system user" (`/me/adaccounts` is not documented for it). We use `debug_token` `granular_scopes`
+   `target_ids` (ads_management / ads_read → ad accounts; page scopes → Pages, else `/me/accounts`;
+   instagram_basic and the Pages' linked accounts → Instagram), the ad accounts' `adspixels` →
+   Pixels, and the portfolio from `/me?fields=client_business_id`. **Confirm live.**
+2. **Code exchange:** `redirect_uri` is sent. Confirm live.
+3. **Page tokens:** not needed on day 13 (no Page writes yet); the `meta_page` vault kind stays
+   unused until the leads webhook (week 3).
+4. **Deauthorise:** treated as the same `signed_request` as the data-deletion callback (verified the
+   same way); it revokes the token and leaves the connection `needs_reconnect` (`access_removed`).
+   **Confirm the payload live.**
+
+- **Ad account money:** `spend_cap` and `amount_spent` are read as the account currency's basic unit
+  (Meta's ad account reference); stored in minor units (rule 16). Confirm `amount_spent` live.
+- **Matching callbacks to connections:** each connection keeps Meta's IDs for it (`/me` id and
+  `debug_token` `user_id`, never returned). Finding the affected connections is a read across
+  businesses, done only by the narrow `@marketing-os/db/meta-callbacks` store (apps/api and
+  apps/worker only, ESLint + guard test), which reads `(business_id, id)` and nothing else; each
+  business is then worked by its own job in its own context. `meta_data_deletions` is a global table
+  (docs/global-tables.md) holding Meta's user ID only as a SHA-256 hash.
+- **Daily token check:** one hidden scheduled task per connected business (`scheduled_tasks.hidden`,
+  not listed in Module 6); `expiring` 7 days before access ends; Owners are notified on a change.
+  The daily re-check of ad accounts (day 15) is a TODO in that job.
+- **Support address:** platform setting `support.email`, seeded `mccarthylabs.sg@gmail.com`
+  (proposed, **pending Raja**; change it with a migration).
 
 ## Not chosen
 
