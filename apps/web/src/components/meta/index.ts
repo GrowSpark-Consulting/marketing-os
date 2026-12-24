@@ -5,7 +5,6 @@ export {
 } from './meta-asset-picker';
 export {
   CHECK_LABELS,
-  PIXEL_RECENT_DAYS,
   adAccountHealth,
   type AdAccountCheck,
   type AdAccountHealth,
@@ -13,6 +12,11 @@ export {
   type CheckTone,
 } from './ad-account-checks';
 export { AdAccountHealthCard, type AdAccountHealthCardProps } from './ad-account-health-card';
+export {
+  MetaDefaultsCard,
+  type MetaDefaultsCardProps,
+  type MetaDefaultsState,
+} from './meta-defaults-card';
 export { MetaCallback, type MetaCallbackProps } from './meta-callback';
 export {
   MetaConnectionCard,

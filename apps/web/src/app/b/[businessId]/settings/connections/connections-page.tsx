@@ -5,7 +5,7 @@ import {
   hasPermission,
   type ConnectedAssets,
   type MetaConnection as ContractMetaConnection,
-  type MetaDefaults,
+  type UpdateMetaDefaultsRequest,
 } from '@marketing-os/contracts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBusiness } from '@/components/business/business-context';
@@ -13,71 +13,71 @@ import {
   AdAccountHealthCard,
   DEFAULT_META_ASSET_KINDS,
   MetaAssetPicker,
-  adAccountHealth,
   MetaConnectionCard,
+  MetaDefaultsCard,
+  adAccountHealth,
   isUsable,
   toMetaAssetView,
   toMetaConnectionView,
-  type MetaAsset,
   type MetaAssetsState,
   type MetaConnectionState,
+  type MetaDefaultsState,
 } from '@/components/meta';
 import { Button } from '@/components/ui/button';
-import { Card, CardHeader } from '@/components/ui/card';
-import { Select } from '@/components/ui/select';
 import { createConnectionsEndpoints } from '@/lib/api/endpoints-connections';
 import { describeError } from '@/lib/api/errors';
-import { useReverifiedAction } from '@/lib/api/hooks';
+import { useApi, useReverifiedAction } from '@/lib/api/hooks';
+import { waitForJob, type JobPollState } from '@/lib/api/jobs';
 import { formatDateTime } from '@/lib/format';
 
 export const META_CONNECT_BUSINESS_STORAGE_KEY = 'mos.meta-connect.businessId';
 
-/** While a refresh runs, the assets are read again this often, for at most REFRESH_MAX_MS. */
-export const REFRESH_POLL_MS = 2_000;
-export const REFRESH_MAX_MS = 120_000;
+/** A sync this page did not start has no job ID here, so the list is read again this often. */
+export const SYNC_POLL_MS = 3_000;
 
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener(
-      'abort',
-      () => {
-        clearTimeout(timer);
-        resolve();
-      },
-      { once: true },
-    );
-  });
+const STILL_RUNNING =
+  'The refresh is taking longer than usual. It continues in the background; check back in a few minutes.';
+const NOT_FINISHED = 'The last refresh did not finish, so this list may be out of date. Try again.';
+
+/** What to tell the user when the refresh job did not complete; null when it did. */
+function refreshProblem(job: JobPollState): string | null {
+  switch (job.status) {
+    case 'failed':
+      return NOT_FINISHED;
+    case 'timed_out':
+      return STILL_RUNNING;
+    case 'error':
+      return describeError(job.error);
+    default:
+      return null;
+  }
 }
 
 export function ConnectionsPage() {
   const { getToken } = useAuth();
   const api = useMemo(() => createConnectionsEndpoints(() => getToken()), [getToken]);
+  const { getJob } = useApi();
 
   const { business } = useBusiness();
   const businessId = business.id;
   const isOwner = hasPermission(business.role, 'business.owner');
-  const canRefresh = hasPermission(business.role, 'business.settings');
+  const canManageSettings = hasPermission(business.role, 'business.settings');
 
   const [connState, setConnState] = useState<MetaConnectionState>({ status: 'loading' });
   const [assetsState, setAssetsState] = useState<MetaAssetsState>({ status: 'loading' });
-  const [savedIds, setSavedIds] = useState<string[]>([]);
-  const [syncedAt, setSyncedAt] = useState<string | null>(null);
-  const [syncing, setSyncing] = useState(false);
+  const [defaultsState, setDefaultsState] = useState<MetaDefaultsState>({ status: 'loading' });
+  const [rawAssets, setRawAssets] = useState<ConnectedAssets | null>(null);
+  /** This page is following a refresh it started. */
+  const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
-  const [rawAssets, setRawAssets] = useState<ConnectedAssets | null>(null);
-  const [defaults, setDefaults] = useState<MetaDefaults>({ adAccountId: null, pageId: null });
-  const [defaultsSaving, setDefaultsSaving] = useState(false);
-  const [defaultsError, setDefaultsError] = useState<string | null>(null);
-  const [defaultsSaved, setDefaultsSaved] = useState(false);
   const refreshAbort = useRef<AbortController | null>(null);
 
   useEffect(
     () => () => {
       refreshAbort.current?.abort();
     },
-    [],
+    [businessId],
   );
 
   const applyConnection = useCallback((raw: ContractMetaConnection) => {
@@ -85,32 +85,53 @@ export function ConnectionsPage() {
   }, []);
 
   const applyAssets = useCallback((raw: ConnectedAssets) => {
-    const viewAssets: MetaAsset[] = raw.assets.map(toMetaAssetView);
-    setAssetsState({ status: 'ready', assets: viewAssets });
-    setSavedIds(raw.assets.filter((a) => a.selected).map((a) => a.id));
-    setSyncedAt(raw.syncedAt);
-    setSyncing(raw.syncing);
+    setAssetsState({ status: 'ready', assets: raw.assets.map(toMetaAssetView) });
     setRawAssets(raw);
   }, []);
+
+  // On its own: a failed load must never look like "no defaults", because saving replaces both.
+  const loadDefaults = useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        const defaults = await api.getMetaDefaults(businessId, signal);
+        if (!signal?.aborted) setDefaultsState({ status: 'ready', defaults });
+      } catch (error) {
+        if (signal?.aborted) return;
+        setDefaultsState({ status: 'error', message: describeError(error) });
+      }
+    },
+    [api, businessId],
+  );
+
+  /**
+   * After a sync: it can end the connection (a dead token) and clear a default, so all three are
+   * read again.
+   */
+  const reload = useCallback(
+    async (signal: AbortSignal): Promise<ConnectedAssets> => {
+      const [connection, assets] = await Promise.all([
+        api.getMetaConnection(businessId, signal),
+        api.getMetaAssets(businessId, signal),
+        loadDefaults(signal),
+      ]);
+      if (!signal.aborted) {
+        applyConnection(connection);
+        applyAssets(assets);
+      }
+      return assets;
+    },
+    [api, applyAssets, applyConnection, businessId, loadDefaults],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
     void (async () => {
       setConnState({ status: 'loading' });
       setAssetsState({ status: 'loading' });
+      setDefaultsState({ status: 'loading' });
+      setRefreshError(null);
       try {
-        const [conn, assets, loadedDefaults] = await Promise.all([
-          api.getMetaConnection(businessId, controller.signal),
-          api.getMetaAssets(businessId, controller.signal),
-          api.getMetaDefaults(businessId, controller.signal).catch(() => ({
-            adAccountId: null,
-            pageId: null,
-          })),
-        ]);
-        if (controller.signal.aborted) return;
-        applyConnection(conn);
-        applyAssets(assets);
-        setDefaults(loadedDefaults);
+        await reload(controller.signal);
       } catch (error) {
         if (controller.signal.aborted) return;
         const message = describeError(error);
@@ -124,7 +145,33 @@ export function ConnectionsPage() {
     return () => {
       controller.abort();
     };
-  }, [api, applyAssets, applyConnection, businessId, reloadTick]);
+  }, [reload, reloadTick]);
+
+  // A sync is running that this page did not start (right after connecting, or another member's
+  // refresh): read the list again until it ends (contract: "poll until false").
+  const followOther = rawAssets?.syncing === true && !refreshing && refreshError === null;
+  const syncedAtBefore = rawAssets?.syncedAt ?? null;
+  useEffect(() => {
+    if (!followOther) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      reload(controller.signal).then(
+        (assets) => {
+          if (controller.signal.aborted || assets.syncing) return;
+          // Ended without a new sync time: it failed.
+          if (assets.syncedAt === syncedAtBefore) setRefreshError(NOT_FINISHED);
+        },
+        (error: unknown) => {
+          if (!controller.signal.aborted) setRefreshError(describeError(error));
+        },
+      );
+    }, SYNC_POLL_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+    // `rawAssets` is new after every read, which starts the next wait.
+  }, [followOther, rawAssets, reload, syncedAtBefore]);
 
   const startAction = useReverifiedAction(async () => {
     const { url } = await api.startMetaConnection(businessId);
@@ -138,68 +185,46 @@ export function ConnectionsPage() {
 
   const disconnectAction = useReverifiedAction(async () => {
     const updated = await api.disconnectMetaConnection(businessId);
+    refreshAbort.current?.abort();
+    setRefreshing(false);
+    setRefreshError(null);
     applyConnection(updated);
-    setAssetsState({ status: 'ready', assets: [] });
-    setSavedIds([]);
-    setSyncedAt(null);
-    setSyncing(false);
-    setRawAssets(null);
-    setDefaults({ adAccountId: null, pageId: null });
+    applyAssets({ syncedAt: null, syncing: false, assets: [] });
+    setDefaultsState({ status: 'ready', defaults: { adAccountId: null, pageId: null } });
   });
 
   const saveSelectionAction = useReverifiedAction(async (assetIds: readonly string[]) => {
-    const updated = await api.updateMetaAssetSelection(businessId, {
-      assetIds: [...assetIds],
-    });
-    applyAssets(updated);
-    const refreshedDefaults = await api.getMetaDefaults(businessId).catch(() => defaults);
-    setDefaults(refreshedDefaults);
+    applyAssets(await api.updateMetaAssetSelection(businessId, { assetIds: [...assetIds] }));
+    // Deselecting an account clears it as a default.
+    await loadDefaults();
   });
 
-  const handleSaveDefaults = async () => {
-    setDefaultsSaving(true);
-    setDefaultsError(null);
-    setDefaultsSaved(false);
-    try {
-      const saved = await api.updateMetaDefaults(businessId, defaults);
-      setDefaults(saved);
-      setDefaultsSaved(true);
-    } catch (error) {
-      setDefaultsError(describeError(error));
-    } finally {
-      setDefaultsSaving(false);
-    }
+  const handleSaveDefaults = async (defaults: UpdateMetaDefaultsRequest) => {
+    const saved = await api.updateMetaDefaults(businessId, defaults);
+    setDefaultsState({ status: 'ready', defaults: saved });
   };
 
-  // The refresh job runs on the server; the assets say `syncing` until it ends, so they are read
-  // again until it is false (contract: "poll until false"), or for at most two minutes.
+  // The API answers with the job that is already running, if there is one, so pressing Refresh again
+  // follows the same job.
   const handleRefresh = async () => {
     refreshAbort.current?.abort();
     const controller = new AbortController();
     refreshAbort.current = controller;
+    const { signal } = controller;
     // A function, so the check is read again after each await.
-    const stopped = () => controller.signal.aborted;
+    const stopped = () => signal.aborted;
     setRefreshError(null);
-    setSyncing(true);
+    setRefreshing(true);
     try {
-      await api.refreshMetaAssets(businessId);
-      const started = Date.now();
-      for (;;) {
-        const updated = await api.getMetaAssets(businessId, controller.signal);
-        if (stopped()) return;
-        applyAssets(updated);
-        if (!updated.syncing) return;
-        if (Date.now() - started >= REFRESH_MAX_MS) {
-          setRefreshError('The refresh is taking longer than usual. Check back in a few minutes.');
-          return;
-        }
-        await sleep(REFRESH_POLL_MS, controller.signal);
-        if (stopped()) return;
-      }
-    } catch (error) {
+      const { jobId } = await api.refreshMetaAssets(businessId, signal);
+      const job = await waitForJob((pollSignal) => getJob(businessId, jobId, pollSignal), signal);
       if (stopped()) return;
-      setSyncing(false);
-      setRefreshError(describeError(error));
+      setRefreshError(refreshProblem(job));
+      await reload(signal);
+    } catch (error) {
+      if (!stopped()) setRefreshError(describeError(error));
+    } finally {
+      if (!stopped()) setRefreshing(false);
     }
   };
 
@@ -207,9 +232,19 @@ export function ConnectionsPage() {
     () =>
       rawAssets === null
         ? null
-        : adAccountHealth(rawAssets, { currency: business.currency, timezone: business.timezone }),
-    [rawAssets, business.currency, business.timezone],
+        : adAccountHealth(rawAssets, {
+            currency: business.currency,
+            timezone: business.timezone,
+            locale: business.locale,
+          }),
+    [rawAssets, business.currency, business.timezone, business.locale],
   );
+  const savedIds = useMemo(
+    () => (rawAssets?.assets ?? []).filter((asset) => asset.selected).map((asset) => asset.id),
+    [rawAssets],
+  );
+  const syncedAt = rawAssets?.syncedAt ?? null;
+  const syncing = refreshing || followOther;
 
   const showAssets =
     connState.status === 'ready' &&
@@ -237,14 +272,14 @@ export function ConnectionsPage() {
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-caption text-fg-subtle">
             <span>
-              {syncedAt
+              {syncedAt !== null
                 ? `Last synced ${formatDateTime(syncedAt, {
                     locale: business.locale,
                     timezone: business.timezone,
                   })}`
                 : 'Not synced yet'}
             </span>
-            {canRefresh && (
+            {canManageSettings && isUsable(connState.connection.status) && (
               <Button
                 variant="subtle"
                 disabled={syncing}
@@ -261,91 +296,18 @@ export function ConnectionsPage() {
               {refreshError}
             </p>
           )}
-          {health !== null && <AdAccountHealthCard health={health} />}
-          {rawAssets !== null &&
-            (() => {
-              const selectableAccounts = rawAssets.assets.filter(
-                (a) => a.kind === 'ad_account' && a.selected && a.usable,
-              );
-              const selectablePages = rawAssets.assets.filter(
-                (a) => a.kind === 'page' && a.selected && a.usable,
-              );
-              if (selectableAccounts.length === 0 && selectablePages.length === 0) return null;
-              return (
-                <Card className="flex flex-col gap-4" aria-labelledby="meta-defaults-title">
-                  <CardHeader
-                    className="mb-0"
-                    title={<span id="meta-defaults-title">Default accounts</span>}
-                    description="Used automatically when creating a new campaign."
-                  />
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Select
-                      label="Default ad account"
-                      value={defaults.adAccountId ?? ''}
-                      disabled={!canRefresh || defaultsSaving}
-                      onChange={(event) => {
-                        const value = event.target.value;
-                        setDefaultsSaved(false);
-                        setDefaults((prev) => ({
-                          ...prev,
-                          adAccountId: value === '' ? null : value,
-                        }));
-                      }}
-                    >
-                      <option value="">None</option>
-                      {selectableAccounts.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.name}
-                        </option>
-                      ))}
-                    </Select>
-                    <Select
-                      label="Default Facebook Page"
-                      value={defaults.pageId ?? ''}
-                      disabled={!canRefresh || defaultsSaving}
-                      onChange={(event) => {
-                        const value = event.target.value;
-                        setDefaultsSaved(false);
-                        setDefaults((prev) => ({
-                          ...prev,
-                          pageId: value === '' ? null : value,
-                        }));
-                      }}
-                    >
-                      <option value="">None</option>
-                      {selectablePages.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </Select>
-                  </div>
-                  {defaultsError && (
-                    <p role="alert" className="text-body text-danger-fg">
-                      {defaultsError}
-                    </p>
-                  )}
-                  {defaultsSaved && (
-                    <p role="status" className="text-body text-success">
-                      Defaults saved.
-                    </p>
-                  )}
-                  {canRefresh && (
-                    <div>
-                      <Button
-                        variant="secondary"
-                        disabled={defaultsSaving}
-                        onClick={() => {
-                          void handleSaveDefaults();
-                        }}
-                      >
-                        {defaultsSaving ? 'Saving…' : 'Save defaults'}
-                      </Button>
-                    </div>
-                  )}
-                </Card>
-              );
-            })()}
+          {health !== null && <AdAccountHealthCard health={health} business={business} />}
+          <MetaDefaultsCard
+            state={defaultsState}
+            assets={rawAssets?.assets ?? []}
+            canEdit={canManageSettings}
+            connectionUsable={isUsable(connState.connection.status)}
+            onSave={handleSaveDefaults}
+            onRetry={() => {
+              setDefaultsState({ status: 'loading' });
+              void loadDefaults();
+            }}
+          />
           <MetaAssetPicker
             state={assetsState}
             kinds={DEFAULT_META_ASSET_KINDS}

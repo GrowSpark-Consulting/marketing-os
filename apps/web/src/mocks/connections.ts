@@ -20,7 +20,8 @@ import {
   type MetaDefaults,
 } from '@marketing-os/contracts';
 import { http, HttpResponse } from 'msw';
-import { getMockDb } from './db';
+import { addMockAiJob, isMockJobDone, type MockAiJob } from './ai';
+import { getMockDb, saveMockDb } from './db';
 
 const BASE = '*/api/v1/businesses/:businessId/connections/meta';
 const PUBLIC_DELETION = '*/api/v1/connections/meta/data-deletion/:confirmationCode';
@@ -61,6 +62,15 @@ const INITIAL_ASSETS: ConnectedAssets = connectedAssetsSchema.parse({
       timezone: 'Asia/Kolkata',
       hasPaymentMethod: true,
       pixelExternalIds: ['4001001001'],
+      spendCap: { amountMinor: 5000000, currency: 'INR' },
+      amountSpent: { amountMinor: 1250000, currency: 'INR' },
+      linkedPageExternalIds: ['2001001001'],
+      canRunAds: true,
+      cannotRunReason: null,
+      disableReason: null,
+      metaReasonText: null,
+      nextStep: null,
+      lastCheckedAt: '2026-12-21T06:00:00Z',
     },
     {
       id: '01950000-0000-7000-8000-000000001002',
@@ -76,6 +86,16 @@ const INITIAL_ASSETS: ConnectedAssets = connectedAssetsSchema.parse({
       timezone: 'Asia/Kolkata',
       hasPaymentMethod: false,
       pixelExternalIds: [],
+      spendCap: null,
+      amountSpent: { amountMinor: 320000, currency: 'INR' },
+      linkedPageExternalIds: [],
+      canRunAds: false,
+      cannotRunReason: 'disabled',
+      disableReason: 'unused_account',
+      metaReasonText: 'Facebook closed it because it was not used.',
+      nextStep:
+        'Open Account Quality in Meta Business Suite to see the details and request a review, or choose another ad account.',
+      lastCheckedAt: '2026-12-21T06:00:00Z',
     },
     {
       id: '01950000-0000-7000-8000-000000002001',
@@ -140,12 +160,14 @@ const connectionsByBusiness = new Map<string, MetaConnection>();
 const assetsByBusiness = new Map<string, ConnectedAssets>();
 const defaultsByBusiness = new Map<string, MetaDefaults>();
 const pendingStates = new Map<string, string>();
+const syncJobs = new Map<string, MockAiJob>();
 
 export function resetMockConnections() {
   connectionsByBusiness.clear();
   assetsByBusiness.clear();
   defaultsByBusiness.clear();
   pendingStates.clear();
+  syncJobs.clear();
 }
 
 export function setMockMetaConnection(businessId: string, connection: MetaConnection) {
@@ -160,8 +182,16 @@ function getConnection(businessId: string): MetaConnection {
   return connectionsByBusiness.get(businessId) ?? INITIAL_CONNECTION;
 }
 
+/** Our copy of the assets; `syncing` until the refresh job is done, then a new sync time. */
 function getAssets(businessId: string): ConnectedAssets {
-  return assetsByBusiness.get(businessId) ?? INITIAL_ASSETS;
+  const assets = assetsByBusiness.get(businessId) ?? INITIAL_ASSETS;
+  const job = syncJobs.get(businessId);
+  if (job === undefined) return assets;
+  if (!isMockJobDone(job)) return { ...assets, syncing: true };
+  syncJobs.delete(businessId);
+  const synced = { ...assets, syncing: false, syncedAt: new Date().toISOString() };
+  assetsByBusiness.set(businessId, synced);
+  return synced;
 }
 
 function memberRole(businessId: string) {
@@ -209,7 +239,7 @@ export const connectionHandlers = [
     pendingStates.set(businessId, state);
     return HttpResponse.json(
       startMetaConnectionResponseSchema.parse({
-        url: `https://www.facebook.com/v21.0/dialog/oauth?state=${state}`,
+        url: `https://www.facebook.com/v27.0/dialog/oauth?state=${state}`,
         expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
       }),
     );
@@ -367,6 +397,15 @@ export const connectionHandlers = [
       assets: current.assets.map((a) => ({ ...a, selected: selectedSet.has(a.id) })),
     });
     assetsByBusiness.set(businessId, updated);
+    // Deselecting an account clears it as a default (contract: metaDefaultsSchema).
+    const defaults = defaultsByBusiness.get(businessId);
+    if (defaults !== undefined) {
+      const keep = (id: string | null) => (id !== null && selectedSet.has(id) ? id : null);
+      defaultsByBusiness.set(businessId, {
+        adAccountId: keep(defaults.adAccountId),
+        pageId: keep(defaults.pageId),
+      });
+    }
     return HttpResponse.json(updated);
   }),
 
@@ -379,12 +418,27 @@ export const connectionHandlers = [
         reason: 'role_not_allowed',
       });
     }
-    return HttpResponse.json(
-      refreshConnectedAssetsResponseSchema.parse({
-        jobId: '01950000-0000-7000-8000-000000009999',
-      }),
-      { status: 202 },
-    );
+    const conn = getConnection(businessId);
+    if (conn.status !== 'active' && conn.status !== 'expiring') {
+      return err(409, 'CONFLICT', 'Connect Facebook first.', { reason: 'connection_not_active' });
+    }
+    // A refresh already running returns its job.
+    let job = getAssets(businessId).syncing ? syncJobs.get(businessId) : undefined;
+    if (job === undefined) {
+      const db = getMockDb();
+      job = addMockAiJob(db, {
+        businessId,
+        userId: db.currentUserId,
+        name: 'meta.assets_sync',
+      });
+      // Not an AI task: it uses no credits.
+      job.charged = true;
+      saveMockDb();
+      syncJobs.set(businessId, job);
+    }
+    return HttpResponse.json(refreshConnectedAssetsResponseSchema.parse({ jobId: job.id }), {
+      status: 202,
+    });
   }),
 
   http.get(`${BASE}/defaults`, ({ params }) => {
@@ -416,7 +470,11 @@ export const connectionHandlers = [
     }
     const current = getAssets(businessId);
     const byId = new Map(current.assets.map((a) => [a.id, a]));
-    const checks: { path: 'adAccountId' | 'pageId'; id: string | null; kind: 'ad_account' | 'page' }[] = [
+    const checks: {
+      path: 'adAccountId' | 'pageId';
+      id: string | null;
+      kind: 'ad_account' | 'page';
+    }[] = [
       { path: 'adAccountId', id: parsed.data.adAccountId, kind: 'ad_account' },
       { path: 'pageId', id: parsed.data.pageId, kind: 'page' },
     ];

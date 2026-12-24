@@ -1,9 +1,12 @@
-import type { ConnectedAsset, ConnectedAssets } from '@marketing-os/contracts';
+import {
+  AD_ACCOUNT_CANNOT_RUN_REASONS,
+  type ConnectedAsset,
+  type ConnectedAssets,
+} from '@marketing-os/contracts';
 import { describe, expect, it } from 'vitest';
 import { adAccountHealth, type AdAccountHealth } from './ad-account-checks';
 
-const NOW = Date.parse('2026-12-22T09:00:00Z');
-const BUSINESS = { currency: 'INR', timezone: 'Asia/Kolkata' };
+const BUSINESS = { currency: 'INR', timezone: 'Asia/Kolkata', locale: 'en-IN' };
 
 const ACCOUNT: Extract<ConnectedAsset, { kind: 'ad_account' }> = {
   id: '01950000-0000-7000-8000-000000001001',
@@ -61,13 +64,13 @@ function tone(health: AdAccountHealth, id: string) {
 
 describe('adAccountHealth', () => {
   it('has nothing to check without a chosen ad account', () => {
-    expect(adAccountHealth(assets({ ...ACCOUNT, selected: false }), BUSINESS, NOW)).toEqual({
+    expect(adAccountHealth(assets({ ...ACCOUNT, selected: false }), BUSINESS)).toEqual({
       status: 'no_account',
     });
   });
 
   it('passes every check for a healthy account with a Page and a live Pixel', () => {
-    const health = checked(adAccountHealth(assets(ACCOUNT, PAGE, PIXEL), BUSINESS, NOW));
+    const health = checked(adAccountHealth(assets(ACCOUNT, PAGE, PIXEL), BUSINESS));
     expect(health.canRunAds).toBe(true);
     expect(health.reasons).toEqual([]);
     expect(health.checks.map((check) => [check.id, check.tone])).toEqual([
@@ -82,7 +85,7 @@ describe('adAccountHealth', () => {
 
   it('blocks ads without a payment method or a Page, and lists both reasons', () => {
     const health = checked(
-      adAccountHealth(assets({ ...ACCOUNT, hasPaymentMethod: false }, PIXEL), BUSINESS, NOW),
+      adAccountHealth(assets({ ...ACCOUNT, hasPaymentMethod: false }, PIXEL), BUSINESS),
     );
     expect(health.canRunAds).toBe(false);
     expect(health.reasons).toHaveLength(2);
@@ -97,11 +100,10 @@ describe('adAccountHealth', () => {
         PAGE,
       ),
       BUSINESS,
-      NOW,
     );
     expect(tone(disabled, 'status')).toBe('fail');
     const unpaid = checked(
-      adAccountHealth(assets({ ...ACCOUNT, accountStatus: 'payment_issue' }, PAGE), BUSINESS, NOW),
+      adAccountHealth(assets({ ...ACCOUNT, accountStatus: 'payment_issue' }, PAGE), BUSINESS),
     );
     expect(unpaid.reasons[0]).toMatch(/unpaid balance/);
   });
@@ -111,7 +113,6 @@ describe('adAccountHealth', () => {
       adAccountHealth(
         assets({ ...ACCOUNT, usable: false, problems: ['insufficient_access'] }, PAGE),
         BUSINESS,
-        NOW,
       ),
     );
     expect(health.canRunAds).toBe(false);
@@ -121,9 +122,17 @@ describe('adAccountHealth', () => {
   it('warns, without blocking, on another currency or time zone', () => {
     const health = checked(
       adAccountHealth(
-        assets({ ...ACCOUNT, currency: 'USD', timezone: 'America/New_York' }, PAGE, PIXEL),
+        assets(
+          {
+            ...ACCOUNT,
+            currency: 'USD',
+            timezone: 'America/New_York',
+            warnings: ['currency_mismatch', 'timezone_mismatch'],
+          },
+          PAGE,
+          PIXEL,
+        ),
         BUSINESS,
-        NOW,
       ),
     );
     expect(health.canRunAds).toBe(true);
@@ -135,7 +144,6 @@ describe('adAccountHealth', () => {
     const health = adAccountHealth(
       assets({ ...ACCOUNT, timezone: null, hasPaymentMethod: null }, PAGE, PIXEL),
       BUSINESS,
-      NOW,
     );
     expect(tone(health, 'timezone')).toBe('unknown');
     expect(tone(health, 'payment')).toBe('unknown');
@@ -144,25 +152,111 @@ describe('adAccountHealth', () => {
 
   it('warns about a missing, unchosen or quiet Pixel', () => {
     expect(
-      tone(
-        adAccountHealth(assets({ ...ACCOUNT, pixelExternalIds: [] }, PAGE), BUSINESS, NOW),
-        'pixel',
-      ),
+      tone(adAccountHealth(assets({ ...ACCOUNT, pixelExternalIds: [] }, PAGE), BUSINESS), 'pixel'),
     ).toBe('warning');
     expect(
       tone(
-        adAccountHealth(assets(ACCOUNT, PAGE, { ...PIXEL, selected: false }), BUSINESS, NOW),
+        adAccountHealth(assets(ACCOUNT, PAGE, { ...PIXEL, selected: false }), BUSINESS),
         'pixel',
       ),
     ).toBe('warning');
     const quiet = checked(
       adAccountHealth(
-        assets(ACCOUNT, PAGE, { ...PIXEL, lastEventAt: '2026-12-01T00:00:00Z' }),
+        assets(ACCOUNT, PAGE, { ...PIXEL, warnings: ['pixel_not_receiving_events'] }),
         BUSINESS,
-        NOW,
       ),
     );
-    expect(quiet.checks.find((check) => check.id === 'pixel')?.detail).toMatch(/last 7 days/);
+    expect(quiet.checks.find((check) => check.id === 'pixel')?.detail).toMatch(
+      /not received events/,
+    );
     expect(quiet.canRunAds).toBe(true);
+  });
+
+  it('trusts the API, not its own comparison, for currency, time zone and Pixel', () => {
+    const health = adAccountHealth(
+      assets({ ...ACCOUNT, currency: 'USD', timezone: 'America/New_York' }, PAGE, {
+        ...PIXEL,
+        lastEventAt: '2020-01-01T00:00:00Z',
+      }),
+      BUSINESS,
+    );
+    expect(tone(health, 'currency')).toBe('pass');
+    expect(tone(health, 'timezone')).toBe('pass');
+    expect(tone(health, 'pixel')).toBe('pass');
+  });
+});
+
+describe('adAccountHealth: the API says why ads cannot run', () => {
+  const REASON = { metaReasonText: 'Why, in our words.', nextStep: 'What to do next.' };
+
+  it.each(
+    AD_ACCOUNT_CANNOT_RUN_REASONS.map(
+      (reason) =>
+        [
+          reason,
+          reason === 'no_payment_method'
+            ? 'payment'
+            : reason === 'spend_cap_reached'
+              ? 'spending'
+              : 'status',
+        ] as const,
+    ),
+  )('%s: one failing row (%s) with the reason and the next step', (cannotRunReason, row) => {
+    const health = checked(
+      adAccountHealth(
+        assets(
+          {
+            ...ACCOUNT,
+            canRunAds: false,
+            cannotRunReason,
+            ...REASON,
+            hasPaymentMethod: cannotRunReason !== 'no_payment_method',
+          },
+          PAGE,
+          PIXEL,
+        ),
+        BUSINESS,
+      ),
+    );
+    expect(health.canRunAds).toBe(false);
+    expect(health.reasons).toHaveLength(1);
+    expect(health.reasons[0]).toContain('Why, in our words. What to do next.');
+    expect(health.checks.filter((item) => item.tone === 'fail').map((item) => item.id)).toEqual([
+      row,
+    ]);
+  });
+
+  it('never says ads can run when the API sent no words for the reason', () => {
+    const health = checked(
+      adAccountHealth(
+        assets({ ...ACCOUNT, canRunAds: false, cannotRunReason: 'other' }, PAGE, PIXEL),
+        BUSINESS,
+      ),
+    );
+    expect(health.canRunAds).toBe(false);
+    expect(tone(health, 'status')).toBe('fail');
+  });
+
+  it('shows the spending limit and the spend', () => {
+    const detail = (extra: Partial<typeof ACCOUNT>) =>
+      checked(adAccountHealth(assets({ ...ACCOUNT, ...extra }, PAGE, PIXEL), BUSINESS)).checks.find(
+        (item) => item.id === 'spending',
+      );
+    const amountSpent = { amountMinor: 1250000, currency: 'INR' };
+    const spendCap = { amountMinor: 5000000, currency: 'INR' };
+    expect(detail({ spendCap, amountSpent })?.detail).toBe(
+      '₹12,500.00 spent of the ₹50,000.00 limit on Facebook.',
+    );
+    expect(detail({ spendCap: null, amountSpent })?.detail).toContain('No spending limit');
+    expect(detail({ spendCap, amountSpent: null })?.tone).toBe('unknown');
+    // Not sent at all (optional in the contract): no row, rather than a guess.
+    expect(detail({})).toBeUndefined();
+  });
+
+  it('needs a Page this ad account can promote', () => {
+    const health = (linkedPageExternalIds: string[]) =>
+      adAccountHealth(assets({ ...ACCOUNT, linkedPageExternalIds }, PAGE, PIXEL), BUSINESS);
+    expect(tone(health(['2001001001']), 'page')).toBe('pass');
+    expect(tone(health([]), 'page')).toBe('fail');
   });
 });

@@ -212,7 +212,7 @@ function PickerBody({
             total={ofKind.length}
             shown={shown}
             selected={selected}
-            noneChosen={!ofKind.some((asset) => selected.has(asset.id))}
+            chosen={ofKind.filter((asset) => selected.has(asset.id)).length}
             searching={filter.query.trim() !== ''}
             onToggle={toggle}
             onClear={() => {
@@ -278,7 +278,7 @@ function AssetGroup({
   total,
   shown,
   selected,
-  noneChosen,
+  chosen,
   searching,
   onToggle,
   onClear,
@@ -287,20 +287,32 @@ function AssetGroup({
   total: number;
   shown: readonly MetaAsset[];
   selected: ReadonlySet<string>;
-  noneChosen: boolean;
+  /** How many of this kind are ticked. */
+  chosen: number;
   searching: boolean;
   onToggle: (asset: MetaAsset) => void;
   onClear: () => void;
 }) {
   const name = `asset-${option.kind}`;
   const idPrefix = useId();
+  // At the limit the other boxes are off, so a tick never silently does nothing.
+  const full = option.multiple && option.maxSelected !== undefined && chosen >= option.maxSelected;
   return (
     <fieldset className="flex min-w-0 flex-col gap-2">
       <legend className="text-body font-semibold text-fg">
         {option.label}
         <span className="ms-2 text-caption font-normal text-fg-subtle">
-          {option.multiple ? 'Choose any' : 'Choose one'}
+          {!option.multiple
+            ? 'Choose one'
+            : option.maxSelected === undefined
+              ? 'Choose any'
+              : `Choose up to ${String(option.maxSelected)}`}
         </span>
+        {full && (
+          <span className="ms-2 text-caption font-normal text-fg-subtle">
+            Untick one to choose another.
+          </span>
+        )}
       </legend>
       {total === 0 ? (
         <p className="text-body text-fg-muted">
@@ -319,7 +331,7 @@ function AssetGroup({
                 <input
                   type="radio"
                   name={name}
-                  checked={noneChosen}
+                  checked={chosen === 0}
                   onChange={onClear}
                   className="size-4 shrink-0 accent-brand"
                 />
@@ -344,7 +356,7 @@ function AssetGroup({
                     aria-labelledby={nameId}
                     aria-describedby={notesId}
                     // An unavailable asset that is already chosen can still be cleared.
-                    disabled={unavailable && !checked}
+                    disabled={(unavailable || full) && !checked}
                     onChange={() => {
                       onToggle(asset);
                     }}
@@ -356,7 +368,7 @@ function AssetGroup({
                     </span>
                     <span id={notesId} className="flex flex-col">
                       <span className="break-all text-caption text-fg-subtle">
-                        {asset.id}
+                        {asset.externalId ?? asset.id}
                         {asset.detail ? ` · ${asset.detail}` : ''}
                       </span>
                       {asset.unavailableReason && (

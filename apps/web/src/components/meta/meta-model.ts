@@ -152,7 +152,7 @@ export type MetaAsset = {
   warning?: string | null | undefined;
 };
 
-const PROBLEM_LABELS: Readonly<Record<string, string>> = {
+const PROBLEM_LABELS: Record<ConnectedAsset['problems'][number], string> = {
   account_disabled: 'This ad account is disabled on Facebook.',
   account_payment_issue: 'This ad account has a payment issue on Facebook.',
   account_under_review: 'This ad account is under review by Facebook.',
@@ -161,10 +161,12 @@ const PROBLEM_LABELS: Readonly<Record<string, string>> = {
   permission_missing: 'A required Facebook permission was not granted.',
 };
 
-const WARNING_LABELS: Readonly<Record<string, string>> = {
+const WARNING_LABELS: Record<ConnectedAsset['warnings'][number], string> = {
   no_payment_method: 'No payment method on Facebook. Add one before publishing ads.',
   payment_method_unknown: 'Could not check payment method on Facebook.',
   pixel_not_receiving_events: 'This Pixel has not received recent events.',
+  currency_mismatch: 'This account’s currency is not your business’s.',
+  timezone_mismatch: 'This account’s time zone is not your business’s.',
 };
 
 export function toMetaAssetView(asset: ConnectedAsset): MetaAsset {
@@ -172,13 +174,8 @@ export function toMetaAssetView(asset: ConnectedAsset): MetaAsset {
   const unavailableReason =
     asset.usable || asset.problems.length === 0
       ? null
-      : asset.problems
-          .map((problem) => PROBLEM_LABELS[problem] ?? 'This asset cannot be used right now.')
-          .join(' ');
-  const warnings = asset.warnings.flatMap((code) => {
-    const label = WARNING_LABELS[code];
-    return label === undefined ? [] : [label];
-  });
+      : asset.problems.map((problem) => PROBLEM_LABELS[problem]).join(' ');
+  const warnings = asset.warnings.map((code) => WARNING_LABELS[code]);
   const warning = warnings.length > 0 ? warnings.join(' ') : null;
 
   let detail: string | null = null;
@@ -187,7 +184,11 @@ export function toMetaAssetView(asset: ConnectedAsset): MetaAsset {
   } else if (asset.kind === 'instagram_account' && asset.username) {
     detail = `@${asset.username}`;
   } else if (asset.kind === 'pixel') {
-    detail = asset.lastEventAt ? 'Receiving events' : 'No recent events';
+    // The sync decides what "recent" means (`pixel_not_receiving_events`), not the browser.
+    detail =
+      asset.lastEventAt !== null && !asset.warnings.includes('pixel_not_receiving_events')
+        ? 'Receiving events'
+        : 'No recent events';
   }
 
   return {

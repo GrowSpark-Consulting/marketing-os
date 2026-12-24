@@ -249,3 +249,31 @@ describe('MetaAssetPicker: warnings', () => {
     expect(radio(/No card ads/).disabled).toBe(false);
   });
 });
+
+describe('MetaAssetPicker: IDs and limits', () => {
+  it('shows Meta’s ID, not ours', () => {
+    renderPicker({
+      state: {
+        status: 'ready',
+        assets: [{ ...asset('our-id', 'page', 'Smile Clinic'), externalId: '2001001001' }],
+      },
+    });
+    expect(screen.getByText('2001001001')).toBeTruthy();
+    expect(screen.queryByText('our-id')).toBeNull();
+  });
+
+  it('turns the other boxes off at the limit, and on again after unticking one', async () => {
+    const user = userEvent.setup();
+    renderPicker({
+      kinds: [
+        { kind: 'page', label: 'Facebook Pages', singular: 'Page', multiple: true, maxSelected: 1 },
+      ],
+    });
+    expect(screen.getByText('Choose up to 1')).toBeTruthy();
+    await user.click(box(/^Smile Clinic$/));
+    expect(box(/^Smile Clinic Kids$/).disabled).toBe(true);
+    expect(screen.getByText('Untick one to choose another.')).toBeTruthy();
+    await user.click(box(/^Smile Clinic$/));
+    expect(box(/^Smile Clinic Kids$/).disabled).toBe(false);
+  });
+});
