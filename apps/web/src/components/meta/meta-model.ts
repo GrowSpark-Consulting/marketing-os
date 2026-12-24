@@ -309,7 +309,8 @@ export type MetaCallbackParams =
   | { kind: 'cancelled' }
   /** Facebook's own error text is not kept: anyone can put text in a link. */
   | { kind: 'denied' }
-  | { kind: 'invalid' };
+  | { kind: 'invalid' }
+  | { kind: 'missing_business' };
 
 /** Reads Facebook's redirect query (`code` + `state`, or `error` and `error_reason`). */
 export function readMetaCallback(search: string): MetaCallbackParams {

@@ -5,6 +5,7 @@ import {
   hasPermission,
   type ConnectedAssets,
   type MetaConnection as ContractMetaConnection,
+  type MetaDefaults,
 } from '@marketing-os/contracts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBusiness } from '@/components/business/business-context';
@@ -22,6 +23,8 @@ import {
   type MetaConnectionState,
 } from '@/components/meta';
 import { Button } from '@/components/ui/button';
+import { Card, CardHeader } from '@/components/ui/card';
+import { Select } from '@/components/ui/select';
 import { createConnectionsEndpoints } from '@/lib/api/endpoints-connections';
 import { describeError } from '@/lib/api/errors';
 import { useReverifiedAction } from '@/lib/api/hooks';
@@ -64,6 +67,10 @@ export function ConnectionsPage() {
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const [rawAssets, setRawAssets] = useState<ConnectedAssets | null>(null);
+  const [defaults, setDefaults] = useState<MetaDefaults>({ adAccountId: null, pageId: null });
+  const [defaultsSaving, setDefaultsSaving] = useState(false);
+  const [defaultsError, setDefaultsError] = useState<string | null>(null);
+  const [defaultsSaved, setDefaultsSaved] = useState(false);
   const refreshAbort = useRef<AbortController | null>(null);
 
   useEffect(
@@ -92,13 +99,18 @@ export function ConnectionsPage() {
       setConnState({ status: 'loading' });
       setAssetsState({ status: 'loading' });
       try {
-        const [conn, assets] = await Promise.all([
+        const [conn, assets, loadedDefaults] = await Promise.all([
           api.getMetaConnection(businessId, controller.signal),
           api.getMetaAssets(businessId, controller.signal),
+          api.getMetaDefaults(businessId, controller.signal).catch(() => ({
+            adAccountId: null,
+            pageId: null,
+          })),
         ]);
         if (controller.signal.aborted) return;
         applyConnection(conn);
         applyAssets(assets);
+        setDefaults(loadedDefaults);
       } catch (error) {
         if (controller.signal.aborted) return;
         const message = describeError(error);
@@ -132,6 +144,7 @@ export function ConnectionsPage() {
     setSyncedAt(null);
     setSyncing(false);
     setRawAssets(null);
+    setDefaults({ adAccountId: null, pageId: null });
   });
 
   const saveSelectionAction = useReverifiedAction(async (assetIds: readonly string[]) => {
@@ -139,7 +152,24 @@ export function ConnectionsPage() {
       assetIds: [...assetIds],
     });
     applyAssets(updated);
+    const refreshedDefaults = await api.getMetaDefaults(businessId).catch(() => defaults);
+    setDefaults(refreshedDefaults);
   });
+
+  const handleSaveDefaults = async () => {
+    setDefaultsSaving(true);
+    setDefaultsError(null);
+    setDefaultsSaved(false);
+    try {
+      const saved = await api.updateMetaDefaults(businessId, defaults);
+      setDefaults(saved);
+      setDefaultsSaved(true);
+    } catch (error) {
+      setDefaultsError(describeError(error));
+    } finally {
+      setDefaultsSaving(false);
+    }
+  };
 
   // The refresh job runs on the server; the assets say `syncing` until it ends, so they are read
   // again until it is false (contract: "poll until false"), or for at most two minutes.
@@ -232,6 +262,90 @@ export function ConnectionsPage() {
             </p>
           )}
           {health !== null && <AdAccountHealthCard health={health} />}
+          {rawAssets !== null &&
+            (() => {
+              const selectableAccounts = rawAssets.assets.filter(
+                (a) => a.kind === 'ad_account' && a.selected && a.usable,
+              );
+              const selectablePages = rawAssets.assets.filter(
+                (a) => a.kind === 'page' && a.selected && a.usable,
+              );
+              if (selectableAccounts.length === 0 && selectablePages.length === 0) return null;
+              return (
+                <Card className="flex flex-col gap-4" aria-labelledby="meta-defaults-title">
+                  <CardHeader
+                    className="mb-0"
+                    title={<span id="meta-defaults-title">Default accounts</span>}
+                    description="Used automatically when creating a new campaign."
+                  />
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Select
+                      label="Default ad account"
+                      value={defaults.adAccountId ?? ''}
+                      disabled={!canRefresh || defaultsSaving}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setDefaultsSaved(false);
+                        setDefaults((prev) => ({
+                          ...prev,
+                          adAccountId: value === '' ? null : value,
+                        }));
+                      }}
+                    >
+                      <option value="">None</option>
+                      {selectableAccounts.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
+                      ))}
+                    </Select>
+                    <Select
+                      label="Default Facebook Page"
+                      value={defaults.pageId ?? ''}
+                      disabled={!canRefresh || defaultsSaving}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setDefaultsSaved(false);
+                        setDefaults((prev) => ({
+                          ...prev,
+                          pageId: value === '' ? null : value,
+                        }));
+                      }}
+                    >
+                      <option value="">None</option>
+                      {selectablePages.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  {defaultsError && (
+                    <p role="alert" className="text-body text-danger-fg">
+                      {defaultsError}
+                    </p>
+                  )}
+                  {defaultsSaved && (
+                    <p role="status" className="text-body text-success">
+                      Defaults saved.
+                    </p>
+                  )}
+                  {canRefresh && (
+                    <div>
+                      <Button
+                        variant="secondary"
+                        disabled={defaultsSaving}
+                        onClick={() => {
+                          void handleSaveDefaults();
+                        }}
+                      >
+                        {defaultsSaving ? 'Saving…' : 'Save defaults'}
+                      </Button>
+                    </div>
+                  )}
+                </Card>
+              );
+            })()}
           <MetaAssetPicker
             state={assetsState}
             kinds={DEFAULT_META_ASSET_KINDS}

@@ -3,9 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ConnectionsPage } from './connections-page';
 
-const { mockGetConn, mockGetAssets, mockRefresh, mockRole, mockGetToken } = vi.hoisted(() => ({
+const { mockGetConn, mockGetAssets, mockGetDefaults, mockUpdateDefaults, mockRefresh, mockRole, mockGetToken } = vi.hoisted(() => ({
   mockGetConn: vi.fn(),
   mockGetAssets: vi.fn(),
+  mockGetDefaults: vi.fn(() => Promise.resolve({ adAccountId: null, pageId: null })),
+  mockUpdateDefaults: vi.fn(),
   mockRefresh: vi.fn(),
   mockRole: { value: 'owner' },
   mockGetToken: () => Promise.resolve('test-token'),
@@ -38,6 +40,8 @@ vi.mock('@/lib/api/endpoints-connections', () => ({
     disconnectMetaConnection: vi.fn(),
     updateMetaAssetSelection: vi.fn(),
     refreshMetaAssets: mockRefresh,
+    getMetaDefaults: mockGetDefaults,
+    updateMetaDefaults: mockUpdateDefaults,
   }),
 }));
 

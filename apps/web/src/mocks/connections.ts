@@ -8,13 +8,16 @@ import {
   connectedAssetsSchema,
   metaConnectionSchema,
   metaDataDeletionStatusSchema,
+  metaDefaultsSchema,
   refreshConnectedAssetsResponseSchema,
   startMetaConnectionResponseSchema,
   updateAssetSelectionRequestSchema,
+  updateMetaDefaultsRequestSchema,
   type ConnectedAsset,
   type ConnectedAssets,
   type MetaConnection,
   type MetaDataDeletionStatus,
+  type MetaDefaults,
 } from '@marketing-os/contracts';
 import { http, HttpResponse } from 'msw';
 import { getMockDb } from './db';
@@ -135,11 +138,13 @@ const DELETION_RECORDS: Record<string, MetaDataDeletionStatus> = {
 
 const connectionsByBusiness = new Map<string, MetaConnection>();
 const assetsByBusiness = new Map<string, ConnectedAssets>();
+const defaultsByBusiness = new Map<string, MetaDefaults>();
 const pendingStates = new Map<string, string>();
 
 export function resetMockConnections() {
   connectionsByBusiness.clear();
   assetsByBusiness.clear();
+  defaultsByBusiness.clear();
   pendingStates.clear();
 }
 
@@ -280,6 +285,7 @@ export const connectionHandlers = [
       businessId,
       connectedAssetsSchema.parse({ syncedAt: null, syncing: false, assets: [] }),
     );
+    defaultsByBusiness.set(businessId, { adAccountId: null, pageId: null });
     return HttpResponse.json(next);
   }),
 
@@ -379,6 +385,68 @@ export const connectionHandlers = [
       }),
       { status: 202 },
     );
+  }),
+
+  http.get(`${BASE}/defaults`, ({ params }) => {
+    const businessId = String(params.businessId);
+    const role = memberRole(businessId);
+    if (role === null) return err(404, 'NOT_FOUND', 'Business not found');
+    const saved = defaultsByBusiness.get(businessId) ?? { adAccountId: null, pageId: null };
+    return HttpResponse.json(metaDefaultsSchema.parse(saved));
+  }),
+
+  http.put(`${BASE}/defaults`, async ({ params, request }) => {
+    const businessId = String(params.businessId);
+    const role = memberRole(businessId);
+    if (role === null) return err(404, 'NOT_FOUND', 'Business not found');
+    if (role !== 'owner' && role !== 'admin') {
+      return err(403, 'FORBIDDEN', 'Only an Owner or Admin can change defaults.', {
+        reason: 'role_not_allowed',
+      });
+    }
+    const conn = getConnection(businessId);
+    if (conn.status !== 'active' && conn.status !== 'expiring') {
+      return err(409, 'CONFLICT', 'Connect Facebook before choosing defaults.', {
+        reason: 'connection_not_active',
+      });
+    }
+    const parsed = updateMetaDefaultsRequestSchema.safeParse(await request.json());
+    if (!parsed.success) {
+      return err(400, 'VALIDATION_ERROR', 'Invalid defaults.');
+    }
+    const current = getAssets(businessId);
+    const byId = new Map(current.assets.map((a) => [a.id, a]));
+    const checks: { path: 'adAccountId' | 'pageId'; id: string | null; kind: 'ad_account' | 'page' }[] = [
+      { path: 'adAccountId', id: parsed.data.adAccountId, kind: 'ad_account' },
+      { path: 'pageId', id: parsed.data.pageId, kind: 'page' },
+    ];
+    for (const item of checks) {
+      if (item.id === null) continue;
+      const asset = byId.get(item.id);
+      if (!asset) {
+        return err(400, 'VALIDATION_ERROR', 'Unknown asset.', {
+          issues: [{ path: item.path, code: 'unknown_asset', message: 'Unknown asset' }],
+        });
+      }
+      if (asset.kind !== item.kind) {
+        return err(400, 'VALIDATION_ERROR', 'Wrong asset kind.', {
+          issues: [{ path: item.path, code: 'wrong_kind', message: 'Wrong asset kind' }],
+        });
+      }
+      if (!asset.selected) {
+        return err(400, 'VALIDATION_ERROR', 'Select this asset first.', {
+          issues: [{ path: item.path, code: 'not_selected', message: 'Asset is not selected' }],
+        });
+      }
+      if (!asset.usable) {
+        return err(400, 'VALIDATION_ERROR', 'Asset is not usable.', {
+          issues: [{ path: item.path, code: 'asset_not_usable', message: 'Asset is not usable' }],
+        });
+      }
+    }
+    const next = metaDefaultsSchema.parse(parsed.data);
+    defaultsByBusiness.set(businessId, next);
+    return HttpResponse.json(next);
   }),
 
   http.get(PUBLIC_DELETION, ({ params }) => {
