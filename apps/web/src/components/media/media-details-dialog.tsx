@@ -29,7 +29,7 @@ export type MediaDetailsDialogProps = {
   onClose: () => void;
   /** PATCH …/media/{id}. Throw to show a failure. */
   onSave: (id: string, edit: MediaEdit) => Promise<void>;
-  /** DELETE …/media/{id}: removes the stored file too. Throw to show a failure. */
+  /** DELETE …/media/{id}: the stored file goes 30 days later. Throw to show a failure. */
   onDelete: (id: string) => Promise<void>;
 };
 
@@ -185,8 +185,8 @@ function DetailsBody({
             className="flex flex-col gap-3 rounded-md bg-danger-tint px-3 py-3"
           >
             <p className="text-body text-fg">
-              Delete {asset.fileName}? The file is removed from storage and cannot be brought back.
-              Ads, pages or posts that use it will lose it.
+              Delete {asset.fileName}? It leaves your library now and cannot be brought back. The
+              stored file is deleted after 30 days; ads, pages or posts that use it will lose it.
             </p>
             <div className="flex flex-wrap justify-end gap-2">
               <Button

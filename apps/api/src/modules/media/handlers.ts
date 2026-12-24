@@ -1,6 +1,10 @@
 /**
  * Media library handlers (Week 2 plan day 12; D20, D22; contracts modules/media/media.ts).
+ *
+ * The activity log holds IDs, types and field names only, never a file name or a storage key
+ * (docs/api/storage-conventions.md §8).
  */
+import { randomUUIDv7 } from 'node:crypto';
 import {
   MEDIA_FILE_TYPES,
   createMediaFolderRequestSchema,
@@ -19,12 +23,20 @@ import {
 } from '@marketing-os/contracts';
 import { ConflictError, NotFoundError, getContext, recordActivity } from '@marketing-os/core';
 import { runSerializable } from '@marketing-os/db';
-import { enqueueInTransaction, mediaProcessJob } from '@marketing-os/queue';
-import type { Storage, StorageKey } from '@marketing-os/storage';
+import {
+  MEDIA_DELETED_FILES_KEPT_MS,
+  MEDIA_UPLOAD_EXPIRY_MS,
+  enqueueInTransaction,
+  mediaCleanupJob,
+  mediaProcessJob,
+  scheduleTask,
+} from '@marketing-os/queue';
+import type { Storage } from '@marketing-os/storage';
 import type { RequestHandler } from 'express';
 import { z } from 'zod';
 import { parseInput, sendJson, sendNoContent } from '../../http.js';
 import type { RouteDependencies } from '../../routes/deps.js';
+import { ownStorageKey } from '../../services/storage-keys.js';
 
 const mediaIdParamSchema = z.uuid();
 
@@ -60,9 +72,11 @@ function toMediaAsset(row: StoredMediaRow, storage: Storage): MediaAsset {
     width: row.width,
     height: row.height,
     durationMs: row.durationMs,
-    url: ready ? storage.publicUrl(row.storageKey as StorageKey) : null,
+    url: ready ? storage.publicUrl(ownStorageKey(row.storageKey)) : null,
     thumbnailUrl:
-      ready && row.thumbnailKey !== null ? storage.publicUrl(row.thumbnailKey as StorageKey) : null,
+      ready && row.thumbnailKey !== null
+        ? storage.publicUrl(ownStorageKey(row.thumbnailKey))
+        : null,
     altText: row.altText,
     tags: row.tags,
     folderId: row.folderId,
@@ -93,6 +107,17 @@ function normalizeTags(tags: readonly string[]): string[] {
   return out;
 }
 
+function jobPayloadBase() {
+  const ctx = getContext();
+  return {
+    businessId: ctx.requireBusinessId(),
+    correlationId: ctx.correlationId,
+    ...(ctx.userId === undefined ? {} : { userId: ctx.userId }),
+  };
+}
+
+const entity = (id: string) => ({ type: 'media_asset', id });
+
 function isUniqueViolation(error: unknown): boolean {
   return (
     typeof error === 'object' &&
@@ -115,9 +140,20 @@ export function createMediaUploadHandler(deps: RouteDependencies): RequestHandle
       if (folder === null) throw new NotFoundError();
     }
 
-    const result = await ctx.db.$transaction(async (tx) => {
+    // Signed before the row is written: with storage not configured (503) nothing is left behind.
+    const id = randomUUIDv7();
+    const { key, upload } = await deps.storage.createUpload({
+      area: 'media-incoming',
+      objectId: id,
+      name: 'incoming',
+      contentType: input.contentType,
+      sizeBytes: input.sizeBytes,
+      allowed: MEDIA_FILE_TYPES,
+    });
+    const row = await ctx.db.$transaction(async (tx) => {
       const created = await tx.mediaAsset.create({
         data: {
+          id,
           businessId: ctx.requireBusinessId(),
           folderId: input.folderId ?? null,
           kind: mediaKindForContentType(input.contentType),
@@ -125,33 +161,39 @@ export function createMediaUploadHandler(deps: RouteDependencies): RequestHandle
           fileName: input.fileName,
           contentType: input.contentType,
           sizeBytes: input.sizeBytes,
-          storageKey: 'pending',
+          storageKey: key,
           createdByUserId: ctx.userId ?? null,
         },
       });
-
-      const { key, upload } = await deps.storage.createUpload({
-        area: 'media-incoming',
-        objectId: created.id,
-        name: 'incoming',
-        contentType: input.contentType,
-        sizeBytes: input.sizeBytes,
-        allowed: MEDIA_FILE_TYPES,
-      });
-
-      const updated = await tx.mediaAsset.update({
-        where: { id: created.id },
-        data: { storageKey: key },
-      });
-
-      return {
-        media: toMediaAsset(updated, deps.storage),
-        upload,
-      };
+      await scheduleTask(
+        tx,
+        mediaCleanupJob,
+        { ...jobPayloadBase(), mediaId: id, stage: 'upload' },
+        {
+          runAt: new Date(deps.now().getTime() + MEDIA_UPLOAD_EXPIRY_MS),
+          module: 'media',
+          title: 'Remove an unfinished media upload',
+        },
+      );
+      await recordActivity(
+        'media.upload_created',
+        entity(id),
+        null,
+        { contentType: input.contentType, sizeBytes: input.sizeBytes },
+        tx,
+      );
+      return created;
     });
+    const result = { media: toMediaAsset(row, deps.storage), upload };
 
     sendJson(res, createMediaUploadResponseSchema, result, 201);
   };
+}
+
+function alreadyCompleted(): ConflictError {
+  return new ConflictError('This upload has already been completed.', {
+    details: { reason: 'upload_already_completed' },
+  });
 }
 
 export function completeMediaUploadHandler(deps: RouteDependencies): RequestHandler {
@@ -164,13 +206,11 @@ export function completeMediaUploadHandler(deps: RouteDependencies): RequestHand
     });
     if (existing === null) throw new NotFoundError();
     if (existing.status !== 'uploading') {
-      throw new ConflictError('This upload has already been completed.', {
-        details: { reason: 'upload_already_completed' },
-      });
+      throw alreadyCompleted();
     }
 
     const objectInfo = await deps.storage.confirmUpload(
-      existing.storageKey as StorageKey,
+      ownStorageKey(existing.storageKey),
       existing.sizeBytes,
     );
     if (objectInfo === null) {
@@ -180,24 +220,24 @@ export function completeMediaUploadHandler(deps: RouteDependencies): RequestHand
     }
 
     const updated = await runSerializable(ctx.db, async (tx) => {
-      const row = await tx.mediaAsset.update({
-        where: { id: existing.id },
+      // Only while still uploading: a second complete at the same moment, or the clean-up, loses.
+      const started = await tx.mediaAsset.updateMany({
+        where: { id: existing.id, status: 'uploading', deletedAt: null },
         data: { status: 'processing' },
       });
+      if (started.count === 0) throw alreadyCompleted();
       await enqueueInTransaction(tx, mediaProcessJob, {
-        businessId: ctx.requireBusinessId(),
-        correlationId: ctx.correlationId,
-        ...(ctx.userId === undefined ? {} : { userId: ctx.userId }),
+        ...jobPayloadBase(),
         mediaId: existing.id,
       });
       await recordActivity(
         'media.upload_completed',
-        { type: 'media_asset', id: existing.id },
+        entity(existing.id),
         null,
-        { fileName: existing.fileName, kind: existing.kind },
+        { kind: existing.kind, contentType: existing.contentType, sizeBytes: existing.sizeBytes },
         tx,
       );
-      return row;
+      return tx.mediaAsset.findFirstOrThrow({ where: { id: existing.id } });
     });
 
     sendJson(res, mediaAssetSchema, toMediaAsset(updated, deps.storage));
@@ -272,12 +312,9 @@ export function updateMediaHandler(deps: RouteDependencies): RequestHandler {
       });
       await recordActivity(
         'media.updated',
-        { type: 'media_asset', id: mediaId },
+        entity(mediaId),
         null,
-        {
-          fileName: existing.fileName,
-          fields: Object.keys(input),
-        },
+        { fields: Object.keys(input) },
         tx,
       );
       return row;
@@ -298,17 +335,23 @@ export function deleteMediaHandler(deps: RouteDependencies): RequestHandler {
     if (existing === null) throw new NotFoundError();
 
     await runSerializable(ctx.db, async (tx) => {
-      await tx.mediaAsset.update({
-        where: { id: mediaId },
-        data: { deletedAt: deps.now() },
+      const deletedAt = deps.now();
+      const deleted = await tx.mediaAsset.updateMany({
+        where: { id: mediaId, deletedAt: null },
+        data: { deletedAt },
       });
-      await recordActivity(
-        'media.deleted',
-        { type: 'media_asset', id: mediaId },
-        null,
-        { fileName: existing.fileName },
+      if (deleted.count === 0) throw new NotFoundError();
+      await scheduleTask(
         tx,
+        mediaCleanupJob,
+        { ...jobPayloadBase(), mediaId, stage: 'files' },
+        {
+          runAt: new Date(deletedAt.getTime() + MEDIA_DELETED_FILES_KEPT_MS),
+          module: 'media',
+          title: 'Remove the files of a deleted media item',
+        },
       );
+      await recordActivity('media.deleted', entity(mediaId), null, { kind: existing.kind }, tx);
     });
 
     sendNoContent(res);

@@ -1,9 +1,9 @@
 /**
- * Media library view model (Week 2, day 12). UI types. The media library is Developer B's end to
- * end (DEV plans section 0, item 8), but its contract, tables and API are not built yet: they wait
- * for Developer A's R2 signing and key-prefix conventions. The proposed contract is in
- * apps/web/docs/media-library-proposal.md; one adapter will map it to these types.
+ * Media library view model (Week 2, day 12). UI types; the page maps the contract
+ * (packages/contracts/src/modules/media) to them.
  */
+
+import { MEDIA_LIMITS as CONTRACT_LIMITS } from '@marketing-os/contracts';
 
 export type MediaKind = 'image' | 'video';
 
@@ -55,8 +55,13 @@ export type MediaFilters = {
 
 export const ALL_MEDIA: MediaFilters = { folderId: null, kind: 'all', tag: null };
 
-/** Limits for the edit form, pending the media contract (proposal: alt text 300, 20 tags of 40). */
-export const MEDIA_LIMITS = { altText: 300, tags: 20, tagLength: 40, folderName: 60 } as const;
+/** Limits for the edit form, from the contract. */
+export const MEDIA_LIMITS = {
+  altText: CONTRACT_LIMITS.altTextMaxLength,
+  tags: CONTRACT_LIMITS.tagsMaxCount,
+  tagLength: CONTRACT_LIMITS.tagMaxLength,
+  folderName: CONTRACT_LIMITS.folderNameMaxLength,
+} as const;
 
 export type FileCheck = { ok: true; format: MediaFormat } | { ok: false; message: string };
 

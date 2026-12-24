@@ -33,6 +33,7 @@ import {
   contactImportPreviewHandler,
   contactImportRunHandler,
 } from './jobs/contacts/import.js';
+import { mediaCleanupHandler } from './jobs/media/cleanup.js';
 import { mediaProcessHandler } from './jobs/media/process.js';
 import type { MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
 
@@ -66,6 +67,7 @@ export function jobDefinitions(deps: WorkerDependencies) {
     brainBrochureExtractHandler({ storage: deps.storage }),
     brainBrochureCleanupHandler({ storage: deps.storage }),
     mediaProcessHandler({ storage: deps.storage }),
+    mediaCleanupHandler({ storage: deps.storage }),
     contactEraseHandler({ maintenance: deps.maintenance }),
     contactImportPreviewHandler({ storage: deps.storage, ai: deps.ai }),
     contactImportRunHandler({ storage: deps.storage, ai: deps.ai }),

@@ -2,20 +2,29 @@
  * Handler of `media.process` (Week 2 plan day 12; D22):
  * 1. Reads the first bytes of the uploaded object in `media-incoming` (private).
  * 2. Verifies the real MIME type via magic bytes (`file-type`) matches the declared contentType.
- * 3. For images: strips EXIF/GPS metadata (sharp default without withMetadata()), writes the
- *    sanitized original + a 320 px WebP thumbnail to `media` (public).
- * 4. For MP4 videos: copies to `media` (public); V1 has no ffmpeg, so thumbnailKey stays null.
- * 5. Deletes the `media-incoming` object in all cases (ready or failed).
+ * 3. For images: turns the picture upright (the EXIF orientation is dropped with the rest), strips
+ *    EXIF/GPS metadata (sharp default without withMetadata()), writes the clean original + a 320 px
+ *    WebP thumbnail to `media` (public).
+ * 4. For MP4 videos: clears the metadata boxes (mp4-metadata.ts) and writes the file to `media`
+ *    (public); V1 has no ffmpeg, so thumbnailKey stays null.
+ * 5. Deletes the `media-incoming` object once the asset is ready or failed.
+ *
+ * A file that cannot be decoded fails at once with a reason; an outage is retried, and the last
+ * attempt marks the asset failed, so nothing stays in `processing`. Logs and the activity log hold
+ * IDs, types and counts only, never the file name (docs/api/storage-conventions.md §8).
  */
 import { MEDIA_FILE_TYPES } from '@marketing-os/contracts';
-import { recordActivity } from '@marketing-os/core';
+import { recordActivity, type ExecutionContext } from '@marketing-os/core';
 import { defineJob, mediaProcessJob } from '@marketing-os/queue';
-import type { Storage, StorageKey } from '@marketing-os/storage';
+import { assertKeyInBusiness, type Storage, type StorageKey } from '@marketing-os/storage';
 import { fileTypeFromBuffer } from 'file-type';
 import sharp from 'sharp';
+import { clearMp4Metadata } from './mp4-metadata.js';
 
 const HEAD_BYTES = 4100;
 const THUMB_WIDTH = 320;
+/** Above every phone camera (108 MP); stops a small file that unpacks into gigabytes. */
+const MAX_PIXELS = 120_000_000;
 
 const EXT_BY_MIME: Readonly<Record<string, string>> = {
   'image/jpeg': 'jpg',
@@ -25,134 +34,176 @@ const EXT_BY_MIME: Readonly<Record<string, string>> = {
   'video/mp4': 'mp4',
 };
 
-async function encodeCleanImage(
-  raw: Uint8Array,
-  contentType: string,
-): Promise<{ buffer: Buffer; width: number | null; height: number | null }> {
-  const metadata = await sharp(raw).metadata();
-  const width: number | null = metadata.width;
-  const height: number | null = metadata.height;
+/** Shown to the user as `failureReason`. */
+export const MEDIA_FAILURES = Object.freeze({
+  wrong_type: 'The file contents do not match the declared file type.',
+  unreadable: 'This file could not be opened. It may be damaged. Export it again and upload it.',
+  not_processed: 'We could not prepare this file. Please upload it again.',
+});
+type MediaFailure = keyof typeof MEDIA_FAILURES;
 
-  // sharp drops EXIF/GPS/IPTC metadata by default when withMetadata() is not called (D22).
-  let pipeline = sharp(raw, { animated: contentType === 'image/gif' });
-  switch (contentType) {
-    case 'image/jpeg':
-      pipeline = pipeline.jpeg({ quality: 90 });
-      break;
-    case 'image/png':
-      pipeline = pipeline.png();
-      break;
-    case 'image/webp':
-      pipeline = pipeline.webp({ quality: 90 });
-      break;
-    case 'image/gif':
-      pipeline = pipeline.gif();
-      break;
-    default:
-      throw new Error(`Unsupported image type: ${contentType}`);
+type StoredAsset = { id: string; kind: 'image' | 'video'; contentType: string };
+
+interface CleanImage {
+  original: Buffer;
+  thumbnail: Buffer;
+  width: number;
+  height: number;
+}
+
+/** The clean original and its thumbnail; null when the file cannot be decoded. */
+async function cleanImage(raw: Uint8Array, contentType: string): Promise<CleanImage | null> {
+  const limits = { limitInputPixels: MAX_PIXELS, failOn: 'error' as const };
+  try {
+    const { pages = 1 } = await sharp(raw, limits).metadata();
+    const animated = pages > 1;
+    // sharp drops EXIF/GPS/IPTC metadata by default when withMetadata() is not called (D22).
+    let pipeline = sharp(raw, { ...limits, animated });
+    if (!animated) pipeline = pipeline.autoOrient();
+    switch (contentType) {
+      case 'image/jpeg':
+        pipeline = pipeline.jpeg({ quality: 90 });
+        break;
+      case 'image/png':
+        pipeline = pipeline.png();
+        break;
+      case 'image/webp':
+        pipeline = pipeline.webp({ quality: 90 });
+        break;
+      case 'image/gif':
+        pipeline = pipeline.gif();
+        break;
+      default:
+        return null;
+    }
+    const { data, info } = await pipeline.toBuffer({ resolveWithObject: true });
+    const thumbnail = await sharp(raw, { ...limits, animated: false })
+      .autoOrient()
+      .resize({ width: THUMB_WIDTH, withoutEnlargement: true })
+      .webp({ quality: 80 })
+      .toBuffer();
+    // An animation is one tall strip of frames: its height is one frame's.
+    return {
+      original: data,
+      thumbnail,
+      width: info.width,
+      height: info.pageHeight ?? info.height,
+    };
+  } catch {
+    return null;
   }
+}
 
-  const buffer = await pipeline.toBuffer();
-  return { buffer, width, height };
+/** Videos are held in memory while they are cleaned (up to 200 MB): one at a time per worker. */
+let videoTurn: Promise<unknown> = Promise.resolve();
+function oneVideoAtATime<T>(work: () => Promise<T>): Promise<T> {
+  const mine = videoTurn.then(work, work);
+  videoTurn = mine.catch(() => undefined);
+  return mine;
+}
+
+async function failAsset(
+  ctx: ExecutionContext,
+  asset: StoredAsset,
+  failure: MediaFailure,
+  detected: string | null = null,
+): Promise<void> {
+  await ctx.db.$transaction(async (tx) => {
+    await tx.mediaAsset.update({
+      where: { id: asset.id },
+      data: { status: 'failed', failureReason: MEDIA_FAILURES[failure] },
+    });
+    await recordActivity(
+      'media.failed',
+      { type: 'media_asset', id: asset.id },
+      null,
+      { reason: failure, declared: asset.contentType, detected },
+      tx,
+    );
+  });
 }
 
 export function mediaProcessHandler(deps: { storage: Storage }) {
-  return defineJob(mediaProcessJob, async ({ payload, ctx }) => {
+  return defineJob(mediaProcessJob, async ({ payload, ctx, willRetry }) => {
     const asset = await ctx.db.mediaAsset.findFirst({
       where: { id: payload.mediaId, deletedAt: null },
     });
     if (asset === null || asset.status !== 'processing') {
       return { status: 'skipped' as const };
     }
+    const incomingKey = assertKeyInBusiness(asset.storageKey, ctx.requireBusinessId());
+    const name = `original.${EXT_BY_MIME[asset.contentType] ?? 'bin'}`;
+    // Left behind only when storage is down: the scheduled clean-up removes it (cleanup.ts).
+    const deleteIncoming = () => deps.storage.delete(incomingKey).catch(() => undefined);
 
-    const incomingKey = asset.storageKey as StorageKey;
-    const head = await deps.storage.readHead(incomingKey, HEAD_BYTES);
-    const detected = await fileTypeFromBuffer(head);
-    const allowed = MEDIA_FILE_TYPES.some((rule) => rule.contentType === asset.contentType);
-
-    if (!allowed || detected === undefined || detected.mime !== asset.contentType) {
-      await ctx.db.mediaAsset.update({
-        where: { id: asset.id },
-        data: {
-          status: 'failed',
-          failureReason: 'The file contents do not match the declared file type.',
-        },
-      });
-      await recordActivity(
-        'media.failed',
-        { type: 'media_asset', id: asset.id },
-        null,
-        { fileName: asset.fileName, declared: asset.contentType, detected: detected?.mime ?? null },
-        ctx.db,
-      );
-      await deps.storage.delete(incomingKey).catch(() => undefined);
+    async function fail(failure: MediaFailure, detected?: string | null) {
+      await failAsset(ctx, asset as StoredAsset, failure, detected ?? null);
+      await deleteIncoming();
       return { status: 'failed' as const };
     }
 
-    const ext = EXT_BY_MIME[asset.contentType] ?? 'bin';
-    if (asset.kind === 'image') {
-      const raw = await deps.storage.read(incomingKey);
-      const { buffer: cleanBuffer, width, height } = await encodeCleanImage(raw, asset.contentType);
-      const thumbBuffer = await sharp(raw, { animated: false })
-        .resize({ width: THUMB_WIDTH, withoutEnlargement: true })
-        .webp({ quality: 80 })
-        .toBuffer();
+    try {
+      const head = await deps.storage.readHead(incomingKey, HEAD_BYTES);
+      const detected = await fileTypeFromBuffer(head);
+      const allowed = MEDIA_FILE_TYPES.some((rule) => rule.contentType === asset.contentType);
+      if (!allowed || detected?.mime !== asset.contentType) {
+        return await fail('wrong_type', detected?.mime);
+      }
 
-      const publicKey = await deps.storage.write(
-        {
-          area: 'media',
-          objectId: asset.id,
-          name: `original.${ext}`,
-          contentType: asset.contentType,
-        },
-        cleanBuffer,
-      );
-      const thumbKey = await deps.storage.write(
-        {
-          area: 'media',
-          objectId: asset.id,
-          name: 'thumb-320.webp',
-          contentType: 'image/webp',
-        },
-        thumbBuffer,
-      );
+      let ready: {
+        storageKey: StorageKey;
+        thumbnailKey: StorageKey | null;
+        width?: number;
+        height?: number;
+      };
+      if (asset.kind === 'image') {
+        const image = await cleanImage(await deps.storage.read(incomingKey), asset.contentType);
+        if (image === null) return await fail('unreadable', detected.mime);
+        const target = { area: 'media' as const, objectId: asset.id };
+        ready = {
+          storageKey: await deps.storage.write(
+            { ...target, name, contentType: asset.contentType },
+            image.original,
+          ),
+          thumbnailKey: await deps.storage.write(
+            { ...target, name: 'thumb-320.webp', contentType: 'image/webp' },
+            image.thumbnail,
+          ),
+          width: image.width,
+          height: image.height,
+        };
+      } else {
+        const key = await oneVideoAtATime(async () => {
+          const video = await deps.storage.read(incomingKey);
+          if (!clearMp4Metadata(video)) return null;
+          return deps.storage.write(
+            { area: 'media', objectId: asset.id, name, contentType: asset.contentType },
+            video,
+          );
+        });
+        if (key === null) return await fail('unreadable', detected.mime);
+        ready = { storageKey: key, thumbnailKey: null };
+      }
 
-      await ctx.db.mediaAsset.update({
-        where: { id: asset.id },
-        data: {
-          status: 'ready',
-          storageKey: publicKey,
-          thumbnailKey: thumbKey,
-          width,
-          height,
-          failureReason: null,
-        },
+      await ctx.db.$transaction(async (tx) => {
+        await tx.mediaAsset.update({
+          where: { id: asset.id },
+          data: { status: 'ready', failureReason: null, ...ready },
+        });
+        await recordActivity(
+          'media.processed',
+          { type: 'media_asset', id: asset.id },
+          null,
+          { kind: asset.kind, contentType: asset.contentType },
+          tx,
+        );
       });
-    } else {
-      const publicKey = await deps.storage.copy(incomingKey, {
-        area: 'media',
-        objectId: asset.id,
-        name: `original.${ext}`,
-      });
-      await ctx.db.mediaAsset.update({
-        where: { id: asset.id },
-        data: {
-          status: 'ready',
-          storageKey: publicKey,
-          thumbnailKey: null,
-          failureReason: null,
-        },
-      });
+      await deleteIncoming();
+      return { status: 'ready' as const };
+    } catch (error) {
+      // The first error is the one to report, also when saying so fails too.
+      if (!willRetry(error)) await fail('not_processed').catch(() => undefined);
+      throw error;
     }
-
-    await recordActivity(
-      'media.processed',
-      { type: 'media_asset', id: asset.id },
-      null,
-      { fileName: asset.fileName, kind: asset.kind },
-      ctx.db,
-    );
-    await deps.storage.delete(incomingKey).catch(() => undefined);
-    return { status: 'ready' as const };
   });
 }
