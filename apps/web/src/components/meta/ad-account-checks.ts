@@ -1,4 +1,8 @@
-import type { ConnectedAsset, ConnectedAssets } from '@marketing-os/contracts';
+import {
+  META_PIXEL_QUIET_DAYS,
+  type ConnectedAsset,
+  type ConnectedAssets,
+} from '@marketing-os/contracts';
 
 /**
  * Day 15 (DEV-B plan, Week 3): the health checks of the business's chosen ad account, from the
@@ -57,10 +61,20 @@ const STATUS_DETAILS: Readonly<Record<AdAccount['accountStatus'], string>> = {
   unknown: 'Facebook reported a status we do not recognise. Refresh, or check it in Ads Manager.',
 };
 
-/** Pixels count as recent when Meta saw an event in the last 7 days. */
-export const PIXEL_RECENT_DAYS = 7;
+/** Pixels count as recent when Meta saw an event in the last 7 days (`META_PIXEL_QUIET_DAYS`). */
+export const PIXEL_RECENT_DAYS = META_PIXEL_QUIET_DAYS;
 
 function statusCheck(account: AdAccount): AdAccountCheck {
+  if (account.canRunAds === false && account.metaReasonText) {
+    return {
+      id: 'status',
+      label: CHECK_LABELS.status,
+      tone: 'fail',
+      detail: account.nextStep
+        ? `${account.metaReasonText} ${account.nextStep}`
+        : account.metaReasonText,
+    };
+  }
   // Active on Facebook, but Marketing OS lacks access to it (D23 `problems`).
   if (account.accountStatus === 'active' && !account.usable) {
     return {
@@ -86,7 +100,7 @@ function statusCheck(account: AdAccount): AdAccountCheck {
 }
 
 function currencyCheck(account: AdAccount, businessCurrency: string): AdAccountCheck {
-  const same = account.currency === businessCurrency;
+  const same = !account.warnings.includes('currency_mismatch') && account.currency === businessCurrency;
   return {
     id: 'currency',
     label: CHECK_LABELS.currency,
@@ -106,7 +120,8 @@ function timezoneCheck(account: AdAccount, businessTimezone: string): AdAccountC
       detail: 'Facebook did not share this account’s time zone.',
     };
   }
-  const same = account.timezone === businessTimezone;
+  const same =
+    !account.warnings.includes('timezone_mismatch') && account.timezone === businessTimezone;
   return {
     id: 'timezone',
     label: CHECK_LABELS.timezone,
@@ -166,18 +181,25 @@ function pixelCheck(account: AdAccount, pixels: readonly Pixel[], now: number): 
   };
 }
 
-function pageCheck(pages: readonly Page[]): AdAccountCheck {
+function pageCheck(account: AdAccount, pages: readonly Page[]): AdAccountCheck {
   const chosen = pages.filter((page) => page.selected && page.usable);
+  const linkedIds = account.linkedPageExternalIds;
+  const eligible =
+    linkedIds !== undefined
+      ? chosen.filter((page) => linkedIds.includes(page.externalId))
+      : chosen;
   return {
     id: 'page',
     label: CHECK_LABELS.page,
-    tone: chosen.length > 0 ? 'pass' : 'fail',
+    tone: eligible.length > 0 ? 'pass' : 'fail',
     detail:
       chosen.length === 0
         ? 'Choose a Facebook Page. Every ad runs from a Page.'
-        : chosen.length === 1
-          ? `Ads run from ${chosen[0]?.name ?? 'your Page'}.`
-          : `${String(chosen.length)} Pages chosen; you pick one for each campaign.`,
+        : eligible.length === 0
+          ? 'Choose a Facebook Page that is linked to this ad account. Every ad runs from a Page.'
+          : eligible.length === 1
+            ? `Ads run from ${eligible[0]?.name ?? 'your Page'}.`
+            : `${String(eligible.length)} Pages chosen; you pick one for each campaign.`,
   };
 }
 
@@ -203,7 +225,7 @@ export function adAccountHealth(
     timezoneCheck(account, business.timezone),
     paymentCheck(account),
     pixelCheck(account, pixels, now),
-    pageCheck(pages),
+    pageCheck(account, pages),
   ];
   const reasons = checks.filter((check) => check.tone === 'fail').map((check) => check.detail);
   return {

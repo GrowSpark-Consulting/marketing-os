@@ -62,7 +62,7 @@ export function MetaCallbackPage() {
   }, [router, targetPath]);
 
   const effectiveParams: MetaCallbackParams =
-    params.kind === 'complete' && !businessId ? { kind: 'invalid' } : params;
+    params.kind === 'complete' && !businessId ? { kind: 'missing_business' } : params;
 
   return (
     <main className="mx-auto flex min-h-[60vh] max-w-lg items-center px-4 py-12">

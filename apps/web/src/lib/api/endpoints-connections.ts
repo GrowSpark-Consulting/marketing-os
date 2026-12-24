@@ -2,19 +2,23 @@
  * Meta Connect routes (contracts shared/connections.ts; D23).
  */
 import {
+  apiErrorSchema,
   connectedAssetsSchema,
   metaConnectionSchema,
   metaDataDeletionStatusSchema,
+  metaDefaultsSchema,
   refreshConnectedAssetsResponseSchema,
+  REQUEST_ID_HEADER,
   startMetaConnectionResponseSchema,
   type CompleteMetaConnectionRequest,
   type ConnectedAssets,
   type MetaConnection,
   type MetaDataDeletionStatus,
+  type MetaDefaults,
   type StartMetaConnectionResponse,
   type UpdateAssetSelectionRequest,
+  type UpdateMetaDefaultsRequest,
 } from '@marketing-os/contracts';
-import { apiErrorSchema, REQUEST_ID_HEADER } from '@marketing-os/contracts';
 import { waitForMocks } from '@/mocks/ready';
 import { API_BASE_URL, apiRequest, type GetToken } from './client';
 import { ApiRequestError } from './errors';
@@ -93,6 +97,27 @@ export function createConnectionsEndpoints(getToken: GetToken) {
         method: 'POST',
         path: `${metaBase(businessId)}/assets/refresh`,
         schema: refreshConnectedAssetsResponseSchema,
+        ...withSignal(signal),
+      }),
+
+    getMetaDefaults: (businessId: string, signal?: AbortSignal): Promise<MetaDefaults> =>
+      apiRequest(getToken, {
+        method: 'GET',
+        path: `${metaBase(businessId)}/defaults`,
+        schema: metaDefaultsSchema,
+        ...withSignal(signal),
+      }),
+
+    updateMetaDefaults: (
+      businessId: string,
+      body: UpdateMetaDefaultsRequest,
+      signal?: AbortSignal,
+    ): Promise<MetaDefaults> =>
+      apiRequest(getToken, {
+        method: 'PUT',
+        path: `${metaBase(businessId)}/defaults`,
+        body,
+        schema: metaDefaultsSchema,
         ...withSignal(signal),
       }),
   };

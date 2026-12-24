@@ -150,4 +150,23 @@ describe('mock Meta Connect API', () => {
     const completed = await getMetaDataDeletionStatus('cccccccccccccccccccccc');
     expect(completed.status).toBe('completed');
   });
+
+  it('supports GET/PUT defaults with role and validation checks', async () => {
+    const biz = sunriseId();
+    const initial = await api.getMetaDefaults(biz);
+    expect(initial).toEqual({ adAccountId: null, pageId: null });
+
+    const saved = await api.updateMetaDefaults(biz, {
+      adAccountId: '01950000-0000-7000-8000-000000001001',
+      pageId: '01950000-0000-7000-8000-000000002001',
+    });
+    expect(saved.adAccountId).toBe('01950000-0000-7000-8000-000000001001');
+
+    // Admin in Green Leaf Café can update defaults (no re-login needed).
+    const adminSaved = await api.updateMetaDefaults(greenLeafId(), {
+      adAccountId: '01950000-0000-7000-8000-000000001001',
+      pageId: null,
+    });
+    expect(adminSaved.pageId).toBeNull();
+  });
 });

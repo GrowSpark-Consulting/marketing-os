@@ -73,6 +73,7 @@ export function MetaCallback({ params, onComplete, onBack, onStartAgain }: MetaC
 
 function showStartAgain(params: MetaCallbackParams, phase: Phase): boolean {
   if (params.kind === 'complete') return phase.status === 'failed';
+  if (params.kind === 'missing_business') return false;
   return true;
 }
 
@@ -96,6 +97,12 @@ function CallbackBody({ params, phase }: { params: MetaCallbackParams; phase: Ph
         <p role="alert" className="text-body text-danger-fg">
           This page was opened without the details Facebook sends, so nothing was connected. Start
           from Connected accounts.
+        </p>
+      );
+    case 'missing_business':
+      return (
+        <p role="alert" className="text-body text-danger-fg">
+          Please start the connection again from Settings → Connected accounts.
         </p>
       );
     case 'complete':
