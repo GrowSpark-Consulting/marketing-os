@@ -10,6 +10,7 @@ import {
   LEADS_PRESET,
   type ContactFilters,
   type ContactImport,
+  type ContactImportMatchRule,
   type ContactExport,
   type ImportFieldId,
   type StartContactImportRequest,
@@ -155,6 +156,7 @@ export function toStartImportBody(
   mapping: ImportMapping,
   consent: ConsentChoice,
   notes: ConsentNotes,
+  matchRule?: ContactImportMatchRule,
 ): StartContactImportRequest {
   const offered = new Map<string, ImportFieldId>(
     (record.preview?.fields ?? []).map((field) => [field.id, field.id]),
@@ -176,6 +178,7 @@ export function toStartImportBody(
       };
     }),
     consent: { whatsapp: consentFor('whatsapp'), email: consentFor('email') },
+    ...(matchRule !== undefined ? { matchRule } : {}),
   };
 }
 

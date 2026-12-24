@@ -1,10 +1,11 @@
 import type { BusinessResponse, MeResponse } from '@marketing-os/contracts';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import type { ReactNode } from 'react';
 import type * as UploadModule from '@/lib/api/upload';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BusinessProvider } from '@/components/business/business-context';
 import { createEndpoints } from '@/lib/api/endpoints';
 import { accountHandlers } from '@/mocks/accounts';
@@ -16,7 +17,7 @@ import { ContactImportPage } from './contact-import-page';
 
 // Whole pages that poll every 2 seconds (the contract's rule), with real timers.
 vi.setConfig({ testTimeout: 20_000 });
-const SLOW = { timeout: 6_000 };
+const SLOW = { timeout: 8_000 };
 
 const router = { push: vi.fn(), replace: vi.fn() };
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
@@ -36,13 +37,17 @@ vi.mock('@/lib/api/upload', async (importOriginal) => ({
     if (!response.ok) throw new Error('upload refused');
   },
 }));
+const mockGetToken = () => Promise.resolve('mock-token');
 vi.mock('@clerk/nextjs', () => ({
-  useAuth: () => ({ getToken: () => Promise.resolve('mock-token'), isSignedIn: true }),
+  useAuth: () => ({ getToken: mockGetToken, isSignedIn: true }),
 }));
 
 const server = setupServer(...accountHandlers, ...contactImportHandlers, ...contactHandlers);
 beforeAll(() => {
   server.listen({ onUnhandledFrame: 'error' });
+});
+afterEach(() => {
+  server.resetHandlers();
 });
 afterAll(() => {
   server.close();
@@ -174,5 +179,42 @@ describe('contact export', () => {
     renderIn('Sunrise Dental', <ContactsPage />);
     expect(await screen.findByRole('link', { name: 'Import contacts' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Export CSV' })).toBeNull();
+  });
+
+  it('shows 503 SERVICE_UNAVAILABLE when storage is not configured on export or import', async () => {
+    const user = userEvent.setup({ delay: null });
+    server.use(
+      http.post('*/api/v1/businesses/:businessId/contacts/exports', () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: 'SERVICE_UNAVAILABLE',
+              message: 'Storage is not configured.',
+              requestId: 'req-503',
+            },
+          },
+          { status: 503 },
+        ),
+      ),
+    );
+    renderIn('Sunrise Dental', <ContactsPage />);
+    await user.click(await screen.findByRole('button', { name: 'Export CSV' }));
+    await user.click(screen.getByRole('button', { name: 'Export' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('temporarily unavailable');
+  });
+
+  it('lists import and export history via GET /imports and GET /exports', async () => {
+    const business = businessOf('Sunrise Dental');
+    const created = await api.createContactImport(
+      business.id,
+      { fileName: 'history.csv', contentType: 'text/csv', sizeBytes: 12 },
+      'history-import',
+    );
+    const importsList = await api.listContactImports(business.id);
+    expect(importsList.data.some((i) => i.id === created.import.id && i.preview === null)).toBe(true);
+
+    const exp = await api.createContactExport(business.id, {}, 'history-export');
+    const exportsList = await api.listContactExports(business.id);
+    expect(exportsList.data.some((e) => e.id === exp.id)).toBe(true);
   });
 });

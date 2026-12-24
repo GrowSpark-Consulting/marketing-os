@@ -2,8 +2,10 @@
 
 import {
   CONTACT_IMPORT_FILE_TYPES,
+  CONTACT_IMPORT_MATCH_RULE_OPTIONS,
   hasPermission,
   type ContactImport,
+  type ContactImportMatchRule,
   type SignedDownload,
 } from '@marketing-os/contracts';
 import type { Route } from 'next';
@@ -23,6 +25,8 @@ import {
   toStartImportBody,
 } from '@/components/contacts/import-adapter';
 import { ImportWizard } from '@/components/contacts/import-wizard';
+import { Card, CardHeader } from '@/components/ui/card';
+import { Select } from '@/components/ui/select';
 import { ApiRequestError, describeError, UserFacingError } from '@/lib/api/errors';
 import { newIdempotencyKey, useApi } from '@/lib/api/hooks';
 import { isAbortError, putSignedUpload } from '@/lib/api/upload';
@@ -71,6 +75,26 @@ export function ContactImportPage({ importId }: ContactImportPageProps) {
 
   const [record, setRecord] = useState<ContactImport | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [matchRule, setMatchRule] = useState<ContactImportMatchRule>('fill_empty');
+  const [history, setHistory] = useState<ContactImport[]>([]);
+
+  const finishedStatus =
+    record?.status === 'completed' || record?.status === 'cancelled' || record?.status === 'failed'
+      ? record.status
+      : null;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .listContactImports(business.id, { limit: 10 }, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) setHistory(res.data);
+      })
+      .catch(() => undefined);
+    return () => {
+      controller.abort();
+    };
+  }, [api, business.id, finishedStatus]);
 
   // A followed import (reload, or a link): read it once.
   useEffect(() => {
@@ -184,7 +208,7 @@ export function ContactImportPage({ importId }: ContactImportPageProps) {
           const started = await api.startContactImport(
             business.id,
             record.id,
-            toStartImportBody(record, mapping, consent, notes),
+            toStartImportBody(record, mapping, consent, notes, matchRule),
             newIdempotencyKey(),
           );
           setRecord(started);
@@ -204,12 +228,64 @@ export function ContactImportPage({ importId }: ContactImportPageProps) {
         }}
         canImport={canImport}
       />
+      {canImport && record?.status === 'preview_ready' && (
+        <Card className="flex flex-col gap-2">
+          <Select
+            label="When a phone or email already exists"
+            value={matchRule}
+            onChange={(event) => {
+              setMatchRule(event.target.value as ContactImportMatchRule);
+            }}
+          >
+            {CONTACT_IMPORT_MATCH_RULE_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </Select>
+          <p className="text-caption text-fg-muted">
+            {CONTACT_IMPORT_MATCH_RULE_OPTIONS.find((o) => o.value === matchRule)?.description}
+          </p>
+        </Card>
+      )}
       {run.status === 'completed' && (
         <p className="text-body">
-          <Link href={base as Route} className="font-semibold text-brand underline">
+          <Link
+            href={
+              (record?.importTag
+                ? `${base}?tag=${encodeURIComponent(record.importTag)}`
+                : base) as Route
+            }
+            className="font-semibold text-brand underline"
+          >
             See your contacts
           </Link>
         </p>
+      )}
+      {history.length > 0 && (
+        <Card className="flex flex-col gap-3">
+          <CardHeader className="mb-0" title="Recent imports" />
+          <ul className="flex flex-col gap-2 text-body">
+            {history.map((item) => (
+              <li
+                key={item.id}
+                className="flex flex-wrap items-center justify-between gap-2 border-b border-stroke pb-2 last:border-b-0 last:pb-0"
+              >
+                <span className="font-medium text-fg">{item.fileName}</span>
+                <span className="text-caption text-fg-muted">
+                  {item.status.replace(/_/g, ' ')}
+                  {item.counts ? ` · ${String(item.counts.created)} added` : ''}
+                </span>
+                <Link
+                  href={`${base}/import?import=${encodeURIComponent(item.id)}` as Route}
+                  className="text-caption font-semibold text-brand underline"
+                >
+                  Open
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Card>
       )}
     </div>
   );

@@ -7,7 +7,9 @@
  * export (D15).
  */
 import {
+  contactExportListSchema,
   contactExportSchema,
+  contactImportListSchema,
   contactImportSchema,
   createContactImportResponseSchema,
   signedDownloadSchema,
@@ -45,6 +47,20 @@ export function createContactImportEndpoints(getToken: GetToken) {
         path: `${importPath(businessId, importId)}/complete`,
         schema: contactImportSchema,
         idempotencyKey,
+      }),
+
+    /** Lists recent imports (newest first; `preview` is null). */
+    listContactImports: (
+      businessId: string,
+      query: { cursor?: string | undefined; limit?: number | undefined } = {},
+      signal?: AbortSignal,
+    ) =>
+      apiRequest(getToken, {
+        method: 'GET',
+        path: `${contactsPath(businessId)}/imports`,
+        query,
+        schema: contactImportListSchema,
+        ...withSignal(signal),
       }),
 
     /** Poll every 2 seconds while `reading` or `importing`. */
@@ -96,6 +112,20 @@ export function createContactImportEndpoints(getToken: GetToken) {
         body: filters,
         schema: contactExportSchema,
         idempotencyKey,
+      }),
+
+    /** Lists recent exports (Owner/Admin; newest first). */
+    listContactExports: (
+      businessId: string,
+      query: { cursor?: string | undefined; limit?: number | undefined } = {},
+      signal?: AbortSignal,
+    ) =>
+      apiRequest(getToken, {
+        method: 'GET',
+        path: `${contactsPath(businessId)}/exports`,
+        query,
+        schema: contactExportListSchema,
+        ...withSignal(signal),
       }),
 
     getContactExport: (businessId: string, exportId: string, signal?: AbortSignal) =>
