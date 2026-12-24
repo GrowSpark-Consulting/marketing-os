@@ -8,6 +8,11 @@ export default async function BusinessContactsPage({
   searchParams,
 }: PageProps<'/b/[businessId]/contacts'>) {
   await auth.protect();
-  const { deleted } = await searchParams;
-  return <ContactsPage deletedContactId={typeof deleted === 'string' ? deleted : undefined} />;
+  const { deleted, tag } = await searchParams;
+  return (
+    <ContactsPage
+      deletedContactId={typeof deleted === 'string' ? deleted : undefined}
+      initialTag={typeof tag === 'string' ? tag : undefined}
+    />
+  );
 }

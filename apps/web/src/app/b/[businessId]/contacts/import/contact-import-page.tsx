@@ -2,11 +2,9 @@
 
 import {
   CONTACT_IMPORT_FILE_TYPES,
-  CONTACT_IMPORT_MATCH_RULE_OPTIONS,
   hasPermission,
   type ContactImport,
   type ContactImportMatchRule,
-  type SignedDownload,
 } from '@marketing-os/contracts';
 import type { Route } from 'next';
 import Link from 'next/link';
@@ -17,6 +15,8 @@ import { useBusiness } from '@/components/business/business-context';
 import {
   IMPORT_CONSENT_BASES,
   IMPORT_CONSENT_CHANNELS,
+  IMPORT_MATCH_RULES,
+  IMPORT_STATUS_LABELS,
   importFailureMessage,
   isImportBusy,
   toImportFields,
@@ -25,36 +25,18 @@ import {
   toStartImportBody,
 } from '@/components/contacts/import-adapter';
 import { ImportWizard } from '@/components/contacts/import-wizard';
+import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
-import { Select } from '@/components/ui/select';
-import { ApiRequestError, describeError, UserFacingError } from '@/lib/api/errors';
+import { describeError, isTransient, UserFacingError } from '@/lib/api/errors';
 import { newIdempotencyKey, useApi } from '@/lib/api/hooks';
 import { isAbortError, putSignedUpload } from '@/lib/api/upload';
+import { openDownload } from '@/lib/download';
 import { declaredContentType, largestAllowed, uploadFormats } from '@/lib/file-types';
 
 const FORMATS = uploadFormats(CONTACT_IMPORT_FILE_TYPES);
 const MAX_BYTES = largestAllowed(CONTACT_IMPORT_FILE_TYPES);
 /** The contract's polling rule while the file is read or imported. */
 export const IMPORT_POLL_MS = 2_000;
-
-/** Errors worth another poll: the API or the network was briefly unavailable. */
-function isTransient(error: unknown): boolean {
-  return (
-    error instanceof ApiRequestError &&
-    ['SERVICE_UNAVAILABLE', 'NETWORK_ERROR', 'RATE_LIMITED'].includes(error.code)
-  );
-}
-
-/** Starts the browser download of a short-lived signed link. */
-export function openDownload(link: SignedDownload): void {
-  const anchor = document.createElement('a');
-  anchor.href = link.url;
-  anchor.download = link.fileName;
-  anchor.rel = 'noopener noreferrer';
-  document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
-}
 
 export type ContactImportPageProps = {
   /** An import being followed (from `?import=`), so a reload picks it up again. */
@@ -77,6 +59,8 @@ export function ContactImportPage({ importId }: ContactImportPageProps) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [matchRule, setMatchRule] = useState<ContactImportMatchRule>('fill_empty');
   const [history, setHistory] = useState<ContactImport[]>([]);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyTick, setHistoryTick] = useState(0);
 
   const finishedStatus =
     record?.status === 'completed' || record?.status === 'cancelled' || record?.status === 'failed'
@@ -88,13 +72,17 @@ export function ContactImportPage({ importId }: ContactImportPageProps) {
     api
       .listContactImports(business.id, { limit: 10 }, controller.signal)
       .then((res) => {
-        if (!controller.signal.aborted) setHistory(res.data);
+        if (controller.signal.aborted) return;
+        setHistory(res.data);
+        setHistoryError(null);
       })
-      .catch(() => undefined);
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setHistoryError(describeError(error));
+      });
     return () => {
       controller.abort();
     };
-  }, [api, business.id, finishedStatus]);
+  }, [api, business.id, finishedStatus, historyTick]);
 
   // A followed import (reload, or a link): read it once.
   useEffect(() => {
@@ -202,6 +190,11 @@ export function ContactImportPage({ importId }: ContactImportPageProps) {
         fields={record === null ? [] : toImportFields(record)}
         consentChannels={IMPORT_CONSENT_CHANNELS}
         consentBases={IMPORT_CONSENT_BASES}
+        matchRules={IMPORT_MATCH_RULES}
+        matchRule={matchRule}
+        onMatchRuleChange={(id) => {
+          setMatchRule(id as ContactImportMatchRule);
+        }}
         run={run}
         onStart={async (mapping, consent, notes) => {
           if (record === null) return;
@@ -228,27 +221,7 @@ export function ContactImportPage({ importId }: ContactImportPageProps) {
         }}
         canImport={canImport}
       />
-      {canImport && record?.status === 'preview_ready' && (
-        <Card className="flex flex-col gap-2">
-          <Select
-            label="When a phone or email already exists"
-            value={matchRule}
-            onChange={(event) => {
-              setMatchRule(event.target.value as ContactImportMatchRule);
-            }}
-          >
-            {CONTACT_IMPORT_MATCH_RULE_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </Select>
-          <p className="text-caption text-fg-muted">
-            {CONTACT_IMPORT_MATCH_RULE_OPTIONS.find((o) => o.value === matchRule)?.description}
-          </p>
-        </Card>
-      )}
-      {run.status === 'completed' && (
+      {(run.status === 'completed' || (run.status === 'stopped' && run.report !== null)) && (
         <p className="text-body">
           <Link
             href={
@@ -262,6 +235,19 @@ export function ContactImportPage({ importId }: ContactImportPageProps) {
           </Link>
         </p>
       )}
+      {historyError && (
+        <p className="flex flex-wrap items-center gap-2 text-caption text-fg-muted">
+          Recent imports could not be loaded. {historyError}
+          <Button
+            size="sm"
+            onClick={() => {
+              setHistoryTick((tick) => tick + 1);
+            }}
+          >
+            Try again
+          </Button>
+        </p>
+      )}
       {history.length > 0 && (
         <Card className="flex flex-col gap-3">
           <CardHeader className="mb-0" title="Recent imports" />
@@ -273,7 +259,7 @@ export function ContactImportPage({ importId }: ContactImportPageProps) {
               >
                 <span className="font-medium text-fg">{item.fileName}</span>
                 <span className="text-caption text-fg-muted">
-                  {item.status.replace(/_/g, ' ')}
+                  {IMPORT_STATUS_LABELS[item.status]}
                   {item.counts ? ` · ${String(item.counts.created)} added` : ''}
                 </span>
                 <Link

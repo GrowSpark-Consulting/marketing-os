@@ -38,6 +38,7 @@ import {
   type ImportPreview,
   type ImportReport,
   type ImportRun,
+  type MatchRuleOption,
 } from './import-model';
 
 export type ImportPreviewState =
@@ -58,13 +59,20 @@ export type ImportWizardProps = {
   fields: readonly ImportField[];
   consentChannels: readonly ConsentChannel[];
   consentBases: readonly ConsentBasisOption[];
+  /** What a row matching an existing contact does, chosen before the import starts. */
+  matchRules: readonly MatchRuleOption[];
+  matchRule: string;
+  onMatchRuleChange: (id: string) => void;
   run: ImportRun;
   /**
    * Confirms the mapping, the consent basis and, for bases that need it, how and when they agreed;
    * the import job starts. Throw to show a failure.
    */
   onStart: (mapping: ImportMapping, consent: ConsentChoice, notes: ConsentNotes) => Promise<void>;
-  /** Opens the error report through a short-lived signed link. */
+  /**
+   * Opens the error report through a short-lived signed link; given only while there is one. It lists
+   * rows not imported, and notes on rows imported in part.
+   */
   onDownloadErrors?: (() => Promise<void>) | undefined;
   /** Clears the import so another file can be chosen. */
   onStartOver: () => void;
@@ -194,7 +202,7 @@ function UploadStep({ formats, maxBytes, locale, onUpload, preview }: ImportWiza
         </p>
       )}
       <p className="text-caption text-fg-muted">
-        The first row must hold the column names. Each contact needs a phone number or an email.
+        The file needs a row with the column names. Each contact needs a phone number or an email.
       </p>
     </div>
   );
@@ -205,6 +213,7 @@ type ReviewStepsProps = Omit<ImportWizardProps, 'preview'> & { preview: ImportPr
 /** Columns → consent → confirm, all before anything is imported. */
 function ReviewSteps(props: ReviewStepsProps) {
   const { preview, fields, consentChannels, consentBases, locale, onStart, onStartOver } = props;
+  const { matchRules, matchRule, onMatchRuleChange } = props;
   const [step, setStep] = useState<'columns' | 'consent' | 'confirm'>('columns');
   const [mapping, setMapping] = useState<Record<number, string | null>>(() =>
     initialMapping(preview, fields),
@@ -213,6 +222,7 @@ function ReviewSteps(props: ReviewStepsProps) {
   const [notes, setNotes] = useState<Partial<Record<ConsentChannel, string>>>({});
   const [showProblems, setShowProblems] = useState(false);
   const start = usePendingAction();
+  const ruleName = useId();
   const number = new Intl.NumberFormat(locale);
 
   const problems = mappingProblems(mapping, fields);
@@ -238,6 +248,7 @@ function ReviewSteps(props: ReviewStepsProps) {
               {number.format(preview.rows.length)}. We suggested a match for each column; check
               them.
             </p>
+            {preview.readAs && <p className="text-caption text-fg-subtle">{preview.readAs}</p>}
           </div>
           <Table caption="Columns in your file" hideCaption>
             <TableHeader>
@@ -253,6 +264,12 @@ function ReviewSteps(props: ReviewStepsProps) {
                   .map((row) => row[column.index] ?? '')
                   .filter((cell) => cell.trim() !== '')
                   .slice(0, 3);
+                // About the suggestion, so it goes once another field is chosen.
+                const chosen = mapping[column.index] ?? null;
+                const note =
+                  chosen !== null && chosen === preview.suggestedMapping[column.index]
+                    ? preview.suggestionNotes?.[column.index]
+                    : undefined;
                 return (
                   <TableRow key={column.index}>
                     <TableCell className="font-semibold">{column.header || '(no name)'}</TableCell>
@@ -283,6 +300,12 @@ function ReviewSteps(props: ReviewStepsProps) {
                           </option>
                         ))}
                       </Select>
+                      {note && (note.unsure || note.reason) && (
+                        <p className="mt-1 flex flex-wrap items-center gap-1.5 text-caption text-fg-subtle">
+                          {note.unsure && <Badge tone="warning">Please check</Badge>}
+                          {note.reason}
+                        </p>
+                      )}
                     </TableCell>
                   </TableRow>
                 );
@@ -408,10 +431,33 @@ function ReviewSteps(props: ReviewStepsProps) {
               />
             ))}
           </dl>
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-1 text-body font-semibold text-fg">
+              When you already have a contact with the same phone or email
+            </legend>
+            {matchRules.map((rule) => (
+              <label key={rule.id} className="flex cursor-pointer items-start gap-2.5 text-body">
+                <input
+                  type="radio"
+                  name={ruleName}
+                  value={rule.id}
+                  checked={matchRule === rule.id}
+                  disabled={start.pending}
+                  onChange={() => {
+                    onMatchRuleChange(rule.id);
+                  }}
+                  className="mt-1 size-4 shrink-0 accent-brand"
+                />
+                <span className="min-w-0">
+                  <span className="text-fg">{rule.label}</span>
+                  <span className="block text-caption text-fg-subtle">{rule.description}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
           <p className="text-caption text-fg-muted">
-            Phone numbers and emails are tidied up. A row with the phone or email of an existing
-            contact fills in that contact&rsquo;s empty fields and adds its tags; nothing is
-            overwritten. A row that matches two different contacts is flagged for review.
+            Phone numbers and emails are tidied up. Imported contacts are not treated as new leads:
+            no welcome message or new-lead alert is sent.
           </p>
           {start.error && (
             <p role="alert" className="text-body text-danger-fg">
@@ -563,20 +609,28 @@ function ImportProgress({
 
   if (run.status === 'running') {
     const processed = run.processedRows;
+    const done =
+      typeof processed !== 'number'
+        ? null
+        : run.totalRows
+          ? `${number.format(processed)} of ${number.format(run.totalRows)} rows done.`
+          : `${number.format(processed)} rows done so far.`;
     return (
       <div className="flex flex-col items-start gap-3">
         <AiWorkingState
           phase="working"
-          taskLabel="Importing contacts…"
+          taskLabel={run.stopping ? 'Stopping the import…' : 'Importing contacts…'}
           statusLabel={
-            typeof processed === 'number'
-              ? `${number.format(processed)} rows done so far. You can leave this page; the import keeps going.`
-              : run.state === 'queued'
-                ? 'Waiting to start. You can leave this page; the import keeps going.'
-                : 'You can leave this page; the import keeps going.'
+            run.stopping
+              ? `${done ?? ''} It stops after the rows it is working on now.`.trim()
+              : done !== null
+                ? `${done} You can leave this page; the import keeps going.`
+                : run.state === 'queued'
+                  ? 'Waiting to start. You can leave this page; the import keeps going.'
+                  : 'You can leave this page; the import keeps going.'
           }
         />
-        {canImport && onCancelImport && (
+        {canImport && onCancelImport && !run.stopping && (
           <Button
             disabled={cancel.pending}
             onClick={() => {
@@ -630,33 +684,34 @@ function ImportProgress({
     );
   }
 
-  if (run.status === 'failed') {
-    return (
-      <div className="flex flex-col items-start gap-3">
+  if (run.status === 'idle') return null;
+  const report = run.report ?? null;
+  return (
+    <div className="flex flex-col gap-4">
+      {run.status === 'completed' && (
+        <p role="status" className="flex items-center gap-2 text-body font-semibold text-fg">
+          <CheckIcon className="shrink-0 text-success" />
+          Import finished
+        </p>
+      )}
+      {run.status === 'stopped' && (
+        <p role="status" className="text-body text-fg">
+          {run.message}
+        </p>
+      )}
+      {run.status === 'failed' && (
         <p role="alert" className="text-body text-danger-fg">
           {run.message}
         </p>
-        <Button onClick={onStartOver}>Start over</Button>
-      </div>
-    );
-  }
-
-  if (run.status !== 'completed') return null;
-  const { report } = run;
-  return (
-    <div className="flex flex-col gap-4">
-      <p role="status" className="flex items-center gap-2 text-body font-semibold text-fg">
-        <CheckIcon className="shrink-0 text-success" />
-        Import finished
-      </p>
-      <ReportCounts report={report} format={(value) => number.format(value)} />
+      )}
+      {report && <ReportCounts report={report} format={(value) => number.format(value)} />}
       {download.error && (
         <p role="alert" className="text-body text-danger-fg">
           {download.error}
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        {report.failed > 0 && onDownloadErrors && (
+        {onDownloadErrors && (
           <Button
             disabled={download.pending}
             aria-busy={download.pending || undefined}
@@ -668,7 +723,7 @@ function ImportProgress({
           </Button>
         )}
         <Button variant="subtle" onClick={onStartOver}>
-          Import another file
+          {run.status === 'failed' ? 'Start over' : 'Import another file'}
         </Button>
       </div>
     </div>
@@ -682,10 +737,13 @@ function ReportCounts({
   report: ImportReport;
   format: (value: number) => string;
 }) {
-  const rows: readonly [string, number, string?][] = [
+  const rows: readonly (readonly [string, number, string?])[] = [
     ['Rows in the file', report.totalRows],
     ['New contacts', report.created],
     ['Existing contacts updated', report.updated],
+    ...(report.skipped === undefined
+      ? []
+      : [['Existing contacts left as they are', report.skipped] as const]),
     ['Possible duplicates to review', report.duplicates],
     ['Rows not imported', report.failed, 'Each one is listed with its reason in the error report.'],
   ];

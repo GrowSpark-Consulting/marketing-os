@@ -83,11 +83,18 @@ describe('mock contact import', () => {
     const ready = await readyImport(id);
     expect(ready.status).toBe('preview_ready');
     expect(ready.preview?.totalRows).toBe(6);
-    expect(ready.preview?.suggestedMapping[1]).toEqual({ column: 1, field: 'phone' });
+    expect(ready.preview?.suggestedMapping[1]).toMatchObject({
+      column: 1,
+      field: 'phone',
+      confidence: 'high',
+    });
     // Active custom fields can be mapped too.
     expect(ready.preview?.fields.some((f) => f.id.startsWith('custom:'))).toBe(true);
 
-    const mapping = (ready.preview?.suggestedMapping ?? []).map((m) => ({ ...m }));
+    const mapping = (ready.preview?.suggestedMapping ?? []).map(({ column, field }) => ({
+      column,
+      field,
+    }));
     const started = await api.startContactImport(
       id,
       ready.id,
@@ -108,7 +115,7 @@ describe('mock contact import', () => {
     expect(rahul?.source).toBe('import');
     const contact = await api.getContact(id, rahul?.id ?? '');
     // Row 6 added its tag to the same contact.
-    expect([...contact.tags].sort()).toEqual(['Braces', 'VIP']);
+    expect([...contact.tags].sort()).toEqual(['Braces', expect.stringMatching(/^Import /), 'VIP']);
     expect(contact.consent.whatsapp?.status).toBe('granted');
     expect(contact.consent.whatsapp?.wording).toContain('Signed our paper form');
     expect(contact.consent.email).toBeNull();
@@ -152,7 +159,10 @@ describe('mock contact import', () => {
         id,
         ready.id,
         {
-          mapping: (ready.preview?.suggestedMapping ?? []).map((m) => ({ ...m })),
+          mapping: (ready.preview?.suggestedMapping ?? []).map(({ column, field }) => ({
+            column,
+            field,
+          })),
           // `consented` needs a note: the API refuses it (a rule the request type does not carry).
           consent: { whatsapp: { basis: 'consented' }, email: { basis: 'unknown' } },
         },

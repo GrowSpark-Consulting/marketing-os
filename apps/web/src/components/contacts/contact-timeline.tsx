@@ -9,6 +9,8 @@ export type ContactTimelineProps = {
   hasMore?: boolean | undefined;
   loadingMore?: boolean | undefined;
   onLoadMore?: (() => void) | undefined;
+  /** Older events, or the latest ones after a change, could not be read. */
+  error?: string | null | undefined;
 };
 
 /**
@@ -22,6 +24,7 @@ export function ContactTimeline({
   hasMore = false,
   loadingMore = false,
   onLoadMore,
+  error = null,
 }: ContactTimelineProps) {
   if (events.length === 0) {
     return (
@@ -50,6 +53,11 @@ export function ContactTimeline({
           </li>
         ))}
       </ol>
+      {error && (
+        <p role="alert" className="text-caption text-danger-fg">
+          {error}
+        </p>
+      )}
       {hasMore && onLoadMore && (
         <div>
           <button

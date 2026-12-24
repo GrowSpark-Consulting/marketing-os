@@ -30,6 +30,15 @@ const BASES: ConsentBasisOption[] = [
   { id: 'none', label: 'No consent', noConsent: true },
 ];
 
+const MATCH = {
+  matchRules: [
+    { id: 'fill_empty', label: 'Fill in missing details', description: 'Keep what you have.' },
+    { id: 'skip', label: 'Skip them', description: 'Left exactly as they are.' },
+  ],
+  matchRule: 'fill_empty',
+  onMatchRuleChange: () => undefined,
+};
+
 function renderWizard(props: Partial<ImportWizardProps> = {}) {
   const callbacks = {
     onUpload: vi.fn(() => Promise.resolve()),
@@ -49,6 +58,7 @@ function renderWizard(props: Partial<ImportWizardProps> = {}) {
       consentBases={BASES}
       run={{ status: 'idle' }}
       canImport
+      {...MATCH}
       {...callbacks}
       {...props}
     />,
@@ -91,6 +101,7 @@ describe('ImportWizard', () => {
         consentBases={[]}
         run={{ status: 'idle' }}
         canImport
+        {...MATCH}
         onUpload={vi.fn()}
         onStart={vi.fn()}
         onStartOver={vi.fn()}
@@ -255,6 +266,7 @@ describe('ImportWizard', () => {
         consentBases={[]}
         run={running}
         canImport
+        {...MATCH}
         onUpload={vi.fn()}
         onStart={vi.fn()}
         onStartOver={vi.fn()}
@@ -280,14 +292,92 @@ describe('ImportWizard', () => {
     expect(onStartOver).toHaveBeenCalledTimes(1);
   });
 
-  it('has no error report button when every row imported', () => {
+  it('has no error report button when the server made no report', () => {
     renderWizard({
+      onDownloadErrors: undefined,
       run: {
         status: 'completed',
         report: { totalRows: 2, created: 2, updated: 0, failed: 0, duplicates: 0 },
       },
     });
     expect(screen.queryByRole('button', { name: 'Download error report' })).toBeNull();
+  });
+
+  it('says why a field was suggested, asks to check an unsure one, and how the file was read', async () => {
+    const user = userEvent.setup();
+    renderWizard({
+      preview: {
+        status: 'ready',
+        preview: {
+          ...PREVIEW,
+          readAs: 'Read as CSV (UTF-8, separated by semicolons).',
+          suggestionNotes: {
+            0: { unsure: true, reason: 'The values look like names' },
+            1: { unsure: false, reason: 'The column is called “Mobile”' },
+          },
+        },
+      },
+    });
+    expect(screen.getByText('Read as CSV (UTF-8, separated by semicolons).')).toBeTruthy();
+    expect(screen.getAllByText('Please check')).toHaveLength(1);
+    expect(screen.getByText('The column is called “Mobile”')).toBeTruthy();
+    // The note is about the suggestion: it goes with another choice.
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Import Full name as' }), '');
+    expect(screen.queryByText('Please check')).toBeNull();
+  });
+
+  it('asks what to do with contacts you already have before importing', async () => {
+    const user = userEvent.setup();
+    const onMatchRuleChange = vi.fn();
+    renderWizard({ onMatchRuleChange });
+    await user.click(continueButton());
+    await chooseConsent(user);
+    await user.click(continueButton());
+    const rules = screen.getByRole('group', { name: /already have a contact/ });
+    const fill = within(rules).getByRole<HTMLInputElement>('radio', { name: /Fill in missing/ });
+    expect(fill.checked).toBe(true);
+    await user.click(within(rules).getByRole('radio', { name: /Skip them/ }));
+    expect(onMatchRuleChange).toHaveBeenCalledWith('skip');
+    expect(screen.getByText(/not treated as new leads/)).toBeTruthy();
+  });
+
+  it('shows what a stopped import did, with its error report', () => {
+    renderWizard({
+      run: {
+        status: 'stopped',
+        message: 'The import was stopped after 500 rows.',
+        report: {
+          totalRows: 1250,
+          created: 480,
+          updated: 0,
+          failed: 5,
+          duplicates: 0,
+          skipped: 15,
+        },
+      },
+    });
+    expect(screen.getByRole('status').textContent).toContain('stopped after 500 rows');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('New contacts').nextSibling?.textContent).toBe('480');
+    expect(screen.getByText('Existing contacts left as they are').nextSibling?.textContent).toBe(
+      '15',
+    );
+    expect(screen.getByRole('button', { name: 'Download error report' })).toBeTruthy();
+  });
+
+  it('says a stop was asked for and does not offer it again', () => {
+    renderWizard({
+      onCancelImport: vi.fn(),
+      run: {
+        status: 'running',
+        state: 'running',
+        processedRows: 500,
+        totalRows: 1250,
+        stopping: true,
+      },
+    });
+    expect(screen.getByRole('status').textContent).toMatch(/Stopping.*500 of 1,250 rows done/);
+    expect(screen.queryByRole('button', { name: 'Stop import' })).toBeNull();
   });
 
   it('is not offered to a Viewer', () => {

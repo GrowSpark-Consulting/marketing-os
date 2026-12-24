@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import type { BrochureFormat, UploadProgress } from '@/components/brain/brochure-upload';
+import { IMPORT_MATCH_RULES } from '@/components/contacts/import-adapter';
 import {
   ContactExport,
   ImportWizard,
@@ -276,6 +277,7 @@ function ImportDemo({
 }) {
   const [preview, setPreview] = useState<ImportPreviewState>({ status: 'none' });
   const [run, setRun] = useState<ImportRun>({ status: 'idle' });
+  const [matchRule, setMatchRule] = useState('fill_empty');
 
   async function upload(file: File, progress: UploadProgress) {
     await simulateTransfer(progress, failUploads);
@@ -310,6 +312,9 @@ function ImportDemo({
       fields={SAMPLE_FIELDS}
       consentChannels={['whatsapp', 'email']}
       consentBases={SAMPLE_CONSENT_BASES}
+      matchRules={IMPORT_MATCH_RULES}
+      matchRule={matchRule}
+      onMatchRuleChange={setMatchRule}
       run={run}
       onStart={start}
       onDownloadErrors={() => wait(500)}

@@ -123,4 +123,41 @@ describe('ContactExport', () => {
     );
     expect(screen.getByRole('alert').textContent).toBe('The export failed.');
   });
+
+  it('gets a new link to the same file after the first expired', async () => {
+    const user = userEvent.setup();
+    const onNewLink = vi.fn().mockRejectedValueOnce(new Error('x')).mockResolvedValue(undefined);
+    renderExport({
+      onNewLink,
+      state: {
+        status: 'ready',
+        url: 'https://files.example/x.csv',
+        expiresAt: new Date(Date.now() - 1000).toISOString(),
+        fileName: 'contacts.csv',
+      },
+    });
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
+    await user.click(await screen.findByRole('button', { name: 'Get a new link' }));
+    expect(await screen.findAllByRole('alert')).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'Get a new link' }));
+    expect(onNewLink).toHaveBeenCalledTimes(2);
+  });
+
+  it('lists earlier exports and downloads one that is still kept', async () => {
+    const user = userEvent.setup();
+    const onDownloadEarlier = vi.fn(() => Promise.resolve());
+    renderExport({
+      onDownloadEarlier,
+      loadHistory: () =>
+        Promise.resolve([
+          { id: 'e2', createdAt: '2026-12-24T05:00:00Z', status: 'ready', rowCount: 1250 },
+          { id: 'e1', createdAt: '2026-12-20T05:00:00Z', status: 'deleted', rowCount: 3 },
+        ]),
+    });
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
+    expect(await screen.findByText(/1,250 contacts/)).toBeTruthy();
+    expect(screen.getByText('File deleted')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /^Download the export of/ }));
+    expect(onDownloadEarlier).toHaveBeenCalledWith('e2');
+  });
 });

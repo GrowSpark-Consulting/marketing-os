@@ -57,6 +57,9 @@ export function ContactPage({ contactId }: { contactId: string }) {
   const base = `/b/${business.id}/contacts`;
   const [state, setState] = useState<PageState>({ status: 'loading' });
   const [loadingMore, setLoadingMore] = useState(false);
+  const [olderError, setOlderError] = useState<string | null>(null);
+  /** A change was saved, but reading the page again failed. */
+  const [stale, setStale] = useState(false);
   const [erasedJobId, setErasedJobId] = useState<string | null>(null);
   const [consentReloadKey, setConsentReloadKey] = useState(0);
   const eraseKeyRef = useRef<string>(newIdempotencyKey());
@@ -106,10 +109,15 @@ export function ContactPage({ contactId }: { contactId: string }) {
     };
   }, [fetchAll]);
 
-  /** After a change: the saved contact, and the timeline's first page again. */
+  /**
+   * After a change: the saved contact, and the timeline's first page again. The change is saved by
+   * then, so a failed read is not a failed change: it must not invite a second note or consent record.
+   */
   const applyContact = useCallback(
     async (contact: Contact) => {
-      const timeline = await api.getContactTimeline(business.id, contact.id, { limit: 20 });
+      const timeline = await api
+        .getContactTimeline(business.id, contact.id, { limit: 20 })
+        .catch(() => null);
       setState((current) =>
         current.status === 'ready'
           ? {
@@ -117,18 +125,22 @@ export function ContactPage({ contactId }: { contactId: string }) {
               data: {
                 ...current.data,
                 contact,
-                timeline: timeline.data,
-                nextCursor: timeline.nextCursor,
+                ...(timeline === null
+                  ? {}
+                  : { timeline: timeline.data, nextCursor: timeline.nextCursor }),
               },
             }
           : current,
       );
+      setStale(timeline === null);
     },
     [api, business.id],
   );
 
   const refresh = useCallback(async () => {
-    await applyContact(await api.getContact(business.id, contactId));
+    const contact = await api.getContact(business.id, contactId).catch(() => null);
+    if (contact === null) setStale(true);
+    else await applyContact(contact);
   }, [api, applyContact, business.id, contactId]);
 
   const loadConsentHistory = useCallback(
@@ -145,7 +157,9 @@ export function ContactPage({ contactId }: { contactId: string }) {
 
   if (erasedJobId !== null) {
     const done = eraseJob.status === 'completed';
-    const failed = eraseJob.status === 'failed' || eraseJob.status === 'error';
+    const failed = eraseJob.status === 'failed';
+    // Reading the job failed or took too long: the erase may still finish, so claim neither.
+    const unknown = ['error', 'gone', 'timed_out'].includes(eraseJob.status);
     return (
       <Card className="mx-auto max-w-lg">
         <CardHeader
@@ -154,14 +168,18 @@ export function ContactPage({ contactId }: { contactId: string }) {
               ? 'Contact permanently erased'
               : failed
                 ? 'Could not finish erasing'
-                : 'Erasing contact…'
+                : unknown
+                  ? 'The erase is not confirmed yet'
+                  : 'Erasing contact…'
           }
           description={
             done
               ? 'The contact and their history have been permanently removed.'
               : failed
-                ? 'The contact is no longer reachable, but background cleanup did not finish.'
-                : 'The contact is removed immediately while background cleanup finishes.'
+                ? `The contact is hidden from everyone, but their data has not been fully deleted. Ask for help and quote this reference: ${erasedJobId}`
+                : unknown
+                  ? `The contact is hidden from everyone. We could not confirm that their data is deleted yet; it may still be in progress. If you need proof, quote this reference: ${erasedJobId}`
+                  : 'The contact is hidden from everyone now. Their data is being deleted; keep this page open to see when it is done.'
           }
         />
         <Link href={base as Route} className="text-body font-semibold text-brand underline">
@@ -273,10 +291,17 @@ export function ContactPage({ contactId }: { contactId: string }) {
       }
       timelineHasMore={data !== null && data.nextCursor !== null}
       timelineLoadingMore={loadingMore}
+      timelineError={
+        olderError ??
+        (stale
+          ? 'Your change is saved, but the latest details could not be loaded. Reload the page to see them.'
+          : null)
+      }
       onLoadMoreTimeline={() => {
         if (data === null || data.nextCursor === null || loadingMore) return;
         const cursor = data.nextCursor;
         setLoadingMore(true);
+        setOlderError(null);
         api
           .getContactTimeline(business.id, contactId, { limit: 20, cursor })
           .then((page) => {
@@ -293,7 +318,9 @@ export function ContactPage({ contactId }: { contactId: string }) {
                 : current,
             );
           })
-          .catch(() => undefined)
+          .catch((error: unknown) => {
+            setOlderError(describeError(error));
+          })
           .finally(() => {
             setLoadingMore(false);
           });

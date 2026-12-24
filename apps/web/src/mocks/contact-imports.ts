@@ -197,7 +197,15 @@ function previewFor(data: MockContactsData, business: MockBusiness): ImportPrevi
     rows,
     totalRows: rows.length,
     fields: [...base, ...custom],
-    suggestedMapping: SUGGESTED.map((field, column) => ({ column, field })),
+    suggestedMapping: SUGGESTED.map((field, column) => ({
+      column,
+      field,
+      confidence: field === null ? null : field === 'tags' ? 'medium' : 'high',
+      reason: field === null ? null : `The column is called “${COLUMNS[column] ?? ''}”`,
+      source: field === null ? 'none' : 'header',
+    })),
+    headerRowNumber: 1,
+    csv: { encoding: 'utf-8', delimiter: ',' },
   };
 }
 
@@ -239,7 +247,8 @@ function runImport(db: MockDb, record: MockImport, business: MockBusiness): void
     const value = entry === undefined ? '' : (row[entry.column] ?? '').trim();
     return value === '' ? null : value;
   };
-  const counts = { created: 0, updated: 0, duplicates: 0, failed: 0 };
+  const counts = { created: 0, updated: 0, duplicates: 0, failed: 0, skipped: 0 };
+  const rule = record.matchRule ?? 'fill_empty';
   const touched = new Set<string>();
   const now = iso();
 
@@ -256,11 +265,19 @@ function runImport(db: MockDb, record: MockImport, business: MockBusiness): void
     const live = data.contacts.filter((c) => c.businessId === business.id && c.deletedAt === null);
     const byPhone = phone === null ? undefined : live.find((c) => c.phone === phone);
     const byEmail = email === null ? undefined : live.find((c) => c.email === email);
-    const match = byPhone ?? byEmail;
+    const existing = byPhone ?? byEmail;
+    // The rule is about contacts there before the import; rows of one file always merge.
+    const known = existing !== undefined && !touched.has(existing.id);
+    if (known && rule === 'skip') {
+      counts.skipped += 1;
+      return;
+    }
+    const match = known && rule === 'create_duplicate' ? undefined : existing;
     const tags = (fieldOf(row, 'tags') ?? '')
       .split(',')
       .map((tag) => tag.trim())
-      .filter((tag) => tag !== '');
+      .filter((tag) => tag !== '')
+      .concat(record.importTag ?? []);
     const fill: Partial<MockContactRecord> = {
       name: fieldOf(row, 'name'),
       phone,
@@ -300,6 +317,11 @@ function runImport(db: MockDb, record: MockImport, business: MockBusiness): void
       };
       data.contacts.push(contact);
       counts.created += 1;
+      if (known) {
+        const before = data.duplicates.length;
+        flagDuplicates(data, contact, actor);
+        counts.duplicates += data.duplicates.length - before;
+      }
     }
     for (const id of tagIdsFor(data, business.id, tags)) {
       if (!contact.tagIds.includes(id)) contact.tagIds.push(id);
@@ -512,6 +534,8 @@ export const contactImportHandlers = [
         }
         record.status = 'importing';
         record.mapping = body.mapping;
+        record.matchRule = body.matchRule ?? 'fill_empty';
+        record.importTag = `Import ${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: business.timezone }).format(new Date())}`;
         record.consent = {
           whatsapp: {
             basis: body.consent.whatsapp.basis,
@@ -526,6 +550,7 @@ export const contactImportHandlers = [
           updated: 0,
           duplicates: 0,
           failed: 0,
+          skipped: 0,
         };
         record.startedBy = actorFor(db, auth.userId);
         saveMockDb();

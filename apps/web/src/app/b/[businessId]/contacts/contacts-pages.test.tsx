@@ -1,9 +1,10 @@
 import type { BusinessResponse, MeResponse } from '@marketing-os/contracts';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import type { ReactNode } from 'react';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BusinessProvider } from '@/components/business/business-context';
 import { createEndpoints } from '@/lib/api/endpoints';
 import { accountHandlers } from '@/mocks/accounts';
@@ -20,14 +21,19 @@ vi.setConfig({ testTimeout: 15_000 });
 
 const router = { push: vi.fn(), replace: vi.fn() };
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
+// One function, as Clerk gives: a new one per render would load the page again each time.
+const mockGetToken = () => Promise.resolve('mock-token');
 vi.mock('@clerk/nextjs', () => ({
-  useAuth: () => ({ getToken: () => Promise.resolve('mock-token'), isSignedIn: true }),
+  useAuth: () => ({ getToken: mockGetToken, isSignedIn: true }),
   useReverification: <T extends (...args: never[]) => unknown>(fn: T) => fn,
 }));
 
 const server = setupServer(...accountHandlers, ...aiHandlers, ...contactHandlers);
 beforeAll(() => {
   server.listen({ onUnhandledFrame: 'error' });
+});
+afterEach(() => {
+  server.resetHandlers();
 });
 afterAll(() => {
   server.close();
@@ -201,6 +207,63 @@ describe('contact page', () => {
 
     expect(await screen.findByText(/Erasing contact|Contact permanently erased/)).toBeTruthy();
     await expect(api.getContact(business.id, id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it.each([
+    ['failed', 'Could not finish erasing'],
+    ['gone', 'The erase is not confirmed yet'],
+  ])('never calls a %s erase done', async (outcome, title) => {
+    const user = userEvent.setup({ delay: null });
+    const business = businessOf('Sunrise Dental');
+    const id = await contactIdNamed(business.id, 'Rohit');
+    server.use(
+      http.get('*/api/v1/businesses/:businessId/jobs/:jobId', ({ params }) =>
+        outcome === 'failed'
+          ? HttpResponse.json({
+              id: params.jobId,
+              name: 'contacts.erase',
+              state: 'failed',
+              attempts: 5,
+              createdAt: '2026-12-24T09:00:00.000Z',
+              finishedAt: '2026-12-24T09:01:00.000Z',
+              failureCode: 'INTERNAL',
+              result: null,
+            })
+          : HttpResponse.json(
+              { error: { code: 'NOT_FOUND', message: 'Not found.', requestId: 'r' } },
+              { status: 404 },
+            ),
+      ),
+    );
+    renderIn('Sunrise Dental', <ContactPage contactId={id} />);
+    await user.click(await screen.findByRole('button', { name: 'Erase permanently' }));
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Erase permanently' }),
+    );
+    expect(await screen.findByText(title)).toBeTruthy();
+    expect(screen.getByText(/quote this reference/)).toBeTruthy();
+    expect(screen.queryByText('Contact permanently erased')).toBeNull();
+  });
+
+  it('does not report a saved note as failed when only the reload fails', async () => {
+    const user = userEvent.setup({ delay: null });
+    const business = businessOf('Sunrise Dental');
+    const id = await contactIdNamed(business.id, 'Rohit');
+    renderIn('Sunrise Dental', <ContactPage contactId={id} />);
+    const note = await screen.findByLabelText('Add a note');
+    server.use(
+      http.get('*/api/v1/businesses/:businessId/contacts/:contactId/timeline', () =>
+        HttpResponse.json(
+          { error: { code: 'SERVICE_UNAVAILABLE', message: 'Down.', requestId: 'r' } },
+          { status: 503 },
+        ),
+      ),
+    );
+    await user.type(note, 'Called back');
+    await user.click(screen.getByRole('button', { name: 'Add note' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Your change is saved');
+    // The form is empty again: nothing invites a second, identical note.
+    expect((note as HTMLTextAreaElement).value).toBe('');
   });
 });
 
