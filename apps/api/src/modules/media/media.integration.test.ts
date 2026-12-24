@@ -117,7 +117,6 @@ async function folder(name: string): Promise<MediaFolder> {
 
 describe('upload', () => {
   it('201: a signed link on a server-chosen key, the clean-up scheduled, no file name logged', async () => {
-    const before = Date.now();
     const { media, upload } = await created();
     expect(media).toMatchObject({
       status: 'uploading',
@@ -136,7 +135,7 @@ describe('upload', () => {
       }),
     );
     expect(task).toMatchObject({ kind: 'media.cleanup', module: 'media' });
-    expect(task?.runAt.getTime()).toBeGreaterThanOrEqual(before + MEDIA_UPLOAD_EXPIRY_MS);
+    expect(task?.runAt.getTime()).toBe(h.clock.now.getTime() + MEDIA_UPLOAD_EXPIRY_MS);
     expect((await activityOf(media.id)).map((entry) => entry.metadata)).toEqual([
       { contentType: 'image/png', sizeBytes: FILE.length },
     ]);
@@ -336,7 +335,6 @@ describe('edit', () => {
 describe('delete', () => {
   it('an Admin deletes: gone from the library at once, the files scheduled for 30 days later', async () => {
     const id = await ready();
-    const before = Date.now();
     expect((await call('delete', admin, `/${id}`)).status).toBe(204);
     expectError(await call('get', editor, `/${id}`), 404, 'NOT_FOUND');
     expectError(await call('delete', admin, `/${id}`), 404, 'NOT_FOUND');
@@ -345,7 +343,7 @@ describe('delete', () => {
         where: { queueJobId: `media-cleanup-files-${id}` },
       }),
     );
-    expect(task?.runAt.getTime()).toBeGreaterThanOrEqual(before + MEDIA_DELETED_FILES_KEPT_MS);
+    expect(task?.runAt.getTime()).toBe(h.clock.now.getTime() + MEDIA_DELETED_FILES_KEPT_MS);
     expect(JSON.stringify(await activityOf(id))).not.toContain('Asha');
   });
 

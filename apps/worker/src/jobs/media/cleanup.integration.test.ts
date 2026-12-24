@@ -74,6 +74,12 @@ const find = (business: TestBusiness, id: string) =>
 const exists = async (business: TestBusiness, key: string) =>
   (await as(business, () => storage.head(key as StorageKey))) !== null;
 
+/** Read as anyone would: the public address, no credentials. */
+const openPublic = async (business: TestBusiness, key: string) =>
+  fetch(
+    await as(business, () => Promise.resolve().then(() => storage.publicUrl(key as StorageKey))),
+  );
+
 async function phonePhoto() {
   return sharp({ create: { width: 600, height: 400, channels: 3, background: '#2080c0' } })
     .withExif({
@@ -97,14 +103,13 @@ describe('media.process with object storage', () => {
     const asset = await find(business, id);
     expect(asset).toMatchObject({ status: 'ready', width: 400, height: 600, failureReason: null });
     expect(await exists(business, incoming)).toBe(false);
-    // Read as anyone would: the public address, no credentials.
-    const response = await fetch(storage.publicUrl(asset.storageKey as StorageKey));
+    const response = await openPublic(business, asset.storageKey);
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe('image/jpeg');
     const published = Buffer.from(await response.arrayBuffer());
     expect(published.toString('latin1')).not.toContain('PhoneMaker');
     expect((await sharp(published).metadata()).exif).toBeUndefined();
-    const thumb = await fetch(storage.publicUrl(asset.thumbnailKey as StorageKey));
+    const thumb = await openPublic(business, asset.thumbnailKey ?? '');
     expect(await sharp(Buffer.from(await thumb.arrayBuffer())).metadata()).toMatchObject({
       format: 'webp',
       width: 320,
