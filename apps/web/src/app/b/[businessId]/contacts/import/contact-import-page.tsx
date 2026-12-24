@@ -183,6 +183,8 @@ export function ContactImportPage({ importId }: ContactImportPageProps) {
 
   return (
     <div className="flex flex-col gap-4">
+      {/* The card below shows the same title. */}
+      <h1 className="sr-only">Import contacts</h1>
       <p className="text-caption text-fg-muted">
         <Link href={base as Route} className="font-semibold text-brand underline">
           Back to Contacts & Leads

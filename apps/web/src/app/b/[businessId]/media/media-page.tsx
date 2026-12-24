@@ -10,6 +10,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { UploadProgress } from '@/components/brain/brochure-upload';
 import { useBusiness } from '@/components/business/business-context';
+import { PageHeader } from '@/components/ui/page-header';
 import {
   ALL_MEDIA,
   MediaLibrary,
@@ -288,21 +289,24 @@ export function MediaPage() {
   );
 
   return (
-    <MediaLibrary
-      state={state}
-      folders={folders}
-      tags={tags}
-      filters={filters}
-      onFiltersChange={setFilters}
-      onLoadMore={handleLoadMore}
-      formats={MEDIA_FORMATS}
-      business={{ locale: business.locale, timezone: business.timezone }}
-      onUpload={handleUpload}
-      onSave={handleSave}
-      onDelete={handleDelete}
-      onCreateFolder={canEdit ? handleCreateFolder : undefined}
-      canEdit={canEdit}
-      canDelete={canDelete}
-    />
+    <div className="flex flex-col gap-4">
+      <PageHeader title="Media Library" />
+      <MediaLibrary
+        state={state}
+        folders={folders}
+        tags={tags}
+        filters={filters}
+        onFiltersChange={setFilters}
+        onLoadMore={handleLoadMore}
+        formats={MEDIA_FORMATS}
+        business={{ locale: business.locale, timezone: business.timezone }}
+        onUpload={handleUpload}
+        onSave={handleSave}
+        onDelete={handleDelete}
+        onCreateFolder={canEdit ? handleCreateFolder : undefined}
+        canEdit={canEdit}
+        canDelete={canDelete}
+      />
+    </div>
   );
 }
