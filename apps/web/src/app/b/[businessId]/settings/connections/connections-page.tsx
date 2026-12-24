@@ -218,7 +218,7 @@ export function ConnectionsPage() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
-        <h1 className="text-title font-semibold text-fg">Connected accounts</h1>
+        <h1 className="text-title-2 font-semibold text-fg">Connected accounts</h1>
         <p className="text-body text-fg-muted">
           Manage your business&apos;s Facebook and Instagram connection and choose which accounts
           Marketing OS uses.

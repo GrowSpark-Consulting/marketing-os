@@ -32,7 +32,7 @@ import { displaySite, WebsiteScanStatus } from '@/components/onboarding/website-
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { PageHeader } from '@/components/ui/page-header';
-import { describeError, UserFacingError } from '@/lib/api/errors';
+import { describeError, isTransient, UserFacingError } from '@/lib/api/errors';
 import { newIdempotencyKey, useApi } from '@/lib/api/hooks';
 import { isAbortError } from '@/lib/api/upload';
 
@@ -200,6 +200,10 @@ function Chat({ businessId, onboarding, canEdit, onState, onFinished }: ChatProp
   const shown = scanResult?.scan?.id === scan?.id ? scanResult : null;
   const shownScan = shown?.scan ?? scan;
   const scanId = scan?.id ?? null;
+  /** Why the scan could not be read or run again; the chat carries on without it. */
+  const [scanProblem, setScanProblem] = useState<string | null>(null);
+  const [retryingScan, setRetryingScan] = useState(false);
+  const [scanReads, setScanReads] = useState(0);
   const settled =
     shown !== null &&
     (shown.scan?.state === 'failed' || (shown.scan?.state === 'completed' && shown.found !== null));
@@ -216,8 +220,10 @@ function Chat({ businessId, onboarding, canEdit, onState, onFinished }: ChatProp
           if (!done && !controller.signal.aborted) timer = setTimeout(read, SCAN_POLL_MS);
         },
         (error: unknown) => {
-          // The chat carries on; the next state change (or a reload) reads the scan again.
-          if (!isAbortError(error)) timer = setTimeout(read, SCAN_POLL_MS * 2);
+          if (isAbortError(error) || controller.signal.aborted) return;
+          // A short outage: keep reading. Anything else will not fix itself, so stop and say so.
+          if (isTransient(error)) timer = setTimeout(read, SCAN_POLL_MS * 2);
+          else setScanProblem(describeError(error));
         },
       );
     };
@@ -226,19 +232,23 @@ function Chat({ businessId, onboarding, canEdit, onState, onFinished }: ChatProp
       controller.abort();
       clearTimeout(timer);
     };
-  }, [api, businessId, scanId, settled]);
+  }, [api, businessId, scanId, settled, scanReads]);
 
   const cardRef = useRef<HTMLDivElement>(null);
   const found = shown?.found ?? null;
   const confirmed = found !== null && found.confirmedAt !== null;
 
   const retryScan = useCallback(async () => {
+    setScanProblem(null);
+    setRetryingScan(true);
     try {
       await api.retryWebsiteScan(businessId, newIdempotencyKey());
       onState(await api.getOnboarding(businessId));
     } catch (error) {
-      setScanResult(null);
-      throw error;
+      setScanProblem(describeError(error));
+      setScanResult(null); // Read the scan again: it may have changed (or run out of retries).
+    } finally {
+      setRetryingScan(false);
     }
   }, [api, businessId, onState]);
 
@@ -248,13 +258,30 @@ function Chat({ businessId, onboarding, canEdit, onState, onFinished }: ChatProp
         site={shownScan.url}
         state={shownScan.state}
         onRetry={
-          canEdit && shownScan.canRetry
+          canEdit && shownScan.canRetry && !retryingScan
             ? () => {
-                void retryScan().catch(() => undefined);
+                void retryScan();
               }
             : undefined
         }
       />
+      {scanProblem !== null && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-caption text-danger-fg">
+          {scanProblem}
+          {!settled && (
+            <Button
+              size="sm"
+              variant="subtle"
+              onClick={() => {
+                setScanProblem(null);
+                setScanReads((count) => count + 1);
+              }}
+            >
+              Check the website again
+            </Button>
+          )}
+        </div>
+      )}
       {shownScan.state === 'completed' && found !== null && (
         <div
           ref={cardRef}

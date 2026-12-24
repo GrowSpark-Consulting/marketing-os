@@ -21,7 +21,7 @@ export function Table({ caption, hideCaption = false, className, children, ...pr
       role="region"
       aria-labelledby={captionId}
       tabIndex={0}
-      className="w-full overflow-x-auto rounded-lg border border-stroke-strong bg-surface focus-visible:outline-offset-0"
+      className="relative w-full overflow-x-auto rounded-lg border border-stroke-strong bg-surface focus-visible:outline-offset-0"
     >
       <table className={cx('w-full border-collapse text-start text-body', className)} {...props}>
         <caption

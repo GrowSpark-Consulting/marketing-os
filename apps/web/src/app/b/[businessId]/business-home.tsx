@@ -44,25 +44,31 @@ export function BusinessHome() {
     [api, business.id],
   );
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void fetchSummary(controller.signal).then((next) => {
-      if (controller.signal.aborted) return;
+  const show = useCallback(
+    (next: SummaryState) => {
       if (next.status === 'ready' && shouldOpenChat(next.summary, business.role)) {
         router.replace(`/b/${business.id}/onboarding` as Route);
         return;
       }
       setState(next);
+    },
+    [business.id, business.role, router],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchSummary(controller.signal).then((next) => {
+      if (!controller.signal.aborted) show(next);
     });
     return () => {
       controller.abort();
     };
-  }, [fetchSummary, business.id, business.role, router]);
+  }, [fetchSummary, show]);
 
   const retry = useCallback(() => {
     setState({ status: 'loading' });
-    void fetchSummary().then(setState);
-  }, [fetchSummary]);
+    void fetchSummary().then(show);
+  }, [fetchSummary, show]);
 
   const nextSteps: NextStepsState =
     state.status === 'ready'

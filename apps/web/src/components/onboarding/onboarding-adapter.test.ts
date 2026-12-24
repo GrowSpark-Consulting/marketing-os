@@ -172,6 +172,11 @@ describe('onboarding adapter', () => {
     const editor = toNextSteps(summary, 'b1', 'editor');
     expect(editor[0]).toMatchObject({ href: '/b/b1/brain', actionLabel: 'Add it' });
     expect(editor[1]).toMatchObject({ href: undefined, description: 'Needed for ads.' });
+    expect(toNextSteps(summary, 'b1', 'admin')[1]?.href).toBeUndefined();
+    expect(toNextSteps(summary, 'b1', 'owner')[1]).toMatchObject({
+      href: '/b/b1/settings/connections',
+      actionLabel: 'Connect',
+    });
     expect(toNextSteps(summary, 'b1', 'viewer')[0]?.href).toBeUndefined();
 
     expect(shouldOpenChat(summary, 'editor')).toBe(true);
