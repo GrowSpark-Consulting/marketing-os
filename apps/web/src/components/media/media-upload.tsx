@@ -206,7 +206,7 @@ function QueueRow({
     waiting: 'Waiting',
     uploading:
       fraction === null ? 'Uploading…' : `Uploading ${formatPercent(fraction * 100, locale)}`,
-    done: 'Uploaded. Preparing the preview…',
+    done: 'Uploaded',
     failed: 'Upload failed',
     cancelled: 'Cancelled',
     refused: 'Not uploaded',

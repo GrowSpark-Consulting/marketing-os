@@ -2,6 +2,7 @@
 
 import { useAuth } from '@clerk/nextjs';
 import {
+  MEDIA_FILE_TYPES,
   MEDIA_LIMITS,
   hasPermission,
   type MediaAsset as ContractMediaAsset,
@@ -24,8 +25,11 @@ import { createMediaEndpoints } from '@/lib/api/endpoints-media';
 import { describeError } from '@/lib/api/errors';
 import { newIdempotencyKey } from '@/lib/api/hooks';
 import { putSignedUpload } from '@/lib/api/upload';
+import { declaredContentType } from '@/lib/file-types';
 
 const PAGE_SIZE = 20;
+/** The API's largest page. */
+const MAX_PAGE_SIZE = 100;
 const PROCESSING_POLL_MS = 2_000;
 
 const MEDIA_FORMATS: readonly MediaFormat[] = [
@@ -93,6 +97,27 @@ function toViewAsset(item: ContractMediaAsset): MediaAsset | null {
   };
 }
 
+function toViewAssets(items: readonly ContractMediaAsset[]): MediaAsset[] {
+  return items.map(toViewAsset).filter((item): item is MediaAsset => item !== null);
+}
+
+function toQuery(filters: MediaFilters) {
+  return {
+    ...(filters.folderId ? { folderId: filters.folderId } : {}),
+    ...(filters.kind !== 'all' ? { kind: filters.kind } : {}),
+    ...(filters.tag ? { tag: filters.tag } : {}),
+  };
+}
+
+/** Whether the server's list for these filters would hold the item. */
+function matches(item: MediaAsset, filters: MediaFilters): boolean {
+  return (
+    (filters.folderId === null || item.folderId === filters.folderId) &&
+    (filters.kind === 'all' || item.kind === filters.kind) &&
+    (filters.tag === null || item.tags.includes(filters.tag))
+  );
+}
+
 function toViewFolder(folder: ContractMediaFolder): MediaFolder {
   return { id: folder.id, name: folder.name };
 }
@@ -112,43 +137,47 @@ export function MediaPage() {
   const [folders, setFolders] = useState<MediaFolder[]>([]);
   const [tags, setTags] = useState<string[]>([]);
   const [reloadTick, setReloadTick] = useState(0);
-  const abortRef = useRef<AbortController | null>(null);
+  const [pollTick, setPollTick] = useState(0);
+  // An upload can outlast a filter change: it is shown only if it fits the filters chosen by then.
+  const currentFilters = useRef(filters);
+  useEffect(() => {
+    currentFilters.current = filters;
+  }, [filters]);
 
-  const loadMeta = useCallback(async () => {
-    try {
-      const [folderRes, tagRes] = await Promise.all([
-        api.listFolders(businessId),
-        api.listTags(businessId),
-      ]);
-      setFolders(folderRes.data.map(toViewFolder));
-      setTags(tagRes.data);
-    } catch {
-      // Non-blocking: filters still work with what is already loaded.
-    }
-  }, [api, businessId]);
+  const loadMeta = useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        const [folderRes, tagRes] = await Promise.all([
+          api.listFolders(businessId, signal),
+          api.listTags(businessId, signal),
+        ]);
+        if (signal?.aborted) return;
+        setFolders(folderRes.data.map(toViewFolder));
+        setTags(tagRes.data);
+      } catch {
+        // Non-blocking: filters still work with what is already loaded.
+      }
+    },
+    [api, businessId],
+  );
 
   useEffect(() => {
-    abortRef.current?.abort();
     const controller = new AbortController();
-    abortRef.current = controller;
-
     void (async () => {
       setState({ status: 'loading' });
       try {
         const res = await api.list(
           businessId,
-          {
-            limit: PAGE_SIZE,
-            ...(filters.folderId ? { folderId: filters.folderId } : {}),
-            ...(filters.kind !== 'all' ? { kind: filters.kind } : {}),
-            ...(filters.tag ? { tag: filters.tag } : {}),
-          },
+          { limit: PAGE_SIZE, ...toQuery(filters) },
           controller.signal,
         );
         if (controller.signal.aborted) return;
-        const assets = res.data.map(toViewAsset).filter((a): a is MediaAsset => a !== null);
         setNextCursor(res.nextCursor);
-        setState({ status: 'ready', assets, hasMore: res.nextCursor !== null });
+        setState({
+          status: 'ready',
+          assets: toViewAssets(res.data),
+          hasMore: res.nextCursor !== null,
+        });
       } catch (error) {
         if (controller.signal.aborted) return;
         setState({
@@ -160,51 +189,65 @@ export function MediaPage() {
         });
       }
     })();
-
     return () => {
       controller.abort();
     };
   }, [api, businessId, filters, reloadTick]);
 
   useEffect(() => {
-    let active = true;
-    void Promise.all([api.listFolders(businessId), api.listTags(businessId)])
-      .then(([folderRes, tagRes]) => {
-        if (!active) return;
-        setFolders(folderRes.data.map(toViewFolder));
-        setTags(tagRes.data);
-      })
-      .catch(() => {
-        // Non-blocking: filters still work with what is already loaded.
-      });
+    const controller = new AbortController();
+    void (async () => {
+      await loadMeta(controller.signal);
+    })();
     return () => {
-      active = false;
+      controller.abort();
     };
-  }, [api, businessId]);
+  }, [loadMeta]);
 
+  const loadedCount = state.status === 'ready' ? state.assets.length : 0;
   const hasProcessing =
     state.status === 'ready' && state.assets.some((item) => item.status === 'processing');
 
+  // While the worker prepares files: the same items are read again and updated in place, so the grid
+  // never blinks and pages already loaded stay. A failed read is tried again at the next tick.
   useEffect(() => {
     if (!hasProcessing) return;
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      setReloadTick((n) => n + 1);
+      api
+        .list(
+          businessId,
+          { limit: Math.min(MAX_PAGE_SIZE, Math.max(PAGE_SIZE, loadedCount)), ...toQuery(filters) },
+          controller.signal,
+        )
+        .then((res) => {
+          if (controller.signal.aborted) return;
+          const latest = new Map(toViewAssets(res.data).map((item) => [item.id, item]));
+          setState((prev) =>
+            prev.status === 'ready'
+              ? { ...prev, assets: prev.assets.map((item) => latest.get(item.id) ?? item) }
+              : prev,
+          );
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (!controller.signal.aborted) setPollTick((n) => n + 1);
+        });
     }, PROCESSING_POLL_MS);
     return () => {
       clearTimeout(timer);
+      controller.abort();
     };
-  }, [hasProcessing]);
+  }, [api, businessId, filters, hasProcessing, loadedCount, pollTick]);
 
   const handleLoadMore = useCallback(async () => {
     if (state.status !== 'ready' || nextCursor === null) return;
     const res = await api.list(businessId, {
       cursor: nextCursor,
       limit: PAGE_SIZE,
-      ...(filters.folderId ? { folderId: filters.folderId } : {}),
-      ...(filters.kind !== 'all' ? { kind: filters.kind } : {}),
-      ...(filters.tag ? { tag: filters.tag } : {}),
+      ...toQuery(filters),
     });
-    const more = res.data.map(toViewAsset).filter((a): a is MediaAsset => a !== null);
+    const more = toViewAssets(res.data);
     setNextCursor(res.nextCursor);
     setState((prev) =>
       prev.status === 'ready'
@@ -215,7 +258,9 @@ export function MediaPage() {
 
   const handleUpload = useCallback(
     async (file: File, progress: UploadProgress) => {
-      const contentType = file.type || 'image/png';
+      const contentType = declaredContentType(file, MEDIA_FILE_TYPES);
+      // The picker refuses these already (checkMediaFile).
+      if (contentType === null) throw new Error('Unsupported file type');
       const { media, upload } = await api.createUpload(
         businessId,
         {
@@ -233,11 +278,12 @@ export function MediaPage() {
       });
       const completed = await api.completeUpload(businessId, media.id, progress.signal);
       const view = toViewAsset(completed);
-      if (view !== null) {
+      if (view !== null && matches(view, currentFilters.current)) {
+        // A list still loading, or that failed, is not replaced by one item.
         setState((prev) =>
           prev.status === 'ready'
-            ? { ...prev, assets: [view, ...prev.assets] }
-            : { status: 'ready', assets: [view], hasMore: false },
+            ? { ...prev, assets: [view, ...prev.assets.filter((item) => item.id !== view.id)] }
+            : prev,
         );
       }
     },

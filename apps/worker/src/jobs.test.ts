@@ -38,6 +38,7 @@ describe('worker job definitions', () => {
       'brain.brochure_extract',
       'brain.brochure_cleanup',
       'media.process',
+      'media.cleanup',
       'contacts.erase',
       'contacts.import_preview',
       'contacts.import_run',
