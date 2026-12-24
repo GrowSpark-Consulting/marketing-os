@@ -77,7 +77,7 @@ function SectionNav({ model }: { model: BrainEditorModel }) {
   ];
   return (
     <nav aria-label="Brain sections" className="lg:sticky lg:top-4">
-      <ul className="flex gap-1 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
+      <ul className="relative flex gap-1 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
         {links.map((link) => (
           <li key={link.href} className="shrink-0">
             <a
@@ -267,7 +267,7 @@ export function BrainEditor({
 }: BrainEditorProps) {
   return (
     <DraftDecisionLockProvider>
-      <div className="grid gap-4 lg:grid-cols-[12rem_minmax(0,1fr)] lg:items-start">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[12rem_minmax(0,1fr)] lg:items-start">
         <SectionNav model={model} />
         <div className="flex min-w-0 flex-col gap-4">
           {!canEdit && (

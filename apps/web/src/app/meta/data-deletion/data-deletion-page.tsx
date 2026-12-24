@@ -7,19 +7,21 @@ import {
   type MetaDataDeletionStatus,
 } from '@marketing-os/contracts';
 import { useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { getMetaDataDeletionStatus } from '@/lib/api/endpoints-connections';
-import { describeError } from '@/lib/api/errors';
+import { describeError, isNotFound } from '@/lib/api/errors';
 
 type LoadState =
   | { status: 'loading' }
-  | { status: 'error'; message: string }
+  | { status: 'error'; message: string; canRetry: boolean }
   | { status: 'ready'; data: MetaDataDeletionStatus; code: string };
 
 export function DataDeletionPage({ code }: { code: string | undefined }) {
   const validCode = code !== undefined && DATA_DELETION_CODE_PATTERN.test(code);
   const [state, setState] = useState<LoadState>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!validCode) return;
@@ -30,14 +32,22 @@ export function DataDeletionPage({ code }: { code: string | undefined }) {
       },
       (error: unknown) => {
         if (!controller.signal.aborted) {
-          setState({ status: 'error', message: describeError(error) });
+          setState(
+            isNotFound(error)
+              ? {
+                  status: 'error',
+                  message: 'No request was found for this code. Check that the link is complete.',
+                  canRetry: false,
+                }
+              : { status: 'error', message: describeError(error), canRetry: true },
+          );
         }
       },
     );
     return () => {
       controller.abort();
     };
-  }, [code, validCode]);
+  }, [code, validCode, attempt]);
 
   const effectiveState = !validCode ? { status: 'missing_code' as const } : state;
 
@@ -62,9 +72,22 @@ export function DataDeletionPage({ code }: { code: string | undefined }) {
         )}
 
         {effectiveState.status === 'error' && (
-          <p role="alert" className="text-body text-danger-fg">
-            {effectiveState.message}
-          </p>
+          <div className="flex flex-col items-start gap-3">
+            <p role="alert" className="text-body text-danger-fg">
+              {effectiveState.message}
+            </p>
+            {effectiveState.canRetry && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setState({ status: 'loading' });
+                  setAttempt((count) => count + 1);
+                }}
+              >
+                Try again
+              </Button>
+            )}
+          </div>
         )}
 
         {effectiveState.status === 'ready' && (

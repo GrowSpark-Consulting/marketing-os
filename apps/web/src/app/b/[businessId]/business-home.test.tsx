@@ -1,7 +1,9 @@
 import type { BusinessResponse, MeResponse } from '@marketing-os/contracts';
 import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiUsageProvider } from '@/components/ai/ai-usage-context';
 import { BusinessProvider } from '@/components/business/business-context';
 import { accountHandlers } from '@/mocks/accounts';
@@ -14,8 +16,9 @@ import { BusinessHome } from './business-home';
 
 const router = { push: vi.fn(), replace: vi.fn() };
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
+const { getToken } = vi.hoisted(() => ({ getToken: () => Promise.resolve('mock-token') }));
 vi.mock('@clerk/nextjs', () => ({
-  useAuth: () => ({ getToken: () => Promise.resolve('mock-token'), isSignedIn: true }),
+  useAuth: () => ({ getToken, isSignedIn: true }),
 }));
 
 const server = setupServer(
@@ -30,6 +33,10 @@ beforeAll(() => {
 });
 afterAll(() => {
   server.close();
+});
+
+afterEach(() => {
+  server.resetHandlers();
 });
 
 let db: MockDb;
@@ -67,6 +74,26 @@ describe('business home', () => {
     });
   });
 
+  it('also opens the chat when the summary loads only after Try again', async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get(
+        '*/dashboard/summary',
+        () =>
+          HttpResponse.json(
+            { error: { code: 'SERVICE_UNAVAILABLE', message: 'down', requestId: 'r1' } },
+            { status: 503 },
+          ),
+        { once: true },
+      ),
+    );
+    const business = renderHome('Green Leaf Café');
+    await user.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => {
+      expect(router.replace).toHaveBeenCalledWith(`/b/${business.id}/onboarding`);
+    });
+  });
+
   it('shows a Viewer the dashboard with the steps left, without links', async () => {
     renderHome('Metro Fitness'); // Viewer, onboarding in progress
     expect(await screen.findByText('Finish setting up your business')).toBeTruthy();
@@ -80,9 +107,9 @@ describe('business home', () => {
     expect(await screen.findByText('Add your what makes you different')).toBeTruthy();
     const links = screen.getAllByRole('link', { name: /Add it/ });
     expect(links[0]?.getAttribute('href')).toBe(`/b/${business.id}/brain`);
-    // Connect Facebook has no screen yet, so no link even for the Owner.
-    expect(screen.getByText('Connect Facebook')).toBeTruthy();
-    expect(screen.queryByRole('link', { name: /Connect/ })).toBeNull();
+    expect(screen.getByRole('link', { name: /Connect/ }).getAttribute('href')).toBe(
+      `/b/${business.id}/settings/connections`,
+    );
     expect(screen.getByText('Nothing to report yet')).toBeTruthy();
     expect(router.replace).not.toHaveBeenCalled();
   });

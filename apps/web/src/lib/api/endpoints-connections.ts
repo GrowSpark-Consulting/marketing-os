@@ -20,7 +20,7 @@ import {
   type UpdateMetaDefaultsRequest,
 } from '@marketing-os/contracts';
 import { waitForMocks } from '@/mocks/ready';
-import { API_BASE_URL, apiRequest, type GetToken } from './client';
+import { API_BASE_URL, apiRequest, codeForStatus, type GetToken } from './client';
 import { ApiRequestError } from './errors';
 
 const metaBase = (businessId: string) =>
@@ -129,14 +129,27 @@ export async function getMetaDataDeletionStatus(
   signal?: AbortSignal,
 ): Promise<MetaDataDeletionStatus> {
   await waitForMocks();
-  const res = await fetch(
-    `${API_BASE_URL}/api/v1/connections/meta/data-deletion/${encodeURIComponent(confirmationCode)}`,
-    {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      ...(signal ? { signal } : {}),
-    },
-  );
+  let res: Response;
+  try {
+    res = await fetch(
+      `${API_BASE_URL}/api/v1/connections/meta/data-deletion/${encodeURIComponent(confirmationCode)}`,
+      {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        credentials: 'omit',
+        cache: 'no-store',
+        ...(signal ? { signal } : {}),
+      },
+    );
+  } catch (cause) {
+    if (cause instanceof DOMException && cause.name === 'AbortError') throw cause;
+    throw new ApiRequestError({
+      status: 0,
+      code: 'NETWORK_ERROR',
+      message: 'The API could not be reached.',
+      requestId: null,
+    });
+  }
   const requestId = res.headers.get(REQUEST_ID_HEADER);
   const raw: unknown = await res.json().catch(() => null);
   if (!res.ok) {
@@ -152,7 +165,7 @@ export async function getMetaDataDeletionStatus(
     }
     throw new ApiRequestError({
       status: res.status,
-      code: res.status >= 500 ? 'SERVICE_UNAVAILABLE' : 'INTERNAL',
+      code: codeForStatus(res.status),
       message: 'Could not load data deletion status.',
       requestId,
     });
@@ -161,7 +174,7 @@ export async function getMetaDataDeletionStatus(
   if (!parsed.success) {
     throw new ApiRequestError({
       status: res.status,
-      code: 'INTERNAL',
+      code: 'INVALID_RESPONSE',
       message: 'Unexpected response from the server.',
       requestId,
     });

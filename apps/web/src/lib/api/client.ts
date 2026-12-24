@@ -60,7 +60,8 @@ function buildUrl(path: string, query: RequestOptions<undefined>['query']): stri
   return url.toString();
 }
 
-function codeForStatus(status: number): ErrorCode {
+/** The nearest error code for a response that is not in our error format. */
+export function codeForStatus(status: number): ErrorCode {
   if (status === 401) return 'UNAUTHENTICATED';
   if (status === 403) return 'FORBIDDEN';
   if (status === 404) return 'NOT_FOUND';

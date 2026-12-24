@@ -72,6 +72,7 @@ export function ContactFieldsPage() {
   }, [fetchFields]);
 
   const [loadingMoreTags, setLoadingMoreTags] = useState(false);
+  const [moreTagsError, setMoreTagsError] = useState<string | null>(null);
   const canManage = hasPermission(business.role, 'business.settings');
 
   // After a change, read everything again: a failed reload shows the page error with Try again.
@@ -166,11 +167,13 @@ export function ContactFieldsPage() {
                 if (state.tagsCursor === null || loadingMoreTags) return;
                 const cursor = state.tagsCursor;
                 setLoadingMoreTags(true);
+                setMoreTagsError(null);
                 api
                   .listContactTags(business.id, { limit: TAG_PAGE, cursor })
                   .then((page) => {
                     setState((current) =>
-                      current.status === 'ready'
+                      // A rename or delete may have reloaded the list meanwhile.
+                      current.status === 'ready' && current.tagsCursor === cursor
                         ? {
                             ...current,
                             tags: [...current.tags, ...page.data],
@@ -179,12 +182,19 @@ export function ContactFieldsPage() {
                         : current,
                     );
                   })
-                  .catch(() => undefined)
+                  .catch((error: unknown) => {
+                    setMoreTagsError(describeError(error));
+                  })
                   .finally(() => {
                     setLoadingMoreTags(false);
                   });
               }}
             />
+            {moreTagsError !== null && (
+              <p role="alert" className="mt-2 text-caption text-danger-fg">
+                {moreTagsError}
+              </p>
+            )}
           </Card>
         </>
       )}
