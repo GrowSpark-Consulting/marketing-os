@@ -1,6 +1,10 @@
 'use client';
 
-import { hasPermission, type ContactTag } from '@marketing-os/contracts';
+import {
+  hasPermission,
+  type ContactExport as ContactExportRecord,
+  type ContactTag,
+} from '@marketing-os/contracts';
 import type { Route } from 'next';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -28,30 +32,16 @@ import {
   EXPORT_FAILURE_MESSAGES,
   exportFilterSummary,
   toExportFilters,
+  toExportHistoryItem,
 } from '@/components/contacts/import-adapter';
 import { Button } from '@/components/ui/button';
 import { describeError, UserFacingError } from '@/lib/api/errors';
 import type { Endpoints } from '@/lib/api/endpoints';
 import { newIdempotencyKey, useApi } from '@/lib/api/hooks';
+import { openDownload } from '@/lib/download';
+import { pollExport } from './poll-export';
 
 const PAGE_SIZE = 25;
-/** How often a running export is read (the contract: poll while queued or running). */
-export const EXPORT_POLL_MS = 2_000;
-
-function wait(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener(
-      'abort',
-      () => {
-        clearTimeout(timer);
-        resolve();
-      },
-      { once: true },
-    );
-  });
-}
-
 type ListData = { contacts: ContactSummary[]; nextCursor: string | null };
 
 /** Every tag of the business (for the filter and the name → ID map). */
@@ -66,16 +56,23 @@ async function allTags(api: Endpoints, businessId: string, signal?: AbortSignal)
   return tags;
 }
 
+const startFilters = (tag: string | undefined): ContactFilters => ({
+  ...EMPTY_FILTERS,
+  tag: tag ?? '',
+});
+
 export type ContactsPageProps = {
   /** A contact just deleted on its own page: offer to undo (restore within 30 days). */
   deletedContactId?: string | undefined;
+  /** A tag name to filter by at first (`?tag=`), e.g. the tag of an import. */
+  initialTag?: string | undefined;
 };
 
 /**
  * Contacts & Leads (D19): the list with its filters and cursor pages, the open duplicate count and
  * "Add contact" for members with `drafts.write`. After a delete, an Undo restores the contact.
  */
-export function ContactsPage({ deletedContactId }: ContactsPageProps) {
+export function ContactsPage({ deletedContactId, initialTag }: ContactsPageProps) {
   const { business } = useBusiness();
   const api = useApi();
   const router = useRouter();
@@ -84,7 +81,7 @@ export function ContactsPage({ deletedContactId }: ContactsPageProps) {
   const canExport = hasPermission(business.role, 'contacts.export');
   const base = `/b/${business.id}/contacts`;
 
-  const [filters, setFilters] = useState<ContactFilters>(EMPTY_FILTERS);
+  const [filters, setFilters] = useState<ContactFilters>(() => startFilters(initialTag));
   const [tags, setTags] = useState<ContactTag[]>([]);
   const [duplicateCount, setDuplicateCount] = useState(0);
   const [list, setList] = useState<ContactListState>({ status: 'loading' });
@@ -96,6 +93,7 @@ export function ContactsPage({ deletedContactId }: ContactsPageProps) {
   );
   const request = useRef(0);
   const [exportState, setExportState] = useState<ExportState>({ status: 'idle' });
+  const [readyExportId, setReadyExportId] = useState<string | null>(null);
   const exportRun = useRef<AbortController | null>(null);
 
   // Stop following an export when the page closes.
@@ -121,35 +119,43 @@ export function ContactsPage({ deletedContactId }: ContactsPageProps) {
     exportRun.current?.abort();
     const controller = new AbortController();
     exportRun.current = controller;
-    let current = await api.createContactExport(business.id, body, newIdempotencyKey());
+    const created = await api.createContactExport(business.id, body, newIdempotencyKey());
     setExportState({ status: 'running' });
+    // Not awaited: the dialog shows the progress, and may be closed while the file is made.
+    void followExport(created, controller.signal);
+  };
+
+  const followExport = async (created: ContactExportRecord, signal: AbortSignal) => {
     try {
-      while (current.status === 'queued' || current.status === 'running') {
-        await wait(EXPORT_POLL_MS, controller.signal);
-        if (controller.signal.aborted) return;
-        current = await api.getContactExport(business.id, current.id, controller.signal);
-      }
-      if (current.status === 'failed') {
+      const done = await pollExport(
+        created,
+        (id) => api.getContactExport(business.id, id, signal),
+        signal,
+      );
+      if (done === null) return;
+      if (done.status === 'failed') {
         setExportState({
           status: 'failed',
-          message: EXPORT_FAILURE_MESSAGES[current.failureReason ?? 'export_failed'],
+          message: EXPORT_FAILURE_MESSAGES[done.failureReason ?? 'export_failed'],
         });
         return;
       }
-      const link = await api.getContactExportLink(business.id, current.id);
-      if (!controller.signal.aborted) {
-        setExportState({
-          status: 'ready',
-          url: link.url,
-          expiresAt: link.expiresAt,
-          fileName: link.fileName,
-        });
-      }
+      await showExportLink(done.id, signal);
     } catch (error) {
-      if (!controller.signal.aborted) {
-        setExportState({ status: 'failed', message: describeError(error) });
-      }
+      if (!signal.aborted) setExportState({ status: 'failed', message: describeError(error) });
     }
+  };
+
+  const showExportLink = async (exportId: string, signal?: AbortSignal) => {
+    const link = await api.getContactExportLink(business.id, exportId);
+    if (signal?.aborted) return;
+    setReadyExportId(exportId);
+    setExportState({
+      status: 'ready',
+      url: link.url,
+      expiresAt: link.expiresAt,
+      fileName: link.fileName,
+    });
   };
 
   /** Loads the first page for `next` (stale answers are dropped). */
@@ -186,7 +192,7 @@ export function ContactsPage({ deletedContactId }: ContactsPageProps) {
         if (controller.signal.aborted) return;
         setTags(loadedTags);
         setDuplicateCount(count.open);
-        await fetchFirst(EMPTY_FILTERS, loadedTags, controller.signal);
+        await fetchFirst(startFilters(initialTag), loadedTags, controller.signal);
       } catch (error) {
         if (!controller.signal.aborted) setList({ status: 'error', message: describeError(error) });
       }
@@ -194,7 +200,7 @@ export function ContactsPage({ deletedContactId }: ContactsPageProps) {
     return () => {
       controller.abort();
     };
-  }, [api, business.id, fetchFirst]);
+  }, [api, business.id, fetchFirst, initialTag]);
 
   const changeFilters = (next: ContactFilters) => {
     setFilters(next);
@@ -210,14 +216,17 @@ export function ContactsPage({ deletedContactId }: ContactsPageProps) {
       new Map(tags.map((tag) => [tag.name.toLowerCase(), tag.id])),
     );
     if (query === null) return;
+    const run = request.current;
     setLoadingMore(true);
     try {
       const page = await api.listContacts(business.id, { ...query, limit: PAGE_SIZE, cursor });
+      // The filters changed meanwhile: this page belongs to the old list.
+      if (run !== request.current) return;
       const contacts = [...data.contacts, ...page.data.map(toContactSummary)];
       setData({ contacts, nextCursor: page.nextCursor });
       setList({ status: 'success', contacts });
     } catch (error) {
-      setList({ status: 'error', message: describeError(error) });
+      if (run === request.current) setList({ status: 'error', message: describeError(error) });
     } finally {
       setLoadingMore(false);
     }
@@ -276,6 +285,14 @@ export function ContactsPage({ deletedContactId }: ContactsPageProps) {
             onReset={() => {
               exportRun.current?.abort();
               setExportState({ status: 'idle' });
+            }}
+            onNewLink={readyExportId === null ? undefined : () => showExportLink(readyExportId)}
+            loadHistory={async () => {
+              const { data: exports } = await api.listContactExports(business.id, { limit: 5 });
+              return exports.map((item) => toExportHistoryItem(item, new Date()));
+            }}
+            onDownloadEarlier={async (id) => {
+              openDownload(await api.getContactExportLink(business.id, id));
             }}
             business={business}
           />

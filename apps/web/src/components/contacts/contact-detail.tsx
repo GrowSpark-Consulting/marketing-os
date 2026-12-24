@@ -66,6 +66,7 @@ export type ContactDetailProps = {
   onErase?: (() => MaybePromise) | undefined;
   timelineHasMore?: boolean | undefined;
   timelineLoadingMore?: boolean | undefined;
+  timelineError?: string | null | undefined;
   onLoadMoreTimeline?: (() => void) | undefined;
   /** Records consent or a withdrawal by hand (shown with `canEdit`). */
   onRecordConsent?: ((input: ConsentInput) => MaybePromise) | undefined;
@@ -102,6 +103,7 @@ export function ContactDetail({
   onErase,
   timelineHasMore,
   timelineLoadingMore,
+  timelineError,
   onLoadMoreTimeline,
   onRecordConsent,
   onAddNote,
@@ -300,6 +302,7 @@ export function ContactDetail({
             hasMore={timelineHasMore}
             loadingMore={timelineLoadingMore}
             onLoadMore={onLoadMoreTimeline}
+            error={timelineError}
           />
         </Card>
       </div>

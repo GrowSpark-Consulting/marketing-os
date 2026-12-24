@@ -24,6 +24,16 @@ export type ImportColumn = {
   header: string;
 };
 
+export type SuggestionNote = {
+  /** The server is not sure: the member should look at this column. */
+  unsure: boolean;
+  /** "The column is called “Mobile No”". */
+  reason: string | null;
+};
+
+/** What a row matching an existing contact does. */
+export type MatchRuleOption = { id: string; label: string; description: string };
+
 export type ImportPreview = {
   fileName: string;
   columns: readonly ImportColumn[];
@@ -33,6 +43,10 @@ export type ImportPreview = {
   totalRows: number;
   /** Suggested field per column index; null means "Do not import". */
   suggestedMapping: Readonly<Record<number, string | null>>;
+  /** Why a field was suggested, per column index, in the server's words. */
+  suggestionNotes?: Readonly<Record<number, SuggestionNote>> | undefined;
+  /** How the file was read ("CSV, UTF-8, comma-separated"), to spot a wrong separator or encoding. */
+  readAs?: string | undefined;
 };
 
 /** Column index → field ID, or null for "Do not import". */
@@ -68,14 +82,25 @@ export type ImportReport = {
   failed: number;
   /** Imported rows flagged as possible duplicates for review. */
   duplicates: number;
+  /** Rows matching a contact that was left alone (match rule "skip"). */
+  skipped?: number | undefined;
 };
 
 export type ImportRun =
   | { status: 'idle' }
   /** `processedRows` only when the server reports it; never estimated here. */
-  | { status: 'running'; state: JobState; processedRows?: number | null | undefined }
+  | {
+      status: 'running';
+      state: JobState;
+      processedRows?: number | null | undefined;
+      totalRows?: number | undefined;
+      /** A stop was asked for: it takes effect after the rows being worked on. */
+      stopping?: boolean | undefined;
+    }
   | { status: 'completed'; report: ImportReport }
-  | { status: 'failed'; message: string };
+  /** `report`: what was imported before it stopped (those contacts stay). */
+  | { status: 'stopped'; message: string; report: ImportReport | null }
+  | { status: 'failed'; message: string; report?: ImportReport | null | undefined };
 
 export type MappingProblem =
   | { kind: 'noIdentity'; message: string }

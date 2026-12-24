@@ -12,7 +12,7 @@
  */
 import type { JobState, JobStatus } from '@marketing-os/contracts';
 import { useEffect, useRef, useState } from 'react';
-import { ApiRequestError } from './errors';
+import { ApiRequestError, isTransient } from './errors';
 import { useApi } from './hooks';
 
 export const JOB_POLLING = {
@@ -36,16 +36,6 @@ export function nextPollDelay(elapsedMs: number, rule = JOB_POLLING): number | n
   return Math.min(delay, rule.giveUpAfterMs - elapsedMs);
 }
 
-/** Errors worth another poll: the API or the network was briefly unavailable, or a short 429. */
-function isRetryable(error: unknown): boolean {
-  return (
-    error instanceof ApiRequestError &&
-    (error.code === 'SERVICE_UNAVAILABLE' ||
-      error.code === 'NETWORK_ERROR' ||
-      error.code === 'RATE_LIMITED')
-  );
-}
-
 export type JobPollState =
   | { status: 'idle' }
   /** Not final yet. `job` is null until the first answer arrives. */
@@ -59,7 +49,8 @@ export type JobPollState =
   /** An error that another poll would not fix (signed out, wrong response, …). */
   | { status: 'error'; error: unknown; job: JobStatus | null };
 
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
+/** Waits `ms`, or until `signal` aborts. */
+export function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     const timer = setTimeout(resolve, ms);
     signal.addEventListener(
@@ -113,7 +104,7 @@ export async function pollJob(options: {
         finish({ status: 'gone' });
         return;
       }
-      if (!isRetryable(error)) {
+      if (!isTransient(error)) {
         finish({ status: 'error', error, job });
         return;
       }

@@ -410,3 +410,11 @@ export function describeError(error: unknown): string {
   }
   return 'Something went wrong. Please try again.';
 }
+
+/** Errors worth another poll: the API or the network was briefly unavailable, or a short 429. */
+export function isTransient(error: unknown): boolean {
+  return (
+    error instanceof ApiRequestError &&
+    ['SERVICE_UNAVAILABLE', 'NETWORK_ERROR', 'RATE_LIMITED'].includes(error.code)
+  );
+}

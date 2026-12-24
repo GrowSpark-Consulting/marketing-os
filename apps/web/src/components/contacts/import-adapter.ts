@@ -7,6 +7,7 @@
 import {
   CONSENT_BASIS_OPTIONS,
   CONSENT_CHANNELS,
+  CONTACT_IMPORT_MATCH_RULE_OPTIONS,
   LEADS_PRESET,
   type ContactFilters,
   type ContactImport,
@@ -16,7 +17,7 @@ import {
   type StartContactImportRequest,
 } from '@marketing-os/contracts';
 import type { ContactListQuery } from '@/lib/api/endpoints-contacts';
-import type { ExportKind } from './contact-export';
+import type { ExportHistoryItem, ExportKind } from './contact-export';
 import type { ImportPreviewState } from './import-wizard';
 import type {
   ConsentBasisOption,
@@ -25,7 +26,9 @@ import type {
   ImportField,
   ImportMapping,
   ImportPreview,
+  ImportReport,
   ImportRun,
+  MatchRuleOption,
 } from './import-model';
 
 type ImportFailure = NonNullable<ContactImport['failureReason']>;
@@ -36,7 +39,7 @@ export const IMPORT_FAILURE_MESSAGES: Readonly<Record<ImportFailure, string>> = 
   upload_missing: 'The file did not arrive completely.',
   wrong_type: 'This file is not a CSV or Excel (.xlsx) file, whatever its name says.',
   empty_file: 'The file has no rows.',
-  no_header_row: 'The first row must hold the column names.',
+  no_header_row: 'We could not find a row with the column names. Add one above the contacts.',
   too_many_rows: 'The file has more than 50,000 rows. Split it into smaller files.',
   unreadable: 'The file could not be read. Save it again as CSV (UTF-8) or .xlsx.',
   password_protected: 'The file is protected with a password. Remove the password and try again.',
@@ -62,6 +65,24 @@ export const IMPORT_CONSENT_BASES: readonly ConsentBasisOption[] = CONSENT_BASIS
 
 export const IMPORT_CONSENT_CHANNELS = CONSENT_CHANNELS;
 
+export const IMPORT_MATCH_RULES: readonly MatchRuleOption[] = CONTACT_IMPORT_MATCH_RULE_OPTIONS.map(
+  ({ value, label, description }) => ({
+    id: value,
+    label,
+    description,
+  }),
+);
+
+export const IMPORT_STATUS_LABELS: Readonly<Record<ContactImport['status'], string>> = {
+  uploading: 'Upload not finished',
+  reading: 'Reading the file',
+  preview_ready: 'Waiting for you to continue',
+  importing: 'Importing',
+  completed: 'Finished',
+  failed: 'Failed',
+  cancelled: 'Stopped',
+};
+
 /** True while the server is working (poll every 2 seconds, contract). */
 export function isImportBusy(record: ContactImport): boolean {
   return record.status === 'reading' || record.status === 'importing';
@@ -81,6 +102,39 @@ export function toImportFields(record: ContactImport): ImportField[] {
   }));
 }
 
+const ENCODING_NAMES = {
+  'utf-8': 'UTF-8',
+  'utf-16le': 'UTF-16',
+  'utf-16be': 'UTF-16',
+  'windows-1252': 'Windows-1252',
+} as const;
+const DELIMITER_NAMES = { ',': 'commas', ';': 'semicolons', '\t': 'tabs' } as const;
+
+/** "Read as CSV (UTF-8, separated by commas). Column names found in row 3." */
+function readAs(preview: NonNullable<ContactImport['preview']>): string | undefined {
+  const how = preview.csv
+    ? `Read as CSV (${ENCODING_NAMES[preview.csv.encoding]}, separated by ${DELIMITER_NAMES[preview.csv.delimiter]}).`
+    : preview.sheetName !== null
+      ? `Read from the sheet “${preview.sheetName}”.`
+      : null;
+  const header =
+    preview.headerRowNumber !== undefined && preview.headerRowNumber > 1
+      ? `Column names found in row ${String(preview.headerRowNumber)}; the rows above it are skipped.`
+      : null;
+  return [how, header].filter((part) => part !== null).join(' ') || undefined;
+}
+
+function toReport(counts: NonNullable<ContactImport['counts']>): ImportReport {
+  return {
+    totalRows: counts.totalRows,
+    created: counts.created,
+    updated: counts.updated,
+    failed: counts.failed,
+    duplicates: counts.duplicates,
+    skipped: counts.skipped,
+  };
+}
+
 function toWizardPreview(record: ContactImport): ImportPreview | null {
   const preview = record.preview;
   if (preview === null) return null;
@@ -92,6 +146,18 @@ function toWizardPreview(record: ContactImport): ImportPreview | null {
     suggestedMapping: Object.fromEntries(
       preview.suggestedMapping.map((entry) => [entry.column, entry.field]),
     ),
+    suggestionNotes: Object.fromEntries(
+      preview.suggestedMapping
+        .filter((entry) => entry.field !== null)
+        .map((entry) => [
+          entry.column,
+          {
+            unsure: entry.confidence === 'medium' || entry.confidence === 'low',
+            reason: entry.reason ?? null,
+          },
+        ]),
+    ),
+    readAs: readAs(preview),
   };
 }
 
@@ -118,30 +184,35 @@ export function toImportRun(record: ContactImport | null): ImportRun {
   const counts = record.counts;
   switch (record.status) {
     case 'importing':
-      return { status: 'running', state: 'running', processedRows: counts?.processedRows ?? null };
+      return {
+        status: 'running',
+        state: 'running',
+        processedRows: counts?.processedRows ?? null,
+        totalRows: counts?.totalRows,
+        stopping: record.cancelRequested ?? false,
+      };
     case 'completed':
       return counts === null
         ? { status: 'failed', message: IMPORT_FAILURE_MESSAGES.import_failed }
-        : {
-            status: 'completed',
-            report: {
-              totalRows: counts.totalRows,
-              created: counts.created,
-              updated: counts.updated,
-              failed: counts.failed,
-              duplicates: counts.duplicates,
-            },
-          };
+        : { status: 'completed', report: toReport(counts) };
     case 'cancelled':
       return {
-        status: 'failed',
+        status: 'stopped',
+        report: counts === null ? null : toReport(counts),
         message:
           counts === null
             ? 'The import was cancelled.'
             : `The import was stopped after ${String(counts.processedRows)} rows. Contacts already imported are kept.`,
       };
     case 'failed':
-      return { status: 'failed', message: importFailureMessage(record) };
+      return {
+        status: 'failed',
+        message:
+          counts !== null && counts.processedRows > 0
+            ? `${importFailureMessage(record)} The first ${String(counts.processedRows)} rows were handled; those contacts are kept.`
+            : importFailureMessage(record),
+        report: counts !== null && counts.processedRows > 0 ? toReport(counts) : null,
+      };
     default:
       return { status: 'idle' };
   }
@@ -213,6 +284,23 @@ export function exportFilterSummary(filters: ContactFilters): string | null {
   ).length;
   if (count === 0) return null;
   return count === 1 ? '1 filter applied' : `${String(count)} filters applied`;
+}
+
+export function toExportHistoryItem(item: ContactExport, now: Date): ExportHistoryItem {
+  const kept = item.fileExpiresAt !== null && Date.parse(item.fileExpiresAt) > now.getTime();
+  return {
+    id: item.id,
+    createdAt: item.createdAt,
+    rowCount: item.rowCount,
+    status:
+      item.status === 'failed'
+        ? 'failed'
+        : item.status !== 'completed'
+          ? 'running'
+          : kept
+            ? 'ready'
+            : 'deleted',
+  };
 }
 
 export type ExportFailure = NonNullable<ContactExport['failureReason']>;

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { Badge } from '@/components/ui/badge';
 import { AiWorkingState } from '@/components/ai/ai-working-state';
 import { usePendingAction } from '@/components/brain/use-pending-action';
 import { Button } from '@/components/ui/button';
@@ -17,6 +18,14 @@ export type ExportState =
   | { status: 'ready'; url: string; expiresAt: string; fileName: string }
   | { status: 'failed'; message: string };
 
+/** An export made in the last days; its file is kept for 24 hours. */
+export type ExportHistoryItem = {
+  id: string;
+  createdAt: string;
+  status: 'running' | 'ready' | 'deleted' | 'failed';
+  rowCount: number | null;
+};
+
 export type ContactExportProps = {
   /** Admin and above (Week 2 Backend Plan day 12). Hiding the button is not the check (rule 11). */
   canExport: boolean;
@@ -27,12 +36,18 @@ export type ContactExportProps = {
   onExport: (kind: ExportKind) => Promise<void>;
   /** Clears a finished or failed export (closing the dialog). */
   onReset: () => void;
+  /** Asks for a new link to the same file once the shown one has expired. Throw to show a failure. */
+  onNewLink?: (() => Promise<void>) | undefined;
+  /** Earlier exports, read each time the dialog opens. */
+  loadHistory?: (() => Promise<readonly ExportHistoryItem[]>) | undefined;
+  /** Downloads an earlier export's file while it is kept. Throw to show a failure. */
+  onDownloadEarlier?: ((id: string) => Promise<void>) | undefined;
   business: { locale: string; timezone: string };
 };
 
 /**
  * "Export CSV" for the contact list. The server writes the file and returns a signed link valid
- * for a short time; the dialog shows when it expires and offers a new export after that. Exports
+ * for a short time; the dialog shows when it expires and offers a new link after that. Exports
  * are recorded in the activity log.
  */
 export function ContactExport({
@@ -41,11 +56,15 @@ export function ContactExport({
   state,
   onExport,
   onReset,
+  onNewLink,
+  loadHistory,
+  onDownloadEarlier,
   business,
 }: ContactExportProps) {
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<ExportKind>('contacts');
   const start = usePendingAction();
+  const renew = usePendingAction();
   const expired = useExpired(state.status === 'ready' ? state.expiresAt : null);
 
   if (!canExport) return null;
@@ -139,9 +158,27 @@ export function ContactExport({
 
         {state.status === 'ready' &&
           (expired ? (
-            <p role="alert" className="text-body text-fg">
-              The download link has expired. Close this and export again.
-            </p>
+            <div className="flex flex-col items-start gap-2">
+              <p role="alert" className="text-body text-fg">
+                The download link has expired.{' '}
+                {onNewLink ? 'The file is kept for 24 hours.' : 'Close this and export again.'}
+              </p>
+              {onNewLink && (
+                <Button
+                  disabled={renew.pending}
+                  onClick={() => {
+                    void renew.run(onNewLink);
+                  }}
+                >
+                  {renew.pending ? 'Getting a new link…' : 'Get a new link'}
+                </Button>
+              )}
+              {renew.error && (
+                <p role="alert" className="text-body text-danger-fg">
+                  {renew.error}
+                </p>
+              )}
+            </div>
           ) : (
             <div role="status" className="flex flex-col items-start gap-2">
               <a
@@ -163,8 +200,100 @@ export function ContactExport({
             {state.message}
           </p>
         )}
+
+        {state.status === 'idle' && loadHistory && (
+          <EarlierExports load={loadHistory} onDownload={onDownloadEarlier} business={business} />
+        )}
       </Modal>
     </>
+  );
+}
+
+const HISTORY_LABELS: Readonly<Record<ExportHistoryItem['status'], string>> = {
+  running: 'Being prepared',
+  ready: 'Ready',
+  deleted: 'File deleted',
+  failed: 'Failed',
+};
+
+/** Read when the dialog opens (the modal mounts its content then). */
+function EarlierExports({
+  load,
+  onDownload,
+  business,
+}: {
+  load: () => Promise<readonly ExportHistoryItem[]>;
+  onDownload: ((id: string) => Promise<void>) | undefined;
+  business: { locale: string; timezone: string };
+}) {
+  const [items, setItems] = useState<readonly ExportHistoryItem[] | 'error' | null>(null);
+  const download = usePendingAction();
+  // Once per opening: `load` is a new function on every render of the page.
+  const [read] = useState(() => load);
+  useEffect(() => {
+    let active = true;
+    read().then(
+      (loaded) => {
+        if (active) setItems(loaded);
+      },
+      () => {
+        if (active) setItems('error');
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [read]);
+
+  if (items === null || (items !== 'error' && items.length === 0)) return null;
+  return (
+    <section aria-labelledby="earlier-exports" className="mt-5 flex flex-col gap-2">
+      <h3 id="earlier-exports" className="text-body font-semibold text-fg">
+        Earlier exports
+      </h3>
+      {items === 'error' ? (
+        <p className="text-caption text-fg-muted">They could not be loaded.</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {items.map((item) => {
+            const made = formatDateTime(item.createdAt, business);
+            return (
+              <li key={item.id} className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-body text-fg">
+                  {made}
+                  {item.rowCount !== null && (
+                    <span className="text-caption text-fg-muted">
+                      {' '}
+                      · {new Intl.NumberFormat(business.locale).format(item.rowCount)}{' '}
+                      {item.rowCount === 1 ? 'contact' : 'contacts'}
+                    </span>
+                  )}
+                </span>
+                {item.status === 'ready' && onDownload ? (
+                  <Button
+                    size="sm"
+                    disabled={download.pending}
+                    aria-label={`Download the export of ${made}`}
+                    onClick={() => {
+                      void download.run(() => onDownload(item.id));
+                    }}
+                  >
+                    Download
+                  </Button>
+                ) : (
+                  <Badge>{HISTORY_LABELS[item.status]}</Badge>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {download.error && (
+        <p role="alert" className="text-body text-danger-fg">
+          {download.error}
+        </p>
+      )}
+    </section>
   );
 }
 

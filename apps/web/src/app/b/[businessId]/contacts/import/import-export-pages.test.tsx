@@ -1,5 +1,5 @@
 import type { BusinessResponse, MeResponse } from '@marketing-os/contracts';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
@@ -128,13 +128,21 @@ describe('contact import page', () => {
     await waitFor(() => {
       expect(click).toHaveBeenCalledTimes(1);
     });
-    expect(screen.getByRole('link', { name: 'See your contacts' })).toBeTruthy();
+    // The link carries the import's tag, and the list opens filtered by it.
+    const seen = screen.getByRole('link', { name: 'See your contacts' }).getAttribute('href') ?? '';
+    const tag = new URL(seen, 'http://localhost').searchParams.get('tag') ?? '';
+    expect(tag).toMatch(/^Import \d+ \w+ \d{4}$/);
     click.mockRestore();
 
     const names = (
       await api.listContacts(business.id, { source: ['import'], limit: 100 })
     ).data.map((c) => c.name);
     expect(names).toEqual(expect.arrayContaining(['Rahul Verma', 'Sneha Iyer', 'Vikram Rao']));
+
+    cleanup();
+    renderIn('Sunrise Dental', <ContactsPage initialTag={tag} />);
+    expect(await screen.findByText('Rahul Verma')).toBeTruthy();
+    expect(screen.queryByText('Rohit Menon')).toBeNull(); // Not imported.
   });
 
   it('tells a Viewer who can import', () => {
@@ -174,6 +182,25 @@ describe('contact export', () => {
     expect(link.getAttribute('href')).toMatch(/__mock-downloads\//);
   });
 
+  it('keeps following the export through a moment without the API', async () => {
+    const user = userEvent.setup({ delay: null });
+    server.use(
+      http.get(
+        '*/api/v1/businesses/:businessId/contacts/exports/:exportId',
+        () =>
+          HttpResponse.json(
+            { error: { code: 'SERVICE_UNAVAILABLE', message: 'Down.', requestId: 'req-503' } },
+            { status: 503 },
+          ),
+        { once: true },
+      ),
+    );
+    renderIn('Sunrise Dental', <ContactsPage />);
+    await user.click(await screen.findByRole('button', { name: 'Export CSV' }));
+    await user.click(screen.getByRole('button', { name: 'Export' }));
+    expect(await screen.findByRole('link', { name: /^Download contacts-/ }, SLOW)).toBeTruthy();
+  });
+
   it('gives an Editor Import but not Export', async () => {
     signInAs('arjun@example.com'); // Editor of Sunrise Dental
     renderIn('Sunrise Dental', <ContactsPage />);
@@ -211,7 +238,9 @@ describe('contact export', () => {
       'history-import',
     );
     const importsList = await api.listContactImports(business.id);
-    expect(importsList.data.some((i) => i.id === created.import.id && i.preview === null)).toBe(true);
+    expect(importsList.data.some((i) => i.id === created.import.id && i.preview === null)).toBe(
+      true,
+    );
 
     const exp = await api.createContactExport(business.id, {}, 'history-export');
     const exportsList = await api.listContactExports(business.id);
