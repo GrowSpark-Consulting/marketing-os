@@ -1,9 +1,11 @@
 import { Badge, type BadgeTone } from '@/components/ui/badge';
 import { Card, CardHeader } from '@/components/ui/card';
+import { formatDateTime } from '@/lib/format';
 import type { AdAccountHealth, CheckTone } from './ad-account-checks';
 
 export type AdAccountHealthCardProps = {
   health: AdAccountHealth;
+  business: { locale: string; timezone: string };
 };
 
 const TONE_BADGES: Readonly<Record<CheckTone, { label: string; tone: BadgeTone }>> = {
@@ -19,7 +21,7 @@ const TONE_BADGES: Readonly<Record<CheckTone, { label: string; tone: BadgeTone }
  * the fix is the first thing read. Display only: the checks come from the last sync, and Refresh
  * on the page runs them again.
  */
-export function AdAccountHealthCard({ health }: AdAccountHealthCardProps) {
+export function AdAccountHealthCard({ health, business }: AdAccountHealthCardProps) {
   if (health.status === 'no_account') {
     return (
       <Card>
@@ -76,6 +78,11 @@ export function AdAccountHealthCard({ health }: AdAccountHealthCardProps) {
           );
         })}
       </ul>
+      {health.lastCheckedAt !== null && (
+        <p className="mt-2 text-caption text-fg-subtle">
+          Last checked with Facebook {formatDateTime(health.lastCheckedAt, business)}
+        </p>
+      )}
     </Card>
   );
 }

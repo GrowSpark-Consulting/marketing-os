@@ -11,11 +11,13 @@ import {
 } from '@/lib/api/endpoints-connections';
 import { ApiRequestError } from '@/lib/api/errors';
 import { setupServer } from 'msw/node';
+import { createEndpoints } from '@/lib/api/endpoints';
 import { accountHandlers } from './accounts';
+import { aiHandlers, MOCK_JOB_TIMING } from './ai';
 import { connectionHandlers, resetMockConnections, setMockMetaConnection } from './connections';
 import { getMockDb, resetMockDb } from './db';
 
-const server = setupServer(...accountHandlers, ...connectionHandlers);
+const server = setupServer(...accountHandlers, ...aiHandlers, ...connectionHandlers);
 
 beforeAll(() => {
   server.listen();
@@ -168,5 +170,61 @@ describe('mock Meta Connect API', () => {
       pageId: null,
     });
     expect(adminSaved.pageId).toBeNull();
+  });
+
+  it('refuses a default of the wrong kind or one that is not selected, with its reason', async () => {
+    const biz = sunriseId();
+    await expect(
+      api.updateMetaDefaults(biz, {
+        adAccountId: '01950000-0000-7000-8000-000000004001',
+        pageId: null,
+      }),
+    ).rejects.toMatchObject({
+      status: 400,
+      details: { issues: [{ path: 'adAccountId', code: 'wrong_kind' }] },
+    });
+    await expect(
+      api.updateMetaDefaults(biz, {
+        adAccountId: '01950000-0000-7000-8000-000000001002',
+        pageId: null,
+      }),
+    ).rejects.toMatchObject({ details: { issues: [{ code: 'not_selected' }] } });
+  });
+
+  it('clears a default when its account is deselected', async () => {
+    const biz = sunriseId();
+    await api.updateMetaDefaults(biz, {
+      adAccountId: '01950000-0000-7000-8000-000000001001',
+      pageId: '01950000-0000-7000-8000-000000002001',
+    });
+    await api.updateMetaAssetSelection(biz, {
+      assetIds: ['01950000-0000-7000-8000-000000002001'],
+    });
+    expect(await api.getMetaDefaults(biz)).toEqual({
+      adAccountId: null,
+      pageId: '01950000-0000-7000-8000-000000002001',
+    });
+  });
+
+  it('runs a refresh as a job, once at a time, and syncs until it is done', async () => {
+    const biz = sunriseId();
+    const jobs = createEndpoints(() => Promise.resolve('mock-token'));
+    const timing = { ...MOCK_JOB_TIMING };
+    const before = (await api.getMetaAssets(biz)).syncedAt;
+    try {
+      Object.assign(MOCK_JOB_TIMING, { queuedMs: 60_000, runningMs: 0 });
+      const { jobId } = await api.refreshMetaAssets(biz);
+      expect((await api.refreshMetaAssets(biz)).jobId).toBe(jobId);
+      expect((await api.getMetaAssets(biz)).syncing).toBe(true);
+      expect((await jobs.getJob(biz, jobId)).state).toBe('queued');
+
+      Object.assign(MOCK_JOB_TIMING, { queuedMs: 0, runningMs: 0 });
+      expect((await jobs.getJob(biz, jobId)).state).toBe('completed');
+      const after = await api.getMetaAssets(biz);
+      expect(after.syncing).toBe(false);
+      expect(after.syncedAt).not.toBe(before);
+    } finally {
+      Object.assign(MOCK_JOB_TIMING, timing);
+    }
   });
 });

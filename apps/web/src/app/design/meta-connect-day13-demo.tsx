@@ -181,6 +181,7 @@ export function MetaConnectDay13Demo() {
       await wait(1200);
       if (failCallback) throw sampleError('Sample failure');
       setConnection(SAMPLE_CONNECTED);
+      return SAMPLE_CONNECTED;
     },
     [failCallback],
   );

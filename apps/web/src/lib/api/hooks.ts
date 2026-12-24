@@ -6,6 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createEndpoints, type Endpoints } from './endpoints';
 import { ApiRequestError, forbiddenReason } from './errors';
 
+export { isReverificationCancelled } from './errors';
+
 /** The API endpoints, signed with the current Clerk session token. */
 export function useApi(): Endpoints {
   const { getToken } = useAuth();
@@ -59,16 +61,6 @@ function isReverificationHint(value: unknown): value is ReverificationHint {
     value.clerk_error !== null &&
     'reason' in value.clerk_error &&
     value.clerk_error.reason === 'reverification-error'
-  );
-}
-
-/** True when the user closed Clerk's re-verification dialog instead of confirming. */
-export function isReverificationCancelled(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    error.code === 'reverification_cancelled'
   );
 }
 

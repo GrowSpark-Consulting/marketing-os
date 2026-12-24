@@ -8,11 +8,16 @@ import {
   conflictReasonSchema,
   forbiddenReasonSchema,
   idempotencyConflictReasonSchema,
+  metaUnavailableReasonSchema,
   type AiEstimate,
   type BRAIN_CONFLICT_REASONS,
   type BROCHURE_CONFLICT_REASONS,
+  type ASSET_SELECTION_ISSUE_CODES,
   type CONTACT_CONFLICT_REASONS,
   type CONTACT_IMPORT_CONFLICT_REASONS,
+  type DEFAULTS_ISSUE_CODES,
+  type META_CONFLICT_REASONS,
+  type META_UNAVAILABLE_REASONS,
   type ONBOARDING_CONFLICT_REASONS,
   type ApprovalConflictReason,
   type ConflictReason,
@@ -179,7 +184,8 @@ type ModuleConflictReason =
   | (typeof BROCHURE_CONFLICT_REASONS)[number]
   | (typeof ONBOARDING_CONFLICT_REASONS)[number]
   | (typeof CONTACT_CONFLICT_REASONS)[number]
-  | (typeof CONTACT_IMPORT_CONFLICT_REASONS)[number];
+  | (typeof CONTACT_IMPORT_CONFLICT_REASONS)[number]
+  | (typeof META_CONFLICT_REASONS)[number];
 
 const MODULE_CONFLICT_MESSAGES: Record<ModuleConflictReason, string> = {
   draft_superseded:
@@ -201,6 +207,12 @@ const MODULE_CONFLICT_MESSAGES: Record<ModuleConflictReason, string> = {
   tag_name_taken: 'A tag with this name already exists.',
   duplicate_not_open: 'This possible duplicate was already reviewed.',
   export_expired: 'This export file has been deleted. Start a new export.',
+  connect_state_invalid: 'This Facebook sign-in has expired or was already used. Start again.',
+  meta_code_rejected: 'Facebook did not accept the sign-in. Start again.',
+  connection_not_active: 'Facebook is not connected right now. Connect or reconnect it first.',
+  meta_reconnect_required: 'Facebook no longer accepts this connection. Reconnect it.',
+  meta_permission_missing:
+    'Facebook did not allow this. Reconnect and allow every permission Marketing OS asks for.',
 };
 
 const MODULE_CONFLICT_REASONS = new Set<string>(Object.keys(MODULE_CONFLICT_MESSAGES));
@@ -257,11 +269,24 @@ export function issueAt(error: unknown, path: string): string | undefined {
   )?.message;
 }
 
+/** Connected Meta assets: the selection and the defaults (contracts shared/connections.ts). */
+const META_ISSUE_MESSAGES: Record<
+  (typeof ASSET_SELECTION_ISSUE_CODES)[number] | (typeof DEFAULTS_ISSUE_CODES)[number],
+  string
+> = {
+  unknown_asset: 'This account is no longer shared with Marketing OS. Choose another.',
+  asset_not_usable: 'This account cannot be used right now. Choose another.',
+  too_many_selected: 'Too many accounts of one kind are chosen. Untick some and save again.',
+  wrong_kind: 'This is not the right kind of account. Choose another.',
+  not_selected: 'Marketing OS does not use this account yet. An Owner must select it first.',
+};
+
 /**
  * Messages for the reasons a contract's own checks put in `details.issues[].code` (the API sends the
  * reason instead of Zod's generic `custom`). Other codes fall back to the issue's message.
  */
 const ISSUE_CODE_MESSAGES: Readonly<Record<string, string>> = {
+  ...META_ISSUE_MESSAGES,
   field_read_only: 'This field comes from your website scan and cannot be edited here.',
   file_too_large: 'This file is too large.',
   file_type_not_allowed: 'This type of file cannot be uploaded here.',
@@ -273,6 +298,29 @@ export function describeIssueCode(issue: ValidationIssue): string {
   return ISSUE_CODE_MESSAGES[issue.code] ?? issue.message;
 }
 
+/** The sentence for the first issue exactly at `path`, by its reason code when known. */
+export function issueTextAt(error: unknown, path: string): string | undefined {
+  const issue = validationIssues(error).find((item) => item.path === path);
+  return issue && describeIssueCode(issue);
+}
+
+const META_UNAVAILABLE_MESSAGES: Record<(typeof META_UNAVAILABLE_REASONS)[number], string> = {
+  meta_not_configured: 'Connecting Facebook is not set up on this server yet.',
+  meta_unavailable: 'Facebook did not answer. Try again shortly.',
+  meta_rate_limited: 'Facebook asked us to slow down.',
+};
+
+/** The sentence for a 503 about Meta (META_UNAVAILABLE_REASONS), if it is one. */
+function metaUnavailableText(error: unknown): string | undefined {
+  if (!(error instanceof ApiRequestError) || error.code !== 'SERVICE_UNAVAILABLE') return undefined;
+  const reason = metaUnavailableReasonSchema.safeParse(reasonOf(error));
+  if (!reason.success) return undefined;
+  const text = META_UNAVAILABLE_MESSAGES[reason.data];
+  if (reason.data !== 'meta_rate_limited') return text;
+  const seconds = (error.details as { retryAfterSeconds?: unknown }).retryAfterSeconds;
+  return `${text} Try again ${waitText(typeof seconds === 'number' ? seconds : null)}.`;
+}
+
 /** `details.limit` of a 409 `limit_reached`, when the API sent it. */
 export function conflictLimit(error: unknown): number | undefined {
   if (moduleConflictReason(error) !== 'limit_reached') return undefined;
@@ -281,9 +329,28 @@ export function conflictLimit(error: unknown): number | undefined {
   return typeof details.limit === 'number' ? details.limit : undefined;
 }
 
+/** True when the user closed Clerk's re-verification dialog instead of confirming. */
+export function isReverificationCancelled(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === 'reverification_cancelled'
+  );
+}
+
+/**
+ * The API still wants a recent sign-in, or the user closed the dialog. Nothing was done, so the same
+ * action can be sent again as it is.
+ */
+export function needsReverification(error: unknown): boolean {
+  return isReverificationCancelled(error) || forbiddenReason(error) === 'reauth_required';
+}
+
 /** A sentence for a toast or an inline error. Unexpected errors include the request ID. */
 export function describeError(error: unknown): string {
   if (error instanceof UserFacingError) return error.message;
+  if (isReverificationCancelled(error)) return FORBIDDEN_MESSAGES.reauth_required;
   if (isUploadLinkExpired(error)) {
     return 'The upload link has expired. Choose the file again to get a new link.';
   }
@@ -304,6 +371,8 @@ export function describeError(error: unknown): string {
   }
   const forbidden = forbiddenReason(error);
   if (forbidden) return FORBIDDEN_MESSAGES[forbidden];
+  const metaUnavailable = metaUnavailableText(error);
+  if (metaUnavailable) return metaUnavailable;
   if (isAiPaused(error)) return 'AI is paused, our team has been notified.';
   const aiRetryAfter = aiRateLimitRetryAfter(error);
   if (aiRetryAfter !== undefined) {
