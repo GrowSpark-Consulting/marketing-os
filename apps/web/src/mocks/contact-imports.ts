@@ -17,8 +17,10 @@ import {
   CONSENT_CHANNELS,
   CONTACT_EXPORT_COLUMNS,
   SIGNED_LINK_TTL_SECONDS,
+  contactExportListSchema,
   contactExportSchema,
   contactFiltersSchema,
+  contactImportListSchema,
   contactImportSchema,
   createContactImportRequestSchema,
   createContactImportResponseSchema,
@@ -376,6 +378,25 @@ function findExport(db: MockDb, businessId: string, id: string): MockExport {
 // ---- Handlers ------------------------------------------------------------------------------------------
 
 export const contactImportHandlers = [
+  http.get(`${CONTACTS}/imports`, ({ request, params }) =>
+    handle(async () => {
+      await delay();
+      const { db, business } = context(request, String(params.businessId));
+      const url = new URL(request.url);
+      const cursor = url.searchParams.get('cursor');
+      const limit = Math.min(Math.max(Number(url.searchParams.get('limit') ?? '20') || 20, 1), 100);
+      const all = store(db)
+        .imports.filter((item) => item.businessId === business.id)
+        .sort((a, b) => b.id.localeCompare(a.id));
+      const filtered = cursor ? all.filter((item) => item.id < cursor) : all;
+      const page = filtered.slice(0, limit);
+      return ok(contactImportListSchema, {
+        data: page.map((item) => ({ ...toImport(item), preview: null })),
+        nextCursor: filtered.length > limit ? (page.at(-1)?.id ?? null) : null,
+      });
+    }),
+  ),
+
   http.post(`${CONTACTS}/imports`, ({ request, params }) =>
     handle(async () => {
       await delay();
@@ -548,6 +569,26 @@ export const contactImportHandlers = [
       const link = offerDownload(db, business.id, `import-errors-${record.id}.csv`, csv);
       saveMockDb();
       return ok(signedDownloadSchema, link);
+    }),
+  ),
+
+  http.get(`${CONTACTS}/exports`, ({ request, params }) =>
+    handle(async () => {
+      await delay();
+      const { db, business, role } = context(request, String(params.businessId));
+      requirePermission(role, 'contacts.export');
+      const url = new URL(request.url);
+      const cursor = url.searchParams.get('cursor');
+      const limit = Math.min(Math.max(Number(url.searchParams.get('limit') ?? '20') || 20, 1), 100);
+      const all = store(db)
+        .exports.filter((item) => item.businessId === business.id)
+        .sort((a, b) => b.id.localeCompare(a.id));
+      const filtered = cursor ? all.filter((item) => item.id < cursor) : all;
+      const page = filtered.slice(0, limit);
+      return ok(contactExportListSchema, {
+        data: page.map((item) => toExport(item)),
+        nextCursor: filtered.length > limit ? (page.at(-1)?.id ?? null) : null,
+      });
     }),
   ),
 
