@@ -7,8 +7,9 @@
  *
  * - `eraseContact`: "delete my data" for one contact (an Owner-only job). In one transaction, in a
  *   fixed order: tag links, duplicate flags, consent proof and the timeline (both append-only through
- *   the tenant client), the business's idempotency records whose stored response holds the contact
- *   or one of its consent, timeline or duplicate IDs, then the contact. Only a contact whose erase
+ *   the tenant client), its Meta leads with their raw payloads (day 16), the business's idempotency
+ *   records whose stored response holds the contact or one of its consent, timeline, duplicate or
+ *   lead IDs, then the contact. Only a contact whose erase
  *   was requested (`erase_requested_at`) is removed. Returns counts only, never personal data.
  * - `deleteExpiredIdempotencyKeys`: the hourly clean-up of stored responses past their 24 hours,
  *   for every business (and the global user-route table). It deletes only expired rows and reads
@@ -23,6 +24,8 @@ export interface ContactErasureCounts {
   duplicates: number;
   consents: number;
   timelineEvents: number;
+  /** Day 16: leads from Meta instant forms (their raw payloads go with them). */
+  metaLeads: number;
   idempotencyRecords: number;
 }
 
@@ -63,13 +66,14 @@ export function createMaintenanceStore(database: Database): MaintenanceStore {
         const owned = { businessId, contactId };
 
         // IDs that responses about this contact carry, collected before the rows go.
-        const [consentIds, eventIds, duplicateIds] = await Promise.all([
+        const [consentIds, eventIds, duplicateIds, leadIds] = await Promise.all([
           tx.contactConsent.findMany({ where: owned, select: { id: true } }),
           tx.contactEvent.findMany({ where: owned, select: { id: true } }),
           tx.contactDuplicate.findMany({
             where: { businessId, OR: [{ contactAId: contactId }, { contactBId: contactId }] },
             select: { id: true },
           }),
+          tx.metaLead.findMany({ where: owned, select: { id: true } }),
         ]);
 
         const tagLinks = await tx.contactTagLink.deleteMany({ where: owned });
@@ -78,6 +82,8 @@ export function createMaintenanceStore(database: Database): MaintenanceStore {
         });
         const consents = await tx.contactConsent.deleteMany({ where: owned });
         const events = await tx.contactEvent.deleteMany({ where: owned });
+        // The lead's raw payload goes with it (ON DELETE CASCADE from its lead).
+        const leads = await tx.metaLead.deleteMany({ where: owned });
 
         // A replayable response (D15, up to 24 hours) may hold the contact's details: remove every
         // stored response of this business that mentions one of its IDs.
@@ -86,6 +92,7 @@ export function createMaintenanceStore(database: Database): MaintenanceStore {
           ...consentIds.map((row) => row.id),
           ...eventIds.map((row) => row.id),
           ...duplicateIds.map((row) => row.id),
+          ...leadIds.map((row) => row.id),
         ]);
         const idempotencyRecords = await tx.$executeRaw`
           DELETE FROM "idempotency_keys"
@@ -99,6 +106,7 @@ export function createMaintenanceStore(database: Database): MaintenanceStore {
           duplicates: duplicates.count,
           consents: consents.count,
           timelineEvents: events.count,
+          metaLeads: leads.count,
           idempotencyRecords,
         };
       });

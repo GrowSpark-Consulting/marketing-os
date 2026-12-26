@@ -137,6 +137,7 @@ describe('contacts.erase job', () => {
       duplicates: 1,
       consents: 1,
       timelineEvents: 1,
+      metaLeads: 0,
       idempotencyRecords: 3,
     });
 
@@ -169,6 +170,7 @@ describe('contacts.erase job', () => {
           duplicates: 1,
           consents: 1,
           timelineEvents: 1,
+          metaLeads: 0,
           idempotencyRecords: 3,
         },
       });

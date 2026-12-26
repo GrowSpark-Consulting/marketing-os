@@ -24,6 +24,11 @@ import type { AccountDependencies, RouteDependencies } from './routes/deps.js';
 import { healthRouter, type ReadinessDependencies } from './routes/health.js';
 import { meRouter } from './routes/me.js';
 import { metaCallbacksRouter } from './routes/meta-callbacks.js';
+import {
+  META_WEBHOOK_BODY_LIMIT,
+  META_WEBHOOK_PATH,
+  metaWebhookRouter,
+} from './routes/meta-webhook.js';
 
 export const JSON_BODY_LIMIT = '1mb';
 
@@ -68,6 +73,9 @@ export function createApp(deps: AppDependencies): Express {
       maxAge: 600,
     }),
   );
+  // Meta's lead webhook (day 16): its signature is over the exact bytes, so that one path keeps the
+  // raw body (a Buffer); the JSON parser below then leaves it alone.
+  app.use(META_WEBHOOK_PATH, express.raw({ type: () => true, limit: META_WEBHOOK_BODY_LIMIT }));
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
 
   const v1 = express.Router();
@@ -95,6 +103,8 @@ export function createApp(deps: AppDependencies): Express {
     v1.use('/invitations', invitationsRouter(routeDeps));
     // Meta's callbacks and the public deletion status (day 13): no sign-in, signed by Meta.
     v1.use('/connections/meta', metaCallbacksRouter(routeDeps));
+    // Meta's lead webhook (day 16): no sign-in, signed by Meta (X-Hub-Signature-256).
+    v1.use('/webhooks/meta', metaWebhookRouter(routeDeps));
   }
   app.use('/api/v1', v1);
 
