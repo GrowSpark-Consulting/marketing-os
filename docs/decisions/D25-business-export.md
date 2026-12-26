@@ -1,0 +1,184 @@
+# D25: Business export and import (design only)
+
+**Status:** Proposed design, 26 Dec 2026 (Day 14, Developer A). Design only: nothing is built this
+week. It is built before stage C (the move of client instances into one SaaS), per the Week 2 plan,
+day 14. Needs Raja's confirmation of the open points at the end. Week 2 plan day 14
+("docs/decisions/business-export.md"); V1 plan 9.3, 9.4 (export/delete business data); CLAUDE.md
+rules 2, 3, 9, 17, 18, 19.
+
+## Goal
+
+Move one business, completely and checkably, from one instance (a client's own deployment) to
+another (the later SaaS), or keep it as a full backup when a client leaves:
+
+- every business table, in dependency order, with its rows;
+- its files, per bucket;
+- its vault secrets, usable on the target **without** a plaintext token ever touching disk;
+- a manifest (schema version, row counts, checksums) that a dry-run import compares against.
+
+## What is exported
+
+### Tables, in dependency order
+
+Taken from `packages/db/prisma/schema/*.prisma` on 26 Dec 2026 (19 migrations, last
+`20261223160000_day13_support_email`). A parent comes before every table that points at it.
+Owner = whose schema file.
+
+| #   | Table                   | Owner | Notes                                                                                                                                                |
+| --- | ----------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `businesses`            | A     | The one row; its `id` is the business ID                                                                                                             |
+| 2   | `business_settings`     | A     |                                                                                                                                                      |
+| 3   | `feature_flags`         | A     |                                                                                                                                                      |
+| 4   | `memberships`           | A     | Needs the referenced `users` (global): see "Users"                                                                                                   |
+| 5   | `invitations`           | A     | Only pending ones carry meaning; token hashes are useless on the target (new links must be sent)                                                     |
+| 6   | `ai_notice_preferences` | A     | → memberships                                                                                                                                        |
+| 7   | `secrets`               | A     | Re-encrypted for the target key (see "Vault secrets")                                                                                                |
+| 8   | `business_brain`        | A     |                                                                                                                                                      |
+| 9   | `brain_services`        | A     |                                                                                                                                                      |
+| 10  | `brain_offers`          | A     |                                                                                                                                                      |
+| 11  | `brain_audiences`       | A     |                                                                                                                                                      |
+| 12  | `brain_field_writes`    | A     |                                                                                                                                                      |
+| 13  | `brain_drafts`          | A     |                                                                                                                                                      |
+| 14  | `brain_brochures`       | A     | Files: `brochures` area (files-private)                                                                                                              |
+| 15  | `brain_website_scans`   | A     |                                                                                                                                                      |
+| 16  | `brain_sources`         | A     | → brochures, scans                                                                                                                                   |
+| 17  | `brain_found_items`     | A     | → brochures, scans                                                                                                                                   |
+| 18  | `brain_chunks`          | A     | Vectors exported as-is **only if** the target's embedding model and dimension match; otherwise skipped and rebuilt (see below)                       |
+| 19  | `business_onboarding`   | A     |                                                                                                                                                      |
+| 20  | `contacts`              | A     |                                                                                                                                                      |
+| 21  | `contact_custom_fields` | A     |                                                                                                                                                      |
+| 22  | `contact_tags`          | A     |                                                                                                                                                      |
+| 23  | `contact_tag_links`     | A     | → contacts, tags                                                                                                                                     |
+| 24  | `contact_consents`      | A     | Append-only proof: exported unchanged                                                                                                                |
+| 25  | `contact_events`        | A     | Timeline                                                                                                                                             |
+| 26  | `contact_duplicates`    | A     |                                                                                                                                                      |
+| 27  | `contact_imports`       | A     | Rows kept (history); their files are temporary and not exported (`storage_key` / `error_report_key` set to null on import)                           |
+| 28  | `contact_import_issues` | A     | → contact_imports                                                                                                                                    |
+| 29  | `contact_exports`       | A     | Rows kept (history, who exported what); files not exported (`storage_key` null on import)                                                            |
+| 30  | `connected_assets`      | A     | **Cycle** with connected_accounts (default ad account / Page): insert accounts with the two default columns null, then assets, then set the defaults |
+| 31  | `connected_accounts`    | A     | → secrets, connected_assets                                                                                                                          |
+| 32  | `approvals`             | A     | History: Restrict (D11)                                                                                                                              |
+| 33  | `scheduled_tasks`       | A     | → approvals. Queue job IDs are not portable: on import every task still `scheduled` is queued again through `scheduleTask`                           |
+| 34  | `notifications`         | A     | → memberships                                                                                                                                        |
+| 35  | `ai_usage`              | A     | History                                                                                                                                              |
+| 36  | `activity_log`          | A     | History, append-only (rule 18). Imported unchanged plus one new entry `business.imported` on the target                                              |
+| 37  | `media_folders`         | B     |                                                                                                                                                      |
+| 38  | `media_assets`          | B     | → media_folders. Files: `media` area (media-public); `media-incoming` objects are not exported (unfinished uploads)                                  |
+
+### Not exported
+
+| What                                                                        | Why                                                                             |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `idempotency_keys`, `user_idempotency_keys`                                 | Request replay protection for 24 hours; meaningless on another instance (D15)   |
+| `meta_connect_states`                                                       | One-time sign-in states, valid 10 minutes                                       |
+| `outbox_events`                                                             | Transient. The export waits until the business has no unsent row (see "Freeze") |
+| files-temp (`imports/`, `import-reports/`, `exports/`)                      | Temporary by design (D20 update): deleted after 1 or 7 days anyway              |
+| `media-incoming` objects                                                    | Unchecked uploads in progress                                                   |
+| Global tables: `platform_settings`, `ai_model_defaults`, `ai_feature_tiers` | The target has its own (seeded by migrations)                                   |
+| `meta_data_deletions`                                                       | Global, per Meta user, not per business (D23)                                   |
+
+### Users (global)
+
+`users` is global, but memberships, invitations, approvals and the activity log point at user IDs.
+The export includes the user rows referenced by the business (ID, email, name; **not** the sign-in
+provider's user ID as a key). On import, each is matched on the target by **verified email**: an
+existing user keeps the target's ID and every reference is rewritten; a missing one is created
+without a sign-in identity and is linked at first sign-in (the target is another Clerk instance, so
+provider user IDs differ). Open point 2.
+
+### Files, per bucket
+
+| Bucket        | Areas exported   | Key on the target                                |
+| ------------- | ---------------- | ------------------------------------------------ |
+| media-public  | `media`          | Same key (`businesses/{businessId}/media/…`)     |
+| files-private | `brochures`      | Same key (`businesses/{businessId}/brochures/…`) |
+| files-private | `media-incoming` | Not exported                                     |
+| files-temp    | all              | Not exported                                     |
+
+Business IDs and row IDs are UUID v7 and are kept, so keys stay valid and no row needs rewriting.
+The public media address changes with the instance (D21), but URLs are built by the server from the
+key, never stored, so nothing to rewrite.
+
+## Archive format
+
+```
+export-<businessId>-<UTC timestamp>/
+  manifest.json
+  tables/01-businesses.ndjson … 38-media_assets.ndjson   (one JSON object per row, columns in schema order, sorted by id)
+  files/<bucket kind>/<key>                              (media-public/…, files-private/…)
+  secrets.ndjson                                         (target-key ciphertext only)
+```
+
+- **manifest.json**: `formatVersion` (1); `schemaVersion` = the last applied migration name (an import
+  into a different migration set is refused); `exportedAt`; source instance name; `businessId`;
+  per table: name, owner, row count, SHA-256 of the file; per file: bucket kind, key, size,
+  SHA-256; secrets: count and the target key version they were sealed for; the list of excluded
+  tables with the reason; the exporter's commit.
+- Row checksums are computed on a canonical form (sorted keys, ISO 8601 UTC timestamps, bigint as
+  string, vectors as text) so the same rows always give the same checksum.
+- **The archive holds personal data** (contacts, consent proof). It is encrypted as a whole
+  (AES-256-GCM with a one-time archive key shown once to the operator) and stored only in a private
+  location agreed per move. Never in the repository, never in a temp bucket, never attached to email.
+
+## Vault secrets
+
+- The export runs with the **source** master keys (`VAULT_MASTER_KEYS`, as always) and, for this run
+  only, the **target** instance's active master key passed in the process environment
+  (`EXPORT_TARGET_VAULT_KEY=<version>:<key>`), never written to disk or logs.
+- For each secret of the business: `vault.get` decrypts in memory → a new data key is sealed for the
+  target master key → only the target-key ciphertext, its key version and the secret's metadata
+  (kind, status, IDs) are written. The plaintext exists only in process memory, for one secret at a
+  time, and is dropped right away. No API, no log, no Sentry event ever sees it (rule 9).
+- Revoked secrets are exported as metadata only (no ciphertext).
+- The import writes the rows through the vault store unchanged (they are already sealed for the
+  target), then checks one `describe` per secret. A Meta token that has expired meanwhile simply
+  shows "needs reconnect" on the target, as today.
+- Lives in `packages/vault` (the only code that may read the sealed columns, D13). It needs Owner +
+  recent sign-in on the source **and** a platform operator on the target (open point 3).
+
+## Freeze
+
+1. The Owner (re-login) starts the export; the business is set **read-only** (a business setting
+   that the API and the gateway check): writes answer 409 `business_read_only`, scheduled tasks are
+   paused, AI is paused.
+2. The exporter waits until the business has no unsent `outbox_events` and no running job.
+3. Export, then the business stays read-only on the source until the move is confirmed or cancelled.
+
+## Dry-run import (local)
+
+`pnpm business:import -- --archive <path> --dry-run` (to build):
+
+1. Starts from an **empty local database** at the manifest's `schemaVersion` (Docker,
+   `pnpm db:reset` + migrations) and local MinIO.
+2. Imports tables in manifest order inside one transaction per table, files into MinIO, secrets
+   through the vault store with a local copy of the target key.
+3. Recomputes every table's row count and canonical checksum **from the database** and every file's
+   SHA-256 **from storage**, and compares with the manifest. Any difference fails with the table or
+   key named (no values printed).
+4. Runs the isolation check: every imported row has the business ID of the manifest; no key outside
+   `businesses/{businessId}/`.
+5. Prints a report; nothing is kept. Only after a clean dry run does the real import run on the
+   target, followed by the same comparison there.
+
+## What every module must do for a new table (both developers)
+
+- A new business table is added to the **export registry** (`packages/db/src/export/registry.ts`,
+  to build) in the same pull request: table name, owner, position after its parents, files it owns
+  (area), and either "export" or "exclude" with the reason.
+- A guard test (to build with the registry) fails CI when a model with `businessId` is missing
+  from the registry, like the schema guard for `business_id`.
+- Files: only areas from `STORAGE_AREAS`; durable files in files-private / media-public, temporary
+  ones in files-temp (D20 update). A new durable area must say whether it is exported.
+- Cycles between tables (like connected accounts and assets) are declared in the registry with the
+  columns filled in a second pass.
+- Developer B: media tables are covered above; every later B table (website, forms, WhatsApp, email,
+  social…) follows the same rule.
+
+## Open points (for Raja and the team)
+
+1. **When** this is built: before stage C (the Week 2 plan says so). No date yet.
+2. **Users across sign-in instances**: matching by verified email (above) is the proposal; confirm.
+3. **Who may run an import on the target**: a platform operator role does not exist yet (only
+   business roles). Proposal: a CLI run by Developer A with the target's environment, logged.
+4. **Activity log size**: exported in full. If a business has years of entries, a cut-off date could
+   be agreed; the proposal is "everything" (rule 18: append-only, nothing dropped).
