@@ -11,12 +11,12 @@ what to run". All three now run on every push to `main` and passed in the Day 14
 
 ## #53: `.gitleaksignore` (ci: ignore the reviewed fake Meta test secret under its squash commit)
 
-| Check                                         | Result                                                                                                                                              |
-| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The entry is one exact fingerprint, no glob   | Yes: `66e1673…:packages/connectors/meta/src/test-support.ts:generic-api-key:19`                                                                     |
-| It matches only the fake fixture              | Yes: line 19 of that file at 66e1673 is `TEST_APP_SECRET = 'testappsecret0123456789abcdef0123'`, the recorded-response tests' fake app secret (D23) |
-| A comment says why                            | Yes                                                                                                                                                 |
-| The secret scan is green on `main` afterwards | Yes (run for 4fdf502 and every later push)                                                                                                          |
+| Check                                         | Result                                                                                                                                                     |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The entry is one exact fingerprint, no glob   | Yes: `66e1673…:packages/connectors/meta/src/test-support.ts:generic-api-key:19`                                                                            |
+| It matches only the fake fixture              | Yes: line 19 of that file at 66e1673 is the `TEST_APP_SECRET` constant, the recorded-response tests' fake app secret (D23); the value is not repeated here |
+| A comment says why                            | Yes                                                                                                                                                        |
+| The secret scan is green on `main` afterwards | Yes (run for 4fdf502 and every later push)                                                                                                                 |
 
 ## #55: media library clean-up (A-owned files: `apps/worker/src/jobs.ts`, `packages/queue`)
 

@@ -29,3 +29,6 @@ e27448c68eec0a3cf16bfdac54f7f176a0f1bdfb:packages/core/src/logger.test.ts:generi
 7f46889a168ffd23323e4d4640bf593f499eda9b:packages/connectors/meta/src/test-support.ts:generic-api-key:19
 # Day 13, squash merge of #50: the same reviewed fake Meta app secret under its new commit on main.
 66e1673858c15c5e9a1ee6c4c580139e70720a34:packages/connectors/meta/src/test-support.ts:generic-api-key:19
+# Day 14 (26 Dec 2026): the post-merge review note quoted the same reviewed fake Meta app secret in a
+# branch commit; the value was removed from the note in the next commit.
+baaa0846297580b5599f7399b66f4e8aa46bf6db:docs/reviews/post-merge-53-58.md:generic-api-key:17
