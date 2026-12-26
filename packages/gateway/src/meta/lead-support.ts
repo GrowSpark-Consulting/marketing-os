@@ -119,9 +119,14 @@ export async function toLeadFormViews(rows: readonly LeadForm[]): Promise<LeadFo
 
 /**
  * The Page token of a Page (vault kind `meta_page`, external reference = the Page's Meta ID, D23 day
- * 15), decrypted in memory at the moment of use. Null when there is none. Never kept or logged.
+ * 15), decrypted in memory at the moment of use. Null when there is none (or no vault on this
+ * server). Never kept or logged.
  */
-export async function pageTokenOf(vault: Vault, pageExternalId: string): Promise<string | null> {
+export async function pageTokenOf(
+  vault: Vault | null,
+  pageExternalId: string,
+): Promise<string | null> {
+  if (vault === null) return null;
   let cursor: string | undefined;
   do {
     const page = await vault.list({

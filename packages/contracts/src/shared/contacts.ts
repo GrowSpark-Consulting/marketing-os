@@ -442,9 +442,10 @@ export const CONTACT_TIMELINE_TYPES = [
   'contact.deleted',
   'contact.restored',
   /**
-   * Day 16: a Meta instant-form lead created or matched the contact. data { leadId, formId,
-   * metaFormId, formName, metaCampaignId, metaAdsetId, metaAdId, isOrganic, via, answers:
-   * [{ question, answer }], consentGiven: { whatsapp, email } }
+   * Day 16: a Meta instant-form lead created or matched the contact. data { leadId, metaLeadId,
+   * formId, metaFormId, formName, metaCampaignId, metaAdsetId, metaAdId, isOrganic, via, outcome
+   * (created | matched), answers: [{ question, answer }], consentGiven: { whatsapp, email },
+   * invalid?: ['phone' | 'email'] (received but not usable) }
    */
   'ad_lead.received',
 ] as const;

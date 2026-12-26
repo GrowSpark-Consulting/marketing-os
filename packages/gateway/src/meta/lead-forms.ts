@@ -12,6 +12,7 @@
  */
 import {
   LEAD_FORM_DEFAULT_CONSENT_INTRO,
+  LEAD_FORM_STATUSES,
   type CreateLeadFormRequest,
   type ConnectedAsset as ConnectedAssetView,
   type LeadForm as LeadFormView,
@@ -59,7 +60,8 @@ export interface LeadPageClaims {
 }
 
 export interface LeadFormsOptions {
-  vault: Vault;
+  /** Null on a server without the vault: reads work, anything that needs Meta answers 503. */
+  vault: Vault | null;
   meta: MetaClient | null;
   /** Without it, subscribing answers 503 meta_not_configured. */
   claims?: LeadPageClaims;
@@ -149,7 +151,13 @@ function questionsFromMeta(node: LeadFormNode): LeadFormQuestion[] {
   });
 }
 
-const metaStatus = (status: string | undefined) => (status ?? 'active').toLowerCase().slice(0, 16);
+/** Meta's form status in our list (contracts LEAD_FORM_STATUSES; the table checks it), else `unknown`. */
+function metaStatus(status: string | undefined): LeadFormView['status'] {
+  const lower = (status ?? 'active').toLowerCase();
+  return (LEAD_FORM_STATUSES as readonly string[]).includes(lower)
+    ? (lower as LeadFormView['status'])
+    : 'unknown';
+}
 
 export function createLeadForms(options: LeadFormsOptions): LeadForms {
   const { vault, meta } = options;

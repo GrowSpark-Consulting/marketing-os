@@ -1,0 +1,23 @@
+{
+  "status": 200,
+  "body": {
+    "id": "5001001001",
+    "created_time": "2026-12-26T10:00:00+0000",
+    "form_id": "4001001001",
+    "ad_id": "6001001001",
+    "adset_id": "6002002002",
+    "campaign_id": "6003003003",
+    "is_organic": false,
+    "field_data": [
+      { "name": "full_name", "values": ["Asha Rao"] },
+      { "name": "phone_number", "values": ["+91 98400 77777"] },
+      { "name": "email", "values": ["asha.rao@example.com"] },
+      { "name": "city", "values": ["Chennai"] },
+      { "name": "question_1", "values": ["Teeth whitening"] }
+    ],
+    "custom_disclaimer_responses": [
+      { "checkbox_key": "consent_whatsapp", "is_checked": "1" },
+      { "checkbox_key": "consent_email", "is_checked": "" }
+    ]
+  }
+}

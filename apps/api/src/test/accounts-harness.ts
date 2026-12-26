@@ -25,6 +25,7 @@ import {
 } from '@marketing-os/core';
 import { createDatabase, type Database } from '@marketing-os/db';
 import { createMetaCallbackStore, type MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
+import { createMetaWebhookStore, type MetaWebhookStore } from '@marketing-os/db/meta-webhooks';
 import { createMetaClient } from '@marketing-os/connector-meta';
 import {
   fixtureFetch,
@@ -45,16 +46,24 @@ import {
   approvalExpireHandler,
   createApprovals,
   createGateway,
+  createLeadForms,
   createMetaConnections,
+  createMetaLeads,
   createNotifications,
   emailAlertHandler,
+  leadReceivedHandler,
   metaAssetsSyncHandler,
   metaDataDeletionHandler,
+  metaLeadProcessHandler,
+  metaLeadsCleanupHandler,
+  metaLeadsSafetyNetHandler,
   metaTokenHealthHandler,
   scheduledTaskChangeHandler,
   testBroadcastHandler,
   vaultChangeRecorder,
+  type LeadForms,
   type MetaConnections,
+  type MetaLeads,
 } from '@marketing-os/gateway';
 import { createQueues, invitationEmailHandler, type Queues } from '@marketing-os/queue';
 import {
@@ -134,10 +143,19 @@ export interface Harness {
   close(): Promise<void>;
 }
 
+/** The verify token of the test webhook (META_WEBHOOK_VERIFY_TOKEN). */
+export const TEST_WEBHOOK_VERIFY_TOKEN = 'test-verify-token-0123456789';
+
 export interface MetaHarness {
   vault: Vault;
   connections: MetaConnections;
   store: MetaCallbackStore;
+  /** Day 16: lead forms, leads and the Page → business store. */
+  leadForms: LeadForms;
+  leads: MetaLeads;
+  webhookStore: MetaWebhookStore;
+  /** Every Meta request (method, URL, form body) since the last setRoutes. */
+  requests(): FixtureFetch['requests'];
   /** Replaces the recorded responses (Graph path → response, see fixtureFetch). */
   setRoutes(routes: Record<string, Recorded | Recorded[]>): void;
   /** Every Meta URL requested since the last setRoutes. */
@@ -238,10 +256,20 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     });
     const connections = createMetaConnections({ vault, meta: client, now: () => clock.now });
     const store = createMetaCallbackStore(database);
+    const webhookStore = createMetaWebhookStore(database);
     meta = {
       vault,
       connections,
       store,
+      leadForms: createLeadForms({
+        vault,
+        meta: client,
+        claims: webhookStore,
+        now: () => clock.now,
+      }),
+      leads: createMetaLeads({ vault, meta: client, now: () => clock.now }),
+      webhookStore,
+      requests: () => recorded.requests,
       setRoutes: (routes) => {
         recorded = fixtureFetch(routes);
       },
@@ -255,6 +283,10 @@ export function createHarness(options: HarnessOptions = {}): Harness {
           metaAssetsSyncHandler(meta.connections),
           metaTokenHealthHandler(meta.connections),
           metaDataDeletionHandler(meta.connections, meta.store),
+          metaLeadProcessHandler(meta.leads),
+          metaLeadsSafetyNetHandler(meta.leads),
+          metaLeadsCleanupHandler(meta.leads),
+          leadReceivedHandler(),
         ];
   const jobs = [
     ...metaJobs,
@@ -324,6 +356,13 @@ export function createHarness(options: HarnessOptions = {}): Harness {
             appSecret: TEST_CONFIG.appSecret,
             webAppUrl: 'http://app.test',
             supportEmail: () => Promise.resolve('support@example.com'),
+          },
+          metaLeadForms: meta.leadForms,
+          metaLeads: meta.leads,
+          metaWebhook: {
+            store: meta.webhookStore,
+            appSecret: TEST_CONFIG.appSecret,
+            verifyToken: TEST_WEBHOOK_VERIFY_TOKEN,
           },
         }),
     now: () => clock.now,

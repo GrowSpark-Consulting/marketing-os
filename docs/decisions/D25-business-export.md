@@ -64,6 +64,9 @@ Owner = whose schema file.
 | 36  | `activity_log`          | A     | History, append-only (rule 18). Imported unchanged plus one new entry `business.imported` on the target                                                                                                                  |
 | 37  | `media_folders`         | B     |                                                                                                                                                                                                                          |
 | 38  | `media_assets`          | B     | → media_folders. Files: `media` area (media-public); `media-incoming` objects are not exported (unfinished uploads)                                                                                                      |
+| 39  | `lead_forms`            | A     | Day 16. Meta form IDs kept (the forms live on the Page, not in our database)                                                                                                                                             |
+| 40  | `meta_leads`            | A     | Day 16. → contacts, lead_forms. Personal data, like contacts                                                                                                                                                             |
+| 41  | `meta_lead_payloads`    | A     | Day 16. → meta_leads. Raw answers kept 30 days (plan D18): exported with `expires_at` unchanged; the target's clean-up deletes them on time                                                                              |
 
 ### Not exported
 
@@ -76,6 +79,7 @@ Owner = whose schema file.
 | `media-incoming` objects                                                    | Unchecked uploads in progress                                                   |
 | Global tables: `platform_settings`, `ai_model_defaults`, `ai_feature_tiers` | The target has its own (seeded by migrations)                                   |
 | `meta_data_deletions`                                                       | Global, per Meta user, not per business (D23)                                   |
+| `webhook_events` (day 16)                                                   | 30-day record of Meta's webhook calls, to ignore retries; local to the instance |
 
 ### Users (global)
 

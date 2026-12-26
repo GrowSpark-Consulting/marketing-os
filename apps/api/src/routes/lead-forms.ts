@@ -23,8 +23,12 @@ import {
   listLeadsQuerySchema,
   refreshLeadFormsRequestSchema,
 } from '@marketing-os/contracts';
-import { ServiceUnavailableError } from '@marketing-os/core';
-import type { LeadForms, MetaLeads } from '@marketing-os/gateway';
+import {
+  createLeadForms,
+  createMetaLeads,
+  type LeadForms,
+  type MetaLeads,
+} from '@marketing-os/gateway';
 import type { RequestHandler } from 'express';
 import { z } from 'zod';
 import { parseInput, sendJson } from '../http.js';
@@ -35,22 +39,6 @@ type LeadParams = { leadId: string };
 type AssetParams = { assetId: string };
 
 const EMPTY = z.strictObject({});
-
-function notConfigured(): ServiceUnavailableError {
-  return new ServiceUnavailableError('Facebook leads are not set up on this server yet.', {
-    details: { reason: 'meta_not_configured' },
-  });
-}
-
-function forms(deps: RouteDependencies): LeadForms {
-  if (deps.metaLeadForms === undefined) throw notConfigured();
-  return deps.metaLeadForms;
-}
-
-function leads(deps: RouteDependencies): MetaLeads {
-  if (deps.metaLeads === undefined) throw notConfigured();
-  return deps.metaLeads;
-}
 
 export interface LeadFormHandlers {
   listForms: RequestHandler;
@@ -64,35 +52,41 @@ export interface LeadFormHandlers {
 }
 
 export function leadFormHandlers(deps: RouteDependencies): LeadFormHandlers {
+  // Without the services (a server with no Meta app): reads still work from our tables; anything
+  // that needs Meta answers 503 meta_not_configured (after the 404 for an unknown row).
+  const formService: LeadForms =
+    deps.metaLeadForms ?? createLeadForms({ vault: deps.vault ?? null, meta: null });
+  const leadService: MetaLeads =
+    deps.metaLeads ?? createMetaLeads({ vault: deps.vault ?? null, meta: null });
   return {
     listForms: async (req, res) => {
       const query = parseInput(listLeadFormsQuerySchema, req.query);
-      sendJson(res, leadFormListSchema, await forms(deps).list(query));
+      sendJson(res, leadFormListSchema, await formService.list(query));
     },
     createForm: async (req, res) => {
       const input = parseInput(createLeadFormRequestSchema, req.body);
-      sendJson(res, leadFormSchema, await forms(deps).create(input), 201);
+      sendJson(res, leadFormSchema, await formService.create(input), 201);
     },
     getForm: async (req, res) => {
-      sendJson(res, leadFormSchema, await forms(deps).get(req.params.formId));
+      sendJson(res, leadFormSchema, await formService.get(req.params.formId));
     },
     refreshForms: async (req, res) => {
       const input = parseInput(refreshLeadFormsRequestSchema, req.body);
-      sendJson(res, leadFormListSchema, await forms(deps).refresh(input.pageId));
+      sendJson(res, leadFormListSchema, await formService.refresh(input.pageId));
     },
     subscribePage: async (req, res) => {
       parseInput(EMPTY, req.body ?? {});
-      sendJson(res, connectedAssetSchema, await forms(deps).subscribePage(req.params.assetId));
+      sendJson(res, connectedAssetSchema, await formService.subscribePage(req.params.assetId));
     },
     unsubscribePage: async (req, res) => {
-      sendJson(res, connectedAssetSchema, await forms(deps).unsubscribePage(req.params.assetId));
+      sendJson(res, connectedAssetSchema, await formService.unsubscribePage(req.params.assetId));
     },
     listLeads: async (req, res) => {
       const query = parseInput(listLeadsQuerySchema, req.query);
-      sendJson(res, leadListSchema, await leads(deps).list(query));
+      sendJson(res, leadListSchema, await leadService.list(query));
     },
     getLead: async (req, res) => {
-      sendJson(res, leadSchema, await leads(deps).get(req.params.leadId));
+      sendJson(res, leadSchema, await leadService.get(req.params.leadId));
     },
   };
 }

@@ -1,6 +1,7 @@
 /**
  * The erase job (day 11; CLAUDE.md rule 19; D19), real PostgreSQL: it removes the contact, its tag
- * links, duplicate flags, consent proof, timeline and the business's idempotency records that hold
+ * links, duplicate flags, consent proof, timeline, its Meta leads with their raw payloads (day 16)
+ * and the business's idempotency records that hold
  * its IDs; it keeps other contacts, other records and other businesses' data; the activity log keeps
  * its entries and gets `contact.erased` with counts only. A contact whose erase was not requested is
  * never removed, and a second run does nothing.
@@ -106,6 +107,28 @@ async function setUp(business: TestBusiness) {
       },
       select: { id: true },
     });
+    // Day 16: a lead from a Meta instant form, with its raw payload (kept 30 days).
+    const lead = await db.metaLead.create({
+      data: {
+        businessId: business.businessId,
+        metaLeadId: '5001001001',
+        metaFormId: '4001001001',
+        metaPageId: '2001001001',
+        contactId: target,
+        contactOutcome: 'created',
+        via: 'webhook',
+        submittedAt: new Date(),
+      },
+      select: { id: true },
+    });
+    await db.metaLeadPayload.create({
+      data: {
+        businessId: business.businessId,
+        leadId: lead.id,
+        payload: { field_data: [{ name: 'full_name', values: ['Asha Rao'] }] },
+        expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60_000),
+      },
+    });
     await recordActivity('contact.created', { type: 'contact', id: target }, null, {
       source: 'manual',
     });
@@ -137,7 +160,7 @@ describe('contacts.erase job', () => {
       duplicates: 1,
       consents: 1,
       timelineEvents: 1,
-      metaLeads: 0,
+      metaLeads: 1,
       idempotencyRecords: 3,
     });
 
@@ -147,6 +170,8 @@ describe('contacts.erase job', () => {
       expect(await db.contactConsent.count()).toBe(0);
       expect(await db.contactEvent.count()).toBe(0);
       expect(await db.contactDuplicate.count()).toBe(0);
+      expect(await db.metaLead.count()).toBe(0);
+      expect(await db.metaLeadPayload.count()).toBe(0);
       expect(await db.contactTagLink.findMany({ select: { contactId: true } })).toEqual([
         { contactId: f.other },
       ]);
@@ -170,7 +195,7 @@ describe('contacts.erase job', () => {
           duplicates: 1,
           consents: 1,
           timelineEvents: 1,
-          metaLeads: 0,
+          metaLeads: 1,
           idempotencyRecords: 3,
         },
       });

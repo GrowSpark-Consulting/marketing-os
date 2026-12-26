@@ -1,0 +1,38 @@
+{
+  "status": 200,
+  "body": {
+    "data": [
+      {
+        "id": "4001001001",
+        "name": "Free dental check-up",
+        "status": "ACTIVE",
+        "locale": "en_US",
+        "questions": [
+          { "key": "full_name", "label": "Full name", "type": "FULL_NAME" },
+          { "key": "phone", "label": "Phone number", "type": "PHONE" }
+        ]
+      },
+      {
+        "id": "4001001002",
+        "name": "Braces enquiry (made in Ads Manager)",
+        "status": "ACTIVE",
+        "locale": "en_GB",
+        "questions": [
+          { "key": "full_name", "label": "Full name", "type": "FULL_NAME" },
+          { "key": "email", "label": "Email", "type": "EMAIL" },
+          { "key": "phone_number", "label": "Phone number", "type": "PHONE" },
+          {
+            "key": "preferred_time",
+            "label": "When can we call you?",
+            "type": "CUSTOM",
+            "options": [
+              { "key": "morning", "value": "Morning" },
+              { "key": "evening", "value": "Evening" }
+            ]
+          }
+        ]
+      }
+    ],
+    "paging": { "cursors": { "before": "QVFIUjQ", "after": "QVFIUjR" } }
+  }
+}

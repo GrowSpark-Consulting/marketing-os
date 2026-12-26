@@ -73,7 +73,8 @@ export const SAFETY_NET_OVERLAP_MS = 10 * 60 * 1000;
 export const SAFETY_NET_MAX_FORMS = 50;
 
 export interface MetaLeadsOptions {
-  vault: Vault;
+  /** Null on a server without the vault: the inbox works, reading leads from Meta does not. */
+  vault: Vault | null;
   meta: MetaClient | null;
   now?: () => Date;
 }
@@ -390,12 +391,15 @@ export function createMetaLeads(options: MetaLeadsOptions): MetaLeads {
         await addEvent(tx, contact.id, 'ad_lead.received', {
           leadId,
           metaLeadId: node.id,
+          formId: form.id,
           metaFormId,
           formName: form.name,
           ...ids,
+          isOrganic: organic(node.is_organic),
           via: source.via,
           outcome: result.outcome,
           answers: answers.answers,
+          consentGiven,
           ...(result.invalid.length === 0 ? {} : { invalid: result.invalid }),
         });
         await publishLeadReceived(tx, {
@@ -594,6 +598,7 @@ export function createMetaLeads(options: MetaLeadsOptions): MetaLeads {
               platform: 'meta',
               eventKey: eventKeyOf(change.pageId, change.leadId),
               topic: 'leadgen',
+              receivedAt: now(),
               payload: {
                 leadId: change.leadId,
                 pageId: change.pageId,
