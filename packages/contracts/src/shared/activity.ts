@@ -165,6 +165,12 @@ export const ACTIVITY_ACTIONS = [
   'meta.token_checked',
   /** System (Meta's deauthorise or data-deletion callback). entity meta_data_deletion; metadata { kind } */
   'meta.data_deletion_completed',
+  /**
+   * Day 15, system (Refresh or the daily check): an ad account's "can run ads" changed. entity
+   * connected_asset; metadata { externalId, canRunAds, cannotRunReason, from: { canRunAds,
+   * cannotRunReason } }
+   */
+  'meta.ad_account_status_changed',
   // ---- Scheduled-task registry (day 15, V1 plan 3.7). entity scheduled_task. metadata { kind, from }
   // plus: rescheduled { runAt, previousRunAt, pattern?, approvalId?, selfApproved }; run_now and
   // retried { approvalId?, selfApproved? }.

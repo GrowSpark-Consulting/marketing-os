@@ -44,6 +44,7 @@ export {
   readMe,
   readMyPages,
   readPage,
+  readPageToken,
   readPromotePages,
   type AdAccountNode,
   type ExchangedToken,

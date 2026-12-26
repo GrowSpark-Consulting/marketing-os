@@ -93,6 +93,10 @@ export const adAccountDetailsSchema = z.object({
 });
 export const pageDetailsSchema = z.object({
   instagramAccountExternalId: z.string().nullable().default(null),
+  leadWebhookStatus: z
+    .enum(['not_subscribed', 'subscribed', 'failed'])
+    .catch('not_subscribed')
+    .default('not_subscribed'),
 });
 export const instagramDetailsSchema = z.object({
   username: z.string().nullable().default(null),

@@ -236,13 +236,30 @@ export type PageNode = z.infer<typeof pageNodeSchema>;
 
 const PAGE_FIELDS = 'id,name,instagram_business_account,connected_instagram_account';
 
-/** `GET /{page-id}?fields=…`. Never asks for the Page's access_token (Page tokens come on day 15). */
+/** `GET /{page-id}?fields=…`. Never asks for the Page's access_token (readPageToken does, day 15). */
 export async function readPage(
   client: MetaClient,
   token: string,
   pageId: string,
 ): Promise<PageNode> {
   return pageNodeSchema.parse(await client.get(token, pageId, { fields: PAGE_FIELDS }));
+}
+
+const pageTokenSchema = z.object({ id: idString, access_token: z.string().min(1).optional() });
+
+/**
+ * `GET /{page-id}?fields=access_token` (day 15): the Page access token for this Page, derived from
+ * the system-user token ("Get a Page access token" in the Pages API docs). Null when Meta gives
+ * none (the system user has no task on the Page). The value goes straight into the vault (kind
+ * `meta_page`, D13): never logged, kept or returned.
+ */
+export async function readPageToken(
+  client: MetaClient,
+  token: string,
+  pageId: string,
+): Promise<string | null> {
+  const node = pageTokenSchema.parse(await client.get(token, pageId, { fields: 'access_token' }));
+  return node.access_token ?? null;
 }
 
 /** `GET /me/accounts`: Pages the token has a role on (used when the token is not limited to Pages). */

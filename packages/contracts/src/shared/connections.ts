@@ -41,9 +41,16 @@
  * same `disconnected` connection.
  *
  * Assets come from our copy (`connected_assets`), never from Meta on a GET: `syncedAt` says when.
- * They are synced on complete, by the daily token check, and by `refresh` (a job; poll
+ * They are synced on complete, by the daily check, and by `refresh` (a job; poll
  * GET …/jobs/{jobId} or the list). Which assets Marketing OS uses is our own `selected` flag,
  * within META_ASSET_SELECTION_LIMITS, chosen among what the client shared in Facebook's window.
+ *
+ * Day 15: Refresh and the daily check are one code path. Rows are matched on Meta's IDs (the same
+ * rows every time). An asset that becomes unusable is deselected; a default that can no longer be
+ * used is cleared (activity `meta.defaults_changed`, Owners notified `meta.default_cleared`). An
+ * ad account whose "can run ads" changes is logged (`meta.ad_account_status_changed`); when a
+ * selected one can no longer run ads, Owners get one notification (`meta.ad_account_cannot_run`),
+ * only on that change, never again each day. Page tokens are kept in the vault (never returned).
  *
  * Errors: 400 VALIDATION_ERROR (selection issue codes: ASSET_SELECTION_ISSUE_CODES), 401, 403 (above),
  * 404 (another business, rule 4), 409 CONFLICT with META_CONFLICT_REASONS, 429 RATE_LIMITED (our
@@ -378,11 +385,20 @@ export const adAccountAssetSchema = z.strictObject({
   lastCheckedAt: isoDate.nullable().optional(),
 });
 
+/** Day 15: whether Marketing OS receives this Page's leads by webhook (day 16 subscribes). */
+export const LEAD_WEBHOOK_STATUSES = ['not_subscribed', 'subscribed', 'failed'] as const;
+export const leadWebhookStatusSchema = z.enum(LEAD_WEBHOOK_STATUSES);
+
 export const pageAssetSchema = z.strictObject({
   ...assetBase,
   kind: z.literal('page'),
   /** The Instagram account linked to this Page, if any. */
   instagramAccountExternalId: metaExternalIdSchema.nullable(),
+  /**
+   * Day 15 placeholder (optional for now; the API always sends it): `not_subscribed` until day 16
+   * subscribes the selected Pages to the lead webhook.
+   */
+  leadWebhookStatus: leadWebhookStatusSchema.optional(),
 });
 
 export const instagramAccountAssetSchema = z.strictObject({
