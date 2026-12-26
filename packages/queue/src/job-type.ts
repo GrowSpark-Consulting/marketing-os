@@ -19,6 +19,12 @@ export const jobPayloadBaseSchema = z.strictObject({
   businessId: z.uuid(),
   correlationId: z.string().regex(/^[A-Za-z0-9._-]{1,128}$/),
   userId: z.uuid().optional(),
+  /**
+   * Set by scheduleTask and the registry actions (day 15): the scheduled_tasks row this run belongs
+   * to. runJob runs the handler only while this job is still the task's current run (the task was
+   * not paused, cancelled, rescheduled or run already), so a superseded job never does the work.
+   */
+  scheduledTaskId: z.uuid().optional(),
 });
 export type JobPayloadBase = z.infer<typeof jobPayloadBaseSchema>;
 
@@ -59,6 +65,17 @@ export function jobPriority(name: string): number {
   return PRIORITIES.get(name) ?? 0;
 }
 
+/** Every job type by name, filled by jobType() (day 15: the registry queues a task's job again). */
+const TYPES = new Map<string, JobType>();
+
+/**
+ * The job type with this name, if its module was loaded. Every job type lives in packages/queue or
+ * packages/gateway, which the API and the worker both load.
+ */
+export function findJobType(name: string): JobType | undefined {
+  return TYPES.get(name);
+}
+
 const JOB_NAME = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/;
 /** BullMQ refuses ':' and integer-only IDs; we also keep IDs short and URL-safe. */
 const JOB_ID = /^[A-Za-z0-9._-]{1,200}$/;
@@ -80,5 +97,7 @@ export function jobType<S extends JobPayloadSchema>(spec: JobType<S>): JobType<S
     throw new Error(`Job ${spec.name}: priority must be an integer from 0 to 2,097,151.`);
   }
   if (spec.priority !== undefined && spec.priority > 0) PRIORITIES.set(spec.name, spec.priority);
-  return Object.freeze({ ...spec });
+  const type = Object.freeze({ ...spec });
+  TYPES.set(spec.name, type as unknown as JobType);
+  return type;
 }

@@ -133,6 +133,7 @@ import {
   startContactImportHandler,
 } from './contact-imports.js';
 import { getJobHandler } from './jobs.js';
+import { scheduledTaskHandlers } from './scheduled-tasks.js';
 import { listMembersHandler, removeMemberHandler, updateMemberHandler } from './members.js';
 import {
   completeMediaUploadHandler,
@@ -903,6 +904,68 @@ export const BUSINESS_ROUTES = [
     permission: 'business.settings',
     sampleBody: { adAccountId: null, pageId: null },
   },
+  // Scheduled-task registry (day 15; V1 plan 3.7, Module 6): everyone sees it; Owner, Admin and
+  // Editor change it. A task that needs approval keeps its approval rules (V1 plan 9.7).
+  {
+    operation: 'listScheduledTasks',
+    method: 'GET',
+    path: '/scheduled-tasks',
+    permission: 'business.read',
+  },
+  {
+    operation: 'getScheduledTask',
+    method: 'GET',
+    path: '/scheduled-tasks/:taskId',
+    permission: 'business.read',
+  },
+  {
+    operation: 'pauseScheduledTask',
+    method: 'POST',
+    path: '/scheduled-tasks/:taskId/pause',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: {},
+  },
+  {
+    operation: 'resumeScheduledTask',
+    method: 'POST',
+    path: '/scheduled-tasks/:taskId/resume',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: {},
+  },
+  {
+    operation: 'rescheduleScheduledTask',
+    method: 'POST',
+    path: '/scheduled-tasks/:taskId/reschedule',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { runAt: '2099-01-01T09:00:00.000Z' },
+  },
+  {
+    operation: 'cancelScheduledTask',
+    method: 'POST',
+    path: '/scheduled-tasks/:taskId/cancel',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: {},
+  },
+  {
+    operation: 'runScheduledTaskNow',
+    method: 'POST',
+    path: '/scheduled-tasks/:taskId/run-now',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: {},
+  },
+  {
+    operation: 'retryScheduledTask',
+    method: 'POST',
+    path: '/scheduled-tasks/:taskId/retry',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: {},
+  },
 ] as const satisfies readonly BusinessRouteSpec[];
 
 /** Rule 12: every Owner-only route also needs a recent sign-in. Throws on a misdeclared route. */
@@ -924,6 +987,7 @@ type AnyHandler = RequestHandler<any>;
 
 function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHandler[]> {
   const brainItems = brainItemHandlers(deps);
+  const tasks = scheduledTaskHandlers(deps);
   return {
     getBusiness: [getBusinessHandler],
     updateBusiness: [updateBusinessHandler],
@@ -1051,6 +1115,14 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     ],
     getMetaDefaults: [getMetaDefaultsHandler(deps)],
     updateMetaDefaults: [updateMetaDefaultsHandler(deps)],
+    listScheduledTasks: [tasks.list],
+    getScheduledTask: [tasks.get],
+    pauseScheduledTask: [tasks.pause],
+    resumeScheduledTask: [tasks.resume],
+    rescheduleScheduledTask: [tasks.reschedule],
+    cancelScheduledTask: [tasks.cancel],
+    runScheduledTaskNow: [tasks.runNow],
+    retryScheduledTask: [tasks.retry],
   };
 }
 

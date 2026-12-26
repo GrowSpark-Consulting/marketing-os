@@ -9,6 +9,7 @@ import {
   metaAssetsSyncHandler,
   metaDataDeletionHandler,
   metaTokenHealthHandler,
+  scheduledTaskChangeHandler,
   testBroadcastHandler,
   type MetaConnections,
 } from '@marketing-os/gateway';
@@ -77,5 +78,6 @@ export function jobDefinitions(deps: WorkerDependencies) {
     metaAssetsSyncHandler(deps.metaConnections),
     metaTokenHealthHandler(deps.metaConnections),
     metaDataDeletionHandler(deps.metaConnections, deps.metaCallbacks),
+    scheduledTaskChangeHandler(),
   ];
 }

@@ -91,6 +91,10 @@ model ScheduledTask {
   createdByUserId String?              @map("created_by_user_id") @db.Uuid
   /// The approval the task needs, if any (V1 plan 9.7).
   approvalId      String?              @map("approval_id") @db.Uuid
+  /// Day 15: the approval of the last reschedule or run now asked for this task (an approval-class
+  /// task changed by someone who cannot approve). Pending while that approval is; set in the same
+  /// transaction as the approval, so two requests can never both wait. Cleared when it is applied.
+  pendingApprovalId String?            @map("pending_approval_id") @db.Uuid
   /// The current BullMQ job (delayed, repeat or run-now), to remove or replace it.
   queueJobId      String?              @map("queue_job_id") @db.VarChar(200)
   /// A system task (e.g. the daily Meta token-health check, day 13): recorded for rule 8 but hidden
@@ -103,7 +107,9 @@ model ScheduledTask {
   // hard-delete job removes it explicitly.
   business Business  @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   // Composite key (D12): the approval is always of the same business. RESTRICT: approvals are history.
-  approval Approval? @relation(fields: [businessId, approvalId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  approval Approval? @relation("TaskApproval", fields: [businessId, approvalId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  // Composite key (D12), RESTRICT like the one above: approvals are history.
+  pendingApproval Approval? @relation("TaskPendingChange", fields: [businessId, pendingApprovalId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
 
   // Module 6 list: by status and next run; filters by module and creation.
   @@index([businessId, status, nextRunAt])

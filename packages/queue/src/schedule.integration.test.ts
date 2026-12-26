@@ -152,3 +152,70 @@ describe('scheduleTask', () => {
     expect((await taskRow(second.taskId))?.failureReason).toBe('NOT_FOUND');
   });
 });
+
+describe('the task row decides which job runs (day 15)', () => {
+  async function scheduled() {
+    const { taskId, jobId } = await schedule(new Date());
+    const outbox = await asSystem(database, businessId, () =>
+      getContext().db.outboxEvent.findFirst({ where: { jobId } }),
+    );
+    return { taskId, jobId, payload: outbox?.payload };
+  }
+
+  const setTask = (
+    taskId: string,
+    data: { queueJobId?: string; status?: 'paused' | 'cancelled' },
+  ) =>
+    asSystem(database, businessId, () =>
+      getContext().db.scheduledTask.updateMany({ where: { id: taskId }, data }),
+    );
+
+  it('every queued job names its task', async () => {
+    const { taskId, payload } = await scheduled();
+    expect((payload as { scheduledTaskId?: string }).scheduledTaskId).toBe(taskId);
+    expect((await taskRow(taskId))?.payload).toMatchObject({ scheduledTaskId: taskId });
+  });
+
+  it('a job the registry replaced (reschedule, run now) is refused without running', async () => {
+    const { taskId, jobId, payload } = await scheduled();
+    await setTask(taskId, { queueJobId: `task-${taskId}-newer` });
+    let ran = false;
+    await expect(
+      runOnce(jobId, payload, () => {
+        ran = true;
+        return Promise.resolve({ ok: true });
+      }),
+    ).rejects.toThrow('task_not_current');
+    expect(ran).toBe(false);
+    expect((await taskRow(taskId))?.status).toBe('scheduled');
+  });
+
+  it('a paused or cancelled task does not run, and keeps its status', async () => {
+    for (const status of ['paused', 'cancelled'] as const) {
+      const { taskId, jobId, payload } = await scheduled();
+      await setTask(taskId, { status });
+      let ran = false;
+      await expect(
+        runOnce(jobId, payload, () => {
+          ran = true;
+          return Promise.resolve({ ok: true });
+        }),
+      ).rejects.toThrow('task_not_current');
+      expect(ran).toBe(false);
+      expect((await taskRow(taskId))?.status).toBe(status);
+    }
+  });
+
+  it('the same job delivered twice runs once', async () => {
+    const { taskId, jobId, payload } = await scheduled();
+    let runs = 0;
+    const handler = () => {
+      runs += 1;
+      return Promise.resolve({ ok: true });
+    };
+    await runOnce(jobId, payload, handler);
+    await expect(runOnce(jobId, payload, handler)).rejects.toThrow('task_not_current');
+    expect(runs).toBe(1);
+    expect((await taskRow(taskId))?.status).toBe('done');
+  });
+});

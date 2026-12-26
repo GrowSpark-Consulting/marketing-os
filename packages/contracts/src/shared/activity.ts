@@ -165,6 +165,15 @@ export const ACTIVITY_ACTIONS = [
   'meta.token_checked',
   /** System (Meta's deauthorise or data-deletion callback). entity meta_data_deletion; metadata { kind } */
   'meta.data_deletion_completed',
+  // ---- Scheduled-task registry (day 15, V1 plan 3.7). entity scheduled_task. metadata { kind, from }
+  // plus: rescheduled { runAt, previousRunAt, pattern?, approvalId?, selfApproved }; run_now and
+  // retried { approvalId?, selfApproved? }.
+  'scheduled_task.paused',
+  'scheduled_task.resumed',
+  'scheduled_task.rescheduled',
+  'scheduled_task.cancelled',
+  'scheduled_task.run_now',
+  'scheduled_task.retried',
 ] as const;
 
 export const activityEntitySchema = z.strictObject({

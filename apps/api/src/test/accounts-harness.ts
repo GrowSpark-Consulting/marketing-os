@@ -51,6 +51,7 @@ import {
   metaAssetsSyncHandler,
   metaDataDeletionHandler,
   metaTokenHealthHandler,
+  scheduledTaskChangeHandler,
   testBroadcastHandler,
   vaultChangeRecorder,
   type MetaConnections,
@@ -265,6 +266,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     emailAlertHandler({ email: captureEmail, webAppUrl: 'http://app.test' }),
     testBroadcastHandler,
     approvalExpireHandler(() => clock.now),
+    scheduledTaskChangeHandler(() => clock.now),
   ];
   const deliverEmails = async () => {
     for (const businessId of businesses) {

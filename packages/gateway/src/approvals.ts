@@ -82,7 +82,7 @@ const detailsSchemaGuard = (value: unknown): { label: string; value: string }[] 
     : [];
 
 /** Names of these users (name, else email), for members of the current business. */
-async function userNames(userIds: Iterable<string>): Promise<Map<string, string>> {
+export async function userNames(userIds: Iterable<string>): Promise<Map<string, string>> {
   const ids = [...new Set(userIds)];
   if (ids.length === 0) return new Map();
   const members = await getContext().db.membership.findMany({

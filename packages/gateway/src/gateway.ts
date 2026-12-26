@@ -24,6 +24,7 @@ import {
   ValidationError,
   type ActivityMetadata,
 } from '@marketing-os/core';
+import type { TenantTransaction } from '@marketing-os/db';
 import { enqueueInTransaction } from '@marketing-os/queue';
 import type { ActionDefinition, ActionRegistry, ApprovalDescription } from './actions.js';
 import { contactConsent, exclusionCounts, type ConsentFilter } from './consent.js';
@@ -50,8 +51,29 @@ export type ExecuteResult =
   | { outcome: 'queued'; jobId: string; selfApproved: boolean; recipients?: RecipientCounts }
   | { outcome: 'pending_approval'; approvalId: string; recipients?: RecipientCounts };
 
+/** What `authorize` decided (day 15). */
+export type AuthorizeResult =
+  | { outcome: 'allowed'; selfApproved: boolean; autopilot: boolean }
+  | { outcome: 'pending_approval'; approvalId: string };
+
 export interface Gateway {
   execute(request: ExecuteRequest): Promise<ExecuteResult>;
+  /**
+   * Day 15: the same checks as `execute` (permission, autonomy, limits, the action's own check), for
+   * a change the caller makes itself instead of queueing the action's job now, e.g. rescheduling a
+   * task that needs approval (the scheduled-task registry). `allowed`: the caller goes on and logs
+   * it. Otherwise the pending approval is created exactly as `execute` does (inbox, notifications,
+   * expiry), and approving it queues the action's job. A refusal is logged and thrown.
+   */
+  authorize(request: ExecuteRequest, options?: AuthorizeOptions): Promise<AuthorizeResult>;
+}
+
+export interface AuthorizeOptions {
+  /**
+   * Runs in the transaction that creates the pending approval, e.g. to mark the task it is for.
+   * Throwing rolls the approval back (nothing is requested or notified).
+   */
+  onApprovalRequested?: (tx: TenantTransaction, approvalId: string) => Promise<void>;
 }
 
 export interface GatewayOptions {
@@ -234,6 +256,7 @@ export function createGateway(options: GatewayOptions): Gateway {
     input: unknown,
     reason: string | null,
     recipients: RecipientCounts | undefined,
+    onApprovalRequested?: AuthorizeOptions['onApprovalRequested'],
   ): Promise<ExecuteResult> {
     const ctx = getContext();
     const businessId = ctx.requireBusinessId();
@@ -264,6 +287,7 @@ export function createGateway(options: GatewayOptions): Gateway {
         },
         select: { id: true },
       });
+      await onApprovalRequested?.(tx, approval.id);
       await recordActivity(
         'approval.requested',
         { type: 'approval', id: approval.id },
@@ -310,21 +334,54 @@ export function createGateway(options: GatewayOptions): Gateway {
     });
   }
 
+  async function decideOrLog(request: ExecuteRequest) {
+    try {
+      return await decide(request);
+    } catch (error) {
+      if (error instanceof GatewayRefusal) {
+        throw await logRefusal(request.type, error, request.reason);
+      }
+      throw error;
+    }
+  }
+
   return {
     async execute(request) {
-      let decided;
-      try {
-        decided = await decide(request);
-      } catch (error) {
-        if (error instanceof GatewayRefusal) {
-          throw await logRefusal(request.type, error, request.reason);
-        }
-        throw error;
+      if (options.actions.get(request.type)?.authorizeOnly === true) {
+        // Requested only through `authorize` by the module that owns it (day 15): as unknown here.
+        throw await logRefusal(
+          request.type,
+          refusal(
+            'unknown_action',
+            new ValidationError('Unknown action type.', { details: { reason: 'unknown_action' } }),
+          ),
+          request.reason,
+        );
       }
-      const { action, input, reason, routed, recipients } = decided;
+      const { action, input, reason, routed, recipients } = await decideOrLog(request);
       return routed.kind === 'run'
         ? queueNow(action, input, reason, routed.selfApproved, routed.autopilot, recipients)
         : requestApproval(action, input, reason, recipients);
+    },
+
+    async authorize(request, authorizeOptions = {}) {
+      const { action, input, reason, routed, recipients } = await decideOrLog(request);
+      if (routed.kind === 'run') {
+        return {
+          outcome: 'allowed',
+          selfApproved: routed.selfApproved,
+          autopilot: routed.autopilot,
+        };
+      }
+      const requested = await requestApproval(
+        action,
+        input,
+        reason,
+        recipients,
+        authorizeOptions.onApprovalRequested,
+      );
+      if (requested.outcome !== 'pending_approval') throw new Error('Expected a pending approval.');
+      return { outcome: 'pending_approval', approvalId: requested.approvalId };
     },
   };
 }

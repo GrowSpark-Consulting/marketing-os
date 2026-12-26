@@ -45,7 +45,9 @@ model Approval {
 
   // ON DELETE RESTRICT (D11 item 5): approvals are history; only the hard-delete job removes them.
   business Business @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  scheduledTasks ScheduledTask[]
+  scheduledTasks ScheduledTask[] @relation("TaskApproval")
+  /// Day 15: tasks whose reschedule or run now waits for this approval.
+  pendingTaskChanges ScheduledTask[] @relation("TaskPendingChange")
 
   // The inbox: pending first, newest first.
   @@index([businessId, status, id])

@@ -21,6 +21,9 @@
  *   409) rolls the job back too.
  * - `expiresInHours`: how long an approval waits (default 72; business setting
  *   `approvals.expiry_hours` overrides).
+ * - `authorizeOnly` (day 15): requested only through `gateway.authorize` by the module that owns it
+ *   (e.g. `scheduled_task.change`, the registry's reschedule or run now that needs approval);
+ *   `gateway.execute` (POST …/actions) treats it as unknown. Approving it works as for any action.
  * - `recipients` (day 11): an action that messages contacts names its channel and contact IDs. The
  *   gateway keeps only those who may be messaged (consent.ts) and goes on with them; it refuses
  *   (409 `no_eligible_recipients`) only when nobody is left. The same filter runs again on approve,
@@ -77,6 +80,7 @@ export interface ActionSpec<I, S extends JobPayloadSchema> {
   inTransaction?(tx: TenantTransaction, input: I, jobId: string): Promise<void>;
   expiresInHours?: number;
   recipients?: RecipientSpec<I>;
+  authorizeOnly?: boolean;
 }
 
 /** An action with its types erased, as the registry holds it. */
@@ -93,6 +97,7 @@ export interface ActionDefinition {
   check(input: unknown): Promise<void>;
   inTransaction(tx: TenantTransaction, input: unknown, jobId: string): Promise<void>;
   readonly recipients: RecipientSpec<unknown> | undefined;
+  readonly authorizeOnly: boolean;
 }
 
 const ACTION_TYPE = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/;
@@ -116,6 +121,7 @@ export function defineAction<I, S extends JobPayloadSchema>(
     input: spec.input,
     job: spec.job,
     expiresInHours: hours,
+    authorizeOnly: spec.authorizeOnly ?? false,
     toJobPayload: (input: unknown, base: ActionJobBase) =>
       spec.toJobPayload(input as I, base) as JobPayloadBase,
     describe: (input: unknown) => spec.describe(input as I),
