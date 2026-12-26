@@ -305,7 +305,7 @@ later imports, exports and media) answer 503, everything else works.
 1. Cloudflare dashboard → R2: create `growspark-staging-files-private`,
    `growspark-staging-media-public` and `growspark-staging-files-temp` (location hint: Asia-Pacific).
    Or run `pnpm instance:new --instance growspark --env staging --dry-run` to see every step
-   (scripts/instance; the dry run creates nothing).
+   (infra/scripts/instance.mjs; the dry run creates nothing).
 2. On the public bucket only: Settings → Public access → enable the `r2.dev` development URL (D21:
    staging only; production gets `media.<platform-domain>`). Copy it into `STORAGE_PUBLIC_BASE_URL`.
 3. On **all three** buckets: Settings → CORS policy → paste `infra/r2-cors.json` (local and staging web

@@ -121,4 +121,17 @@ describe('storage keys (D20)', () => {
       assertKeyInBusiness(`businesses/${BUSINESS_A}/brochures/${OBJECT}/../x`, BUSINESS_A),
     ).toThrow();
   });
+
+  it('the instance runbook script applies the same lifecycle rules on R2 (infra/scripts/instance.mjs)', async () => {
+    const script = new URL('../../../infra/scripts/instance.mjs', import.meta.url);
+    const { TEMP_LIFECYCLE } = (await import(script.href)) as {
+      TEMP_LIFECYCLE: readonly { prefix: string; expireDays: number }[];
+    };
+    expect(TEMP_LIFECYCLE).toEqual(
+      TEMP_LIFECYCLE_RULES.map((rule) => ({
+        prefix: `${rule.area}/`,
+        expireDays: rule.expireDays,
+      })),
+    );
+  });
 });

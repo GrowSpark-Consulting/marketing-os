@@ -29,6 +29,8 @@
     "api:openapi": "pnpm --filter @marketing-os/api run api:openapi",
     "staging:seed": "pnpm --filter @marketing-os/api run staging:seed",
     "staging:cleanup": "pnpm --filter @marketing-os/api run staging:cleanup",
+    "instance:new": "node infra/scripts/instance.mjs new",
+    "instance:delete": "node infra/scripts/instance.mjs delete",
     "db:check-hosted": "pnpm --filter @marketing-os/db run db:check-hosted",
     "lint": "node --max-old-space-size=4096 eslint/run-lint.js",
     "format": "prettier --write .",

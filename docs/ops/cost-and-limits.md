@@ -129,8 +129,8 @@ Contact import uploads, import error reports and exports live in a separate buck
 
 - Locally and in CI: applied by `pnpm storage:setup` (run by `pnpm infra:up` and by CI); a storage
   integration test reads them back.
-- R2: applied by the instance runbook (`scripts/instance/new-instance.ts`, step "R2 buckets and
-  lifecycle rules"); check in the dashboard under the bucket → **Settings → Object lifecycle rules**.
+- R2: applied by the instance runbook (`infra/scripts/instance.mjs`, step "R2 buckets and lifecycle
+  rules"); check in the dashboard under the bucket → **Settings → Object lifecycle rules**.
   R2 lifecycle deletions are not charged as operations; rules can take up to a day to act.
 - files-private and media-public have no lifecycle rule: brochures and media must stay.
 
@@ -188,7 +188,10 @@ Contact import uploads, import error reports and exports live in a separate buck
 ### Render (API, worker, Key Value)
 
 Paid instances from the Render Blueprint (D8); not a free plan. Check the plan in `infra/render.yaml`
-and the Render dashboard → **Billing**.
+and the Render dashboard → **Billing**. Per instance (26 Dec 2026, https://render.com/pricing): API
+and worker 0.5c-512mb USD 7 each, Key Value 256mb USD 10 (production), workspace Pro USD 25 flat for
+the team. Full per-instance estimate: `pnpm instance:new -- --instance <name> --env production
+--dry-run` and infra/new-instance.md "Estimated monthly cost".
 
 ### Meta (Graph and Marketing API)
 
