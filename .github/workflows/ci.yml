@@ -118,6 +118,7 @@ jobs:
       STORAGE_SECRET_ACCESS_KEY: marketing_os_local
       STORAGE_PRIVATE_BUCKET: growspark-ci-files-private
       STORAGE_PUBLIC_BUCKET: growspark-ci-media-public
+      STORAGE_TEMP_BUCKET: growspark-ci-files-temp
       STORAGE_PUBLIC_BASE_URL: http://localhost:9000/growspark-ci-media-public
 
     steps:

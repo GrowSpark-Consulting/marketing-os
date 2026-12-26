@@ -302,17 +302,24 @@ the worker (Environment tab), redeploy both, and add the alert rules from `docs/
 Day 9 (D20, D21). Until this is done, staging runs without `STORAGE_ENDPOINT`: brochure uploads (and
 later imports, exports and media) answer 503, everything else works.
 
-1. Cloudflare dashboard → R2: create `growspark-staging-files-private` and
-   `growspark-staging-media-public` (location hint: Asia-Pacific).
+1. Cloudflare dashboard → R2: create `growspark-staging-files-private`,
+   `growspark-staging-media-public` and `growspark-staging-files-temp` (location hint: Asia-Pacific).
+   Or run `pnpm instance:new --instance growspark --env staging --dry-run` to see every step
+   (scripts/instance; the dry run creates nothing).
 2. On the public bucket only: Settings → Public access → enable the `r2.dev` development URL (D21:
    staging only; production gets `media.<platform-domain>`). Copy it into `STORAGE_PUBLIC_BASE_URL`.
-3. On **both** buckets: Settings → CORS policy → paste `infra/r2-cors.json` (local and staging web
+3. On **all three** buckets: Settings → CORS policy → paste `infra/r2-cors.json` (local and staging web
    origins; add production's when its domain exists).
-4. R2 → Manage API tokens → create a token with **Object Read & Write** on these two buckets only.
+4. On `growspark-staging-files-temp` only: Settings → Object lifecycle rules → add three rules
+   (docs/ops/cost-and-limits.md): prefix `exports/` delete after 1 day; prefix `imports/` delete after
+   7 days; prefix `import-reports/` delete after 7 days. No rule on the other two buckets.
+5. R2 → Manage API tokens → create a token with **Object Read & Write** on these three buckets only.
    Put its access key ID and secret into `STORAGE_ACCESS_KEY_ID` / `STORAGE_SECRET_ACCESS_KEY` on the
    API and the worker (secret, never in the repository), and the S3 endpoint
-   `https://<account-id>.r2.cloudflarestorage.com` into `STORAGE_ENDPOINT`. Redeploy both.
-5. Check: upload a brochure in the web app; the brochure reaches `ready`.
+   `https://<account-id>.r2.cloudflarestorage.com` into `STORAGE_ENDPOINT`. `STORAGE_TEMP_BUCKET` is
+   already in the Blueprint. Redeploy both.
+6. Check: upload a brochure in the web app; the brochure reaches `ready`. Start a contact export; its
+   download link works. Then run `docs/developer-b/media-storage-verification.md` section 2 (Dev B).
 
 ## Manual steps (for the client-instance script, Week 2)
 

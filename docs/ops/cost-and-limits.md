@@ -111,28 +111,28 @@ changes. Owner of this file: Developer A (both developers review).
   accounts, 15 Mar 2027 for existing ones).
 - Usage: Cloudflare dashboard → **R2 → Overview** (and each bucket's **Metrics**).
 - Near the limit: check the media library (largest), make sure the clean-up jobs run (Module 6 /
-  worker logs), and add the lifecycle backup below.
+  worker logs), and check the files-temp lifecycle rules below are in place.
 - Source: https://developers.cloudflare.com/r2/pricing/
 
-#### Lifecycle backup for temporary files (not applied yet)
+#### Lifecycle backup for temporary files (decided 26 Dec 2026)
 
-Goal: delete contact exports after 1 day and import files / error reports after 7 days even if our
-clean-up jobs stop. R2 lifecycle rules (dashboard: bucket → **Settings → Object lifecycle rules**,
-or S3 `PutBucketLifecycleConfiguration`) and MinIO (`mc ilm rule add --prefix … --expire-days N`)
-filter by **key prefix only**. Our keys are `businesses/{businessId}/{area}/…` (D20), so "every
-export" is not a prefix, and the private bucket also holds files that must stay (brochures). A
-bucket-wide rule would delete those.
+Contact import uploads, import error reports and exports live in a separate bucket,
+`<instance>-<env>-files-temp` (`STORAGE_TEMP_BUCKET`), with keys
+`{area}/businesses/{businessId}/…` so each kind is a key prefix
+(docs/api/storage-conventions.md section 3). Lifecycle rules on that bucket only:
 
-Options (a storage-layout decision, so it is not made here; see the day 13 report):
+| Prefix            | Expire after | Our job (first line)              |
+| ----------------- | ------------ | --------------------------------- |
+| `exports/`        | 1 day        | `contacts.export_cleanup`, 1 day  |
+| `imports/`        | 7 days       | `contacts.import_cleanup`, 7 days |
+| `import-reports/` | 7 days       | `contacts.import_cleanup`, 7 days |
 
-1. **A separate bucket for temporary files** (`files-temp`, keys still `businesses/{businessId}/…`),
-   with one rule "expire after 7 days" and exports cleaned by our 1-day job. Keeps D20; needs one
-   new storage setting and a D20 update.
-2. **One rule per business** (`businesses/{id}/exports/` 1 day, `businesses/{id}/imports/` 7 days),
-   added when a business is created. R2 allows 1,000 rules per bucket and a lifecycle `set` replaces
-   all rules, so this needs care; fine for a single-client instance with a few businesses.
-
-Until one is chosen, the jobs are the only clean-up (a known gap).
+- Locally and in CI: applied by `pnpm storage:setup` (run by `pnpm infra:up` and by CI); a storage
+  integration test reads them back.
+- R2: applied by the instance runbook (`scripts/instance/new-instance.ts`, step "R2 buckets and
+  lifecycle rules"); check in the dashboard under the bucket → **Settings → Object lifecycle rules**.
+  R2 lifecycle deletions are not charged as operations; rules can take up to a day to act.
+- files-private and media-public have no lifecycle rule: brochures and media must stay.
 
 ### Sentry (errors), Developer (free) plan
 

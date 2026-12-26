@@ -264,6 +264,10 @@ describe('import run', () => {
       failedCount: 1,
       processedRows: 4,
     });
+    // The error report lands in files-temp under the `import-reports/` lifecycle prefix.
+    expect(done.errorReportKey).toBe(
+      `import-reports/businesses/${business.businessId}/${row.id}/errors.csv`,
+    );
     expect((done.preview as { rows: unknown[] }).rows).toEqual([]);
 
     const list = await contacts(business);

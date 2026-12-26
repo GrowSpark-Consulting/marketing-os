@@ -40,7 +40,7 @@ Precedence when sources disagree: (1) V1 Project Plan and the decisions in `docs
 14. Rate-limit by IP and by user. No secrets in the repository; only .env.example.
 
 - Files go only through `packages/storage` (D20): keys are chosen by the server under `businesses/{businessId}/`
-  from the context, never contain the user's file name and are never returned by an API; uploads are signed PUTs
+  (temporary files in files-temp: `{area}/businesses/{businessId}/`, D20 update of 26 Dec 2026) from the context, never contain the user's file name and are never returned by an API; uploads are signed PUTs
   with type and size checked first, and the real type is checked from the file's first bytes. Only
   `packages/storage` talks to object storage or reads its credentials.
 

@@ -5,6 +5,11 @@
  * reach (sign, read, copy, delete) another business's object.
  */
 import { randomUUID } from 'node:crypto';
+import {
+  GetBucketLifecycleConfigurationCommand,
+  HeadObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { BROCHURE_FILE_TYPES } from '@marketing-os/contracts';
 import {
   NotFoundError,
@@ -248,6 +253,90 @@ describe('tenant isolation (CLAUDE.md rules 2-4)', () => {
       buildObjectKey({ businessId: BUSINESS_B, area: 'exports', objectId, name: 'file.csv' }),
     );
     await as(BUSINESS_B, () => storage.delete(key));
+  });
+});
+
+describe('files-temp bucket (imports, import reports, exports)', () => {
+  function rawClient(): S3Client {
+    if (config === undefined) throw new Error('STORAGE_ENDPOINT is not set');
+    return new S3Client({
+      endpoint: config.endpoint,
+      region: config.region,
+      credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
+      forcePathStyle: true,
+    });
+  }
+
+  it('writes temporary files to files-temp under {area}/businesses/{businessId}/', async () => {
+    const client = rawClient();
+    try {
+      for (const area of ['imports', 'import-reports', 'exports'] as const) {
+        const objectId = randomUUID();
+        const key = await as(BUSINESS_A, () =>
+          storage.write(
+            { area, objectId, name: 'file.csv', contentType: 'text/csv' },
+            new TextEncoder().encode('a,b\n'),
+          ),
+        );
+        expect(key).toBe(`${area}/businesses/${BUSINESS_A}/${objectId}/file.csv`);
+        // In the temp bucket, not in files-private.
+        await expect(
+          client.send(new HeadObjectCommand({ Bucket: config.tempBucket, Key: key })),
+        ).resolves.toBeDefined();
+        await expect(
+          client.send(new HeadObjectCommand({ Bucket: config.privateBucket, Key: key })),
+        ).rejects.toThrow();
+        // A signed download works for the owner, and deleteObject removes the row's files.
+        const link = await as(BUSINESS_A, () =>
+          storage.createDownload(key, { fileName: 'Leads.csv' }),
+        );
+        expect(new URL(link.url).pathname).toBe(`/${config.tempBucket}/${key}`);
+        expect((await fetch(link.url)).status).toBe(200);
+        await as(BUSINESS_A, () => storage.deleteObject(area, objectId));
+        expect(await as(BUSINESS_A, () => storage.head(key))).toBeNull();
+      }
+    } finally {
+      client.destroy();
+    }
+  });
+
+  it("refuses a signed link, read or delete of another business's temporary file (404)", async () => {
+    const objectId = randomUUID();
+    const key = await as(BUSINESS_A, () =>
+      storage.write(
+        { area: 'exports', objectId, name: 'contacts.csv', contentType: 'text/csv' },
+        new TextEncoder().encode('a,b\n'),
+      ),
+    );
+    await expect(
+      as(BUSINESS_B, () => storage.createDownload(key, { fileName: 'x.csv' })),
+    ).rejects.toBeInstanceOf(NotFoundError);
+    await expect(as(BUSINESS_B, () => storage.read(key))).rejects.toBeInstanceOf(NotFoundError);
+    await expect(as(BUSINESS_B, () => storage.delete(key))).rejects.toBeInstanceOf(NotFoundError);
+    // deleteObject from B builds B's prefix: A's file stays.
+    await as(BUSINESS_B, () => storage.deleteObject('exports', objectId));
+    expect(await as(BUSINESS_A, () => storage.head(key))).not.toBeNull();
+    await as(BUSINESS_A, () => storage.delete(key));
+  });
+
+  it('has the lifecycle rules after set-up: exports 1 day, imports and import-reports 7 days', async () => {
+    const client = rawClient();
+    try {
+      const result = await client.send(
+        new GetBucketLifecycleConfigurationCommand({ Bucket: config.tempBucket }),
+      );
+      const rules = Object.fromEntries(
+        (result.Rules ?? [])
+          .filter((rule) => rule.Status === 'Enabled')
+          .map((rule): [string, number | undefined] => [
+            rule.Filter?.Prefix ?? '',
+            rule.Expiration?.Days,
+          ]),
+      );
+      expect(rules).toEqual({ 'exports/': 1, 'imports/': 7, 'import-reports/': 7 });
+    } finally {
+      client.destroy();
+    }
   });
 });
 

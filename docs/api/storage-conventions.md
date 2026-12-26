@@ -7,7 +7,7 @@ them as worked examples:
 
 - API: `apps/api/src/routes/contact-imports.ts`, `contact-exports.ts`, `brain-brochures.ts`.
 - Worker: `apps/worker/src/jobs/contacts/import.ts` (first-bytes check, zip limits), `export.ts`
-  (writing a private file and a signed link).
+  (writing a temporary file and a signed link).
 
 ## 1. Only `packages/storage` talks to object storage
 
@@ -18,9 +18,15 @@ them as worked examples:
 
 ## 2. Keys: server-chosen, under the business prefix, never returned
 
-- Pattern: `businesses/{businessId}/{area}/{objectId}/{name}`.
-  - `area`: one of `STORAGE_AREAS` (`media`, `media-incoming`, `brochures`, `imports`, `exports`).
-    A new area is a one-line change in `packages/storage/src/keys.ts` (Developer A reviews).
+- Pattern for durable files: `businesses/{businessId}/{area}/{objectId}/{name}`.
+- Pattern for temporary files (files-temp, decided 26 Dec 2026):
+  `{area}/businesses/{businessId}/{objectId}/{name}`, with `area` = `imports`, `import-reports` or
+  `exports`. The area comes first because bucket lifecycle rules filter by key prefix only.
+  - `area`: one of `STORAGE_AREAS` (`media`, `media-incoming`, `brochures`, `imports`,
+    `import-reports`, `exports`). The area fixes both the bucket and the layout; `buildObjectKey`
+    picks the right one, and `parseObjectKey` refuses an area in the other layout. A new area is a
+    one-line change in `packages/storage/src/keys.ts` (Developer A reviews); a new temporary area
+    also needs a lifecycle rule in `TEMP_LIFECYCLE_RULES` (a unit test fails without one).
   - `objectId`: the UUID v7 of the row the file belongs to (e.g. the media asset ID).
   - `name`: a fixed name you choose, e.g. `original.jpg`, `thumb-320.webp`.
 - **Never the user's file name** in a key. Store it in a column for display, and pass it as
@@ -31,12 +37,19 @@ them as worked examples:
 
 ## 3. Buckets
 
-| Bucket (per environment and instance) | Areas                                               | Read by                                               |
-| ------------------------------------- | --------------------------------------------------- | ----------------------------------------------------- |
-| `<instance>-<env>-media-public`       | `media`                                             | Anyone, on the public address (D21), `publicUrl(key)` |
-| `<instance>-<env>-files-private`      | `media-incoming`, `brochures`, `imports`, `exports` | Only through signed links, 15 minutes                 |
+| Bucket (per environment and instance) | Areas                                  | Read by                                               | Lifecycle (backup to our jobs)                          |
+| ------------------------------------- | -------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------- |
+| `<instance>-<env>-media-public`       | `media`                                | Anyone, on the public address (D21), `publicUrl(key)` | none (D22: our job removes deleted media after 30 days) |
+| `<instance>-<env>-files-private`      | `media-incoming`, `brochures`          | Only through signed links, 15 minutes                 | none (durable private files)                            |
+| `<instance>-<env>-files-temp`         | `imports`, `import-reports`, `exports` | Only through signed links, 15 minutes                 | `exports/` 1 day; `imports/`, `import-reports/` 7 days  |
 
-The area decides the bucket; you never choose a bucket.
+The area decides the bucket; you never choose a bucket. Our clean-up jobs (`contacts.export_cleanup`
+after 1 day, `contacts.import_cleanup` after 7 days, both through `scheduleTask`) stay the first line;
+the lifecycle rules only catch what a stopped job would leave behind. Locally the rules are applied by
+`pnpm infra:up` / `pnpm storage:setup`; on R2 by the instance runbook (`infra/new-instance.md`).
+
+Something that must outlive 7 days never goes in files-temp. Brochures and other durable private
+files stay in files-private; media stays as D22 describes.
 
 ## 4. Uploads: signed PUT, type and size checked first
 
@@ -70,12 +83,16 @@ The area decides the bucket; you never choose a bucket.
 
 - `storage.delete(key)` for one object, `storage.deleteObject(area, objectId)` for every object of a
   row. Soft delete first; remove objects from a scheduled job (D22: media after 30 days).
-- "Delete my data" and business hard delete remove `businesses/{businessId}/` in both buckets
+- "Delete my data" and business hard delete remove `businesses/{businessId}/` in files-private and
+  media-public, and `{area}/businesses/{businessId}/` for each temporary area in files-temp
   (Developer A's job).
 
 ## 7. When storage is not configured
 
-Without `STORAGE_ENDPOINT` (and the other `STORAGE_*` values), `createStorageFromEnv` returns a storage
+All or none: with `STORAGE_ENDPOINT` set, every other `STORAGE_*` value is required, including the
+three different bucket names (`STORAGE_PUBLIC_BUCKET`, `STORAGE_PRIVATE_BUCKET`,
+`STORAGE_TEMP_BUCKET`); an incomplete set stops the API and worker at start-up.
+Without `STORAGE_ENDPOINT`, `createStorageFromEnv` returns a storage
 whose every call throws `ServiceUnavailableError`: file routes answer **503 `SERVICE_UNAVAILABLE`**
 and the rest of the app works. Locally, `pnpm infra:up` starts MinIO (port 9100) and `.env.example`
 has the values. Tests can pass `createUnavailableStorage()` to check the 503 path.

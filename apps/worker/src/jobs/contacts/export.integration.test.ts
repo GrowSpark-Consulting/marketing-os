@@ -122,6 +122,8 @@ describe('contact export', () => {
     );
     expect(done).toMatchObject({ status: 'completed', rowCount: 2 });
     expect(done.fileName).toMatch(/^contacts-\d{4}-\d{2}-\d{2}\.csv$/);
+    // files-temp, under the `exports/` lifecycle prefix (expired after 1 day as a backup).
+    expect(done.storageKey).toBe(`exports/businesses/${business.businessId}/${all}/contacts.csv`);
     const csv = await readCsv(business, done.storageKey ?? '');
     const lines = csv.split('\r\n');
     expect(lines[0]).toBe(

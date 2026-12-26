@@ -125,6 +125,10 @@ services:
         value: growspark-staging-files-private
       - key: STORAGE_PUBLIC_BUCKET
         value: growspark-staging-media-public
+      # files-temp (26 Dec 2026): contact imports, import error reports, exports; R2 lifecycle rules
+      # expire exports/ after 1 day, imports/ and import-reports/ after 7 days (infra/new-instance.md).
+      - key: STORAGE_TEMP_BUCKET
+        value: growspark-staging-files-temp
       - key: STORAGE_PUBLIC_BASE_URL
         sync: false
       # Optional: empty until the Sentry project exists.
@@ -192,6 +196,10 @@ services:
         value: growspark-staging-files-private
       - key: STORAGE_PUBLIC_BUCKET
         value: growspark-staging-media-public
+      # files-temp (26 Dec 2026): contact imports, import error reports, exports; R2 lifecycle rules
+      # expire exports/ after 1 day, imports/ and import-reports/ after 7 days (infra/new-instance.md).
+      - key: STORAGE_TEMP_BUCKET
+        value: growspark-staging-files-temp
       - key: STORAGE_PUBLIC_BASE_URL
         sync: false
       - key: SENTRY_DSN

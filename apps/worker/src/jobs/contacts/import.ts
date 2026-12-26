@@ -305,7 +305,7 @@ async function writeErrorReport(
   }
   return deps.storage.write(
     {
-      area: 'imports',
+      area: 'import-reports',
       objectId: importId,
       name: 'errors.csv',
       contentType: 'text/csv; charset=utf-8',
@@ -493,6 +493,7 @@ export function contactImportCleanupHandler(
       return { outcome: 'kept' as const };
     }
     await deps.storage.deleteObject('imports', row.id);
+    await deps.storage.deleteObject('import-reports', row.id);
     await ctx.db.contactImport.update({
       where: { id: row.id },
       data: { filesDeletedAt: now(), errorReportKey: null },

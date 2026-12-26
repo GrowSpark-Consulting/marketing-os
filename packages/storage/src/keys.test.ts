@@ -5,6 +5,8 @@ import {
   buildObjectKey,
   parseObjectKey,
   StorageKeyError,
+  STORAGE_AREAS,
+  TEMP_LIFECYCLE_RULES,
 } from './keys.js';
 
 const BUSINESS_A = '01936b2e-1c3a-7d4e-8f5a-6b7c8d9e0f1a';
@@ -36,7 +38,49 @@ describe('storage keys (D20)', () => {
           name: 'file.csv',
         }),
       ),
-    ).toBe('private');
+    ).toBe('temp');
+  });
+
+  it('puts temporary files in files-temp under {area}/businesses/{businessId}/ (lifecycle prefix)', () => {
+    for (const area of ['exports', 'imports', 'import-reports'] as const) {
+      const key = buildObjectKey({ businessId: BUSINESS_A, area, objectId: OBJECT, name: 'f.csv' });
+      expect(key).toBe(`${area}/businesses/${BUSINESS_A}/${OBJECT}/f.csv`);
+      expect(bucketOf(key)).toBe('temp');
+      expect(parseObjectKey(key)).toEqual({
+        businessId: BUSINESS_A,
+        area,
+        objectId: OBJECT,
+        name: 'f.csv',
+      });
+    }
+    // Brochures and media-incoming stay durable and private.
+    expect(
+      buildObjectKey({
+        businessId: BUSINESS_A,
+        area: 'brochures',
+        objectId: OBJECT,
+        name: 'a.pdf',
+      }),
+    ).toBe(`businesses/${BUSINESS_A}/brochures/${OBJECT}/a.pdf`);
+  });
+
+  it('refuses an area in the other layout (old-style temp keys, temp-style durable keys)', () => {
+    expect(parseObjectKey(`businesses/${BUSINESS_A}/imports/${OBJECT}/errors.csv`)).toBeNull();
+    expect(parseObjectKey(`brochures/businesses/${BUSINESS_A}/${OBJECT}/a.pdf`)).toBeNull();
+    expect(parseObjectKey(`exports/tenants/${BUSINESS_A}/${OBJECT}/a.csv`)).toBeNull();
+  });
+
+  it('has exactly one lifecycle rule per temporary area: exports 1 day, imports 7, reports 7', () => {
+    const temp = Object.entries(STORAGE_AREAS)
+      .filter(([, bucket]) => bucket === 'temp')
+      .map(([area]) => area)
+      .sort();
+    expect(TEMP_LIFECYCLE_RULES.map((rule) => rule.area).sort()).toEqual(temp);
+    expect(Object.fromEntries(TEMP_LIFECYCLE_RULES.map((r) => [r.area, r.expireDays]))).toEqual({
+      exports: 1,
+      imports: 7,
+      'import-reports': 7,
+    });
   });
 
   it('refuses user file names, traversal and unknown areas', () => {
@@ -68,10 +112,13 @@ describe('storage keys (D20)', () => {
     expect(assertKeyInBusiness(key, BUSINESS_A)).toBe(key);
     expect(() => assertKeyInBusiness(key, BUSINESS_B)).toThrow(StorageKeyError);
     expect(() =>
-      assertKeyInBusiness(`businesses/${BUSINESS_A}/imports/${OBJECT}/../x`, BUSINESS_A),
+      assertKeyInBusiness(`imports/businesses/${BUSINESS_A}/${OBJECT}/../x`, BUSINESS_A),
     ).toThrow();
     expect(() =>
-      assertKeyInBusiness(`businesses/${BUSINESS_A}/imports/${OBJECT}/file.csv/x`, BUSINESS_A),
+      assertKeyInBusiness(`imports/businesses/${BUSINESS_A}/${OBJECT}/file.csv/x`, BUSINESS_A),
+    ).toThrow();
+    expect(() =>
+      assertKeyInBusiness(`businesses/${BUSINESS_A}/brochures/${OBJECT}/../x`, BUSINESS_A),
     ).toThrow();
   });
 });

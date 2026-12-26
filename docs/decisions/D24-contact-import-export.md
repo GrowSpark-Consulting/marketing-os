@@ -10,8 +10,8 @@ day 12).
 ## Files
 
 - **CSV and Excel (.xlsx), up to 20 MB and 50,000 data rows.** No `.xls`. The browser uploads
-  straight to the private bucket through a signed PUT (D20). The server picks the key:
-  `businesses/{businessId}/imports/{importId}/original.csv|xlsx`. The user's file name is stored as a
+  straight to the files-temp bucket through a signed PUT (D20). The server picks the key:
+  `imports/businesses/{businessId}/{importId}/original.csv|xlsx` (files-temp bucket, D20 update of 26 Dec 2026). The user's file name is stored as a
   column for display only, never in a key, never in the activity log.
 - **The real type is checked from the first bytes** in the preview job: a ZIP for `.xlsx`, text for
   `.csv`. A PDF renamed `.csv`, or an encrypted (OLE) Excel file, fails with `wrong_type` /
@@ -98,7 +98,7 @@ fills the first and flags the pair. Two contacts are never merged.
 ## Error report
 
 - CSV (UTF-8 with BOM) with **Row, Column, Value, Reason** in plain words
-  (`CONTACT_IMPORT_ROW_ISSUES`), in the private bucket, downloaded through a 15-minute signed link.
+  (`CONTACT_IMPORT_ROW_ISSUES`), in the files-temp bucket (`import-reports/businesses/{businessId}/{importId}/errors.csv`), downloaded through a 15-minute signed link.
 - **It holds the offending values** (as the product owner asked on day 12). This supersedes D19
   point 7's "row number and reason only". The values never go to the activity log or logs, and the
   file is deleted with the original 7 days after the import ends.
