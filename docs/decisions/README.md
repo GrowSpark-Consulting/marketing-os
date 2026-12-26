@@ -29,6 +29,7 @@ when a decision changes, update the file (with the date) and note it in the week
 | [D22](D22-media-library-ownership.md)      | Media library: Dev B's folders in apps/api and apps/worker, back-relations rule, sharp allowed, no ffmpeg in V1                                                                             | Decided                        | 18 Dec 2026 |
 | [D23](D23-meta-connection.md)              | Meta connection: system-user token and Graph API v27.0 (recommended, locked day 13), connect/complete/disconnect/assets contract (plan "D11", "D12")                                        | Contract decided               | 18 Dec 2026 |
 | [D24](D24-contact-import-export.md)        | Contact import and export: read-excel-file (not exceljs/xlsx), zip limits, match rule per import, consent never over a record, no new-lead events, error report with values, clean-up tasks | Decided, built day 12          | 23 Dec 2026 |
+| [D25](D25-business-export.md)              | Business export and import (design): tables in dependency order, files per bucket, manifest with checksums, secrets re-sealed in memory for the target key, local dry-run import            | Proposed (design only)         | 26 Dec 2026 |
 
 The Week 2 Backend Plan numbers its own decisions D8–D13; the repo had already used D8–D16. Mapping:
 plan D8 → D17, plan D9 → D18, plan D10 → D21, plan D13 → D19; plan D11 and D12 (Meta) → D23.

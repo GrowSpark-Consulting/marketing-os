@@ -11,7 +11,7 @@
   },
   "scripts": {
     "dev": "pnpm --parallel --filter @marketing-os/api --filter @marketing-os/worker run dev",
-    "infra:up": "docker compose --project-directory . -f infra/docker-compose.yml up -d --wait",
+    "infra:up": "docker compose --project-directory . -f infra/docker-compose.yml up -d --wait && pnpm --filter @marketing-os/storage run storage:setup --if-configured --wait",
     "infra:down": "docker compose --project-directory . -f infra/docker-compose.yml down",
     "infra:check": "docker compose --project-directory . -f infra/docker-compose.yml exec -T postgres psql -U marketing_os -d marketing_os -v ON_ERROR_STOP=1 -c \"CREATE EXTENSION IF NOT EXISTS vector; SELECT extversion AS pgvector_version FROM pg_extension WHERE extname = 'vector';\"",
     "storage:setup": "pnpm --filter @marketing-os/storage run storage:setup",
@@ -29,6 +29,8 @@
     "api:openapi": "pnpm --filter @marketing-os/api run api:openapi",
     "staging:seed": "pnpm --filter @marketing-os/api run staging:seed",
     "staging:cleanup": "pnpm --filter @marketing-os/api run staging:cleanup",
+    "instance:new": "node infra/scripts/instance.mjs new",
+    "instance:delete": "node infra/scripts/instance.mjs delete",
     "db:check-hosted": "pnpm --filter @marketing-os/db run db:check-hosted",
     "lint": "node --max-old-space-size=4096 eslint/run-lint.js",
     "format": "prettier --write .",

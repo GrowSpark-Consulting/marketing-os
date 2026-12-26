@@ -44,7 +44,11 @@ services:
 
   # Object storage (D20): S3-compatible MinIO, standing in for Cloudflare R2. MinIO's own free images
   # left Docker Hub in Sept 2026, so this is Chainguard's MinIO build, pinned by digest (bump on
-  # purpose). After `pnpm infra:up`, run `pnpm storage:setup` once (buckets, public read, CORS).
+  # purpose). `pnpm infra:up` starts it, then runs `pnpm storage:setup` (packages/storage): creates the
+  # three buckets (files-private, media-public, files-temp), public read on media-public, and the
+  # files-temp lifecycle rules (exports/ 1 day, imports/ and import-reports/ 7 days). The set-up is a
+  # Node script rather than an `mc` container so CI (which starts MinIO without compose) applies the
+  # very same rules from the same code (TEMP_LIFECYCLE_RULES).
   # Runs as root: this image's non-root user cannot initialise its data directory ("file access
   # denied", even on tmpfs). Local only, bound to 127.0.0.1, development credentials.
   minio:

@@ -9,7 +9,8 @@
  * The same lists drive packages/db/src/guards.test.ts, which also scans apps/web and apps/sites
  * (linted by Developer B's Next.js config, not by this one).
  *
- * Two exceptions, each a narrow subpath of packages/db:
+ * Four exceptions, each a narrow subpath of packages/db (also listed in CLAUDE.md rule 8 and D14;
+ * packages/db/src/guards.test.ts checks every importer):
  * - D13: packages/vault may import `@marketing-os/db/vault-store`, the only code that reads the
  *   encrypted secret columns.
  * - Day 5: apps/worker and packages/queue may import `@marketing-os/db/outbox-relay`, the one

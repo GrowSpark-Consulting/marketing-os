@@ -1,10 +1,14 @@
 /**
- * Local object storage set-up (MinIO in infra/docker-compose.yml; also CI): creates the private and
- * public buckets and lets anyone read the public one, as the public media address does on R2 (D21).
- * Run with `pnpm storage:setup`; the storage integration tests call it too. Idempotent.
+ * Local object storage set-up (MinIO in infra/docker-compose.yml; also CI): creates the private,
+ * public and temp buckets, lets anyone read the public one, as the public media address does on R2
+ * (D21), and sets the files-temp lifecycle rules (TEMP_LIFECYCLE_RULES: exports 1 day, imports and
+ * import-reports 7 days). `pnpm infra:up` runs it after the containers start; `pnpm storage:setup`
+ * runs it alone; the storage integration tests call it too. Idempotent (the lifecycle set replaces
+ * all rules of the temp bucket with the same rules).
  *
  * Only for a storage endpoint on this machine (localhost / 127.0.0.1): staging and production
- * buckets (R2) are created in the Cloudflare dashboard, with the CORS rules in infra/storage-cors.json.
+ * buckets (R2) are created by the instance runbook (infra/new-instance.md, scripts/instance), with the
+ * CORS rules in infra/r2-cors.json and the same lifecycle rules.
  *
  * CORS: MinIO applies CORS server-wide from MINIO_API_CORS_ALLOW_ORIGIN (set in docker-compose.yml)
  * and has no per-bucket rules, so nothing is set here.
@@ -12,10 +16,13 @@
 import {
   CreateBucketCommand,
   HeadBucketCommand,
+  PutBucketLifecycleConfigurationCommand,
   PutBucketPolicyCommand,
   S3Client,
+  type LifecycleRule,
 } from '@aws-sdk/client-s3';
 import type { StorageConfig } from './config.js';
+import { TEMP_LIFECYCLE_RULES } from './keys.js';
 
 export class LocalStorageSetupError extends Error {
   override readonly name = 'LocalStorageSetupError';
@@ -41,7 +48,22 @@ export function publicReadPolicy(bucket: string): string {
   });
 }
 
-export async function ensureLocalBuckets(config: StorageConfig): Promise<void> {
+/** The files-temp lifecycle rules in S3 form: one per area, filtered by the `{area}/` prefix. */
+export function tempLifecycleRules(): LifecycleRule[] {
+  return TEMP_LIFECYCLE_RULES.map((rule) => ({
+    ID: `expire-${rule.area}-after-${String(rule.expireDays)}d`,
+    Status: 'Enabled',
+    Filter: { Prefix: `${rule.area}/` },
+    Expiration: { Days: rule.expireDays },
+  }));
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export async function ensureLocalBuckets(
+  config: StorageConfig,
+  options: { waitSeconds?: number } = {},
+): Promise<void> {
   if (!isLocal(config.endpoint)) {
     throw new LocalStorageSetupError(
       'storage:setup only sets up local storage (localhost). Create R2 buckets in Cloudflare.',
@@ -56,13 +78,31 @@ export async function ensureLocalBuckets(config: StorageConfig): Promise<void> {
     responseChecksumValidation: 'WHEN_REQUIRED',
   });
   try {
-    for (const bucket of [config.privateBucket, config.publicBucket]) {
-      try {
-        await client.send(new HeadBucketCommand({ Bucket: bucket }));
-      } catch {
-        await client.send(new CreateBucketCommand({ Bucket: bucket }));
+    // Right after `docker compose up` MinIO may still be starting: retry the first call.
+    const deadline = Date.now() + (options.waitSeconds ?? 0) * 1000;
+    for (const bucket of [config.privateBucket, config.publicBucket, config.tempBucket]) {
+      for (;;) {
+        try {
+          await client.send(new HeadBucketCommand({ Bucket: bucket }));
+          break;
+        } catch (error) {
+          const status = (error as { $metadata?: { httpStatusCode?: number } }).$metadata
+            ?.httpStatusCode;
+          if (status === 404) {
+            await client.send(new CreateBucketCommand({ Bucket: bucket }));
+            break;
+          }
+          if (Date.now() >= deadline) throw error;
+          await sleep(1000);
+        }
       }
     }
+    await client.send(
+      new PutBucketLifecycleConfigurationCommand({
+        Bucket: config.tempBucket,
+        LifecycleConfiguration: { Rules: tempLifecycleRules() },
+      }),
+    );
     await client.send(
       new PutBucketPolicyCommand({
         Bucket: config.publicBucket,

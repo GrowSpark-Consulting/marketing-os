@@ -2,6 +2,9 @@
  * Storage configuration (D20 item 8): platform config from the environment, read only inside
  * packages/storage (CLAUDE.md rules 6, 9). The secret is never logged and never leaves this package.
  *
+ * All or none: with STORAGE_ENDPOINT, every other STORAGE_* variable is required, including the
+ * three buckets (public, private, temp), which must all differ.
+ *
  * Without STORAGE_ENDPOINT the platform runs without object storage (e.g. staging before the R2
  * account exists): file routes answer 503 SERVICE_UNAVAILABLE instead of the app refusing to start.
  */
@@ -32,6 +35,7 @@ const storageEnvSchema = z.object({
   STORAGE_SECRET_ACCESS_KEY: optional,
   STORAGE_PUBLIC_BUCKET: optional,
   STORAGE_PRIVATE_BUCKET: optional,
+  STORAGE_TEMP_BUCKET: optional,
   STORAGE_PUBLIC_BASE_URL: optional,
 });
 
@@ -43,6 +47,8 @@ const configuredSchema = z.object({
   secretAccessKey: required('STORAGE_SECRET_ACCESS_KEY'),
   publicBucket: bucketName('STORAGE_PUBLIC_BUCKET'),
   privateBucket: bucketName('STORAGE_PRIVATE_BUCKET'),
+  /** files-temp: contact imports, import error reports, exports; expired by lifecycle rules. */
+  tempBucket: bucketName('STORAGE_TEMP_BUCKET'),
   /** The public media address (D21), without a trailing slash; keys are appended to it. */
   publicBaseUrl: z
     .url({ protocol: /^https?$/, error: 'STORAGE_PUBLIC_BASE_URL must be an http(s) URL' })
@@ -76,6 +82,7 @@ export function storageConfigFromEnv(
     secretAccessKey: raw.data.STORAGE_SECRET_ACCESS_KEY,
     publicBucket: raw.data.STORAGE_PUBLIC_BUCKET,
     privateBucket: raw.data.STORAGE_PRIVATE_BUCKET,
+    tempBucket: raw.data.STORAGE_TEMP_BUCKET,
     publicBaseUrl: raw.data.STORAGE_PUBLIC_BASE_URL,
   });
   if (!parsed.success) {
@@ -84,8 +91,11 @@ export function storageConfigFromEnv(
       `Invalid storage configuration: ${parsed.error.issues.map((i) => i.message).join('; ')}`,
     );
   }
-  if (parsed.data.publicBucket === parsed.data.privateBucket) {
-    throw new StorageConfigError('STORAGE_PUBLIC_BUCKET and STORAGE_PRIVATE_BUCKET must differ');
+  const { publicBucket, privateBucket, tempBucket } = parsed.data;
+  if (new Set([publicBucket, privateBucket, tempBucket]).size !== 3) {
+    throw new StorageConfigError(
+      'STORAGE_PUBLIC_BUCKET, STORAGE_PRIVATE_BUCKET and STORAGE_TEMP_BUCKET must differ',
+    );
   }
   return parsed.data;
 }

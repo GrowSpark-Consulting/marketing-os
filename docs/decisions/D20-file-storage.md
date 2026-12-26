@@ -70,3 +70,17 @@ conventions; B owns the media library).
   - An encrypted Office file (OLE container) is `password_protected`.
   - An upload never completed is removed after an hour by `brain.brochure_cleanup`, scheduled
     through `scheduleTask` (rule 8).
+
+## Update 26 Dec 2026: files-temp bucket (decided by the team, Day 14)
+
+- A third bucket per environment, `<instance>-<env>-files-temp` (`STORAGE_TEMP_BUCKET`, all-or-none
+  with the other `STORAGE_*` values), holds only temporary files: contact import uploads (`imports`),
+  import error reports (`import-reports`) and contact exports (`exports`).
+- Temporary keys are `{area}/businesses/{businessId}/{objectId}/{name}` so a lifecycle rule can expire
+  each kind by prefix: `exports/` after 1 day, `imports/` and `import-reports/` after 7 days. Our
+  clean-up jobs stay the first line.
+- Brochures and other durable private files stay in files-private; media stays as D22 describes.
+- Every other rule of this decision is unchanged: server-chosen keys, the business ID from the
+  context, signed links only, the user's file name never in a key.
+- Existing local rows that point at old-style keys (`businesses/{id}/imports/…`) simply answer 404;
+  staging was never deployed, so there is nothing to migrate.

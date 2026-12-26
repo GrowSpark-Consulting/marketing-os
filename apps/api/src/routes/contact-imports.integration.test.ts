@@ -148,7 +148,10 @@ describe('import routes', () => {
       preview: null,
       counts: null,
     });
-    expect(upload.url).toContain(`/imports/${created.id}/original.csv`);
+    // files-temp, under the `imports/` lifecycle prefix (expired after 7 days as a backup).
+    expect(new URL(upload.url).pathname).toBe(
+      `/${String(process.env.STORAGE_TEMP_BUCKET)}/imports/businesses/${businessId}/${created.id}/original.csv`,
+    );
     expect(upload.url).not.toContain('Leads');
     expect(JSON.stringify(res.body)).not.toContain('storageKey');
     const { task, activity } = await inBusiness(async () => ({
@@ -332,7 +335,12 @@ describe('import routes', () => {
     expectError(await post(editor, `/imports/${created.id}/error-report-link`), 409, 'CONFLICT');
     const key = await inBusiness(async () => {
       const k = await h.storage.write(
-        { area: 'imports', objectId: created.id, name: 'errors.csv', contentType: 'text/csv' },
+        {
+          area: 'import-reports',
+          objectId: created.id,
+          name: 'errors.csv',
+          contentType: 'text/csv',
+        },
         new TextEncoder().encode('\uFEFFRow,Column,Value,Reason\r\n'),
       );
       await getContext().db.contactImport.update({
@@ -360,7 +368,7 @@ describe('import routes', () => {
 
   it('a stored key of another business never produces a link (404)', async () => {
     const { import: created } = await uploaded();
-    const foreignKey = `businesses/${otherBusinessId}/imports/${created.id}/errors.csv`;
+    const foreignKey = `import-reports/businesses/${otherBusinessId}/${created.id}/errors.csv`;
     await inBusiness(() =>
       getContext().db.contactImport.update({
         where: { id: created.id },

@@ -1,6 +1,6 @@
 /**
  * The outbox relay (Week 1 plan day 5), run by the worker: every second it reads unsent outbox rows
- * of every business (the one documented cross-business read, @marketing-os/db/outbox-relay), queues
+ * of every business (the one general cross-business read, @marketing-os/db/outbox-relay; the narrow guarded exceptions are listed in CLAUDE.md rule 8), queues
  * each as a BullMQ job and marks it sent.
  *
  * - Redis down: queueing fails, the row stays unsent (attempts + 1, last_error = short code) and the

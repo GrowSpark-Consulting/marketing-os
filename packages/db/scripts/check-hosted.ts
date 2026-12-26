@@ -8,6 +8,8 @@
  * - the connected role (super user? BYPASSRLS?) and the search path (D10);
  * - `vector` is installed (on Supabase in the `extensions` schema) and a vector cast works (D8);
  * - every migration is applied and none failed;
+ * - the platform reference data the migrations seed is there (platform_settings, ai_model_defaults,
+ *   ai_feature_tiers: counts only; infra/new-instance.md step "Reference data");
  * - the Data API roles (anon, authenticated, service_role) have no privilege on our tables (D10).
  */
 import { fileURLToPath } from 'node:url';
@@ -106,6 +108,13 @@ if (app !== undefined) {
     'migrations applied',
     m === undefined ? '' : `${m.applied} applied, ${m.failed} failed, last ${m.last ?? '-'}`,
   );
+
+  // Global reference data, seeded by migrations (docs/global-tables.md); counts only, no values.
+  for (const table of ['platform_settings', 'ai_model_defaults', 'ai_feature_tiers'] as const) {
+    const rows = await app.query<{ n: number }>(`SELECT count(*)::int AS n FROM "${table}"`);
+    const n = rows.rows[0]?.n ?? 0;
+    check(n > 0, `reference data in ${table}`, `${n} rows`);
+  }
 
   const grants = await app.query<{ n: number }>(
     `SELECT count(*)::int AS n FROM information_schema.role_table_grants

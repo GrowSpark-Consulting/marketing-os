@@ -24,7 +24,7 @@ Precedence when sources disagree: (1) V1 Project Plan and the decisions in `docs
 7. Plans, limits, feature flags and AI model names are data, not code.
 8. Every job payload carries businessId; the worker sets the business context before running. From day 8, every scheduled job is also recorded in scheduled_tasks, so it shows in Module 6 Scheduled Tasks.
    - Define jobs with `jobType(...)` + `defineJob(...)` from `@marketing-os/queue` (D14). Payloads hold IDs only: never tokens, prompts or message text.
-   - A job caused by a data change is written with `enqueueInTransaction(tx, …)` in the same transaction (outbox). Only `apps/worker` and `packages/queue` may import `@marketing-os/db/outbox-relay` (the one cross-business read).
+   - A job caused by a data change is written with `enqueueInTransaction(tx, …)` in the same transaction (outbox). Only `apps/worker` and `packages/queue` may import `@marketing-os/db/outbox-relay` (the one general cross-business read). Approved narrow exceptions, each guarded by ESLint (`eslint/database-guard.js`) and `packages/db/src/guards.test.ts`: `@marketing-os/db/meta-callbacks` (apps/api, apps/worker; reads only `(business_id, id)` of Meta connections for Meta's callbacks, D23, approved Day 13) and `@marketing-os/db/maintenance` (apps/worker; contact erase and expired idempotency-key clean-up).
 
 ## Security
 
@@ -40,7 +40,7 @@ Precedence when sources disagree: (1) V1 Project Plan and the decisions in `docs
 14. Rate-limit by IP and by user. No secrets in the repository; only .env.example.
 
 - Files go only through `packages/storage` (D20): keys are chosen by the server under `businesses/{businessId}/`
-  from the context, never contain the user's file name and are never returned by an API; uploads are signed PUTs
+  (temporary files in files-temp: `{area}/businesses/{businessId}/`, D20 update of 26 Dec 2026) from the context, never contain the user's file name and are never returned by an API; uploads are signed PUTs
   with type and size checked first, and the real type is checked from the file's first bytes. Only
   `packages/storage` talks to object storage or reads its credentials.
 

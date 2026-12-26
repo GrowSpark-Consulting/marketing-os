@@ -134,7 +134,11 @@ export function createS3Storage(options: S3StorageOptions): Storage {
   });
 
   const bucketName = (bucket: StorageBucket) =>
-    bucket === 'public' ? config.publicBucket : config.privateBucket;
+    bucket === 'public'
+      ? config.publicBucket
+      : bucket === 'temp'
+        ? config.tempBucket
+        : config.privateBucket;
 
   /** The current business's key, checked; another business's key is a 404. */
   function own(key: string): StorageKey {
@@ -247,7 +251,8 @@ export function createS3Storage(options: S3StorageOptions): Storage {
 
     async createDownload(key, downloadOptions) {
       const checked = own(key);
-      if (bucketOf(checked) !== 'private') {
+      const bucket = bucketOf(checked);
+      if (bucket === 'public') {
         throw new InternalError(undefined, {
           cause: new Error('Public objects are served by publicUrl, not signed links'),
         });
@@ -258,7 +263,7 @@ export function createS3Storage(options: S3StorageOptions): Storage {
         getSignedUrl(
           client,
           new GetObjectCommand({
-            Bucket: config.privateBucket,
+            Bucket: bucketName(bucket),
             Key: checked,
             ResponseContentDisposition: contentDisposition(downloadOptions.fileName),
           }),

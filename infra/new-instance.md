@@ -4,6 +4,17 @@ V1 plan 9.4: one codebase, one deployment blueprint; each client gets its own **
 instance (D7) with its own database, Redis, keys and accounts. Week 2 turns this into a script
 (V1 plan 9.4 item 6: "a new client instance takes about an hour").
 
+**Script (Day 14, 26 Dec 2026):** `infra/scripts/instance.mjs` prints every step for a named instance,
+with the exact names, commands, dashboard clicks, environment values and an **estimated monthly cost
+per resource** (official pricing pages, date in the output). Today it has only `--dry-run`: it creates
+nothing and calls no provider (Render and R2 are not purchased yet); without `--dry-run` it refuses.
+
+```
+pnpm instance:new -- --instance acme --env production --dry-run --web-domain app.acme.in --api-domain api.acme.in
+pnpm instance:new -- --instance instance-test --env staging --dry-run
+pnpm instance:delete -- --instance instance-test --env staging --dry-run
+```
+
 The steps are the staging runbook's (`docs/staging-runbook.md`), with the **production
 differences below**. Changed on day 7 (17 Dec 2026): the database is **Supabase**, not Render
 Postgres (D8); the Render Blueprint has no database.
@@ -43,10 +54,12 @@ Postgres (D8); the Render Blueprint has no database.
 8. **Sentry**: DSN on both services, alert rules. Errors are always all sent; tracing is sampled at
    0.1 by default (`SENTRY_TRACES_SAMPLE_RATE` to change it; never set it above 0.1 on the free
    plan). Set a per-key rate limit under Project Settings → Client Keys (docs/ops/cost-and-limits.md).
-   **Storage lifecycle backup**: not applied yet. Lifecycle rules match key prefixes only and our
-   keys start with the business ID, so a rule cannot target exports or imports across businesses
-   without deleting brochures. Options and the pending decision: docs/ops/cost-and-limits.md
-   ("Lifecycle backup for temporary files"). Until then the clean-up jobs are the only deletion.
+   **Storage (R2)**: three buckets `<instance>-<env>-files-private`, `-media-public` and
+   `-files-temp`; CORS from `infra/r2-cors.json` plus the instance's web address on all three; public
+   access only on media-public (custom domain `media.<platform-domain>`, D21); lifecycle rules **only
+   on files-temp**: `exports/` 1 day, `imports/` 7 days, `import-reports/` 7 days
+   (docs/ops/cost-and-limits.md). Token with Object Read & Write on these three buckets only. All
+   `STORAGE_*` values or none (`STORAGE_TEMP_BUCKET` included).
 9. **Shared apps**: add the instance's address to the shared Meta, Google and LinkedIn apps
    (V1 plan 9.4 item 7; from Week 2). Meta (day 13, D23), in the Meta app dashboard, with
    `WEB` = the instance's `WEB_APP_URL` and `API` = its API address:
@@ -58,7 +71,89 @@ Postgres (D8); the Render Blueprint has no database.
    - Render (API and worker): `META_APP_ID`, `META_APP_SECRET`, `META_LOGIN_CONFIG_ID` (all three,
      same values on both services). The support address on the deletion page is the platform
      setting `support.email` (seeded by migration; change it with a migration).
-10. **Smoke test**: `/health`, `/ready`, `pnpm db:check-hosted` in the API Shell, a real sign-in, a
+10. **Migrations and reference data**: the API deploy runs `prisma migrate deploy` first
+    (`preDeployCommand`). `platform_settings`, `ai_model_defaults` and `ai_feature_tiers` are seeded
+    **by the migrations**; `pnpm db:check-hosted` in the API Shell prints "OK reference data in …"
+    for each (counts only).
+11. **First Owner**: in the instance's Clerk production application, Restrictions → Sign-up mode
+    **Restricted**, then Users → Invite the client's Owner email. They sign up and create their
+    business; its creator is its Owner (D2). Everyone else is invited by that Owner in the app.
+12. **Smoke test**: `/health`, `/ready`, `pnpm db:check-hosted` in the API Shell, a real sign-in, a
     test AI job, an invitation email, logs free of secrets (staging runbook, step 8; no seed).
-11. Record the instance (URLs, Render/Supabase/Vercel project names, plan, owner) in the team's
+13. Record the instance (URLs, Render/Supabase/Vercel project names, plan, owner) in the team's
     instance list, and its monthly hosting cost (V1 plan 9.4 item 8).
+
+### Meta note: one shared app, one set of callbacks (open, see docs/week-2-summary.md)
+
+Valid OAuth Redirect URIs take one entry per instance, so the connect flow works for every instance.
+But a Meta app has **one** Deauthorize callback URL and **one** Data Deletion Request URL. With a
+shared Meta app, only the instance those two URLs point at hears that a person removed the app or
+asked for deletion. Before the **second** instance goes live this needs a decision (Raja + Developer
+A): a small callback relay that forwards Meta's signed request to every instance, or one Meta app per
+client instance. Until then the callbacks point at GrowSpark's own production instance.
+
+## Estimated monthly cost (dry run, prices checked 26 Dec 2026)
+
+Estimates from the official pricing pages (USD). Re-check before relying on them.
+
+| Resource                            | Production instance                               | Test / staging instance          |
+| ----------------------------------- | ------------------------------------------------- | -------------------------------- |
+| Supabase (Pro incl. Micro compute)  | 25                                                | 0 (Free; max 2 free projects)    |
+| Supabase PITR, 7 days               | 100                                               | 0                                |
+| Render API, 0.5c-512mb              | 7                                                 | 7                                |
+| Render worker, 0.5c-512mb           | 7                                                 | 7                                |
+| Render Key Value                    | 10 (256mb, persisted)                             | 0 (free, no persistence)         |
+| Vercel web project                  | 0 (team plan)                                     | 0                                |
+| R2, three buckets                   | 0 up to 10 GB/account                             | 0                                |
+| Clerk, Resend, Sentry               | 0 on free tiers                                   | 0                                |
+| OpenAI                              | usage, ≤ hard limit                               | usage, ≤ hard limit (or fake AI) |
+| **Total per instance**              | **≈ 149 + usage**                                 | **≈ 14 + usage**                 |
+| Shared once for the team (optional) | Render Pro workspace 25, Vercel Pro 20 per member | same                             |
+
+A test instance kept for one day costs well under a dollar on Render (compute is charged for the
+time it exists); the risk is forgetting it. Use the delete checklist below the same day.
+
+## Delete an instance (so a test instance never keeps costing money)
+
+Run `pnpm instance:delete -- --instance <name> --env <env> --dry-run` for the checklist with the
+names filled in. In plain words:
+
+1. **Check** it is the right instance. Production: only on the client's written request, after the
+   business export (D25).
+2. **Render** (this stops most of the cost): open the API, the worker and the Key Value → Settings →
+   at the bottom **Delete** (type the name). Then delete the Blueprint and the environment group.
+   Remove the instance's Blueprint file in a pull request.
+3. **Vercel**: the project → Settings → General → **Delete Project**; remove its domain.
+4. **Supabase**: the project → Project Settings → General → **Delete project** (PITR stops with it).
+5. **Cloudflare R2**: a bucket must be empty before it can be deleted. On each of the three buckets
+   add a lifecycle rule "delete all objects after 1 day" (no prefix), wait a day, then Settings →
+   **Delete bucket**. Delete the instance's R2 API token and any custom domain.
+6. **OpenAI**: revoke the instance's key and archive its project.
+7. **Clerk**: delete the instance's application. **Meta**: remove its redirect address (and the
+   callbacks if they pointed at it). **Resend / Sentry**: revoke its own keys if it had any.
+8. **Vault key**: mark it "retired" in the password manager; delete it after 30 days.
+9. **Next day**: the Render, Vercel, Supabase and Cloudflare billing pages show nothing running for
+   it. Mark it deleted, with the date, in the team's instance list.
+
+## The day staging goes live (once Render and R2 are paid)
+
+For Developer A, in this order (`pnpm instance:new -- --instance growspark --env staging --dry-run`
+prints the same steps with names):
+
+1. **R2**: create `growspark-staging-files-private`, `growspark-staging-media-public`,
+   `growspark-staging-files-temp`; CORS, public r2.dev address on media-public, the three lifecycle
+   rules on files-temp, the token (docs/staging-runbook.md section 10).
+2. **Render**: New → Blueprint → `infra/render.yaml`; enter the `sync: false` values on the API and
+   the worker (staging runbook sections 6–7), including `VAULT_MASTER_KEYS`, the `STORAGE_*` values
+   and, when the Meta app is ready, the three `META_*` values.
+3. **Deploy**: the first deploy runs the migrations. Then in the API Shell: `pnpm db:check-hosted`
+   (all OK, including the reference data).
+4. **Smoke test**: `/api/v1/health`, `/api/v1/ready` (database, Redis, storage up).
+5. **Seed**: set `STAGING_TEST_USERS`, then `pnpm staging:seed -- --confirm staging`. Note the
+   printed **Business A** ID.
+6. **Vercel**: set the staging web project's API URL to the Render API address; redeploy.
+7. **Send Dev B**: the staging API URL, the Business A ID (and Business B's for isolation checks),
+   and "storage is on": she then runs `docs/developer-b/media-storage-verification.md` section 2
+   and the Playwright suite with no skipped test (her blockers 6 and 8).
+8. **Then**: the Day 10 end-to-end runs and the Meta connect on staging (Week 2 plan, day 14), and
+   the R2 and media checklist results recorded with date and commit.

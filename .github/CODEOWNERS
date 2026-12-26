@@ -1,0 +1,52 @@
+# Code owners (26 Dec 2026). Source: docs/DEV-A-EXECUTION-PLAN.md section 0 and section 3,
+# docs/DEV-B-EXECUTION-PLAN.md section 3, and the ownership list in CLAUDE.md.
+# GitHub requests a review from the owners of every changed file. The LAST matching line wins, so
+# general rules come first and narrower ones after them.
+#   @Nithisha116   = Developer A (platform, AI, contacts, Meta, API/worker foundation)
+#   @Dhatripatel06 = Developer B (web app, sites, media library, B's modules)
+# Review is still enforced by us, not by GitHub, until branch protection is switched on
+# (docs/week-2-summary.md, "Protecting main").
+
+# ---- Default: Developer A (apps/api, apps/worker, packages/*, docs/decisions, docs/api, docs/events)
+*                                           @Nithisha116
+
+# ---- Shared root config, infra and CI: both review
+/.github/                                   @Nithisha116 @Dhatripatel06
+/infra/                                     @Nithisha116 @Dhatripatel06
+/eslint/                                    @Nithisha116 @Dhatripatel06
+/package.json                               @Nithisha116 @Dhatripatel06
+/pnpm-lock.yaml                             @Nithisha116 @Dhatripatel06
+/pnpm-workspace.yaml                        @Nithisha116 @Dhatripatel06
+/tsconfig.base.json                         @Nithisha116 @Dhatripatel06
+/eslint.config.js                           @Nithisha116 @Dhatripatel06
+/.prettierrc.json                           @Nithisha116 @Dhatripatel06
+/.prettierignore                            @Nithisha116 @Dhatripatel06
+/.editorconfig                              @Nithisha116 @Dhatripatel06
+/.gitattributes                             @Nithisha116 @Dhatripatel06
+/.gitignore                                 @Nithisha116 @Dhatripatel06
+/.gitleaksignore                            @Nithisha116 @Dhatripatel06
+/.nvmrc                                     @Nithisha116 @Dhatripatel06
+/.env.example                               @Nithisha116 @Dhatripatel06
+/CLAUDE.md                                  @Nithisha116 @Dhatripatel06
+/README.md                                  @Nithisha116 @Dhatripatel06
+
+# ---- Contracts: shared ones are A's, module ones are B's; each reviews the other's (section 0 item 3)
+/packages/contracts/src/shared/             @Nithisha116 @Dhatripatel06
+/packages/contracts/src/modules/            @Dhatripatel06 @Nithisha116
+
+# ---- Database: schema split by file (section 0 item 4). Migration folders cannot be told apart by
+# owner, so both review them.
+/packages/db/prisma/schema/b-*.prisma       @Dhatripatel06
+/packages/db/prisma/migrations/             @Nithisha116 @Dhatripatel06
+
+# ---- Developer B
+/apps/web/                                  @Dhatripatel06
+/apps/sites/                                @Dhatripatel06
+/apps/api/src/modules/                      @Dhatripatel06
+/apps/worker/src/jobs/media/                @Dhatripatel06
+/docs/developer-b/                          @Dhatripatel06
+/docs/DEV-B-EXECUTION-PLAN.md               @Dhatripatel06
+
+# ---- Registries that import B's routes and jobs (one line each, A reviews; D22)
+/apps/api/src/routes/business-routes.ts     @Nithisha116 @Dhatripatel06
+/apps/worker/src/jobs.ts                    @Nithisha116 @Dhatripatel06
