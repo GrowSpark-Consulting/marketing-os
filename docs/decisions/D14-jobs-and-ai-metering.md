@@ -21,7 +21,13 @@ Implements Week 1 plan day 5 and the AI part of day 4 (with the 14 Dec changes),
   transaction** (`enqueueInTransaction`). The relay in the worker queues new rows every second and marks
   them sent. While Redis is down rows wait; nothing is lost. The relay is the **one documented
   cross-business read** (`@marketing-os/db/outbox-relay`, importable only by `apps/worker` and
-  `packages/queue`).
+  `packages/queue`). Approved narrow exceptions (26 Dec 2026 update), each guarded by ESLint and
+  `packages/db/src/guards.test.ts` ("only the allowed folders may import …"):
+  `@marketing-os/db/meta-callbacks` (apps/api and apps/worker; Meta's deauthorise and data-deletion
+  callbacks name a Meta user, not a business, so it reads only `(business_id, id)` of matching Meta
+  connections; each business is then handled by its own job in its own context; D23, approved on
+  Day 13) and `@marketing-os/db/maintenance` (apps/worker; contact erase and the expired
+  idempotency-key clean-up, Day 11).
 - **Invitation tokens are minted at send time.** The outbox row holds only the invitation ID; the email
   job mints a new token, stores its hash and sends the link. A token therefore never sits in the
   database, the outbox, Redis or a log (outside a local machine). A retry mints a fresh token.

@@ -131,7 +131,8 @@ Answers to the open points, as built (each to be confirmed in the live test):
 - **Matching callbacks to connections:** each connection keeps Meta's IDs for it (`/me` id and
   `debug_token` `user_id`, never returned). Finding the affected connections is a read across
   businesses, done only by the narrow `@marketing-os/db/meta-callbacks` store (apps/api and
-  apps/worker only, ESLint + guard test), which reads `(business_id, id)` and nothing else; each
+  apps/worker only, ESLint + guard test; **approved as an exception to the "one cross-business read"
+  rule**, recorded in CLAUDE.md rule 8 and D14 on 26 Dec 2026), which reads `(business_id, id)` and nothing else; each
   business is then worked by its own job in its own context. `meta_data_deletions` is a global table
   (docs/global-tables.md) holding Meta's user ID only as a SHA-256 hash.
 - **Daily token check:** one hidden scheduled task per connected business (`scheduled_tasks.hidden`,
