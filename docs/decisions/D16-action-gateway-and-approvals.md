@@ -51,12 +51,21 @@ where the Autopilot limits live, how long approvals wait, and what the AI and th
 10. **Logged.** `approval.requested`, `approval.approved`, `approval.rejected`, `approval.cancelled`,
     `approval.expired`, `action.queued` and `action.refused` (with the refusal code), each with the
     actor; refusals are logged even though the request fails.
+11. **Authorize only (day 15).** `gateway.authorize(request, { onApprovalRequested })` runs the same
+    checks and routing as `execute` but queues no job. On `allowed` (self-approved, or within
+    Autopilot limits) the caller applies the change itself. Otherwise it creates the pending
+    approval, and the hook runs in that approval's transaction (for example, to mark the task the
+    approval is for; throwing rolls the approval back). An action defined with `authorizeOnly: true`
+    (`scheduled_task.change`, the scheduled-task registry) is refused by `execute` and by
+    `POST …/actions` (`unknown_action`), so it can only be requested through its own routes; on
+    approve, its job applies the change.
 
 ## Where
 
 - `packages/gateway`: `actions.ts` (registry), `policy.ts` (rules 2, 3, 7, 8), `gateway.ts`,
   `approvals.ts`, `notifications.ts`, `jobs/` (expiry, email alert, the fake broadcast),
-  `settings.ts`.
+  `settings.ts`, `scheduled-tasks/` (day 15: the task registry and its `scheduled_task.change`
+  action).
 - Contracts: `packages/contracts/src/shared/approvals.ts`, `actions.ts`, `notifications.ts`.
 - Tests: `packages/gateway/src/gateway.integration.test.ts`,
   `apps/api/src/routes/approvals.integration.test.ts`.
