@@ -4,6 +4,7 @@
  */
 import { AiProviderConfigError, createAi, createAiProvider } from '@marketing-os/ai';
 import {
+  connectRedisMetaLimiter,
   createMetaClientFromEnv,
   MetaConfigError,
   type MetaClient,
@@ -12,6 +13,7 @@ import {
   ConfigError,
   createClerkSignIn,
   createLogger,
+  findContext,
   loadConfig,
   type Config,
 } from '@marketing-os/core';
@@ -101,9 +103,16 @@ const vault = createVault({
 
 // Connect with Facebook (day 13, D23): our Meta app from platform config; without it the Meta
 // routes answer 503 meta_not_configured. Half-set Meta settings stop the start.
+// Day 15: one request line per ad account, shared with the worker through Redis (D23).
+const metaLimiter = connectRedisMetaLimiter(config.redisUrl, (err) => {
+  logger.warn({ err }, 'meta limiter redis error: per-process limits meanwhile');
+});
 function readMetaClient(): MetaClient | null {
   try {
-    return createMetaClientFromEnv(process.env, config.webAppUrl);
+    return createMetaClientFromEnv(process.env, config.webAppUrl, {
+      limiter: metaLimiter,
+      businessKey: () => findContext()?.businessId,
+    });
   } catch (error) {
     if (error instanceof MetaConfigError) {
       process.stderr.write(`${error.message}\n`);
@@ -185,6 +194,7 @@ const shutdown = createShutdown({
     () => databaseProbe.close(),
     () => redis.close(),
     () => rateLimits.close(),
+    () => metaLimiter.close(),
     () => queues.close(),
     () => errorReporter.close(),
   ],

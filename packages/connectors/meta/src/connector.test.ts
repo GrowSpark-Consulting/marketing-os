@@ -217,10 +217,20 @@ describe('back-off', () => {
         '1': [{ type: 'ads_management', call_count: 50, estimated_time_to_regain_access: 0 }],
       }),
     });
-    expect(readUsage(headers)).toEqual({ maxPercent: 100, regainSeconds: 90 });
+    // Day 15: the app-wide limit (X-App-Usage) is kept apart from the ad account's own limits.
+    expect(readUsage(headers)).toEqual({
+      maxPercent: 100,
+      regainSeconds: 90,
+      app: { maxPercent: 10, regainSeconds: 0 },
+      scoped: { maxPercent: 100, regainSeconds: 90 },
+      reported: true,
+    });
     expect(readUsage(new Headers({ 'x-app-usage': 'not json' }))).toEqual({
       maxPercent: 0,
       regainSeconds: 0,
+      app: { maxPercent: 0, regainSeconds: 0 },
+      scoped: { maxPercent: 0, regainSeconds: 0 },
+      reported: false,
     });
   });
 });

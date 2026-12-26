@@ -26,6 +26,7 @@
   },
   "dependencies": {
     "@marketing-os/contracts": "workspace:*",
+    "ioredis": "~6.1.1",
     "zod": "~4.6.7"
   }
 }

@@ -14,10 +14,14 @@ export {
   type MetaAppConfig,
 } from './config.js';
 export {
+  APP_LIMIT_KEY,
   appsecretProof,
+  BLOCK_WITHOUT_HINT_MS,
   createMetaClient,
+  limitKeyOf,
   MAX_PAGES,
   SLOW_DOWN_PERCENT,
+  slowDownMsFor,
   type FetchLike,
   type GraphParams,
   type MetaClient,
@@ -31,7 +35,17 @@ export {
   type MetaErrorKind,
   type MetaTokenProblem,
 } from './errors.js';
-export { readUsage, type MetaUsage } from './usage.js';
+export { readUsage, type MetaUsage, type UsageLevel } from './usage.js';
+export {
+  connectRedisMetaLimiter,
+  createMemoryMetaLimiter,
+  createRedisMetaLimiter,
+  type AcquireResult,
+  type GateUpdate,
+  type LimiterRedis,
+  type MetaRateLimiter,
+  type RedisMetaLimiterOptions,
+} from './limiter.js';
 export {
   AD_ACCOUNT_FIELDS,
   debugToken,

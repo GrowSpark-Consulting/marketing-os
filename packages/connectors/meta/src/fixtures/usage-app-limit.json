@@ -1,0 +1,12 @@
+{
+  "status": 200,
+  "headers": {
+    "x-app-usage": "{\"call_count\":100,\"total_time\":38,\"total_cputime\":21}"
+  },
+  "body": {
+    "id": "act_1001001001",
+    "account_id": "1001001001",
+    "name": "Sunrise Dental Ads",
+    "account_status": 1
+  }
+}

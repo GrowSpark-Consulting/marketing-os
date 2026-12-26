@@ -9,18 +9,21 @@
  * - reads Meta's usage headers (usage.ts): above 80 % it slows down; at 100 % (or when Meta says how
  *   long) it stops calling until access is back, and a call that would have to wait longer than
  *   `maxWaitMs` fails at once as `rate_limited` with `retryAfterSeconds` (the API answers 503
- *   `meta_rate_limited` with Retry-After; jobs are retried later).
+ *   `meta_rate_limited` with Retry-After; jobs are retried later);
+ * - day 15: goes through the per-ad-account limiter (limiter.ts): one call per ad account at a time
+ *   across every process (Redis), and the slow-down / back-off above applies only to the key whose
+ *   limit Meta reported: the app-wide gate for X-App-Usage, the ad account (or the business's other
+ *   calls) for the business-use-case and ad-account headers. A busy ad account never starves others.
  *
  * Tokens travel only in the query string to Meta and are never logged: the logger and Sentry scrub
  * `access_token`, `appsecret_proof`, `input_token`, `code` and `client_secret` from any URL (core
  * logger.ts), and this client never logs URLs or Meta's error text.
- *
- * TODO(day 15): one queue per ad account so a busy client cannot starve others (Week 3 plan).
  */
 import { createHmac } from 'node:crypto';
 import { META_GRAPH_ORIGIN, type MetaAppConfig } from './config.js';
-import { classifyMetaError, MetaApiError, unavailableError } from './errors.js';
-import { readUsage, type MetaUsage } from './usage.js';
+import { classifyMetaError, MetaApiError, unavailableError, type MetaErrorInfo } from './errors.js';
+import { createMemoryMetaLimiter, type GateUpdate, type MetaRateLimiter } from './limiter.js';
+import { readUsage, type MetaUsage, type UsageLevel } from './usage.js';
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -38,6 +41,16 @@ export interface MetaClientOptions {
   sleep?: (ms: number) => Promise<void>;
   /** Called after every response with Meta's usage (metrics, tests). */
   onUsage?: (usage: MetaUsage) => void;
+  /**
+   * Day 15: the per-ad-account limiter. Production passes the Redis one (shared by the API and every
+   * worker); default: one per client, in memory.
+   */
+  limiter?: MetaRateLimiter;
+  /**
+   * The business the current call is for (the API and worker pass the request or job context's
+   * business), so each business's ad accounts have their own keys. Default: none.
+   */
+  businessKey?: () => string | undefined;
 }
 
 export type GraphParams = Readonly<Record<string, string | number | boolean | undefined>>;
@@ -53,6 +66,50 @@ export const MAX_PAGES = 100;
 
 /** Usage percentage above which we pause briefly between calls. */
 export const SLOW_DOWN_PERCENT = 80;
+
+/** With no "come back in" time from Meta, a reached limit closes the gate this long (decay window). */
+export const BLOCK_WITHOUT_HINT_MS = 60_000;
+
+/** The app-wide limiter key (X-App-Usage). */
+export const APP_LIMIT_KEY = 'app';
+
+/** The limiter key of a Graph path: its ad account (`act_{id}…`), else the business's other calls. */
+export function limitKeyOf(
+  path: string,
+  business: string | undefined,
+): {
+  key: string;
+  exclusive: boolean;
+} {
+  const owner = business ?? 'none';
+  const account = /^\/?act_(\d{1,32})(?:\/|$)/.exec(path)?.[1];
+  return account === undefined
+    ? { key: `${owner}:other`, exclusive: false }
+    : { key: `${owner}:act_${account}`, exclusive: true };
+}
+
+/** The pause between calls at this usage: 80 % → 0 s … 99 % → about 2 s. */
+export function slowDownMsFor(percent: number): number {
+  return percent >= SLOW_DOWN_PERCENT
+    ? Math.round(((Math.min(percent, 100) - SLOW_DOWN_PERCENT) / 20) * 2_000)
+    : 0;
+}
+
+/** What one response's usage means for a gate (nothing to change when Meta sent no header). */
+function gateUpdateFor(level: UsageLevel, sent: boolean, now: number): GateUpdate {
+  if (!sent) return { blockedUntil: 0, nextAt: -1 };
+  if (level.maxPercent >= 100 || level.regainSeconds > 0) {
+    return {
+      blockedUntil: now + Math.max(level.regainSeconds * 1000, BLOCK_WITHOUT_HINT_MS),
+      nextAt: 0,
+    };
+  }
+  const pause = slowDownMsFor(level.maxPercent);
+  return { blockedUntil: 0, nextAt: pause > 0 ? now + pause : 0 };
+}
+
+/** Meta's app-level throttling codes (4, 341: "Application request limit reached"). */
+const APP_LIMIT_CODES = new Set([4, 341]);
 
 export interface MetaClient {
   readonly config: MetaAppConfig;
@@ -83,11 +140,9 @@ export function createMetaClient(options: MetaClientOptions): MetaClient {
   const backoffBaseMs = options.backoffBaseMs ?? 1_000;
   const now = options.now ?? Date.now;
   const sleep = options.sleep ?? realSleep;
-
-  /** No call before this time (Meta said the limit is reached). */
-  let blockedUntil = 0;
-  /** Short pause before the next call while usage is high. */
-  let slowDownMs = 0;
+  const limiter = options.limiter ?? createMemoryMetaLimiter();
+  /** A call cannot outlive this lock: the request times out first. */
+  const lockMs = timeoutMs + 5_000;
 
   function rateLimited(retryAfterSeconds: number): MetaApiError {
     return new MetaApiError({
@@ -101,35 +156,54 @@ export function createMetaClient(options: MetaClientOptions): MetaClient {
     });
   }
 
-  function noteUsage(usage: MetaUsage): void {
-    options.onUsage?.(usage);
-    if (usage.maxPercent >= 100 || usage.regainSeconds > 0) {
-      const waitMs = Math.max(usage.regainSeconds * 1000, 60_000);
-      blockedUntil = Math.max(blockedUntil, now() + waitMs);
-      slowDownMs = 0;
-    } else if (usage.maxPercent >= SLOW_DOWN_PERCENT) {
-      // 80 % → 0 s … 99 % → about 2 s between calls.
-      slowDownMs = Math.round(((usage.maxPercent - SLOW_DOWN_PERCENT) / 20) * 2_000);
-    } else {
-      slowDownMs = 0;
-    }
+  interface Lease {
+    scope: { key: string; exclusive: boolean };
+    token: string | null;
   }
 
-  async function waitForAccess(budget: { waitedMs: number }): Promise<void> {
-    const blockedMs = blockedUntil - now();
-    if (blockedMs > 0) {
-      if (budget.waitedMs + blockedMs > maxWaitMs) throw rateLimited(Math.ceil(blockedMs / 1000));
-      budget.waitedMs += blockedMs;
-      await sleep(blockedMs);
-    }
-    if (slowDownMs > 0) {
-      const pause = Math.min(slowDownMs, Math.max(0, maxWaitMs - budget.waitedMs));
+  /**
+   * Waits (within the budget) until the app gate and the call's own gate are open and, for an ad
+   * account, its lock is ours. A closed gate longer than the budget fails at once as rate_limited.
+   */
+  async function acquire(
+    scope: { key: string; exclusive: boolean },
+    budget: { waitedMs: number },
+  ): Promise<Lease> {
+    for (;;) {
+      const app = await limiter.tryAcquire(APP_LIMIT_KEY, { exclusive: false, lockMs, now: now() });
+      const own = app.ok
+        ? await limiter.tryAcquire(scope.key, { exclusive: scope.exclusive, lockMs, now: now() })
+        : app;
+      if (own.ok) return { scope, token: own.token };
+      const left = maxWaitMs - budget.waitedMs;
+      if (own.reason === 'limited' && own.waitMs > left) {
+        throw rateLimited(Math.ceil(own.waitMs / 1000));
+      }
+      if (own.reason === 'busy' && left <= 0) throw rateLimited(Math.ceil(own.waitMs / 1000));
+      // Busy (another call on this ad account): look again soon; limited: wait it out.
+      const pause = own.reason === 'busy' ? Math.min(own.waitMs, 200, left) : own.waitMs;
       budget.waitedMs += pause;
-      if (pause > 0) await sleep(pause);
+      await sleep(pause);
     }
   }
 
-  async function once(url: string): Promise<unknown> {
+  async function release(lease: Lease, usage: MetaUsage | null, error: MetaErrorInfo | null) {
+    const at = now();
+    const none = { maxPercent: 0, regainSeconds: 0 };
+    const sent = usage?.reported === true;
+    const app = gateUpdateFor(usage?.app ?? none, sent, at);
+    const own = gateUpdateFor(usage?.scoped ?? none, sent, at);
+    if (error?.kind === 'rate_limited') {
+      // Meta refused for a limit: close the gate it belongs to, for as long as it said (or a minute).
+      const until = at + Math.max((error.retryAfterSeconds ?? 0) * 1000, BLOCK_WITHOUT_HINT_MS);
+      const target = error.code !== null && APP_LIMIT_CODES.has(error.code) ? app : own;
+      target.blockedUntil = Math.max(target.blockedUntil, until);
+    }
+    await limiter.release(APP_LIMIT_KEY, null, app, at);
+    await limiter.release(lease.scope.key, lease.token, own, at);
+  }
+
+  async function once(url: string): Promise<{ body: unknown; usage: MetaUsage | null }> {
     let response: Response;
     try {
       response = await options.fetch(url, {
@@ -138,17 +212,17 @@ export function createMetaClient(options: MetaClientOptions): MetaClient {
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
-      throw unavailableError(error);
+      throw Object.assign(unavailableError(error), { usage: null });
     }
     const usage = readUsage(response.headers);
-    noteUsage(usage);
+    options.onUsage?.(usage);
     let body: unknown;
     try {
       body = await response.json();
     } catch (error) {
-      throw unavailableError(error);
+      throw Object.assign(unavailableError(error), { usage });
     }
-    if (response.ok) return body;
+    if (response.ok) return { body, usage };
     const retryAfter = Number(response.headers.get('retry-after'));
     const info = classifyMetaError(
       response.status,
@@ -159,30 +233,35 @@ export function createMetaClient(options: MetaClientOptions): MetaClient {
           ? usage.regainSeconds
           : null,
     );
-    if (info.kind === 'rate_limited' && info.retryAfterSeconds === null) {
-      // Meta did not say how long: block for a minute (decay window) so the next calls back off too.
-      blockedUntil = Math.max(blockedUntil, now() + 60_000);
-    }
-    throw new MetaApiError(info);
+    throw Object.assign(new MetaApiError(info), { usage });
   }
 
-  async function call(url: string): Promise<unknown> {
+  async function call(path: string, url: string): Promise<unknown> {
+    const scope = limitKeyOf(path, options.businessKey?.());
     const budget = { waitedMs: 0 };
     for (let attempt = 0; ; attempt += 1) {
-      await waitForAccess(budget);
+      const lease = await acquire(scope, budget);
+      let result: { body: unknown; usage: MetaUsage | null } | undefined;
+      let failure: unknown;
       try {
-        return await once(url);
+        result = await once(url);
       } catch (error) {
-        if (!(error instanceof MetaApiError)) throw error;
-        const retryable = error.kind === 'unavailable' || error.kind === 'rate_limited';
-        if (!retryable || attempt >= maxRetries) throw error;
-        const backoff = backoffBaseMs * 2 ** attempt;
-        const hinted = (error.info.retryAfterSeconds ?? 0) * 1000;
-        const wait = Math.max(backoff, hinted);
-        if (budget.waitedMs + wait > maxWaitMs) throw error;
-        budget.waitedMs += wait;
-        await sleep(wait);
+        failure = error;
       }
+      const usage =
+        result?.usage ?? (failure as { usage?: MetaUsage | null } | undefined)?.usage ?? null;
+      await release(lease, usage, failure instanceof MetaApiError ? failure.info : null);
+      if (result !== undefined) return result.body;
+      const error = failure;
+      if (!(error instanceof MetaApiError)) throw error;
+      const retryable = error.kind === 'unavailable' || error.kind === 'rate_limited';
+      if (!retryable || attempt >= maxRetries) throw error;
+      const backoff = backoffBaseMs * 2 ** attempt;
+      const hinted = (error.info.retryAfterSeconds ?? 0) * 1000;
+      const wait = Math.max(backoff, hinted);
+      if (budget.waitedMs + wait > maxWaitMs) throw error;
+      budget.waitedMs += wait;
+      await sleep(wait);
     }
   }
 
@@ -205,10 +284,10 @@ export function createMetaClient(options: MetaClientOptions): MetaClient {
 
   const client: MetaClient = {
     config,
-    get: (token, path, params = {}) => call(urlFor(path, params, token)),
+    get: (token, path, params = {}) => call(path, urlFor(path, params, token)),
     getAsApp: (path, params = {}) =>
-      call(urlFor(path, params, `${config.appId}|${config.appSecret}`)),
-    getWithoutToken: (path, params) => call(urlFor(path, params, null)),
+      call(path, urlFor(path, params, `${config.appId}|${config.appSecret}`)),
+    getWithoutToken: (path, params) => call(path, urlFor(path, params, null)),
     async getAll(token, path, params = {}) {
       const items: unknown[] = [];
       let after: string | undefined;

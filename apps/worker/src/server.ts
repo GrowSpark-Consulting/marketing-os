@@ -16,6 +16,7 @@ import {
   ConfigError,
   createEmailSender,
   createLogger,
+  findContext,
   initSentry,
   loadConfig,
   type Config,
@@ -24,6 +25,7 @@ import { createSafeFetcher } from '@marketing-os/core/fetch';
 import { createStorageFromEnv } from '@marketing-os/storage';
 import { createDatabase } from '@marketing-os/db';
 import {
+  connectRedisMetaLimiter,
   createMetaClientFromEnv,
   MetaConfigError,
   type MetaClient,
@@ -98,9 +100,16 @@ const vault = createVault({
   database,
   onChange: vaultChangeRecorder(),
 });
+// Day 15: one request line per ad account, shared with the API through Redis (D23).
+const metaLimiter = connectRedisMetaLimiter(config.redisUrl, (err) => {
+  logger.warn({ err }, 'meta limiter redis error: per-process limits meanwhile');
+});
 function readMetaClient(): MetaClient | null {
   try {
-    return createMetaClientFromEnv(process.env, config.webAppUrl);
+    return createMetaClientFromEnv(process.env, config.webAppUrl, {
+      limiter: metaLimiter,
+      businessKey: () => findContext()?.businessId,
+    });
   } catch (error) {
     if (error instanceof MetaConfigError) {
       process.stderr.write(`${error.message}\n`);
@@ -167,6 +176,7 @@ function shutdown(reason: string, exitCode: number): Promise<void> {
     await workers.close();
     const results = await Promise.allSettled([
       queues.close(),
+      metaLimiter.close(),
       fetcher.close(),
       database.close(),
       errorReporter.close(),
