@@ -31,6 +31,7 @@ export {
 } from './job-type.js';
 export { aiTestJob, type AiTestResult } from './jobs/ai-test.js';
 export { brainChangedJob } from './jobs/brain-changed.js';
+export { leadReceivedJob, publishLeadReceived } from './jobs/domain-events.js';
 export {
   BROCHURE_UPLOAD_EXPIRY_MS,
   brainBrochureCleanupJob,

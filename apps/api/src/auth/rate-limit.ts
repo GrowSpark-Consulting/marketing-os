@@ -65,6 +65,13 @@ export const RATE_LIMITS = {
     maxPerUser: 20,
     maxPerIp: 40,
   },
+  /** Lead forms (day 16): create, read from the Page, Page lead subscription; each calls Meta. */
+  metaLeadForms: {
+    name: 'meta-lead-forms',
+    windowMs: 60 * 60 * 1000,
+    maxPerUser: 60,
+    maxPerIp: 120,
+  },
 } as const satisfies Record<string, RateLimitRule>;
 
 /** General limits on every API route except /health and /ready (requests per minute). */

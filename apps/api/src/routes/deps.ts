@@ -6,10 +6,13 @@ import type { Ai } from '@marketing-os/ai';
 import type { Logger, SignInAdapter, TenantDatabase } from '@marketing-os/core';
 import type { IdentityStore, UserIdempotencyStore } from '@marketing-os/db';
 import type { MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
+import type { MetaWebhookStore } from '@marketing-os/db/meta-webhooks';
 import type {
   Approvals,
   Gateway,
+  LeadForms,
   MetaConnections,
+  MetaLeads,
   NotificationsService,
 } from '@marketing-os/gateway';
 import type { Queues } from '@marketing-os/queue';
@@ -52,6 +55,15 @@ export interface AccountDependencies {
    */
   metaCallbacks?: MetaCallbackDependencies;
   /**
+   * Lead forms and the Page lead subscription (day 16): the gateway's LeadForms service (vault, Meta
+   * client and the Page claim of `@marketing-os/db/meta-webhooks`). Without it those routes answer 503.
+   */
+  metaLeadForms?: LeadForms;
+  /** The leads inbox and the webhook's intake (day 16). Without it those routes answer 503. */
+  metaLeads?: MetaLeads;
+  /** Meta's lead webhook (day 16). Without it GET and POST /webhooks/meta answer 503. */
+  metaWebhook?: MetaWebhookDependencies;
+  /**
    * Object storage (packages/storage, D20): brochure uploads (day 9), the media library (day 12) and
    * later files. Without it (or without STORAGE_ENDPOINT) file routes answer 503.
    */
@@ -69,6 +81,15 @@ export interface MetaCallbackDependencies {
   webAppUrl: string;
   /** Platform setting support.email (SUPPORT_EMAIL_SETTING); null until set. */
   supportEmail: () => Promise<string | null>;
+}
+
+export interface MetaWebhookDependencies {
+  /** The one Page → business read (packages/db, meta-webhooks.ts; approved exception, D23). */
+  store: MetaWebhookStore;
+  /** Our Meta app secret: X-Hub-Signature-256. Platform config; never logged. */
+  appSecret: string;
+  /** META_WEBHOOK_VERIFY_TOKEN, for the GET handshake; null when not set (503). Never logged. */
+  verifyToken: string | null;
 }
 
 export interface RouteDependencies extends AccountDependencies {
