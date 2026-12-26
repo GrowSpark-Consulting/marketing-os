@@ -14,7 +14,9 @@
  * Next steps, in the order shown: finish onboarding, one per skipped question (done once its Brain
  * field has a value), check what the website scan found (when a scan completed), review Brain
  * drafts (when there are any), connect Facebook, import contacts, create the first campaign. Each
- * says which permission it needs, so the web app can hide or disable it.
+ * says which permission it needs, so the web app can hide or disable it. "Connect Facebook" is done
+ * while the business has a usable Meta connection (`active` or `expiring`); `needs_reconnect` and
+ * `disconnected` show it as not done again (Dev B's audit, 24 Dec 2026).
  */
 import {
   dashboardSummarySchema,
@@ -71,6 +73,10 @@ export function dashboardSummaryHandler(deps: RouteDependencies): RequestHandler
       }),
     ]);
     const revenueMinor = Number(revenue._sum.customerValueMinor ?? 0n);
+    const metaConnected =
+      (await db.connectedAccount.count({
+        where: { provider: 'meta', status: { in: ['active', 'expiring'] } },
+      })) > 0;
 
     const finished = onboarding.status === 'finished';
     const steps: NextStep[] = [
@@ -128,7 +134,7 @@ export function dashboardSummaryHandler(deps: RouteDependencies): RequestHandler
         kind: 'connect_facebook',
         label: 'Connect Facebook and Instagram',
         description: 'See your ads and leads in Marketing OS.',
-        done: false,
+        done: metaConnected,
         target: 'connected_accounts',
         permission: 'business.owner',
       }),

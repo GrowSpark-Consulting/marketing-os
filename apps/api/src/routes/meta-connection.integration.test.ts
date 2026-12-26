@@ -8,6 +8,7 @@
  */
 import {
   connectedAssetsSchema,
+  dashboardSummarySchema,
   metaConnectionSchema,
   metaDataDeletionStatusSchema,
   metaDefaultsSchema,
@@ -107,6 +108,16 @@ async function connect(overrides: Record<string, Recorded | Recorded[]> = {}) {
   return metaConnectionSchema.parse(res.body);
 }
 
+/** The dashboard's "Connect Facebook" next step, as any member sees it. */
+async function facebookStepDone(): Promise<boolean | undefined> {
+  const res = await request(h.app)
+    .get(`/api/v1/businesses/${businessId}/dashboard/summary`)
+    .set(auth(viewer));
+  expect(res.status, JSON.stringify(res.body)).toBe(200);
+  return dashboardSummarySchema.parse(res.body).nextSteps.find((s) => s.id === 'connect_facebook')
+    ?.done;
+}
+
 async function assets(u: TestUser = viewer): Promise<ConnectedAssets> {
   const res = keep(await request(h.app).get(`${base()}/assets`).set(auth(u)));
   expect(res.status).toBe(200);
@@ -124,6 +135,10 @@ beforeAll(async () => {
 afterAll(() => h.close());
 
 describe('GET …/connections/meta', () => {
+  it('the dashboard step "Connect Facebook" is not done before a connect', async () => {
+    expect(await facebookStepDone()).toBe(false);
+  });
+
   it('is not_connected before a connect, for any member', async () => {
     const res = keep(await request(h.app).get(base()).set(auth(viewer)));
     expect(res.status).toBe(200);
@@ -313,6 +328,20 @@ describe('connect, reconnect and the assets', () => {
     expect(again.connectedAt).not.toBe(metaConnectionSchema.parse(before.body).connectedAt);
   });
 
+  it('the dashboard step "Connect Facebook" is done while active or expiring', async () => {
+    expect(await facebookStepDone()).toBe(true);
+    const db = h.database.forBusiness(businessId);
+    await db.connectedAccount.updateMany({
+      where: { provider: 'meta' },
+      data: { status: 'expiring' },
+    });
+    expect(await facebookStepDone()).toBe(true);
+    await db.connectedAccount.updateMany({
+      where: { provider: 'meta' },
+      data: { status: 'active' },
+    });
+  });
+
   it('a missing permission makes it needs_reconnect with the list', async () => {
     const res = await connect({ 'me/permissions': fixture('permissions-missing') });
     expect(res).toMatchObject({
@@ -321,7 +350,10 @@ describe('connect, reconnect and the assets', () => {
       // The recorded permissions predate instagram_basic, so it is missing too.
       missingPermissions: ['leads_retrieval', 'instagram_basic'],
     });
+    // A connection that needs a reconnect is not "connected" on the dashboard.
+    expect(await facebookStepDone()).toBe(false);
     await connect();
+    expect(await facebookStepDone()).toBe(true);
   });
 });
 
@@ -468,6 +500,8 @@ describe('DELETE …/connections/meta', () => {
     expect(res.status).toBe(200);
     const body = metaConnectionSchema.parse(res.body);
     expect(body).toMatchObject({ status: 'disconnected', disconnectedBy: { type: 'user' } });
+    // After a disconnect the dashboard step is back to not done.
+    expect(await facebookStepDone()).toBe(false);
     expect((await assets()).assets).toEqual([]);
     const defaults = await request(h.app).get(`${base()}/defaults`).set(auth(viewer));
     expect(defaults.body).toEqual({ adAccountId: null, pageId: null });
