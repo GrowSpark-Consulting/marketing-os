@@ -441,6 +441,12 @@ export const CONTACT_TIMELINE_TYPES = [
   /** data {} */
   'contact.deleted',
   'contact.restored',
+  /**
+   * Day 16: a Meta instant-form lead created or matched the contact. data { leadId, formId,
+   * metaFormId, formName, metaCampaignId, metaAdsetId, metaAdId, isOrganic, via, answers:
+   * [{ question, answer }], consentGiven: { whatsapp, email } }
+   */
+  'ad_lead.received',
 ] as const;
 
 export const contactTimelineEventSchema = z.strictObject({

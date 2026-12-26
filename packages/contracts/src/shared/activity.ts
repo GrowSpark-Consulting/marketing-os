@@ -171,6 +171,19 @@ export const ACTIVITY_ACTIONS = [
    * cannotRunReason } }
    */
   'meta.ad_account_status_changed',
+  // ---- Lead forms and leads (day 16, D23). IDs, statuses and counts only: never answers, names,
+  // phones or emails.
+  /** entity lead_form; metadata { metaFormId, pageExternalId, questionTypes, consentChannels } */
+  'meta.lead_form_created',
+  /** entity connected_asset (the Page); metadata { pageExternalId, found, added } */
+  'meta.lead_forms_refreshed',
+  /** entity connected_asset (the Page); metadata { pageExternalId, status, failure?, cause } */
+  'meta.lead_webhook_changed',
+  /**
+   * System: a Meta lead reached contacts. entity meta_lead; metadata { contactId, contactOutcome,
+   * formId, via, consentGiven: { whatsapp, email } }
+   */
+  'meta.lead_received',
   // ---- Scheduled-task registry (day 15, V1 plan 3.7). entity scheduled_task. metadata { kind, from }
   // plus: rescheduled { runAt, previousRunAt, pattern?, approvalId?, selfApproved }; run_now and
   // retried { approvalId?, selfApproved? }.

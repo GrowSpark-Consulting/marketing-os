@@ -111,6 +111,13 @@ model ConnectedAsset {
   /// with Zod on read. IDs, names and codes only: no tokens, no personal data.
   details             Json               @default("{}")
   checkedAt           DateTime           @map("checked_at") @db.Timestamptz(3)
+  /// Pages (day 16): whether the Page sends its leads to this business by webhook. One Page is
+  /// `subscribed` in at most one business per deployment: claimed under an advisory lock by the
+  /// narrow store `@marketing-os/db/meta-webhooks` (a cross-business unique index would break rule 2).
+  leadWebhookStatus   LeadWebhookStatus  @default(not_subscribed) @map("lead_webhook_status")
+  /// contracts LEAD_WEBHOOK_FAILURES, while `failed`.
+  leadWebhookFailure  String?            @map("lead_webhook_failure") @db.VarChar(32)
+  leadWebhookChangedAt DateTime?         @map("lead_webhook_changed_at") @db.Timestamptz(3)
   createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
