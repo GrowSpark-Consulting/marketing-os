@@ -154,6 +154,8 @@ describe('POST …/brain/brochures', () => {
       correlationId: expect.any(String) as string,
       userId: expect.any(String) as string,
       brochureId: brochure.id,
+      // Day 15: every job queued for a task names it (the registry's source of truth).
+      scheduledTaskId: task?.id,
     });
     const delay = (task?.runAt.getTime() ?? 0) - new Date(brochure.createdAt).getTime();
     expect(delay).toBeGreaterThan(59 * 60_000);

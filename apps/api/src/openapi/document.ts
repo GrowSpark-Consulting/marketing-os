@@ -139,6 +139,10 @@ import {
   startMetaConnectionResponseSchema,
   updateAssetSelectionRequestSchema,
   updateMetaDefaultsRequestSchema,
+  listScheduledTasksQuerySchema,
+  rescheduleTaskRequestSchema,
+  scheduledTaskListSchema,
+  scheduledTaskSchema,
 } from '@marketing-os/contracts';
 import { z } from 'zod';
 import {
@@ -156,6 +160,11 @@ interface OperationDoc {
   /** Success status and body schema; no schema = empty body (204). */
   status: 200 | 201 | 202 | 204;
   response?: z.ZodType;
+  /**
+   * Day 15: also answers 202 with the same body when the change waits in the Approvals inbox
+   * (scheduled-task registry: the unchanged task with `pendingChange`).
+   */
+  pendingApproval?: true;
 }
 
 const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
@@ -715,6 +724,55 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
     status: 200,
     response: metaDefaultsSchema,
   },
+  listScheduledTasks: {
+    summary:
+      'Scheduled tasks (Module 6), soonest next run first; system tasks only with includeSystem=true',
+    query: listScheduledTasksQuerySchema,
+    status: 200,
+    response: scheduledTaskListSchema,
+  },
+  getScheduledTask: {
+    summary: 'One scheduled task',
+    status: 200,
+    response: scheduledTaskSchema,
+  },
+  pauseScheduledTask: {
+    summary: 'Pause a scheduled task (Owner, Admin, Editor)',
+    status: 200,
+    response: scheduledTaskSchema,
+  },
+  resumeScheduledTask: {
+    summary:
+      'Resume a paused task; 202 when its approved time passed and the run now waits for approval',
+    status: 200,
+    response: scheduledTaskSchema,
+    pendingApproval: true,
+  },
+  rescheduleScheduledTask: {
+    summary:
+      'Move a task to a new time (UTC, in the future); 202 when the change waits for approval',
+    body: rescheduleTaskRequestSchema,
+    status: 200,
+    response: scheduledTaskSchema,
+    pendingApproval: true,
+  },
+  cancelScheduledTask: {
+    summary: 'Cancel a scheduled, paused or failed task',
+    status: 200,
+    response: scheduledTaskSchema,
+  },
+  runScheduledTaskNow: {
+    summary: 'Run a task now (once, even on a double click); 202 when it waits for approval',
+    status: 200,
+    response: scheduledTaskSchema,
+    pendingApproval: true,
+  },
+  retryScheduledTask: {
+    summary: 'Run a failed task again; 202 when it waits for approval',
+    status: 200,
+    response: scheduledTaskSchema,
+    pendingApproval: true,
+  },
 };
 
 type JsonObject = Record<string, unknown>;
@@ -735,8 +793,18 @@ function responsesFor(doc: OperationDoc, errors: readonly number[]): JsonObject 
           description: 'Success',
           content: { 'application/json': { schema: schemaOf(doc.response, 'output') } },
         };
+  const pending: JsonObject =
+    doc.pendingApproval === true && doc.response !== undefined
+      ? {
+          '202': {
+            description: 'Waits for approval: the item unchanged, with the pending change',
+            content: { 'application/json': { schema: schemaOf(doc.response, 'output') } },
+          },
+        }
+      : {};
   return {
     [String(doc.status)]: success,
+    ...pending,
     ...Object.fromEntries(errors.map((status) => [String(status), ERROR_RESPONSE])),
   };
 }

@@ -92,12 +92,29 @@ const checkedAction = defineAction({
   expiresInHours: 5,
 });
 
+/** Day 15: an action its caller applies itself after `authorize` (like scheduled_task.change). */
+const authorizeOnlyAction = defineAction({
+  type: 'test.authorize_only',
+  permission: 'drafts.write',
+  needsApproval: true,
+  authorizeOnly: true,
+  input: z.strictObject({ label: z.string().max(40) }),
+  job: testBroadcastJob,
+  toJobPayload: (_input, base) => ({ ...base, recipients: 1 }),
+  describe: (input) => ({
+    title: `Change ${input.label}`,
+    summary: 'A change its caller applies',
+    details: [],
+  }),
+});
+
 const actions = createActionRegistry([
   testBroadcastAction,
   draftAction,
   spendAction,
   ownerAction,
   checkedAction,
+  authorizeOnlyAction,
 ]);
 const gateway = createGateway({ actions, now });
 const approvals = createApprovals({ database, actions, now });
@@ -856,5 +873,72 @@ describe('lists and the activity trail', () => {
       needsApproval: true,
       permission: 'drafts.write',
     });
+  });
+});
+
+describe('authorize (day 15): the same rules, applied by the caller', () => {
+  const request = { type: 'test.authorize_only', input: { label: 'the post' } };
+
+  it('an Owner or an Admin is allowed (self-approved); nothing is queued or requested', async () => {
+    const t = await team('authorize-self');
+    const before = (await outboxOf(t)).length;
+    for (const person of [t.owner, t.admin]) {
+      expect(await as(t, person, () => gateway.authorize(request))).toEqual({
+        outcome: 'allowed',
+        selfApproved: true,
+        autopilot: false,
+      });
+    }
+    expect(await outboxOf(t)).toHaveLength(before);
+    expect(await system(t, () => getContext().db.approval.count())).toBe(0);
+  });
+
+  it('an Editor gets a pending approval, and the hook runs in its transaction', async () => {
+    const t = await team('authorize-editor');
+    let hooked: { id: string; seen: boolean } | undefined;
+    const result = await as(t, t.editor, () =>
+      gateway.authorize(request, {
+        onApprovalRequested: async (tx, approvalId) => {
+          const row = await tx.approval.findFirst({ where: { id: approvalId } });
+          hooked = { id: approvalId, seen: row?.status === 'pending' };
+        },
+      }),
+    );
+    if (result.outcome !== 'pending_approval') throw new Error('expected an approval');
+    expect(hooked).toEqual({ id: result.approvalId, seen: true });
+    expect(await approvalRow(t, result.approvalId)).toMatchObject({
+      actionType: 'test.authorize_only',
+      status: 'pending',
+      title: 'Change the post',
+    });
+    expect(await notificationsOf(t, t.owner)).toHaveLength(1);
+  });
+
+  it('a hook that throws rolls the approval back: nothing requested, nobody notified', async () => {
+    const t = await team('authorize-rollback');
+    await expectAppError(
+      as(t, t.editor, () =>
+        gateway.authorize(request, {
+          onApprovalRequested: () => Promise.reject(new AppError('CONFLICT', 409, 'Busy.')),
+        }),
+      ),
+      'CONFLICT',
+    );
+    expect(await system(t, () => getContext().db.approval.count())).toBe(0);
+    expect(await notificationsOf(t, t.owner)).toEqual([]);
+  });
+
+  it('a Viewer is refused; execute refuses an authorize-only action (logged)', async () => {
+    const t = await team('authorize-refused');
+    await expectAppError(
+      as(t, t.viewer, () => gateway.authorize(request)),
+      'FORBIDDEN',
+    );
+    await expectAppError(
+      as(t, t.owner, () => gateway.execute(request)),
+      'VALIDATION_ERROR',
+    );
+    expect(await actions_(t)).toEqual(['action.refused', 'action.refused']);
+    expect(await outboxOf(t)).toEqual([]);
   });
 });

@@ -40,6 +40,16 @@ export const NOTIFICATION_TYPES = [
   'meta.connection_expiring',
   /** To Owners: Meta no longer accepts the connection; reconnect. entity connected_account */
   'meta.connection_needs_reconnect',
+  /**
+   * Day 15. To Owners: a selected ad account can no longer run ads (sent when that changes, never
+   * as a daily repeat). entity connected_asset
+   */
+  'meta.ad_account_cannot_run',
+  /**
+   * Day 15. To Owners: the default ad account or Facebook Page could no longer be used, so it was
+   * cleared. entity connected_account
+   */
+  'meta.default_cleared',
 ] as const;
 
 export const notificationEntitySchema = z.strictObject({

@@ -7,13 +7,31 @@
  * - `X-Ad-Account-Usage`: `{ acc_id_util_pct, reset_time_duration (seconds), ads_api_access_tier }`.
  *
  * We read the highest percentage and the longest "come back in" time. Malformed headers are ignored.
+ *
+ * Day 15 splits them by whose limit it is (the per-ad-account limiter, limiter.ts): `app` is the
+ * app-wide limit (X-App-Usage), shared by every business; `scoped` is the limit of what the call was
+ * for (X-Business-Use-Case-Usage and X-Ad-Account-Usage: an ad account or a Page), so one busy ad
+ * account slows down only its own calls.
  */
+
+export interface UsageLevel {
+  /** Highest percentage (0 when no header was sent). */
+  maxPercent: number;
+  /** Seconds until access is back, when Meta says (0 when it does not). */
+  regainSeconds: number;
+}
 
 export interface MetaUsage {
   /** Highest usage percentage across every header (0 when none were sent). */
   maxPercent: number;
   /** Seconds until access is back, when Meta says (0 when it does not). */
   regainSeconds: number;
+  /** X-App-Usage only (day 15). */
+  app: UsageLevel;
+  /** X-Business-Use-Case-Usage and X-Ad-Account-Usage (day 15). */
+  scoped: UsageLevel;
+  /** Whether Meta sent any usage header at all. */
+  reported: boolean;
 }
 
 function parseJson(value: string | null): unknown {
@@ -36,17 +54,17 @@ function percentsOf(record: unknown): number[] {
 }
 
 export function readUsage(headers: Pick<Headers, 'get'>): MetaUsage {
-  const percents: number[] = [0];
+  const appRaw = parseJson(headers.get('x-app-usage'));
+  const app: UsageLevel = { maxPercent: Math.max(0, ...percentsOf(appRaw)), regainSeconds: 0 };
+  const scopedPercents: number[] = [0];
   let regainSeconds = 0;
-
-  percents.push(...percentsOf(parseJson(headers.get('x-app-usage'))));
 
   const buc = parseJson(headers.get('x-business-use-case-usage'));
   if (typeof buc === 'object' && buc !== null) {
     for (const entries of Object.values(buc as Record<string, unknown>)) {
       if (!Array.isArray(entries)) continue;
       for (const entry of entries) {
-        percents.push(...percentsOf(entry));
+        scopedPercents.push(...percentsOf(entry));
         if (typeof entry === 'object' && entry !== null) {
           const minutes = num(
             (entry as Record<string, unknown>)['estimated_time_to_regain_access'],
@@ -61,9 +79,19 @@ export function readUsage(headers: Pick<Headers, 'get'>): MetaUsage {
   if (typeof account === 'object' && account !== null) {
     const a = account as Record<string, unknown>;
     const pct = num(a['acc_id_util_pct']);
-    percents.push(pct);
+    scopedPercents.push(pct);
     if (pct >= 100) regainSeconds = Math.max(regainSeconds, num(a['reset_time_duration']));
   }
 
-  return { maxPercent: Math.max(...percents), regainSeconds };
+  const scoped: UsageLevel = { maxPercent: Math.max(...scopedPercents), regainSeconds };
+  return {
+    maxPercent: Math.max(app.maxPercent, scoped.maxPercent),
+    regainSeconds,
+    app,
+    scoped,
+    reported:
+      (typeof appRaw === 'object' && appRaw !== null) ||
+      (typeof buc === 'object' && buc !== null) ||
+      (typeof account === 'object' && account !== null),
+  };
 }

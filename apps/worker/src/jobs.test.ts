@@ -48,6 +48,8 @@ describe('worker job definitions', () => {
       'meta.assets_sync',
       'meta.token_health',
       'meta.data_deletion',
+      // Day 15: applies an approved change to a scheduled task (reschedule, run now, retry).
+      'scheduled_task.change',
     ]);
     for (const definition of definitions) {
       expect(['default', 'ai']).toContain(definition.type.queue);

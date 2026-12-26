@@ -17,6 +17,7 @@ export {
 } from './define-job.js';
 export {
   BACKGROUND_PRIORITY,
+  findJobType,
   isValidJobId,
   jobPayloadBaseSchema,
   jobPriority,
@@ -66,7 +67,13 @@ export {
   type InvitationEmailResult,
 } from './jobs/invitation-email.js';
 export { enqueueInTransaction, type EnqueueOptions, type OutboxWriter } from './outbox.js';
-export { scheduleTask, type ScheduleTaskOptions, type ScheduleWriter } from './schedule.js';
+export {
+  queueTaskRun,
+  scheduleTask,
+  taskRunJobId,
+  type ScheduleTaskOptions,
+  type ScheduleWriter,
+} from './schedule.js';
 export {
   ADD_TIMEOUT_MS,
   addJob,

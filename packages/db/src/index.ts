@@ -79,6 +79,7 @@ export type {
   MetaDataDeletion,
   Notification,
   OutboxEvent,
+  ScheduledTask,
   User,
 } from './generated/prisma/client.js';
 export {
@@ -111,6 +112,7 @@ export {
   MembershipStatus,
   MetaDataDeletionKind,
   MetaDataDeletionStatus,
+  ScheduledTaskStatus,
   SecretKind,
   SecretStatus,
 } from './generated/prisma/enums.js';

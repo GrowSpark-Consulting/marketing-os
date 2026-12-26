@@ -18,6 +18,10 @@
  * Scheduled tasks (rule 8): a job queued by scheduleTask has a scheduled_tasks row (queue_job_id =
  * the job ID). Its status follows the run: `running` at the start, `done` when finished, `failed` with
  * the error code when it will not be retried again. These updates never fail a finished job.
+ * From day 15 the payload names its task (`scheduledTaskId`) and the start is a claim: the row turns
+ * `running` only while this job is its current one and it is `scheduled` (or `running`, a retry of
+ * the same job). Otherwise the task was paused, cancelled, rescheduled or already run through the
+ * registry, and the job is refused as `task_not_current` without running the handler.
  *
  * What BullMQ stores as the failure reason is only an error code (e.g. SERVICE_UNAVAILABLE), never a
  * message, so no provider text or customer data ends up in Redis.
@@ -85,7 +89,12 @@ export interface JobRun {
 }
 
 /** Why a job was refused before its handler ran. Never retried. */
-export type JobRefusal = 'invalid_payload' | 'business_not_found' | 'business_suspended';
+export type JobRefusal =
+  | 'invalid_payload'
+  | 'business_not_found'
+  | 'business_suspended'
+  /** The scheduled task moved on (paused, cancelled, rescheduled, run already): day 15. */
+  | 'task_not_current';
 
 /**
  * A job refused before its handler ran; never retried. Not a subclass of BullMQ's
@@ -213,12 +222,31 @@ export async function runJob<S extends JobPayloadSchema, R>(
       ...(payload.userId === undefined ? {} : { userId: payload.userId }),
     },
     async () => {
+      const taskId = payload.scheduledTaskId;
+      if (taskId !== undefined) {
+        // The claim (day 15): a database outage here fails the run and it is retried.
+        let claimed: number;
+        try {
+          claimed = (
+            await getContext().db.scheduledTask.updateMany({
+              where: { id: taskId, queueJobId: run.id, status: { in: ['scheduled', 'running'] } },
+              data: { status: 'running', lastRunAt: new Date() },
+            })
+          ).count;
+        } catch (error) {
+          return fail(error);
+        }
+        if (claimed === 0) return fail(new JobRefusedError('task_not_current'));
+      }
       logger.info('job started');
       try {
-        await updateScheduledTask(logger, {
-          where: { queueJobId: run.id, status: { in: ['scheduled', 'running'] } },
-          data: { status: 'running', lastRunAt: new Date() },
-        });
+        if (taskId === undefined) {
+          // A job queued before day 15 (no task ID in the payload): matched by its job ID.
+          await updateScheduledTask(logger, {
+            where: { queueJobId: run.id, status: { in: ['scheduled', 'running'] } },
+            data: { status: 'running', lastRunAt: new Date() },
+          });
+        }
         const result = await definition.handler({
           payload,
           jobId: run.id,

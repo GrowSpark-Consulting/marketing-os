@@ -29,6 +29,9 @@ export const TEST_CONFIG: MetaAppConfig = Object.freeze({
 /** A fake system-user token: Meta-shaped (EAA…), so the scrubbers recognise it. */
 export const TEST_TOKEN = 'EAAtestSystemUserToken0123456789abcdefABCDEF';
 
+/** The Page token in fixtures/page-token.json (day 15): it must reach the vault only. */
+export const TEST_PAGE_TOKEN = 'EAAtestPageTokenSunriseDental0123456789abcdefAB';
+
 export function fixture(name: string): Recorded {
   const path = fileURLToPath(new URL(`./fixtures/${name}.json`, import.meta.url));
   return JSON.parse(readFileSync(path, 'utf8')) as Recorded;

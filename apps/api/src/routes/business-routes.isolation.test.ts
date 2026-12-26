@@ -14,7 +14,7 @@
  *   user has elsewhere, also with a valid body;
  * - an unknown and a malformed business ID → 404;
  * - for routes with an ID below the business (member, invitation, job, approval, notification, Brain
- *   service, offer, audience, brochure, contact, tag, custom field, duplicate flag): the ID of
+ *   service, offer, audience, brochure, contact, tag, custom field, duplicate flag, scheduled task): the ID of
  *   another business's row → 404, and that row is unchanged. (`:task` names an AI task, `:fieldKey` a Brain field and `:questionId` an onboarding
  *   question, not rows.)
  */
@@ -128,6 +128,12 @@ beforeAll(async () => {
     .send({ fileName: 'B brochure.pdf', contentType: 'application/pdf', sizeBytes: 1024 });
   expect(brochure.status, JSON.stringify(brochure.body)).toBe(201);
   rowsOfB.brochureId = (brochure.body as { brochure: { id: string } }).brochure.id;
+  // Day 15: the brochure upload's clean-up task, in Business B's scheduled-task registry.
+  const tasksB = await request(h.app)
+    .get(`/api/v1/businesses/${businessB}/scheduled-tasks?module=brain`)
+    .set('Authorization', `Bearer ${ownerB.token}`);
+  expect(tasksB.status, JSON.stringify(tasksB.body)).toBe(200);
+  rowsOfB.taskId = (tasksB.body as { data: { id: string }[] }).data[0]?.id ?? '';
   // Day 12: one media asset in Business B.
   const mediaB = await h.database.forBusiness(businessB).mediaAsset.create({
     data: {
@@ -285,6 +291,15 @@ describe.each(routes.map((r) => [label(r), r] as const))('%s', (_label, route) =
         .get(`/api/v1/businesses/${businessB}/brain/brochures/${rowsOfB.brochureId ?? ''}`)
         .set('Authorization', `Bearer ${ownerB.token}`);
       expect(brochure.body).toMatchObject({ status: 'uploading', fileName: 'B brochure.pdf' });
+      // Day 15: B's scheduled task is not paused, cancelled, moved or run.
+      const task = await request(h.app)
+        .get(`/api/v1/businesses/${businessB}/scheduled-tasks/${rowsOfB.taskId ?? ''}`)
+        .set('Authorization', `Bearer ${ownerB.token}`);
+      expect(task.body).toMatchObject({
+        status: 'scheduled',
+        title: 'Remove an unfinished brochure upload',
+        lastRunAt: null,
+      });
       for (const [path, param, label] of [
         ['services', 'serviceId', 'name'],
         ['offers', 'offerId', 'title'],

@@ -31,6 +31,7 @@ import {
   grantedPermissions,
   MetaApiError,
   readMe,
+  readPageToken,
   syncAssets,
   type AssetSnapshot,
   type MetaClient,
@@ -47,10 +48,34 @@ import {
 import type { ConnectedAccount, TenantTransaction } from '@marketing-os/db';
 import { enqueueInTransaction } from '@marketing-os/queue';
 import type { Vault } from '@marketing-os/vault';
+import { notifyRoles } from '../notifications.js';
 import { codeExchangeError, connectionNotActive, metaNotConfigured, metaOutage } from './errors.js';
 import { metaAssetsSyncJob } from './jobs.js';
 import { scheduleTokenHealth } from './token-health.js';
 import { toAssetsView, toConnectionView, toDefaultsView } from './views.js';
+
+/** Who started a sync: Refresh (its job, which clears `syncJobId` when done) or the daily check. */
+export type SyncVia = 'refresh' | 'daily';
+
+/** The ad account's "can run ads" facts as last stored, or null for a row from before day 13. */
+function runStateOf(
+  details: unknown,
+): { canRunAds: boolean; cannotRunReason: string | null } | null {
+  if (typeof details !== 'object' || details === null) return null;
+  const d = details as Record<string, unknown>;
+  if (typeof d['canRunAds'] !== 'boolean') return null;
+  const reason = d['cannotRunReason'];
+  return { canRunAds: d['canRunAds'], cannotRunReason: typeof reason === 'string' ? reason : null };
+}
+
+/** A Page's lead-webhook status as stored (day 16 sets it); `not_subscribed` until then. */
+function leadWebhookStatusOf(details: unknown): string {
+  if (typeof details !== 'object' || details === null) return 'not_subscribed';
+  const status = (details as Record<string, unknown>)['leadWebhookStatus'];
+  return typeof status === 'string' ? status : 'not_subscribed';
+}
+
+const utcDay = (date: Date) => date.toISOString().slice(0, 10);
 
 /** A connect state is valid this long (D23). */
 export const CONNECT_STATE_TTL_MS = 10 * 60 * 1000;
@@ -77,8 +102,13 @@ export interface MetaConnections {
   updateDefaults(input: UpdateMetaDefaultsRequest): Promise<MetaDefaults>;
   /** Queues a sync (Refresh); a sync already queued or running returns its job. */
   refresh(): Promise<{ jobId: string }>;
-  /** The sync itself (the job): reads Meta, stores the assets and the ad account checks. */
-  syncAssetsNow(connectionId: string): Promise<'synced' | 'skipped'>;
+  /**
+   * The sync itself: reads Meta, stores the assets, the ad account checks and the Page tokens. The
+   * one code path of Refresh (its job) and the daily check (day 15): unique Meta IDs, so the same
+   * rows are updated each time; changes are logged, and Owners are notified only when something
+   * changed (an ad account that can no longer run ads, a default that had to be cleared).
+   */
+  syncAssetsNow(connectionId: string, via?: SyncVia): Promise<'synced' | 'skipped'>;
   /** The token check (the daily job): validity, expiry, permissions. */
   checkToken(connectionId: string): Promise<'active' | 'expiring' | 'needs_reconnect' | 'skipped'>;
   /**
@@ -145,22 +175,36 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
     };
   }
 
-  /** Stores a sync result: new assets added, known ones updated (keeping `selected`), gone ones removed. */
-  async function storeSnapshot(connection: ConnectedAccount, snapshot: AssetSnapshot, at: Date) {
+  /**
+   * Stores a sync result in one transaction: assets upserted on their unique Meta ID (the same rows
+   * each time, never duplicates), `selected` kept unless the asset became unusable, gone ones removed,
+   * defaults that are no longer usable cleared (logged, Owners notified), and each ad account whose
+   * "can run ads" changed logged; Owners are notified when a selected one can no longer run ads.
+   */
+  async function storeSnapshot(
+    connection: ConnectedAccount,
+    snapshot: AssetSnapshot,
+    at: Date,
+    via: SyncVia,
+  ) {
     await db().$transaction(async (tx) => {
-      const existing = await tx.connectedAsset.findMany({
-        where: { connectedAccountId: connection.id },
-        select: { id: true, kind: true, externalId: true },
-      });
-      const key = (kind: string, externalId: string) => `${kind}:${externalId}`;
-      const incoming = new Set(snapshot.assets.map((a) => key(a.kind, a.externalId)));
-      const gone = existing.filter((row) => !incoming.has(key(row.kind, row.externalId)));
-      const goneIds = new Set(gone.map((row) => row.id));
+      const businessId = getContext().requireBusinessId();
       const current = await tx.connectedAccount.findFirst({ where: { id: connection.id } });
       if (current === null) return;
+      const existing = await tx.connectedAsset.findMany({
+        where: { connectedAccountId: connection.id },
+        select: { id: true, kind: true, externalId: true, selected: true, details: true },
+      });
+      const key = (kind: string, externalId: string) => `${kind}:${externalId}`;
+      const before = new Map(existing.map((row) => [key(row.kind, row.externalId), row]));
+      const incoming = new Set(snapshot.assets.map((a) => key(a.kind, a.externalId)));
+      const goneIds = new Set(
+        existing.filter((row) => !incoming.has(key(row.kind, row.externalId))).map((row) => row.id),
+      );
 
       for (const asset of snapshot.assets) {
         const { kind, externalId, name, problems, warnings } = asset;
+        const prev = before.get(key(kind, externalId));
         const money =
           asset.kind === 'ad_account'
             ? {
@@ -183,6 +227,10 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
           delete rest['spendCapMinor'];
           delete rest['amountSpentMinor'];
         }
+        if (asset.kind === 'page') {
+          // Placeholder until day 16 subscribes the lead webhook; a stored status is kept.
+          rest['leadWebhookStatus'] = leadWebhookStatusOf(prev?.details);
+        }
         const data = {
           name: name.slice(0, 255),
           problems,
@@ -191,26 +239,46 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
           checkedAt: at,
           ...money,
         };
-        const found = await tx.connectedAsset.findFirst({
-          where: { kind, externalId },
-          select: { id: true, selected: true },
-        });
-        if (found === null) {
-          await tx.connectedAsset.create({
-            data: {
-              businessId: getContext().requireBusinessId(),
-              connectedAccountId: connection.id,
-              kind,
-              externalId,
-              ...data,
-            },
-          });
-        } else {
+        const row = await tx.connectedAsset.upsert({
+          where: { businessId_kind_externalId: { businessId, kind, externalId } },
+          create: { businessId, connectedAccountId: connection.id, kind, externalId, ...data },
           // An asset that became unusable is deselected (the selection only holds usable assets).
-          await tx.connectedAsset.update({
-            where: { id: found.id },
-            data: { ...data, selected: found.selected && problems.length === 0 },
-          });
+          update: { ...data, ...(problems.length > 0 ? { selected: false } : {}) },
+          select: { id: true },
+        });
+
+        if (asset.kind !== 'ad_account' || prev === undefined) continue;
+        const was = runStateOf(prev.details);
+        if (was === null || was.cannotRunReason === asset.cannotRunReason) continue;
+        await recordActivity(
+          'meta.ad_account_status_changed',
+          { type: 'connected_asset', id: row.id },
+          null,
+          {
+            externalId,
+            canRunAds: asset.canRunAds,
+            cannotRunReason: asset.cannotRunReason,
+            from: was,
+          },
+          tx,
+        );
+        if (asset.cannotRunReason !== null && prev.selected) {
+          // Owners decide about the account (billing, Meta's review). Only on a change, never daily.
+          await notifyRoles(
+            ['owner'],
+            {
+              type: 'meta.ad_account_cannot_run',
+              title: 'Your ad account cannot run ads',
+              body: [asset.name.slice(0, 100) + ':', asset.metaReasonText, asset.nextStep]
+                .filter((part): part is string => part !== null && part !== '')
+                .join(' ')
+                .slice(0, 1000),
+              path: '/settings/connections',
+              entity: { type: 'connected_asset', id: row.id },
+              dedupeKey: `meta.ad_account_cannot_run:${row.id}:${asset.cannotRunReason}:${utcDay(at)}`,
+            },
+            tx,
+          );
         }
       }
 
@@ -218,30 +286,33 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
         where: { id: connection.id },
         data: {
           assetsSyncedAt: at,
-          syncJobId: null,
+          // The daily check leaves a Refresh's marker alone: its own job clears it.
+          ...(via === 'refresh' ? { syncJobId: null } : {}),
           ...(snapshot.portfolio === null
             ? {}
             : {
                 portfolioExternalId: snapshot.portfolio.externalId,
                 portfolioName: snapshot.portfolio.name.slice(0, 255),
               }),
-          ...(current.defaultAdAccountId !== null && goneIds.has(current.defaultAdAccountId)
-            ? { defaultAdAccountId: null }
-            : {}),
-          ...(current.defaultPageId !== null && goneIds.has(current.defaultPageId)
-            ? { defaultPageId: null }
-            : {}),
         },
       });
-      if (gone.length > 0) {
+      // Before the gone assets are removed: a default pointing at one is cleared first (D12 keys).
+      await clearUnusableDefaults(tx, connection.id, { gone: goneIds, notify: true });
+      if (goneIds.size > 0) {
         await tx.connectedAsset.deleteMany({ where: { id: { in: [...goneIds] } } });
       }
-      await clearUnusableDefaults(tx, connection.id);
     });
   }
 
-  /** Clears a default that is no longer selected and usable (D23 day 13). */
-  async function clearUnusableDefaults(tx: TenantTransaction, connectionId: string) {
+  /**
+   * Clears a default that is no longer selected and usable, or whose asset is gone (D23 day 13).
+   * Logged; from a sync (not the member's own selection change) the Owners are notified too.
+   */
+  async function clearUnusableDefaults(
+    tx: TenantTransaction,
+    connectionId: string,
+    options: { gone?: ReadonlySet<string>; notify: boolean },
+  ) {
     const conn = await tx.connectedAccount.findFirst({ where: { id: connectionId } });
     if (conn === null) return;
     const ids = [conn.defaultAdAccountId, conn.defaultPageId].filter(
@@ -252,21 +323,101 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
       where: { id: { in: ids }, selected: true, problems: { isEmpty: true } },
       select: { id: true },
     });
-    const okIds = new Set(ok.map((row) => row.id));
+    const okIds = new Set(ok.map((row) => row.id).filter((id) => options.gone?.has(id) !== true));
     const clear: { defaultAdAccountId?: null; defaultPageId?: null } = {};
     if (conn.defaultAdAccountId !== null && !okIds.has(conn.defaultAdAccountId)) {
       clear.defaultAdAccountId = null;
     }
     if (conn.defaultPageId !== null && !okIds.has(conn.defaultPageId)) clear.defaultPageId = null;
-    if (Object.keys(clear).length > 0) {
-      await tx.connectedAccount.update({ where: { id: connectionId }, data: clear });
-      await recordActivity(
-        'meta.defaults_changed',
-        { type: 'connected_account', id: connectionId },
-        null,
-        { cleared: Object.keys(clear), cause: 'no_longer_usable' },
+    if (Object.keys(clear).length === 0) return;
+    await tx.connectedAccount.update({ where: { id: connectionId }, data: clear });
+    await recordActivity(
+      'meta.defaults_changed',
+      { type: 'connected_account', id: connectionId },
+      null,
+      { cleared: Object.keys(clear), cause: 'no_longer_usable' },
+      tx,
+    );
+    if (options.notify) {
+      const what =
+        clear.defaultAdAccountId === null && clear.defaultPageId === null
+          ? 'default ad account and default Facebook Page'
+          : clear.defaultAdAccountId === null
+            ? 'default ad account'
+            : 'default Facebook Page';
+      await notifyRoles(
+        ['owner'],
+        {
+          type: 'meta.default_cleared',
+          title: `The ${what} was cleared`,
+          body: `The ${what} can no longer be used on Facebook, so Marketing OS cleared it. Choose another in Connected Accounts.`,
+          path: '/settings/connections',
+          entity: { type: 'connected_account', id: connectionId },
+        },
         tx,
       );
+    }
+  }
+
+  /** The Page tokens in the vault (kind `meta_page`, external reference = the Page's Meta ID). */
+  async function pageSecrets() {
+    const found = new Map<string, { id: string; status: string }>();
+    let cursor: string | undefined;
+    do {
+      const page = await vault.list({
+        kind: 'meta_page',
+        limit: 100,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      for (const info of page.data) {
+        if (info.status !== 'revoked') found.set(info.externalRef, info);
+      }
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor !== undefined);
+    return found;
+  }
+
+  /** Deletes every Page token (crypto-shredding, D13): disconnect and Meta's callbacks. */
+  async function revokePageTokens() {
+    for (const info of (await pageSecrets()).values()) await vault.revoke(info.id);
+  }
+
+  /**
+   * The Page token of every usable shared Page (D23 day 15), into the vault only: written when new or
+   * changed (no daily re-writes, so no repeated log entries), revoked when the Page is gone. A Page
+   * Meta gives no token for (no task on it) is skipped.
+   */
+  async function syncPageTokens(client: MetaClient, token: string, snapshot: AssetSnapshot) {
+    const pageIds = snapshot.assets
+      .filter((asset) => asset.kind === 'page' && asset.problems.length === 0)
+      .map((asset) => asset.externalId);
+    const stored = await pageSecrets();
+    for (const pageId of pageIds) {
+      let pageToken: string | null;
+      try {
+        pageToken = await readPageToken(client, token, pageId);
+      } catch (error) {
+        if (
+          error instanceof MetaApiError &&
+          (error.kind === 'permission_missing' || error.kind === 'unknown')
+        ) {
+          continue;
+        }
+        throw error;
+      }
+      if (pageToken === null) continue;
+      const known = stored.get(pageId);
+      if (known !== undefined && (await vault.get(known.id)) === pageToken) continue;
+      await vault.put({
+        kind: 'meta_page',
+        provider: PROVIDER,
+        externalRef: pageId,
+        value: pageToken,
+      });
+    }
+    const keep = new Set(pageIds);
+    for (const [pageId, info] of stored) {
+      if (!keep.has(pageId)) await vault.revoke(info.id);
     }
   }
 
@@ -323,6 +474,7 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
     facts: TokenFacts,
     granted: string[],
     clientBusinessId: string | null,
+    via: SyncVia,
   ) {
     if (meta === null) throw metaNotConfigured();
     const at = now();
@@ -334,7 +486,8 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
       business: await businessFacts(),
       now: at,
     });
-    await storeSnapshot(connection, snapshot, at);
+    await storeSnapshot(connection, snapshot, at, via);
+    await syncPageTokens(meta, token, snapshot);
   }
 
   async function queueSync(connection: ConnectedAccount): Promise<string> {
@@ -359,8 +512,9 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
     by: { type: 'user' | 'system'; userId: string | null },
     reason: string,
   ) {
-    // The token first (crypto-shredding, D13): if this fails, nothing else changed.
+    // The tokens first (crypto-shredding, D13): if this fails, nothing else changed.
     if (connection.secretId !== null) await vault.revoke(connection.secretId);
+    await revokePageTokens();
     const at = now();
     await db().$transaction(async (tx) => {
       await tx.connectedAccount.update({
@@ -531,7 +685,7 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
 
       // The assets the client chose (V1 plan 3.1 step 4). If Meta is slow now, a job finishes it.
       try {
-        await syncWithToken(row, token, facts, granted, me.clientBusinessId);
+        await syncWithToken(row, token, facts, granted, me.clientBusinessId, 'refresh');
       } catch (error) {
         if (!(error instanceof MetaApiError)) throw error;
         if (error.kind === 'token_expired') {
@@ -560,6 +714,7 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
       }
       if (row.secretId === null && row.reconnectReason === 'access_removed') return;
       if (row.secretId !== null) await vault.revoke(row.secretId);
+      await revokePageTokens();
       await db().$transaction(async (tx) => {
         await tx.connectedAccount.update({
           where: { id: row.id },
@@ -651,7 +806,7 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
           { assetIds: [...selected] },
           tx,
         );
-        await clearUnusableDefaults(tx, connection.id);
+        await clearUnusableDefaults(tx, connection.id, { notify: false });
       });
       return service.assets();
     },
@@ -716,10 +871,10 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
       return { jobId: await queueSync(connection) };
     },
 
-    async syncAssetsNow(connectionId) {
+    async syncAssetsNow(connectionId, via = 'refresh') {
       const connection = await db().connectedAccount.findFirst({ where: { id: connectionId } });
       if (!usable(connection)) {
-        if (connection !== null && connection.syncJobId !== null) {
+        if (via === 'refresh' && connection !== null && connection.syncJobId !== null) {
           await db().connectedAccount.update({
             where: { id: connection.id },
             data: { syncJobId: null },
@@ -730,7 +885,7 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
       await withToken(connection, async (token, client) => {
         const facts = await debugToken(client, token);
         const granted = await grantedPermissions(client, token);
-        await syncWithToken(connection, token, facts, granted, connection.portfolioExternalId);
+        await syncWithToken(connection, token, facts, granted, connection.portfolioExternalId, via);
       });
       return 'synced';
     },

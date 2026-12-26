@@ -1,7 +1,8 @@
 /**
- * The daily Meta token check (Week 2 plan day 13; D23): one hidden scheduled task per connected
- * business (CLAUDE.md rule 8: recorded in scheduled_tasks, `hidden` so Module 6 does not list it).
- * Each run schedules the next day's run while the connection is not disconnected.
+ * The daily Meta check (Week 2 plan day 13; D23; day 15 adds the ad account and Page re-check, see
+ * handlers.ts): one hidden scheduled task per connected business (CLAUDE.md rule 8: recorded in
+ * scheduled_tasks; a system task, so Module 6 lists it only with includeSystem and nobody can pause
+ * or cancel it). Each run schedules the next day's run while the connection is not disconnected.
  */
 import type { TenantTransaction } from '@marketing-os/db';
 import { getContext } from '@marketing-os/core';
@@ -38,6 +39,11 @@ export async function scheduleTokenHealth(
       connectionId,
       day: utcDay(runAt),
     },
-    { runAt, module: 'meta_ads', title: 'Check the Facebook connection', hidden: true },
+    {
+      runAt,
+      module: 'meta_ads',
+      title: 'Check the Facebook connection and ad accounts',
+      hidden: true,
+    },
   );
 }

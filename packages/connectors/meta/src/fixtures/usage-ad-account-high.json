@@ -1,0 +1,13 @@
+{
+  "status": 200,
+  "headers": {
+    "x-business-use-case-usage": "{\"9876543210\":[{\"type\":\"ads_management\",\"call_count\":90,\"total_cputime\":35,\"total_time\":42,\"estimated_time_to_regain_access\":0,\"ads_api_access_tier\":\"standard_access\"}]}",
+    "x-ad-account-usage": "{\"acc_id_util_pct\":85,\"reset_time_duration\":0,\"ads_api_access_tier\":\"standard_access\"}"
+  },
+  "body": {
+    "id": "act_1001001001",
+    "account_id": "1001001001",
+    "name": "Sunrise Dental Ads",
+    "account_status": 1
+  }
+}

@@ -2,7 +2,9 @@
 
 **Status:** Contract decided, 18 Dec 2026 (day 10, Developer A). **Token type and API version
 locked 23 Dec 2026 (day 13)**: system-user token, Graph API v27.0 (sections below; docs re-checked
-23 Dec). Live test with the real Meta app still to do (see "Day 13 results"). Originally recommended
+23 Dec). Live test with the real Meta app still to do (see "Day 13 results"). **Day 15 (26 Dec 2026):** the
+ad account and Page sync on Refresh and in the daily check, Page tokens in the vault, and the free
+per-ad-account limiter (see "Day 15 results"). Originally recommended
 here and locked on day 13 with the real Meta app (Week 2 plan: "lock D11 and D12
 before writing code"). This record is the Week 2 plan's "D11" (Graph API version) and "D12" (token
 type); the repo had already used those numbers. Implements V1 plan 3.1 steps 1–5 and 9.7, CLAUDE.md
@@ -121,7 +123,7 @@ Answers to the open points, as built (each to be confirmed in the live test):
    Pixels, and the portfolio from `/me?fields=client_business_id`. **Confirm live.**
 2. **Code exchange:** `redirect_uri` is sent. Confirm live.
 3. **Page tokens:** not needed on day 13 (no Page writes yet); the `meta_page` vault kind stays
-   unused until the leads webhook (week 3).
+   unused until the leads webhook (week 3). **Day 15: stored, see "Day 15 results".**
 4. **Deauthorise:** treated as the same `signed_request` as the data-deletion callback (verified the
    same way); it revokes the token and leaves the connection `needs_reconnect` (`access_removed`).
    **Confirm the payload live.**
@@ -137,12 +139,113 @@ Answers to the open points, as built (each to be confirmed in the live test):
   (docs/global-tables.md) holding Meta's user ID only as a SHA-256 hash.
 - **Daily token check:** one hidden scheduled task per connected business (`scheduled_tasks.hidden`,
   not listed in Module 6); `expiring` 7 days before access ends; Owners are notified on a change.
-  The daily re-check of ad accounts (day 15) is a TODO in that job.
+  The daily re-check of ad accounts (day 15) is a TODO in that job. **Day 15: built, see "Day 15
+  results".**
 - **Support address:** platform setting `support.email`, seeded `mccarthylabs.sg@gmail.com`
   (proposed, **pending Raja**; change it with a migration).
 
+## Day 15 results (26 Dec 2026)
+
+Week 3 plan day 15, built on recorded Meta responses only (the Meta app is not ready).
+
+**Ad accounts and Pages live in `connected_assets`.** The Week 3 plan names `meta_ad_accounts` and
+`meta_pages` tables. This record's day 13 contract already keeps every shared asset in
+`connected_assets`, one row per business, kind and Meta ID (unique `(business_id, kind, external_id)`).
+So day 15 adds no table; decisions override the plan. Per ad account the row keeps: status, currency,
+timezone, payment method, spend cap and amount spent (minor units, rule 16), its Pixels (their own
+rows, with last activity), linked Pages, `canRunAds`, `cannotRunReason`, `metaReasonText`, `nextStep`
+and the last check (`lastCheckedAt`). Pages keep their linked Instagram account and
+`leadWebhookStatus`. That status is `not_subscribed` until day 16 subscribes the lead webhook; once
+stored, it is kept across syncs.
+
+**One sync, two triggers.** Refresh (job `meta.assets_sync`) and the daily check (`meta.token_health`,
+the hidden system task) run the same `syncAssetsNow`. Each sync:
+
+- upserts on the unique key, so there are never duplicates;
+- deselects an asset that can no longer be used;
+- removes assets that are no longer shared;
+- in the same transaction:
+  - logs `meta.ad_account_status_changed` when an ad account's "can run ads" changes (from → to);
+  - notifies Owners (`meta.ad_account_cannot_run`) when a selected ad account can no longer run ads.
+    This happens only on a change, at most once a day per account and reason, never as a daily repeat;
+  - clears a default that is no longer selected and usable (`meta.defaults_changed`, cause
+    `no_longer_usable`) and notifies Owners (`meta.default_cleared`).
+
+The daily job syncs only while the connection is `active` or `expiring`. It schedules the next check
+before it syncs. A Meta outage during the sync fails that run (retried, then shown as `failed` in the
+task registry), but the daily chain never stops.
+
+**Page tokens (`meta_page`).** After each sync, the token of each usable shared Page
+(`GET /{page-id}?fields=access_token`) goes into the vault: kind `meta_page`, external reference = the
+Page's Meta ID.
+
+- It is written only when new or changed. The comparison happens in memory; the value is never kept
+  or logged.
+- It is revoked when the Page is no longer shared, on disconnect, on Meta's deauthorise and on data
+  deletion.
+- A Page that Meta gives no token for is skipped.
+- Changes are in the activity log (`secret.created`, `.replaced`, `.revoked`) but send no email alert.
+  Page tokens follow the Facebook connection, whose changes already alert the Owners.
+- No API ever returns a Page token, and none is ever logged (tested in
+  `meta-sync.integration.test.ts`).
+
+**One request line per ad account (the limiter, `packages/connectors/meta/src/limiter.ts`).** Meta's
+Marketing API limits apply per ad account (business-use-case limits) and per app. BullMQ Pro "groups"
+would give each ad account its own queue, but they are paid, so (cost rule) every Graph call goes
+through a small free limiter instead:
+
+- **Keys:**
+  - `app`: Meta's app-wide limit (`X-App-Usage`). A gate shared by every business.
+  - `{business}:act_{id}`: calls about one ad account. A gate and a lock: one call per ad account at a
+    time, across the API and every worker.
+  - `{business}:other`: the business's other calls. A gate.
+- **A gate holds two times:**
+  - `blocked`: Meta said the limit is reached. It lasts until the regain time in
+    `X-Business-Use-Case-Usage` or `X-Ad-Account-Usage`, or `Retry-After`, else 60 s.
+  - `next`: usage is above 80 %, so calls are spread out, up to 2 s apart at 100 %.
+- **Which gate moves:** the business-use-case and ad-account headers move only the gate of that call's
+  key, so one busy ad account waits alone. `X-App-Usage` and app-level error codes (4, 341) close the
+  `app` gate.
+- **Waiting:** a call that would wait longer than its budget (8 s) fails at once as `rate_limited`
+  with `retryAfterSeconds`. The API answers 503 `meta_rate_limited` with Retry-After; BullMQ retries a
+  job later. If a process dies mid-call, its lock expires on its own (call timeout + 5 s).
+- **Shared state:** gates and locks are in Redis (`meta-limit:{key}` hash and `meta-limit:{key}:lock`,
+  two atomic Lua scripts; keys expire an hour after their last change), shared by the API and every
+  worker. If Redis cannot be reached, each process falls back to an in-memory limiter and logs it
+  once, so our own outage never blocks Meta calls.
+- **Tests:** recorded headers only (`limiter.test.ts`). `limiter.integration.test.ts` runs two
+  limiters on the real Redis, standing in for two processes.
+
+**Meta's callbacks for several deployments (Raja's direction, 26 Dec 2026; not built).** One shared
+Meta app serves all client deployments. A forwarder inside GrowSpark's own deployment receives Meta's
+callbacks (deauthorise, data deletion) and passes each one to the right client deployment. Nothing
+built so far conflicts with this:
+
+- the app ID and secret are platform configuration (environment);
+- the callbacks verify Meta's `signed_request` themselves and find the affected businesses by Meta's
+  user ID, so a forwarder can pass a request on unchanged.
+
+Open for that work: how the forwarder knows which deployment holds a given Meta user, and the login
+redirect address of each deployment (Meta needs every redirect address listed in the app).
+
+**To check live once the Meta app exists** (in addition to the day 13 list):
+
+1. `GET /{page-id}?fields=access_token` with the system-user token returns the Page token, and the
+   token does not expire.
+2. The real usage headers:
+   - `X-Business-Use-Case-Usage`: is it keyed by the business or by the ad account?
+     `estimated_time_to_regain_access` in minutes.
+   - `X-Ad-Account-Usage`: `acc_id_util_pct`, and `reset_time_duration` in seconds.
+   - `X-App-Usage`.
+   - Which error codes come back at a limit (80000–80014, 17, 4, 613).
+3. After a change on Meta's side (payment method removed, account disabled), the next daily check
+   shows the new state.
+4. With several ad accounts in one business, one ad account at its limit does not stop the others.
+
 ## Not chosen
 
+- **Per-ad-account queues with BullMQ Pro "groups"** (day 15): paid. The Redis limiter above gives
+  the same isolation for free.
 - **User access token** (long-lived, 60 days): needs the person to come back every two months and
   breaks when they leave the business; Meta recommends the system-user token for this use.
 - **Business ID in the callback path**: Meta needs each redirect address listed exactly.

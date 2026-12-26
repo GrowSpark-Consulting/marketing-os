@@ -38,7 +38,14 @@ const ATTENTION = {
   },
 } as const;
 
-/** The daily token check; schedules the next one while the connection exists. */
+/**
+ * The daily check (day 13; day 15 adds the ad account re-check): the token first; it schedules the
+ * next day's check while the connection exists (before anything else can fail, so a Meta outage
+ * never ends the daily checks). Then, while the connection is usable, the same asset sync as
+ * Refresh: ad accounts, Pixels, Pages and Page tokens re-checked, defaults that can no longer be
+ * used cleared, Owners notified of changes only. A failed sync is retried by the job (the token
+ * part is idempotent: same day, same notification key, next check already waiting).
+ */
 export function metaTokenHealthHandler(connections: MetaConnections) {
   return defineJob(metaTokenHealthJob, async ({ payload }) => {
     const ctx = getContext();
@@ -47,7 +54,7 @@ export function metaTokenHealthHandler(connections: MetaConnections) {
       select: { status: true },
     });
     const outcome = await connections.checkToken(payload.connectionId);
-    if (outcome === 'skipped') return { outcome };
+    if (outcome === 'skipped') return { outcome, assets: 'skipped' as const };
     await ctx.db.$transaction(async (tx) => {
       if ((outcome === 'expiring' || outcome === 'needs_reconnect') && before?.status !== outcome) {
         // Owners: only they can reconnect (CLAUDE.md rule 12).
@@ -65,7 +72,11 @@ export function metaTokenHealthHandler(connections: MetaConnections) {
       }
       await scheduleTokenHealth(tx, payload.connectionId, new Date());
     });
-    return { outcome };
+    const assets =
+      outcome === 'active' || outcome === 'expiring'
+        ? await connections.syncAssetsNow(payload.connectionId, 'daily')
+        : ('skipped' as const);
+    return { outcome, assets };
   });
 }
 

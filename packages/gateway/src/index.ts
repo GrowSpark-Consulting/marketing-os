@@ -34,6 +34,8 @@ export {
 export { aiEventRecorder, vaultChangeRecorder, type VaultChange } from './events.js';
 export {
   createGateway,
+  type AuthorizeOptions,
+  type AuthorizeResult,
   type ExecuteRequest,
   type ExecuteResult,
   type Gateway,
@@ -97,3 +99,17 @@ export {
 } from './meta/handlers.js';
 export { metaAssetsSyncJob, metaDataDeletionJob, metaTokenHealthJob } from './meta/jobs.js';
 export { scheduleTokenHealth, TOKEN_HEALTH_INTERVAL_MS } from './meta/token-health.js';
+export {
+  createScheduledTasks,
+  toTaskViews,
+  type ListScheduledTasksInput,
+  type ScheduledTasks,
+  type ScheduledTasksOptions,
+  type TaskActionResult,
+} from './scheduled-tasks/registry.js';
+export {
+  SCHEDULED_TASK_CHANGE_ACTION,
+  scheduledTaskChangeAction,
+  scheduledTaskChangeHandler,
+  scheduledTaskChangeJob,
+} from './scheduled-tasks/change.js';

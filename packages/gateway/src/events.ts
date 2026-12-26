@@ -4,6 +4,9 @@
  * - vaultChangeRecorder: the vault's `onChange` hook. Every secret add, replace, revoke and status
  *   change becomes an activity entry; add, replace and revoke also queue the Owners' email alert
  *   (`email.alert`, vault_changed) through the outbox, in the same transaction as the entry.
+ *   Except Page tokens (`meta_page`, day 15): they are derived from the Facebook connection the
+ *   Owner made (whose own token change is emailed) and follow the shared Pages automatically, so
+ *   they are logged but not emailed one by one (Resend Free: 100 emails a day).
  * - aiEventRecorder: the AI layer's `events`. The month's usage reaching 80% / 100%, AI paused, and
  *   (from the resume script) AI resumed, recorded as the system in the business of the call.
  *
@@ -43,7 +46,7 @@ export function vaultChangeRecorder(): (change: VaultChange) => Promise<void> {
         },
         tx,
       );
-      if (change.action !== 'secret.status_changed') {
+      if (change.action !== 'secret.status_changed' && change.kind !== 'meta_page') {
         await enqueueInTransaction(tx, emailAlertJob, {
           businessId: ctx.requireBusinessId(),
           correlationId: ctx.correlationId,
