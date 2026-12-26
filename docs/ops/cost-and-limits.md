@@ -6,14 +6,34 @@ changes. Owner of this file: Developer A (both developers review).
 
 ## The guards already in the repository
 
-| Guard                                   | Where                                                                                                                                                                                                                                                        |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| One CI run per branch                   | `.github/workflows/ci.yml` `concurrency`: a new push to a pull request cancels its older run; runs on `main` are never cancelled.                                                                                                                            |
-| Docs-only changes skip the heavy CI job | `ci.yml` job `changes`: when every changed file is under `docs/` or ends in `.md`, the lint/test/build job is skipped. The secret scan always runs.                                                                                                          |
-| CI never calls a real provider          | No repository secrets are read by `ci.yml`. Step "Refuse real provider keys" fails the build if `OPENAI_API_KEY`, `RESEND_API_KEY`, `SENTRY_DSN` or a `META_*` app setting is set, or if `EMAIL_PROVIDER` is not `log`. See "Real providers in tests" below. |
-| Sentry errors are never sampled         | `packages/core/src/sentry.ts`: `sampleRate` 1.0 always. Only tracing is sampled: `SENTRY_TRACES_SAMPLE_RATE`, default 0.1 on staging and production, 0 locally and in CI. Noisy loops are left to Sentry's grouping and per-key rate limits.                 |
-| Temporary files are deleted by our jobs | Contact exports after 1 day, import files and error reports after 7 days (`CONTACT_EXPORT_FILE_KEPT_MS`, `CONTACT_IMPORT_FILES_KEPT_MS` in `packages/queue`). A bucket lifecycle rule as a backup is described below, with its current limitation.           |
-| AI spend                                | Per-business allowance and per-user rate limit in `packages/ai` (rule 20), plus the OpenAI project's hard spend limit (below).                                                                                                                               |
+| Guard                                         | Where                                                                                                                                                                                                                                                        |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| One CI run per pull request                   | `.github/workflows/ci.yml` `concurrency`: see "How CI decides what to run" below. A new push to a pull request cancels its older run; runs on `main` are never cancelled.                                                                                    |
+| Docs-only pull requests skip the heavy CI job | `ci.yml` job `changes`: on a pull request, when every file changed since the merge base is under `docs/` or ends in `.md`, the lint/test/build job is skipped (reported as success). Pushes to `main` always run everything. The secret scan always runs.    |
+| CI never calls a real provider                | No repository secrets are read by `ci.yml`. Step "Refuse real provider keys" fails the build if `OPENAI_API_KEY`, `RESEND_API_KEY`, `SENTRY_DSN` or a `META_*` app setting is set, or if `EMAIL_PROVIDER` is not `log`. See "Real providers in tests" below. |
+| Sentry errors are never sampled               | `packages/core/src/sentry.ts`: `sampleRate` 1.0 always. Only tracing is sampled: `SENTRY_TRACES_SAMPLE_RATE`, default 0.1 on staging and production, 0 locally and in CI. Noisy loops are left to Sentry's grouping and per-key rate limits.                 |
+| Temporary files are deleted by our jobs       | Contact exports after 1 day, import files and error reports after 7 days (`CONTACT_EXPORT_FILE_KEPT_MS`, `CONTACT_IMPORT_FILES_KEPT_MS` in `packages/queue`). A bucket lifecycle rule as a backup is described below, with its current limitation.           |
+| AI spend                                      | Per-business allowance and per-user rate limit in `packages/ai` (rule 20), plus the OpenAI project's hard spend limit (below).                                                                                                                               |
+
+### How CI decides what to run (fixed 26 Dec 2026)
+
+- **Pull requests**: one concurrency group per branch (`ci-pr-<ref>`), `cancel-in-progress: true`.
+  A new push cancels the older run of the same pull request. The `changes` job compares the pull
+  request head with its **merge base** (`git merge-base base head`), so only the pull request's own
+  files count, not what `main` gained since. Only `docs/**` and `*.md` changed: the job "Lint,
+  type-check, test, build" is skipped. GitHub reports a job skipped by its `if:` as **Success**
+  under the same check name, so a required status check never hangs.
+- **Pushes to `main`** (merges): one concurrency group **per commit** (`ci-push-<sha>`) and
+  `cancel-in-progress: false`, and the full suite always runs. Why a group per commit: GitHub keeps
+  at most one running and one pending run per group, and a newer run **cancels the pending one**
+  even when `cancel-in-progress` is false. That is how the checks of #54, #55 and #56 were cancelled
+  on 24 Dec when three merges landed within minutes; #58 (docs only) then compared itself only with
+  #57 and skipped the suite, so those merges were never fully tested on `main` until this fix.
+- **Fail-safe**: if the `changes` job fails, the heavy job runs anyway (it is never skipped because
+  detection broke).
+- **Secret scan** (gitleaks) runs on every pull request and every push, whatever changed.
+- Cost: a docs-only pull request costs about 1 minute (detection + secret scan); a code pull request
+  or a merge to `main` about 6–8 minutes. Merging often is fine; re-running green runs is not.
 
 ### Real providers in tests
 
