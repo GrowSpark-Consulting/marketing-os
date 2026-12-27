@@ -133,6 +133,7 @@ import {
   startContactImportHandler,
 } from './contact-imports.js';
 import { getJobHandler } from './jobs.js';
+import { getAdSpendLimitHandler, setAdSpendLimitHandler } from './ad-spend.js';
 import { campaignDraftHandlers } from './campaign-drafts.js';
 import { leadFormHandlers } from './lead-forms.js';
 import { scheduledTaskHandlers } from './scheduled-tasks.js';
@@ -906,6 +907,21 @@ export const BUSINESS_ROUTES = [
     permission: 'business.settings',
     sampleBody: { adAccountId: null, pageId: null },
   },
+  // The monthly spend limit of an ad account (day 18; V1 plan 9.7, D27): everyone sees it, Owner and
+  // Admin set it. The gateway enforces it.
+  {
+    operation: 'getAdSpendLimit',
+    method: 'GET',
+    path: '/connections/meta/ad-accounts/:adAccountId/spend-limit',
+    permission: 'business.read',
+  },
+  {
+    operation: 'setAdSpendLimit',
+    method: 'PUT',
+    path: '/connections/meta/ad-accounts/:adAccountId/spend-limit',
+    permission: 'business.settings',
+    sampleBody: { limit: { amountMinor: 5_000_000, currency: 'INR' } },
+  },
   // Lead forms, the Page lead subscription and the leads inbox (day 16; V1 plan 3.1 steps 4 and 6).
   // Turning a Page's leads on or off: Owner, Admin (the Page itself was chosen by the Owner).
   {
@@ -1240,6 +1256,8 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     ],
     getMetaDefaults: [getMetaDefaultsHandler(deps)],
     updateMetaDefaults: [updateMetaDefaultsHandler(deps)],
+    getAdSpendLimit: [getAdSpendLimitHandler],
+    setAdSpendLimit: [setAdSpendLimitHandler(deps)],
     subscribeLeadWebhook: [metaLeadFormsLimit, leads.subscribePage],
     unsubscribeLeadWebhook: [leads.unsubscribePage],
     listLeadForms: [leads.listForms],

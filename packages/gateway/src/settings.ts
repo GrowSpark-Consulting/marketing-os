@@ -6,16 +6,25 @@
  *   like Assist (every approval-class action needs approval).
  *     { maxSpend?: { amountMinor, currency }, maxPeopleReached?: int, allowLiveChanges?: boolean }
  * - `approvals.expiry_hours`: how long approvals wait, 1–720 hours, overriding each action's default.
- * - `ads.monthly_spend_cap`: { amountMinor, currency }, the most to spend on ads in a calendar month (D27).
- *   Not set → nothing can be published (day 19); drafts warn.
+ * - `ads.monthly_spend_cap:<ad account ID>`: { amountMinor, currency, setAt, setByUserId }, the most all
+ *   campaigns of that ad account may plan to spend in a calendar month, in its currency (D27). Not set →
+ *   the gateway refuses to publish; drafts warn.
+ * - `ads.daily_budget_change_limit_percent`: a live budget changed by more than this in a day needs
+ *   approval (default 20). `ads.assist_changes_need_approval`: in Assist mode every change the AI
+ *   proposes to a live ad needs approval (default true). Missing or unreadable → the default (D27).
  * - `notifications.email_alerts` (jobs/email-alert.ts): false turns the approval emails off.
  */
 import { getContext } from '@marketing-os/core';
+import type { TenantTransaction } from '@marketing-os/db';
 import { z } from 'zod';
 
 export const AUTOPILOT_LIMITS_SETTING = 'gateway.autopilot_limits';
 export const APPROVAL_EXPIRY_SETTING = 'approvals.expiry_hours';
-export const MONTHLY_SPEND_CAP_SETTING = 'ads.monthly_spend_cap';
+export const AD_BUDGET_CHANGE_SETTING = 'ads.daily_budget_change_limit_percent';
+export const AD_ASSIST_APPROVAL_SETTING = 'ads.assist_changes_need_approval';
+/** One row per ad account, by Meta's ID: the limit outlives a disconnect (D27). */
+export const monthlySpendLimitSetting = (adAccountExternalId: string) =>
+  `ads.monthly_spend_cap:${adAccountExternalId}`;
 
 export const autopilotLimitsSchema = z.object({
   maxSpend: z
@@ -28,12 +37,16 @@ export type AutopilotLimits = z.infer<typeof autopilotLimitsSchema>;
 
 export const approvalExpiryHoursSchema = z.int().min(1).max(720);
 
-/** One business setting of the current business, parsed; undefined when missing or invalid. */
+/**
+ * One business setting of the current business, parsed; undefined when missing or invalid. `db`: the
+ * transaction to read in, when it matters.
+ */
 export async function readSetting<S extends z.ZodType>(
   key: string,
   schema: S,
+  db: Pick<TenantTransaction, 'businessSetting'> = getContext().db,
 ): Promise<z.output<S> | undefined> {
-  const row = await getContext().db.businessSetting.findFirst({
+  const row = await db.businessSetting.findFirst({
     where: { key },
     select: { value: true },
   });

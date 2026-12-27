@@ -20,7 +20,8 @@ import {
   type TargetingRules,
 } from '@marketing-os/contracts';
 import type { MinimumBudget } from '@marketing-os/connector-meta';
-import { zonedInstant, zonedParts } from '@marketing-os/core';
+import { zonedInstant } from '@marketing-os/core';
+import { moneyText, monthlyExcess, overLimitText, type PlannedBudget } from '../ad-spend.js';
 
 /** Step 2 as stored: the UTC moments are worked out when it is shown. */
 export type StoredAdSetData = Omit<AdSetStepData, 'startsAtUtc' | 'endsAtUtc'>;
@@ -33,8 +34,10 @@ export interface DraftFacts {
   goals: ReadonlySet<CampaignGoal>;
   /** Meta's minimum daily budgets in the ad account's currency; null: not known now. */
   minimum: Pick<MinimumBudget, 'impressionsMinor' | 'highFrequencyMinor'> | null;
-  /** The business's monthly ad spend cap (D27); null: not set. */
+  /** The ad account's monthly spend limit (D27); null: not set. */
   monthlyCap: Money | null;
+  /** What the ad account's submitted campaigns plan to spend already. */
+  otherBudgets: readonly PlannedBudget[];
   /** The accepted address in the Business Brain; null: none. */
   businessAddress: string | null;
 }
@@ -119,15 +122,6 @@ export const NOT_STARTED: StepCheck = Object.freeze({
   issues: [],
   warnings: [],
 });
-
-/** `₹500` in plain text, for messages. */
-export function moneyText(money: Money): string {
-  const format = (options: Intl.NumberFormatOptions) =>
-    new Intl.NumberFormat('en-IN', { style: 'currency', currency: money.currency, ...options });
-  const digits = format({}).resolvedOptions().maximumFractionDigits ?? 2;
-  const major = money.amountMinor / 10 ** digits;
-  return format(Number.isInteger(major) ? { minimumFractionDigits: 0 } : {}).format(major);
-}
 
 // ---- Step 1 --------------------------------------------------------------------------------------------
 
@@ -308,40 +302,6 @@ export function scheduleOf(
   };
 }
 
-/**
- * The most the budget could spend in one calendar month of the ad account's timezone (D27): a daily
- * budget × the most days it runs in one month (31 without an end), a lifetime budget shared evenly over
- * its days. Both days at the ends count as whole days.
- */
-export function mostSpentInAMonth(
-  amountMinor: number,
-  type: 'daily' | 'lifetime',
-  start: Date,
-  end: Date | null,
-  timezone: string,
-): number {
-  if (end === null) return type === 'daily' ? amountMinor * 31 : amountMinor;
-  const dayNumber = (instant: Date) => {
-    const p = zonedParts(instant.getTime(), timezone);
-    return Date.UTC(p.year, p.month - 1, p.day) / DAY_MS;
-  };
-  const first = dayNumber(start);
-  // The last day with a moment of the run in it: an end at midnight is still the day before.
-  const last = Math.max(first, dayNumber(new Date(end.getTime() - 1)));
-  let most = 0;
-  let from = first;
-  // Three months are enough: any two full months in a row include one of 31 days.
-  for (let i = 0; i < 4 && from <= last; i += 1) {
-    const day = new Date(from * DAY_MS);
-    const next = Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1, 1) / DAY_MS;
-    most = Math.max(most, Math.min(last + 1, next) - from);
-    from = next;
-  }
-  return type === 'daily'
-    ? amountMinor * most
-    : Math.ceil((amountMinor * most) / (last - first + 1));
-}
-
 function checkSchedule(
   data: StoredAdSetData,
   campaign: CampaignStepData,
@@ -451,7 +411,7 @@ function checkBudget(
     warnings.push({
       path,
       code: 'monthly_cap_not_set',
-      message: 'Set a monthly ad spend limit before you publish your first campaign.',
+      message: 'Set a monthly spend limit for this ad account before you publish.',
     });
   } else if (cap.currency !== facts.currency) {
     warnings.push({
@@ -460,12 +420,19 @@ function checkBudget(
       message: `Your monthly ad spend limit is in ${cap.currency}, but the ad account uses ${facts.currency}, so we could not compare them.`,
     });
   } else if (campaign.budgetType !== null && (runs === null || runs > 0)) {
-    const most = mostSpentInAMonth(amount, campaign.budgetType, from, end, facts.timezone);
-    if (most > cap.amountMinor) {
+    const planned: PlannedBudget = {
+      amountMinor: amount,
+      type: campaign.budgetType,
+      start: from,
+      end,
+      timezone: facts.timezone,
+    };
+    const excess = monthlyExcess(planned, facts.otherBudgets, cap.amountMinor, facts.now);
+    if (excess !== null) {
       issues.push({
         path,
         code: 'budget_over_monthly_cap',
-        message: `This could spend up to ${moneyText({ amountMinor: most, currency: facts.currency })} in a month, more than your monthly ad spend limit of ${moneyText(cap)}.`,
+        message: overLimitText(excess, cap),
       });
     }
   }

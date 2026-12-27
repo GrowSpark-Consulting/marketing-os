@@ -27,7 +27,7 @@
  * - **Refused (400), nothing saved:** a value of the wrong shape, a goal that is not switched on
  *   (`goal_not_available`), and a location, interest or saved audience Meta does not know.
  * - Saving one step re-checks the others (the special ad category in step 1 limits step 2).
- * - GET re-checks the draft against today's date and the current spend cap. The list shows each step's
+ * - GET re-checks the draft against today's date and the current spend limit. The list shows each step's
  *   status as of the last save.
  * - Two people may edit at once: each saved field keeps the last value sent.
  *
@@ -332,7 +332,7 @@ export const CAMPAIGN_STEP_ISSUE_CODES = [
   'budget_currency',
   /** Below Meta's minimum for the ad account's currency. */
   'budget_below_minimum',
-  /** More than the business's monthly ad spend cap (D27). */
+  /** With the ad account's other campaigns, more than its monthly spend limit (ad-spend.ts, D27). */
   'budget_over_monthly_cap',
   'start_in_past',
   'end_before_start',
@@ -353,9 +353,9 @@ export const CAMPAIGN_STEP_ISSUE_CODES = [
 
 /** `warnings[].code` of a step: worth showing, never blocking. */
 export const CAMPAIGN_STEP_WARNING_CODES = [
-  /** No monthly ad spend cap yet: one must be set before the first campaign is published (D27). */
+  /** No monthly spend limit for this ad account yet: one must be set before publishing (D27). */
   'monthly_cap_not_set',
-  /** The cap is in another currency than the ad account, so it could not be compared. */
+  /** The limit is in another currency than the ad account, so it could not be compared. */
   'monthly_cap_other_currency',
   /** Meta's minimum could not be read just now; it is checked again on the next save. */
   'minimum_budget_unknown',

@@ -191,6 +191,12 @@ export const ACTIVITY_ACTIONS = [
   'campaign_draft.step_saved',
   /** metadata {} */
   'campaign_draft.deleted',
+  // ---- Ad spend guardrails (day 18, D27).
+  /**
+   * An Owner or Admin set an ad account's monthly spend limit. entity connected_asset; metadata
+   * { adAccountExternalId, limit, from } (money, or null)
+   */
+  'ads.spend_limit_changed',
   // ---- Scheduled-task registry (day 15, V1 plan 3.7). entity scheduled_task. metadata { kind, from }
   // plus: rescheduled { runAt, previousRunAt, pattern?, approvalId?, selfApproved }; run_now and
   // retried { approvalId?, selfApproved? }.

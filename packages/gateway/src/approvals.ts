@@ -9,6 +9,9 @@
  *   click finds it no longer pending (409 approval_not_pending) and queues nothing.
  * - reject (a note is required) and cancel (the requester, or an Owner or Admin) work the same way.
  *
+ * An action on ads must still fit the ad account's monthly spend limit (D27), checked again in that
+ * transaction.
+ *
  * Only a member decides: the AI and the system never approve, reject or cancel.
  */
 import {
@@ -29,6 +32,7 @@ import {
 import type { Approval } from '@marketing-os/db';
 import { enqueueInTransaction } from '@marketing-os/queue';
 import type { ActionRegistry } from './actions.js';
+import { holdMonthlyLimit } from './ad-guardrails.js';
 import { contactConsent, type ConsentFilter } from './consent.js';
 import {
   logRefusal,
@@ -39,7 +43,8 @@ import {
 } from './gateway.js';
 import { expireApproval } from './jobs/approval-expire.js';
 import { notifyUsers } from './notifications.js';
-import { GatewayRefusal, refusal, roleOf } from './policy.js';
+import { roleOf } from './policy.js';
+import { GatewayRefusal, refusal } from './refusal.js';
 import { asSystem } from './system-context.js';
 
 export interface ApprovalsOptions {
@@ -196,7 +201,7 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
         throw refusal('role_not_allowed', new Error('role_not_allowed'));
       }
     }
-    return runChecks(action, input, consent);
+    return runChecks(action, input, consent, now());
   }
 
   /** Sends the requester an "approval.decided" notification (not to themselves). */
@@ -288,70 +293,73 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
       const at = now();
       await refuseIfExpired(row, at);
 
-      let checked: Checked;
-      try {
-        checked = await recheck(row);
-      } catch (error) {
+      const noLongerAllowed = async (error: unknown): Promise<never> => {
         if (!(error instanceof GatewayRefusal)) throw error;
         await logRefusal(row.actionType, error, note, { approvalId: row.id });
         throw conflict(
           'action_no_longer_allowed',
           'pending',
-          'This action is no longer allowed. Reject it with a note.',
+          error.refusal === 'spend_guardrail'
+            ? `${error.error.message} Change the limit first, or reject this with a note.`
+            : 'This action is no longer allowed. Reject it with a note.',
         );
-      }
+      };
+      const checked: Checked = await recheck(row).catch(noLongerAllowed);
       const action = options.actions.get(row.actionType);
       if (action === undefined) throw new NotFoundError();
-      const { input, recipients } = checked;
+      const { input, recipients, ad } = checked;
 
       const jobId = `action-${row.id}`;
-      const approved = await ctx.db.$transaction(async (tx) => {
-        // The one place an approval becomes approved: only from pending, only before expiry.
-        const changed = await tx.approval.updateMany({
-          where: { id: row.id, status: 'pending', expiresAt: { gt: at } },
-          data: {
-            status: 'approved',
-            decidedByUserId: userId,
-            decidedAt: at,
-            decisionNote: note ?? null,
-            jobId,
-          },
-        });
-        if (changed.count === 0) return false;
-        await enqueueInTransaction(
-          tx,
-          action.job,
-          action.toJobPayload(input, {
-            businessId: ctx.requireBusinessId(),
-            correlationId: row.correlationId,
-            ...(row.requestedByUserId === null ? {} : { userId: row.requestedByUserId }),
-            approvalId: row.id,
-          }),
-          { jobId },
-        );
-        await action.inTransaction(tx, input, jobId);
-        await recordActivity(
-          'approval.approved',
-          { type: 'approval', id: row.id },
-          note ?? null,
-          { actionType: row.actionType, jobId },
-          tx,
-        );
-        await recordActivity(
-          'action.queued',
-          { type: 'job', id: jobId },
-          null,
-          {
-            actionType: row.actionType,
-            approvalId: row.id,
-            selfApproved: false,
-            ...recipientMetadata(recipients),
-          },
-          tx,
-        );
-        await tellRequester(row, 'Request approved', `"${row.title}" was approved.`, tx);
-        return true;
-      });
+      const approved = await ctx.db
+        .$transaction(async (tx) => {
+          // The one place an approval becomes approved: only from pending, only before expiry.
+          const changed = await tx.approval.updateMany({
+            where: { id: row.id, status: 'pending', expiresAt: { gt: at } },
+            data: {
+              status: 'approved',
+              decidedByUserId: userId,
+              decidedAt: at,
+              decisionNote: note ?? null,
+              jobId,
+            },
+          });
+          if (changed.count === 0) return false;
+          if (ad !== undefined) await holdMonthlyLimit(tx, ad, at);
+          await enqueueInTransaction(
+            tx,
+            action.job,
+            action.toJobPayload(input, {
+              businessId: ctx.requireBusinessId(),
+              correlationId: row.correlationId,
+              ...(row.requestedByUserId === null ? {} : { userId: row.requestedByUserId }),
+              approvalId: row.id,
+            }),
+            { jobId },
+          );
+          await action.inTransaction(tx, input, jobId);
+          await recordActivity(
+            'approval.approved',
+            { type: 'approval', id: row.id },
+            note ?? null,
+            { actionType: row.actionType, jobId },
+            tx,
+          );
+          await recordActivity(
+            'action.queued',
+            { type: 'job', id: jobId },
+            null,
+            {
+              actionType: row.actionType,
+              approvalId: row.id,
+              selfApproved: false,
+              ...recipientMetadata(recipients),
+            },
+            tx,
+          );
+          await tellRequester(row, 'Request approved', `"${row.title}" was approved.`, tx);
+          return true;
+        })
+        .catch(noLongerAllowed);
       if (!approved) {
         const current = await load(row.id);
         if (current.status === 'pending') {

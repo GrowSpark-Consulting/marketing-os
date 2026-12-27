@@ -12,12 +12,11 @@ import {
   checkCampaignStep,
   EMPTY_AD_SET_STEP,
   EMPTY_CAMPAIGN_STEP,
-  moneyText,
-  mostSpentInAMonth,
   targetingRulesOf,
   type DraftFacts,
   type StoredAdSetData,
 } from './campaign-rules.js';
+import { moneyText, mostSpentInAMonth } from '../ad-spend.js';
 import { createTtlCache } from './ttl-cache.js';
 
 /** 27 Dec 2026, 15:30 in India. */
@@ -29,6 +28,7 @@ const FACTS: DraftFacts = {
   goals: new Set(['leads']),
   minimum: { impressionsMinor: 9_000, highFrequencyMinor: 45_000 },
   monthlyCap: { amountMinor: 5_000_000, currency: 'INR' },
+  otherBudgets: [],
   businessAddress: '12 Beach Road, Chennai',
 };
 const CAMPAIGN: CampaignStepData = {
@@ -289,7 +289,13 @@ describe('step 2: budget', () => {
 
   it('counts the most one calendar month could cost', () => {
     const most = (type: 'daily' | 'lifetime', start: string, end: string | null, zone = 'UTC') =>
-      mostSpentInAMonth(100, type, new Date(start), end === null ? null : new Date(end), zone);
+      mostSpentInAMonth({
+        amountMinor: 100,
+        type,
+        start: new Date(start),
+        end: end === null ? null : new Date(end),
+        timezone: zone,
+      });
     expect(most('daily', '2027-01-01T00:00:00Z', null)).toBe(3100);
     // 27–31 December and 1–5 January.
     expect(most('daily', '2026-12-27T10:00:00Z', '2027-01-05T10:00:00Z')).toBe(500);

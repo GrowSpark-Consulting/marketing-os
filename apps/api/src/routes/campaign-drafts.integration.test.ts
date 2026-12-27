@@ -23,6 +23,7 @@ import { fixture, TEST_TOKEN, type Recorded } from '@marketing-os/connector-meta
 import {
   CAMPAIGN_GOAL_FLAGS,
   MINIMUM_BUDGET_RETRY_MS,
+  monthlySpendLimitSetting,
   TARGETING_CACHE_MS,
 } from '@marketing-os/gateway';
 import request from 'supertest';
@@ -197,7 +198,7 @@ const setCap = (b: Business, amountMinor: number, currency = 'INR') =>
   h.database.forBusiness(b.id).businessSetting.create({
     data: {
       businessId: b.id,
-      key: 'ads.monthly_spend_cap',
+      key: monthlySpendLimitSetting(ACCOUNT),
       value: { amountMinor, currency },
     },
   });

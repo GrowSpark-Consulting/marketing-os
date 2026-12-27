@@ -15,12 +15,6 @@
 import {
   CAMPAIGN_DRAFT_SCHEMA_VERSION,
   CAMPAIGN_GOALS,
-  CAMPAIGN_STEP_ISSUE_CODES,
-  CAMPAIGN_STEP_STATUSES,
-  CAMPAIGN_STEP_WARNING_CODES,
-  adSetStepDataSchema,
-  campaignStepDataSchema,
-  moneySchema,
   SEARCHABLE_LOCATION_TYPES,
   type AudienceEstimate,
   type CampaignDraft as CampaignDraftView,
@@ -60,9 +54,8 @@ import {
   ValidationError,
 } from '@marketing-os/core';
 import type { CampaignDraft, ConnectedAsset } from '@marketing-os/db';
-import { z } from 'zod';
 import { userNames } from '../approvals.js';
-import { MONTHLY_SPEND_CAP_SETTING, readSetting } from '../settings.js';
+import { readMonthlyLimit } from '../ad-guardrails.js';
 import { enabledCampaignGoals } from './campaign-goals.js';
 import {
   audienceIsReady,
@@ -78,6 +71,14 @@ import {
   type StoredAdSetData,
 } from './campaign-rules.js';
 import type { MetaConnections } from './connections.js';
+import {
+  storedStepsSchema,
+  storedValidationSchema,
+  submittedBudgets,
+  type StoredMinimum,
+  type StoredSteps,
+  type StoredValidation,
+} from './draft-store.js';
 import { connectionNotActive, metaNotConfigured, metaOutage } from './errors.js';
 import { createTtlCache } from './ttl-cache.js';
 import { adAccountDetailsSchema } from './views.js';
@@ -126,37 +127,6 @@ export interface CampaignDrafts {
   savedAudiences(draftId: string): Promise<SavedAudienceList>;
   estimate(draftId: string): Promise<AudienceEstimate>;
 }
-
-// ---- What the JSON columns hold ------------------------------------------------------------------------
-
-const storedAdSetSchema = adSetStepDataSchema.omit({ startsAtUtc: true, endsAtUtc: true });
-const isoDate = z.iso.datetime({ offset: false });
-const storedStepsSchema = z.object({
-  campaign: z.object({ data: campaignStepDataSchema, savedAt: isoDate }).optional(),
-  ad_set: z.object({ data: storedAdSetSchema, savedAt: isoDate }).optional(),
-});
-type StoredSteps = z.infer<typeof storedStepsSchema>;
-
-const storedCheckSchema = z.object({
-  status: z.enum(CAMPAIGN_STEP_STATUSES),
-  issues: z.array(
-    z.object({ path: z.string(), code: z.enum(CAMPAIGN_STEP_ISSUE_CODES), message: z.string() }),
-  ),
-  warnings: z.array(
-    z.object({ path: z.string(), code: z.enum(CAMPAIGN_STEP_WARNING_CODES), message: z.string() }),
-  ),
-});
-const storedMinimumSchema = z.object({
-  impressionsMinor: z.int().nonnegative(),
-  highFrequencyMinor: z.int().nonnegative(),
-  checkedAt: isoDate,
-});
-type StoredMinimum = z.infer<typeof storedMinimumSchema>;
-const storedValidationSchema = z.object({
-  campaign: storedCheckSchema.optional(),
-  ad_set: storedCheckSchema.optional(),
-  minimumBudget: storedMinimumSchema.nullish(),
-});
 
 // ---- Refusals ------------------------------------------------------------------------------------------
 
@@ -277,9 +247,10 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
     minimum: StoredMinimum | null,
     goals?: DraftFacts['goals'],
   ): Promise<DraftFacts> {
-    const [enabled, cap, address] = await Promise.all([
+    const [enabled, cap, otherBudgets, address] = await Promise.all([
       goals ?? enabledCampaignGoals(),
-      readSetting(MONTHLY_SPEND_CAP_SETTING, moneySchema),
+      readMonthlyLimit(row.adAccountExternalId),
+      submittedBudgets(db(), row.adAccountExternalId, row.id),
       businessAddress(),
     ]);
     return {
@@ -288,7 +259,8 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
       currency: row.adAccountCurrency,
       goals: enabled,
       minimum,
-      monthlyCap: cap ?? null,
+      monthlyCap: cap === null ? null : { amountMinor: cap.amountMinor, currency: cap.currency },
+      otherBudgets,
       businessAddress: address,
     };
   }
@@ -663,7 +635,7 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
   async function prepare(
     row: CampaignDraft,
     save: CampaignStepSave,
-  ): Promise<{ steps: StoredSteps; validation: z.infer<typeof storedValidationSchema> }> {
+  ): Promise<{ steps: StoredSteps; validation: StoredValidation }> {
     const steps = stepsOf(row);
     const savedAt = now().toISOString();
     const goals = await enabledCampaignGoals();

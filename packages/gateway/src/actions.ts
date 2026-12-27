@@ -12,6 +12,9 @@
  *   (CLAUDE.md rule 8).
  * - `describe`: the title, summary and detail lines the Approvals inbox shows. No secrets, tokens or
  *   message text.
+ * - `adAction` (day 18): what an action on ads does (ad account, budget, change), so the gateway can
+ *   apply the spend guardrails (ad-guardrails.ts, D27). Required for every `meta.*` action: one that
+ *   forgets it cannot be defined.
  * - `limits`: what the business's Autopilot limits are compared with (spend, people reached, live
  *   change).
  * - `check`: an extra check that may refuse (throws an AppError), run on request and again on
@@ -33,6 +36,7 @@ import type { ConsentChannel, Permission } from '@marketing-os/contracts';
 import type { TenantTransaction } from '@marketing-os/db';
 import type { JobPayloadBase, JobPayloadSchema, JobType } from '@marketing-os/queue';
 import type { z } from 'zod';
+import type { AdAction } from './ad-guardrails.js';
 
 export const DEFAULT_APPROVAL_EXPIRY_HOURS = 72;
 
@@ -76,6 +80,7 @@ export interface ActionSpec<I, S extends JobPayloadSchema> {
   toJobPayload(input: I, base: ActionJobBase): z.input<S>;
   describe(input: I): ApprovalDescription;
   limits?(input: I): ActionLimits;
+  adAction?(input: I): Promise<AdAction>;
   check?(input: I): Promise<void>;
   inTransaction?(tx: TenantTransaction, input: I, jobId: string): Promise<void>;
   expiresInHours?: number;
@@ -94,11 +99,15 @@ export interface ActionDefinition {
   toJobPayload(input: unknown, base: ActionJobBase): JobPayloadBase;
   describe(input: unknown): ApprovalDescription;
   limits(input: unknown): ActionLimits | undefined;
+  adAction(input: unknown): Promise<AdAction | undefined>;
   check(input: unknown): Promise<void>;
   inTransaction(tx: TenantTransaction, input: unknown, jobId: string): Promise<void>;
   readonly recipients: RecipientSpec<unknown> | undefined;
   readonly authorizeOnly: boolean;
 }
+
+/** Actions on an ad platform: they must tell the gateway what they do to ads. */
+const AD_ACTION_TYPE = /^meta\./;
 
 const ACTION_TYPE = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/;
 
@@ -107,6 +116,9 @@ export function defineAction<I, S extends JobPayloadSchema>(
 ): ActionDefinition {
   if (!ACTION_TYPE.test(spec.type)) {
     throw new Error(`Action type "${spec.type}" must be lower-case and dotted.`);
+  }
+  if (AD_ACTION_TYPE.test(spec.type) && spec.adAction === undefined) {
+    throw new Error(`Action ${spec.type}: declare adAction, for the ad spend guardrails.`);
   }
   const hours = spec.expiresInHours ?? DEFAULT_APPROVAL_EXPIRY_HOURS;
   const recipients = spec.recipients;
@@ -126,6 +138,7 @@ export function defineAction<I, S extends JobPayloadSchema>(
       spec.toJobPayload(input as I, base) as JobPayloadBase,
     describe: (input: unknown) => spec.describe(input as I),
     limits: (input: unknown) => spec.limits?.(input as I),
+    adAction: async (input: unknown) => spec.adAction?.(input as I),
     check: async (input: unknown) => {
       await spec.check?.(input as I);
     },

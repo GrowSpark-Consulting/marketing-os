@@ -139,6 +139,8 @@ import {
   startMetaConnectionResponseSchema,
   updateAssetSelectionRequestSchema,
   updateMetaDefaultsRequestSchema,
+  adSpendLimitSchema,
+  updateAdSpendLimitRequestSchema,
   listScheduledTasksQuerySchema,
   connectedAssetSchema,
   audienceEstimateSchema,
@@ -745,6 +747,19 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
     status: 200,
     response: metaDefaultsSchema,
   },
+  getAdSpendLimit: {
+    summary:
+      'The monthly spend limit of an ad account, in its currency, with a suggested value and where it comes from',
+    status: 200,
+    response: adSpendLimitSchema,
+  },
+  setAdSpendLimit: {
+    summary:
+      'Set the monthly spend limit of an ad account (Owner, Admin); the action gateway enforces it for every campaign of that ad account',
+    body: updateAdSpendLimitRequestSchema,
+    status: 200,
+    response: adSpendLimitSchema,
+  },
   subscribeLeadWebhook: {
     summary:
       "Send this Page's leads to the business (Owner, Admin): the Page as it is now, leadWebhookStatus subscribed or failed with leadWebhookFailure; 409 page_already_linked when another business receives them",
@@ -802,7 +817,7 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
     response: campaignDraftSchema,
   },
   getCampaignDraft: {
-    summary: 'One campaign draft, checked again against today and the current spend cap',
+    summary: 'One campaign draft, checked again against today and the current spend limit',
     status: 200,
     response: campaignDraftSchema,
   },
