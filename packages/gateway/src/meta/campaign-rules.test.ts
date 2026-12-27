@@ -54,6 +54,22 @@ const AD_SET: StoredAdSetData = {
   budget: inr(50_000),
 };
 
+const AD_STEP_CODES: ReadonlySet<string> = new Set([
+  'card_count',
+  'image_missing',
+  'image_not_ready',
+  'image_type',
+  'image_too_large',
+  'image_too_small',
+  'image_shape',
+  'image_refused',
+  'image_will_be_cropped',
+  'text_may_be_cut',
+  'call_to_action_not_allowed',
+  'method_not_available',
+  'lead_form_not_usable',
+]);
+
 const seen = new Set<string>();
 function check(
   adSet: Partial<StoredAdSetData>,
@@ -77,9 +93,9 @@ function check(
 
 afterAll(() => {
   // A code nobody can get is a promise to the frontend that is not kept.
-  expect([...CAMPAIGN_STEP_ISSUE_CODES, ...CAMPAIGN_STEP_WARNING_CODES].sort()).toEqual(
-    [...seen].sort(),
-  );
+  // The codes of steps 3 and 4 are met in ad-rules.test.ts.
+  const all = [...CAMPAIGN_STEP_ISSUE_CODES, ...CAMPAIGN_STEP_WARNING_CODES];
+  expect(all.filter((code) => !AD_STEP_CODES.has(code)).sort()).toEqual([...seen].sort());
 });
 
 describe('step 1', () => {

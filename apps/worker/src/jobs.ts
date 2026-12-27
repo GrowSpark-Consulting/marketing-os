@@ -5,8 +5,10 @@
 import type { Ai } from '@marketing-os/ai';
 import {
   approvalExpireHandler,
+  createAdImages,
   emailAlertHandler,
   leadReceivedHandler,
+  metaAdImagesSendHandler,
   metaAssetsSyncHandler,
   metaDataDeletionHandler,
   metaLeadProcessHandler,
@@ -22,7 +24,8 @@ import type { BrainMemoryStore } from '@marketing-os/db';
 import type { MaintenanceStore } from '@marketing-os/db/maintenance';
 import type { SafeFetcher } from '@marketing-os/core/fetch';
 import { invitationEmailHandler, type InvitationEmailDependencies } from '@marketing-os/queue';
-import type { Storage } from '@marketing-os/storage';
+import { getContext } from '@marketing-os/core';
+import { assertKeyInBusiness, type Storage } from '@marketing-os/storage';
 import { aiTestHandler } from './jobs/ai-test.js';
 import { brainChangedHandler } from './jobs/brain-changed.js';
 import {
@@ -89,6 +92,14 @@ export function jobDefinitions(deps: WorkerDependencies) {
     metaLeadsSafetyNetHandler(deps.metaLeads),
     metaLeadsCleanupHandler(deps.metaLeads),
     leadReceivedHandler(),
+    // Day 18: images of campaign drafts, read from this business's part of the media storage only.
+    metaAdImagesSendHandler(
+      createAdImages({
+        connections: deps.metaConnections,
+        readFile: (key) =>
+          deps.storage.read(assertKeyInBusiness(key, getContext().requireBusinessId())),
+      }),
+    ),
     scheduledTaskChangeHandler(),
   ];
 }

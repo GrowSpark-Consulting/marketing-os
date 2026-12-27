@@ -48,8 +48,16 @@ export interface FixtureFetch {
   fetch: FetchLike;
   /** Every URL requested, in order. */
   urls: URL[];
-  /** Day 16: every request with its method and form body (POST), in order. */
+  /** Day 16: every request with its method and form body (POST; day 18: multipart too), in order. */
   requests: { method: string; url: URL; form: URLSearchParams | null }[];
+}
+
+function formOf(body: RequestInit['body']): URLSearchParams | null {
+  if (typeof body === 'string') return new URLSearchParams(body);
+  if (!(body instanceof FormData)) return null;
+  const form = new URLSearchParams();
+  for (const [key, value] of body) if (typeof value === 'string') form.append(key, value);
+  return form;
 }
 
 /**
@@ -67,11 +75,7 @@ export function fixtureFetch(routes: Record<string, Recorded | Recorded[]>): Fix
     urls.push(url);
     const method = (init?.method ?? 'GET').toUpperCase();
     const body = init?.body;
-    requests.push({
-      method,
-      url,
-      form: typeof body === 'string' ? new URLSearchParams(body) : null,
-    });
+    requests.push({ method, url, form: formOf(body) });
     const path = url.pathname.replace(/^\/v\d+\.\d+\//, '');
     const candidates = Object.keys(routes).filter((route) => {
       const spaced = /^(GET|POST|DELETE) (.+)$/.exec(route);

@@ -107,7 +107,8 @@ export const EMPTY_AD_SET_STEP: Readonly<StoredAdSetData> = Object.freeze<Stored
   endsAt: null,
 });
 
-function result(issues: CampaignStepIssue[], warnings: CampaignStepWarning[]): StepCheck {
+/** A step's status from its problems: only empty fields → incomplete, a rule broken → invalid. */
+export function result(issues: CampaignStepIssue[], warnings: CampaignStepWarning[]): StepCheck {
   const status =
     issues.length === 0
       ? 'valid'

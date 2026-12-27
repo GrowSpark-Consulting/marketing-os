@@ -7,6 +7,14 @@ import {
   saveCampaignStepRequestSchema,
   searchLocationsQuerySchema,
 } from './campaign-drafts.js';
+import {
+  CALL_TO_ACTION_OPTIONS,
+  CALL_TO_ACTIONS,
+  LEAD_METHOD_OPTIONS,
+  LEAD_METHODS,
+  saveAdStepRequestSchema,
+  saveLeadCollectionStepRequestSchema,
+} from './campaign-ad-steps.js';
 
 const step = { status: 'not_started', issues: [], warnings: [], savedAt: null };
 const draft = {
@@ -66,15 +74,40 @@ const draft = {
 };
 
 describe('campaign drafts', () => {
-  it('parses a draft without steps 3 to 6, and with them as placeholders', () => {
+  it('parses a draft without steps 3 to 6, and with them: 5 and 6 are placeholders', () => {
     expect(campaignDraftSchema.safeParse(draft).error).toBeUndefined();
     const placeholder = { ...step, available: false, data: null };
     const full = {
       ...draft,
       steps: {
         ...draft.steps,
-        ad: placeholder,
-        leadCollection: placeholder,
+        ad: {
+          ...step,
+          available: true,
+          data: {
+            format: 'carousel',
+            cards: [
+              {
+                mediaId: '01a2b6b7-9fab-717e-b72a-bc4607293f80',
+                headline: null,
+                description: null,
+                imageStatus: 'sent',
+              },
+            ],
+            primaryText: null,
+            headline: null,
+            description: null,
+            callToAction: 'sign_up',
+          },
+          callToActions: ['sign_up'],
+          policyCheck: null,
+        },
+        leadCollection: {
+          ...step,
+          available: true,
+          data: { method: null, leadForm: null, landingPageUrl: null },
+          methods: [{ method: 'instant_form', available: true }],
+        },
         payment: placeholder,
         review: placeholder,
       },
@@ -135,5 +168,41 @@ describe('campaign drafts', () => {
     expect(searchLocationsQuerySchema.safeParse({ q: 'chennai', types: 'planet' }).success).toBe(
       false,
     );
+  });
+});
+
+describe('steps 3 and 4 (day 18)', () => {
+  const url = (landingPageUrl: string) =>
+    saveLeadCollectionStepRequestSchema.safeParse({ landingPageUrl }).success;
+
+  it('a landing page is a public web address', () => {
+    expect(url('https://sunrise.example.com/offer?utm=1#top')).toBe(true);
+    expect(url('http://sunrise-dental.in')).toBe(true);
+    for (const bad of [
+      'sunrise.in',
+      'ftp://sunrise.in',
+      'https://localhost/offer',
+      'https://10.0.0.1/offer',
+      'https://2130706433/',
+      'https://app.localhost',
+      'https://crm.internal',
+      'https://nas.local',
+      'https://a:b@sunrise.in',
+    ]) {
+      expect(url(bad), bad).toBe(false);
+    }
+  });
+
+  it('every button and way has a label', () => {
+    expect(CALL_TO_ACTION_OPTIONS.map((o) => o.value)).toEqual([...CALL_TO_ACTIONS]);
+    expect(LEAD_METHOD_OPTIONS.map((o) => o.value)).toEqual([...LEAD_METHODS]);
+  });
+
+  it('the server chooses where an image is at Meta, never the request', () => {
+    const mediaId = '01a2b6b7-9fab-717e-b72a-bc4607293f80';
+    expect(saveAdStepRequestSchema.safeParse({ cards: [{ mediaId }] }).success).toBe(true);
+    expect(
+      saveAdStepRequestSchema.safeParse({ cards: [{ mediaId, imageStatus: 'sent' }] }).success,
+    ).toBe(false);
   });
 });

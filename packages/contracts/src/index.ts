@@ -8,6 +8,7 @@ export * from './shared/api.js';
 export * from './shared/approvals.js';
 export * from './shared/brain.js';
 export * from './shared/brain-sources.js';
+export * from './shared/campaign-ad-steps.js';
 export * from './shared/campaign-drafts.js';
 export * from './shared/contact-imports.js';
 export * from './shared/connections.js';

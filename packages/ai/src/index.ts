@@ -82,6 +82,22 @@ export {
   type BrainTextSource,
 } from './brain-memory.js';
 export {
+  AD_COPY_AI_TASK,
+  AD_POLICY_CHECK_AI_TASK,
+  AUDIENCE_SUGGEST_AI_TASK,
+  checkAdPolicy,
+  numbersAreKnown,
+  readAdCopy,
+  readAudiences,
+  readPolicyFlags,
+  suggestAudiences,
+  writeAdCopy,
+  type AudienceIdea,
+  type CheckAdPolicyInput,
+  type SuggestAudiencesInput,
+  type WriteAdCopyInput,
+} from './campaign-ai.js';
+export {
   ONBOARDING_CONTEXT_MAX_CHARS,
   ONBOARDING_FOLLOW_UP_AI_TASK,
   ONBOARDING_SUGGEST_AI_TASK,

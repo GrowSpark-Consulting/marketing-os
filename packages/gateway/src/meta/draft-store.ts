@@ -3,11 +3,15 @@
  * and what the campaigns already submitted plan to spend (D27).
  */
 import {
+  adCardSchema,
+  adPolicyFlagSchema,
   adSetStepDataSchema,
+  adStepDataSchema,
   campaignStepDataSchema,
   CAMPAIGN_STEP_ISSUE_CODES,
   CAMPAIGN_STEP_STATUSES,
   CAMPAIGN_STEP_WARNING_CODES,
+  leadMethodSchema,
 } from '@marketing-os/contracts';
 import { zonedInstant } from '@marketing-os/core';
 import type { TenantTransaction } from '@marketing-os/db';
@@ -17,9 +21,21 @@ import type { PlannedBudget } from '../ad-spend.js';
 const isoDate = z.iso.datetime({ offset: false });
 
 export const storedAdSetSchema = adSetStepDataSchema.omit({ startsAtUtc: true, endsAtUtc: true });
+/** Step 3: where an image is on its way to Meta is not the draft's (meta_ad_images). */
+export const storedAdSchema = adStepDataSchema.extend({
+  cards: z.array(adCardSchema.omit({ imageStatus: true })),
+});
+/** Step 4: the form by our ID. */
+export const storedLeadCollectionSchema = z.strictObject({
+  method: leadMethodSchema.nullable(),
+  leadFormId: z.uuid().nullable(),
+  landingPageUrl: z.string().nullable(),
+});
 export const storedStepsSchema = z.object({
   campaign: z.object({ data: campaignStepDataSchema, savedAt: isoDate }).optional(),
   ad_set: z.object({ data: storedAdSetSchema, savedAt: isoDate }).optional(),
+  ad: z.object({ data: storedAdSchema, savedAt: isoDate }).optional(),
+  lead_collection: z.object({ data: storedLeadCollectionSchema, savedAt: isoDate }).optional(),
 });
 export type StoredSteps = z.infer<typeof storedStepsSchema>;
 
@@ -41,7 +57,17 @@ export type StoredMinimum = z.infer<typeof storedMinimumSchema>;
 export const storedValidationSchema = z.object({
   campaign: storedCheckSchema.optional(),
   ad_set: storedCheckSchema.optional(),
+  ad: storedCheckSchema.optional(),
+  lead_collection: storedCheckSchema.optional(),
   minimumBudget: storedMinimumSchema.nullish(),
+  /** The AI's last look at the ad's texts, and which texts those were (ad-rules.ts). */
+  policyCheck: z
+    .object({
+      checkedAt: isoDate,
+      textsHash: z.string(),
+      flags: z.array(adPolicyFlagSchema),
+    })
+    .nullish(),
 });
 export type StoredValidation = z.infer<typeof storedValidationSchema>;
 

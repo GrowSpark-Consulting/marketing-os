@@ -97,12 +97,22 @@ export {
   type MetaConnectionsOptions,
 } from './meta/connections.js';
 export {
+  metaAdImagesSendHandler,
   metaAssetsSyncHandler,
   metaDataDeletionHandler,
   metaTokenHealthHandler,
   type MetaDataDeletionHandlerDependencies,
 } from './meta/handlers.js';
 export {
+  AD_IMAGE_CLAIM_MS,
+  createAdImages,
+  type AdImages,
+  type AdImagesOptions,
+  type AdImagesSent,
+} from './meta/ad-images.js';
+export { createCampaignAi, type CampaignAi, type CampaignAiOptions } from './meta/campaign-ai.js';
+export {
+  metaAdImagesSendJob,
   metaAssetsSyncJob,
   metaDataDeletionJob,
   metaLeadProcessJob,

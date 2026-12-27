@@ -5,8 +5,14 @@
 import { getContext, recordActivity } from '@marketing-os/core';
 import { defineJob } from '@marketing-os/queue';
 import { notifyRoles } from '../notifications.js';
+import type { AdImages } from './ad-images.js';
 import type { MetaConnections } from './connections.js';
-import { metaAssetsSyncJob, metaDataDeletionJob, metaTokenHealthJob } from './jobs.js';
+import {
+  metaAdImagesSendJob,
+  metaAssetsSyncJob,
+  metaDataDeletionJob,
+  metaTokenHealthJob,
+} from './jobs.js';
 import { scheduleTokenHealth } from './token-health.js';
 
 /** Refresh, or the sync after a connect when Meta was slow. */
@@ -110,5 +116,14 @@ export function metaDataDeletionHandler(
     );
     await deps.markBusinessDone(payload.deletionId, new Date());
     return { done: true };
+  });
+}
+
+/** Day 18: the images of a campaign draft → the ad account's image library. */
+export function metaAdImagesSendHandler(images: AdImages) {
+  return defineJob(metaAdImagesSendJob, async ({ payload, jobId, logger }) => {
+    const outcome = await images.sendForDraft({ draftId: payload.draftId, jobId, logger });
+    logger.info(outcome, 'ad images sent');
+    return outcome;
   });
 }

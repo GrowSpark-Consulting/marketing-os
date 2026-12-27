@@ -17,6 +17,7 @@ import type { BusinessResponse, Member, Role } from '@marketing-os/contracts';
 import {
   createLogger,
   createTestSignIn,
+  getContext,
   noopErrorReporter,
   parseVaultKeys,
   type EmailMessage,
@@ -38,6 +39,7 @@ import { createAi, createFakeProvider, type Ai, type FakeProvider } from '@marke
 import { withPrivateAiPause } from '@marketing-os/ai/testing';
 import {
   approvalExpireHandler,
+  createAdImages,
   createApprovals,
   createCampaignDrafts,
   createGateway,
@@ -47,6 +49,7 @@ import {
   createNotifications,
   emailAlertHandler,
   leadReceivedHandler,
+  metaAdImagesSendHandler,
   metaAssetsSyncHandler,
   metaDataDeletionHandler,
   metaLeadProcessHandler,
@@ -63,6 +66,7 @@ import {
 } from '@marketing-os/gateway';
 import { createQueues, invitationEmailHandler, type Queues } from '@marketing-os/queue';
 import {
+  assertKeyInBusiness,
   createS3Storage,
   createUnavailableStorage,
   storageConfigFromEnv,
@@ -280,6 +284,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
       urls: () => recorded.urls,
     };
   }
+  const storage = options.storage ?? testStorage();
   const metaJobs =
     meta === undefined
       ? []
@@ -291,6 +296,14 @@ export function createHarness(options: HarnessOptions = {}): Harness {
           metaLeadsSafetyNetHandler(meta.leads),
           metaLeadsCleanupHandler(meta.leads),
           leadReceivedHandler(),
+          metaAdImagesSendHandler(
+            createAdImages({
+              connections: meta.connections,
+              readFile: (key) =>
+                storage.read(assertKeyInBusiness(key, getContext().requireBusinessId())),
+              now: () => clock.now,
+            }),
+          ),
         ];
   const jobs = [
     ...metaJobs,
@@ -331,7 +344,6 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     now: () => clock.now,
   });
   const actions = apiActionRegistry({ ai, queues, now: () => clock.now });
-  const storage = options.storage ?? testStorage();
 
   const accounts: AccountDependencies = {
     signIn: signIn.adapter,

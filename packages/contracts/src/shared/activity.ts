@@ -187,8 +187,10 @@ export const ACTIVITY_ACTIONS = [
   // ---- Campaign drafts (day 17, D26). entity campaign_draft. IDs, statuses and field names only.
   /** metadata { adAccountExternalId } */
   'campaign_draft.created',
-  /** metadata { step, fields, stepStatuses: { campaign, adSet } } */
+  /** metadata { step, fields, stepStatuses: { campaign, adSet, ad, leadCollection } } */
   'campaign_draft.step_saved',
+  /** A person had the AI check the ad's texts (day 18). metadata { flags: how many problems it named } */
+  'campaign_draft.policy_checked',
   /** metadata {} */
   'campaign_draft.deleted',
   // ---- Ad spend guardrails (day 18, D27).
@@ -197,6 +199,12 @@ export const ACTIVITY_ACTIONS = [
    * { adAccountExternalId, limit, from } (money, or null)
    */
   'ads.spend_limit_changed',
+  /**
+   * System (day 18): an image chosen in a campaign draft went to the ad account's image library, or
+   * Facebook did not take it. entity media_asset; metadata { adAccountExternalId, draftId }
+   */
+  'ads.image_uploaded',
+  'ads.image_refused',
   // ---- Scheduled-task registry (day 15, V1 plan 3.7). entity scheduled_task. metadata { kind, from }
   // plus: rescheduled { runAt, previousRunAt, pattern?, approvalId?, selfApproved }; run_now and
   // retried { approvalId?, selfApproved? }.
