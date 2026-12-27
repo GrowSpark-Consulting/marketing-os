@@ -1,0 +1,6 @@
+{
+  "status": 200,
+  "body": {
+    "data": { "estimate_ready": true, "users_lower_bound": 1200000, "users_upper_bound": 1400000 }
+  }
+}

@@ -15,9 +15,9 @@
  * - an unknown and a malformed business ID → 404;
  * - for routes with an ID below the business (member, invitation, job, approval, notification, Brain
  *   service, offer, audience, brochure, contact, tag, custom field, duplicate flag, scheduled task,
- *   Facebook Page, lead form, lead): the ID of
- *   another business's row → 404, and that row is unchanged. (`:task` names an AI task, `:fieldKey` a Brain field and `:questionId` an onboarding
- *   question, not rows.)
+ *   Facebook Page, lead form, lead, campaign draft): the ID of another business's row → 404, and that
+ *   row is unchanged. (`:task` names an AI task, `:fieldKey` a Brain field, `:questionId` an
+ *   onboarding question and `:step` a step of the campaign wizard, not rows.)
  */
 import { randomUUID } from 'node:crypto';
 import type {
@@ -228,6 +228,20 @@ beforeAll(async () => {
     },
   });
   rowsOfB.leadId = leadB.id;
+  // Day 17: a campaign draft in B. `:step` names a step of the wizard, not a row.
+  const draftB = await dbB.campaignDraft.create({
+    data: {
+      businessId: businessB,
+      adAccountExternalId: '660001',
+      adAccountName: 'B ads',
+      adAccountCurrency: 'INR',
+      adAccountTimezone: 'Asia/Kolkata',
+      schemaVersion: 1,
+      createdByType: 'system',
+    },
+  });
+  rowsOfB.draftId = draftB.id;
+  rowsOfB.step = 'campaign';
 });
 
 afterAll(() => h.close());

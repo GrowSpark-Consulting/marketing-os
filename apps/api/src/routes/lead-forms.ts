@@ -29,6 +29,7 @@ import {
   type LeadForms,
   type MetaLeads,
 } from '@marketing-os/gateway';
+import { isUuid, NotFoundError } from '@marketing-os/core';
 import type { RequestHandler } from 'express';
 import { z } from 'zod';
 import { parseInput, sendJson } from '../http.js';
@@ -39,6 +40,12 @@ type LeadParams = { leadId: string };
 type AssetParams = { assetId: string };
 
 const EMPTY = z.strictObject({});
+
+/** An ID from the URL; anything that is not an ID is simply not found (day 17: it was a 500). */
+function idOf(value: string): string {
+  if (!isUuid(value)) throw new NotFoundError();
+  return value;
+}
 
 export interface LeadFormHandlers {
   listForms: RequestHandler;
@@ -68,7 +75,7 @@ export function leadFormHandlers(deps: RouteDependencies): LeadFormHandlers {
       sendJson(res, leadFormSchema, await formService.create(input), 201);
     },
     getForm: async (req, res) => {
-      sendJson(res, leadFormSchema, await formService.get(req.params.formId));
+      sendJson(res, leadFormSchema, await formService.get(idOf(req.params.formId)));
     },
     refreshForms: async (req, res) => {
       const input = parseInput(refreshLeadFormsRequestSchema, req.body);
@@ -76,17 +83,25 @@ export function leadFormHandlers(deps: RouteDependencies): LeadFormHandlers {
     },
     subscribePage: async (req, res) => {
       parseInput(EMPTY, req.body ?? {});
-      sendJson(res, connectedAssetSchema, await formService.subscribePage(req.params.assetId));
+      sendJson(
+        res,
+        connectedAssetSchema,
+        await formService.subscribePage(idOf(req.params.assetId)),
+      );
     },
     unsubscribePage: async (req, res) => {
-      sendJson(res, connectedAssetSchema, await formService.unsubscribePage(req.params.assetId));
+      sendJson(
+        res,
+        connectedAssetSchema,
+        await formService.unsubscribePage(idOf(req.params.assetId)),
+      );
     },
     listLeads: async (req, res) => {
       const query = parseInput(listLeadsQuerySchema, req.query);
       sendJson(res, leadListSchema, await leadService.list(query));
     },
     getLead: async (req, res) => {
-      sendJson(res, leadSchema, await leadService.get(req.params.leadId));
+      sendJson(res, leadSchema, await leadService.get(idOf(req.params.leadId)));
     },
   };
 }

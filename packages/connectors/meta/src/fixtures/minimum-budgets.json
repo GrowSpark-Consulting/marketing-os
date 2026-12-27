@@ -1,0 +1,22 @@
+{
+  "status": 200,
+  "body": {
+    "data": [
+      {
+        "currency": "USD",
+        "min_daily_budget_imp": 100,
+        "min_daily_budget_high_freq": 500,
+        "min_daily_budget_low_freq": 4000,
+        "min_daily_budget_video_views": 100
+      },
+      {
+        "currency": "INR",
+        "min_daily_budget_imp": 9000,
+        "min_daily_budget_high_freq": 45000,
+        "min_daily_budget_low_freq": 360000,
+        "min_daily_budget_video_views": 9000
+      }
+    ],
+    "paging": {}
+  }
+}

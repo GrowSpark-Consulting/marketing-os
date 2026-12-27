@@ -105,3 +105,27 @@ export {
   type MetaFormQuestion,
   type MetaFormSpec,
 } from './leads.js';
+export {
+  GOAL_MAPPING,
+  type GoalDestination,
+  type MetaGoalSettings,
+  SPECIAL_AD_CATEGORY_CODES,
+} from './goals.js';
+export {
+  readInterests,
+  readLocations,
+  readMinimumBudget,
+  readReachEstimate,
+  readSavedAudiences,
+  searchInterests,
+  searchLocations,
+  TARGETING_SEARCH_LIMIT,
+  targetingSpecOf,
+  type LocationType,
+  type MetaInterest,
+  type MetaLocation,
+  type MetaSavedAudience,
+  type MinimumBudget,
+  type ReachEstimate,
+  type TargetingInput,
+} from './targeting.js';

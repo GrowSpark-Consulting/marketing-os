@@ -49,11 +49,13 @@ import {
   NotFoundError,
   recordActivity,
   ValidationError,
+  type TenantDatabase,
 } from '@marketing-os/core';
 import type { ConnectedAccount, TenantTransaction } from '@marketing-os/db';
 import { enqueueInTransaction } from '@marketing-os/queue';
 import type { Vault } from '@marketing-os/vault';
 import { notifyRoles } from '../notifications.js';
+import { asSystem } from '../system-context.js';
 import { codeExchangeError, connectionNotActive, metaNotConfigured, metaOutage } from './errors.js';
 import { metaAssetsSyncJob } from './jobs.js';
 import { releaseLeadPagesOnMeta } from './lead-support.js';
@@ -87,6 +89,8 @@ export interface MetaConnectionsOptions {
   vault: Vault;
   /** null when this deployment has no Meta app settings: connect answers 503 meta_not_configured. */
   meta: MetaClient | null;
+  /** For the system context in which "Facebook no longer accepts this access" is recorded. */
+  database: TenantDatabase;
   now?: () => Date;
 }
 
@@ -108,6 +112,13 @@ export interface MetaConnections {
    * changed (an ad account that can no longer run ads, a default that had to be cleared).
    */
   syncAssetsNow(connectionId: string, via?: SyncVia): Promise<'synced' | 'skipped'>;
+  /**
+   * One or more Meta calls with the business's token (day 17: targeting for campaign drafts). The
+   * token is only for the call: never keep, log or return it. 409 `connection_not_active` without a
+   * working connection; a token Meta no longer accepts marks the connection `needs_reconnect` (409
+   * `meta_reconnect_required`). Other Meta errors come out as `MetaApiError`.
+   */
+  withMeta<T>(fn: (token: string, client: MetaClient) => Promise<T>): Promise<T>;
   /** The token check (the daily job): validity, expiry, permissions. */
   checkToken(connectionId: string): Promise<'active' | 'expiring' | 'needs_reconnect' | 'skipped'>;
   /**
@@ -522,7 +533,12 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
       return await fn(token, meta);
     } catch (error) {
       if (error instanceof MetaApiError && error.kind === 'token_expired') {
-        await markTokenProblem(connection, error.info.tokenProblem ?? 'token_invalid');
+        // Meta's news, not a change by the member whose request met it (day 17: an Editor searching
+        // places): recorded as the system, like the daily token check. The vault lets only an Owner
+        // or the system set a secret's status.
+        await asSystem(options.database, () =>
+          markTokenProblem(connection, error.info.tokenProblem ?? 'token_invalid'),
+        );
         throw new ConflictError('Facebook no longer accepts this connection. Reconnect it.', {
           details: { reason: 'meta_reconnect_required' },
           cause: error,
@@ -616,6 +632,13 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
   const service: MetaConnections = {
     async get() {
       return toConnectionView(await findConnection());
+    },
+
+    async withMeta(fn) {
+      if (meta === null) throw metaNotConfigured();
+      const connection = await findConnection();
+      if (!usable(connection)) throw connectionNotActive();
+      return withToken(connection, fn);
     },
 
     async start() {

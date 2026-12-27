@@ -1,0 +1,20 @@
+{
+  "status": 200,
+  "body": {
+    "data": [
+      {
+        "id": "23850000000010001",
+        "name": "Adyar families",
+        "approximate_count_lower_bound": 210000,
+        "approximate_count_upper_bound": 247000
+      },
+      {
+        "id": "23850000000010002",
+        "name": "Past customers lookalike",
+        "approximate_count_lower_bound": -1,
+        "approximate_count_upper_bound": -1
+      }
+    ],
+    "paging": { "cursors": { "before": "QVFIUa", "after": "QVFIUb" } }
+  }
+}

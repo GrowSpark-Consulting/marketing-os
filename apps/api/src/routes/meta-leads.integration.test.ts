@@ -376,6 +376,10 @@ describe('Page lead subscription', () => {
     meta.setRoutes(b.routes());
     expectError(await subscribe(b, page?.id ?? ''), 409, 'CONFLICT', 'page_not_selected');
     expectError(await subscribe(b, otherAsset), 404, 'NOT_FOUND');
+    // Something that is not an ID at all is not found either.
+    expectError(await subscribe(b, 'not-an-id'), 404, 'NOT_FOUND');
+    expectError(await b.get('/lead-forms/not-an-id'), 404, 'NOT_FOUND');
+    expectError(await b.get('/leads/not-an-id'), 404, 'NOT_FOUND');
   });
 
   it('a Page that already sends its leads to another business is 409 page_already_linked', async () => {

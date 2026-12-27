@@ -6,6 +6,8 @@
  *   like Assist (every approval-class action needs approval).
  *     { maxSpend?: { amountMinor, currency }, maxPeopleReached?: int, allowLiveChanges?: boolean }
  * - `approvals.expiry_hours`: how long approvals wait, 1–720 hours, overriding each action's default.
+ * - `ads.monthly_spend_cap`: { amountMinor, currency }, the most to spend on ads in a calendar month (D27).
+ *   Not set → nothing can be published (day 19); drafts warn.
  * - `notifications.email_alerts` (jobs/email-alert.ts): false turns the approval emails off.
  */
 import { getContext } from '@marketing-os/core';
@@ -13,6 +15,7 @@ import { z } from 'zod';
 
 export const AUTOPILOT_LIMITS_SETTING = 'gateway.autopilot_limits';
 export const APPROVAL_EXPIRY_SETTING = 'approvals.expiry_hours';
+export const MONTHLY_SPEND_CAP_SETTING = 'ads.monthly_spend_cap';
 
 export const autopilotLimitsSchema = z.object({
   maxSpend: z

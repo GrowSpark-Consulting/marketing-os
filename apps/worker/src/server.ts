@@ -124,7 +124,7 @@ function readMetaClient(): MetaClient | null {
   }
 }
 const metaClient = readMetaClient();
-const metaConnections = createMetaConnections({ vault, meta: metaClient });
+const metaConnections = createMetaConnections({ vault, meta: metaClient, database });
 // Day 16: leads from Meta instant forms (the lead job, the 15-minute safety net, the clean-up).
 const metaLeads = createMetaLeads({ vault, meta: metaClient });
 

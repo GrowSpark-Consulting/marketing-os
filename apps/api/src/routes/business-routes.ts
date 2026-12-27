@@ -133,6 +133,7 @@ import {
   startContactImportHandler,
 } from './contact-imports.js';
 import { getJobHandler } from './jobs.js';
+import { campaignDraftHandlers } from './campaign-drafts.js';
 import { leadFormHandlers } from './lead-forms.js';
 import { scheduledTaskHandlers } from './scheduled-tasks.js';
 import { listMembersHandler, removeMemberHandler, updateMemberHandler } from './members.js';
@@ -965,6 +966,65 @@ export const BUSINESS_ROUTES = [
     path: '/leads/:leadId',
     permission: 'business.read',
   },
+  // The campaign wizard's drafts and the targeting search (day 17; V1 plan 3.1, D26). Drafts only:
+  // nothing here creates anything on Meta.
+  {
+    operation: 'listCampaignDrafts',
+    method: 'GET',
+    path: '/campaign-drafts',
+    permission: 'business.read',
+  },
+  {
+    operation: 'createCampaignDraft',
+    method: 'POST',
+    path: '/campaign-drafts',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { name: 'Free check-up' },
+  },
+  {
+    operation: 'getCampaignDraft',
+    method: 'GET',
+    path: '/campaign-drafts/:draftId',
+    permission: 'business.read',
+  },
+  {
+    operation: 'saveCampaignDraftStep',
+    method: 'PATCH',
+    path: '/campaign-drafts/:draftId/steps/:step',
+    permission: 'drafts.write',
+    sampleBody: { name: 'Free check-up', goal: 'leads' },
+  },
+  {
+    operation: 'deleteCampaignDraft',
+    method: 'DELETE',
+    path: '/campaign-drafts/:draftId',
+    permission: 'drafts.write',
+  },
+  {
+    operation: 'searchTargetingLocations',
+    method: 'GET',
+    path: '/campaign-drafts/:draftId/targeting/locations',
+    permission: 'drafts.write',
+  },
+  {
+    operation: 'searchTargetingInterests',
+    method: 'GET',
+    path: '/campaign-drafts/:draftId/targeting/interests',
+    permission: 'drafts.write',
+  },
+  {
+    operation: 'listSavedAudiences',
+    method: 'GET',
+    path: '/campaign-drafts/:draftId/targeting/saved-audiences',
+    permission: 'drafts.write',
+  },
+  {
+    operation: 'getAudienceEstimate',
+    method: 'GET',
+    path: '/campaign-drafts/:draftId/audience-estimate',
+    permission: 'drafts.write',
+  },
   // Scheduled-task registry (day 15; V1 plan 3.7, Module 6): everyone sees it; Owner, Admin and
   // Editor change it. A task that needs approval keeps its approval rules (V1 plan 9.7).
   {
@@ -1051,6 +1111,8 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
   const tasks = scheduledTaskHandlers(deps);
   const leads = leadFormHandlers(deps);
   const metaLeadFormsLimit = rateLimit(deps.rateLimits, RATE_LIMITS.metaLeadForms);
+  const drafts = campaignDraftHandlers(deps);
+  const targetingLimit = rateLimit(deps.rateLimits, RATE_LIMITS.metaTargeting);
   return {
     getBusiness: [getBusinessHandler],
     updateBusiness: [updateBusinessHandler],
@@ -1186,6 +1248,18 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     getLeadForm: [leads.getForm],
     listLeads: [leads.listLeads],
     getLead: [leads.getLead],
+    listCampaignDrafts: [drafts.list],
+    createCampaignDraft: [drafts.create],
+    getCampaignDraft: [drafts.get],
+    saveCampaignDraftStep: [
+      rateLimit(deps.rateLimits, RATE_LIMITS.campaignDraftSave),
+      drafts.saveStep,
+    ],
+    deleteCampaignDraft: [drafts.remove],
+    searchTargetingLocations: [targetingLimit, drafts.searchLocations],
+    searchTargetingInterests: [targetingLimit, drafts.searchInterests],
+    listSavedAudiences: [targetingLimit, drafts.savedAudiences],
+    getAudienceEstimate: [targetingLimit, drafts.estimate],
     listScheduledTasks: [tasks.list],
     getScheduledTask: [tasks.get],
     pauseScheduledTask: [tasks.pause],

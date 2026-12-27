@@ -1,0 +1,49 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "countries": {
+        "IN": {
+          "key": "IN",
+          "type": "country",
+          "name": "India",
+          "supports_city": true,
+          "supports_region": true
+        }
+      },
+      "regions": {
+        "1757": {
+          "key": "1757",
+          "type": "region",
+          "name": "Tamil Nadu",
+          "country_code": "IN",
+          "supports_city": true,
+          "supports_region": true
+        }
+      },
+      "cities": {
+        "1023191": {
+          "key": "1023191",
+          "type": "city",
+          "name": "Chennai",
+          "region_id": 1757,
+          "region": "Tamil Nadu",
+          "country_code": "IN",
+          "supports_city": true,
+          "supports_region": true
+        }
+      },
+      "zips": {
+        "IN:600020": {
+          "key": "IN:600020",
+          "type": "zip",
+          "name": "600020",
+          "primary_city_id": 1023191,
+          "region_id": 1757,
+          "region": "Tamil Nadu",
+          "country_code": "IN"
+        }
+      }
+    }
+  }
+}

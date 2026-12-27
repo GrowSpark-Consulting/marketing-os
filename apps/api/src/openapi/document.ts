@@ -141,6 +141,18 @@ import {
   updateMetaDefaultsRequestSchema,
   listScheduledTasksQuerySchema,
   connectedAssetSchema,
+  audienceEstimateSchema,
+  campaignDraftListSchema,
+  campaignDraftSchema,
+  createCampaignDraftRequestSchema,
+  interestSearchResultSchema,
+  listCampaignDraftsQuerySchema,
+  locationSearchResultSchema,
+  saveAdSetStepRequestSchema,
+  saveCampaignStepRequestSchema,
+  savedAudienceListSchema,
+  searchInterestsQuerySchema,
+  searchLocationsQuerySchema,
   createLeadFormRequestSchema,
   leadFormListSchema,
   leadFormSchema,
@@ -776,6 +788,58 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
     status: 200,
     response: leadSchema,
   },
+  listCampaignDrafts: {
+    summary: 'Campaign drafts of the wizard, newest first; step statuses as of the last save',
+    query: listCampaignDraftsQuerySchema,
+    status: 200,
+    response: campaignDraftListSchema,
+  },
+  createCampaignDraft: {
+    summary:
+      'Start a campaign draft for an ad account (Owner, Admin, Editor); 409 ad_account_not_selected. Creates nothing on Meta',
+    body: createCampaignDraftRequestSchema,
+    status: 201,
+    response: campaignDraftSchema,
+  },
+  getCampaignDraft: {
+    summary: 'One campaign draft, checked again against today and the current spend cap',
+    status: 200,
+    response: campaignDraftSchema,
+  },
+  saveCampaignDraftStep: {
+    summary:
+      'Save step `campaign` (first body shape) or `ad_set` (second); only the fields sent change, broken rules are saved and listed in `issues`. Other steps: 409 step_not_available',
+    body: z.union([saveCampaignStepRequestSchema, saveAdSetStepRequestSchema]),
+    status: 200,
+    response: campaignDraftSchema,
+  },
+  deleteCampaignDraft: {
+    summary: 'Delete a campaign draft (Owner, Admin, Editor); 409 draft_submitted',
+    status: 204,
+  },
+  searchTargetingLocations: {
+    summary: 'Search countries, states, cities and postcodes in Meta’s list',
+    query: searchLocationsQuerySchema,
+    status: 200,
+    response: locationSearchResultSchema,
+  },
+  searchTargetingInterests: {
+    summary: 'Search interests in Meta’s list',
+    query: searchInterestsQuerySchema,
+    status: 200,
+    response: interestSearchResultSchema,
+  },
+  listSavedAudiences: {
+    summary: 'The audiences saved in the draft’s ad account',
+    status: 200,
+    response: savedAudienceListSchema,
+  },
+  getAudienceEstimate: {
+    summary:
+      'How many people the saved step 2 could reach; always 200, without numbers when Meta has none',
+    status: 200,
+    response: audienceEstimateSchema,
+  },
   listScheduledTasks: {
     summary:
       'Scheduled tasks (Module 6), soonest next run first; system tasks only with includeSystem=true',
@@ -946,6 +1010,8 @@ function tagOf(route: BusinessRouteSpec): string {
     case 'lead-forms':
     case 'leads':
       return 'Leads';
+    case 'campaign-drafts':
+      return 'Campaigns';
     default:
       return 'Other';
   }

@@ -1,0 +1,53 @@
+{
+  "status": 200,
+  "body": {
+    "data": [
+      {
+        "key": "1023191",
+        "name": "Chennai",
+        "type": "city",
+        "country_code": "IN",
+        "country_name": "India",
+        "region": "Tamil Nadu",
+        "region_id": 1757,
+        "supports_region": true,
+        "supports_city": true
+      },
+      {
+        "key": "1757",
+        "name": "Tamil Nadu",
+        "type": "region",
+        "country_code": "IN",
+        "country_name": "India",
+        "supports_region": true,
+        "supports_city": true
+      },
+      {
+        "key": "IN:600020",
+        "name": "600020",
+        "type": "zip",
+        "country_code": "IN",
+        "country_name": "India",
+        "region": "Tamil Nadu",
+        "region_id": 1757
+      },
+      {
+        "key": "IN",
+        "name": "India",
+        "type": "country",
+        "country_code": "IN",
+        "country_name": "India",
+        "supports_region": true,
+        "supports_city": true
+      },
+      {
+        "key": "555",
+        "name": "Chennai-Tiruchirappalli",
+        "type": "geo_market",
+        "country_code": "IN",
+        "country_name": "India"
+      }
+    ],
+    "paging": {}
+  }
+}

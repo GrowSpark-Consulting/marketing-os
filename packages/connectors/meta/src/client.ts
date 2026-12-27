@@ -113,8 +113,16 @@ const APP_LIMIT_CODES = new Set([4, 341]);
 
 export interface MetaClient {
   readonly config: MetaAppConfig;
-  /** GET a node or edge with a user or system-user token. */
-  get(token: string, path: string, params?: GraphParams): Promise<unknown>;
+  /**
+   * GET a node or edge with a user or system-user token. Day 17: `adAccountId` (Meta's digits) puts a
+   * call that is not under `act_{id}/` (the targeting search) in that ad account's line of the limiter.
+   */
+  get(
+    token: string,
+    path: string,
+    params?: GraphParams,
+    options?: { adAccountId?: string },
+  ): Promise<unknown>;
   /** Every item of a list edge, following Meta's `after` cursors until `paging.next` is gone. */
   getAll(token: string, path: string, params?: GraphParams): Promise<unknown[]>;
   /** GET with the app access token (`{app-id}|{app-secret}`, server-side only), e.g. debug_token. */
@@ -270,8 +278,9 @@ export function createMetaClient(options: MetaClientOptions): MetaClient {
     path: string,
     url: string,
     send: Send = { method: 'GET', retry: true },
+    limitPath = path,
   ): Promise<unknown> {
-    const scope = limitKeyOf(path, options.businessKey?.());
+    const scope = limitKeyOf(limitPath, options.businessKey?.());
     const budget = { waitedMs: 0 };
     for (let attempt = 0; ; attempt += 1) {
       const lease = await acquire(scope, budget);
@@ -321,7 +330,13 @@ export function createMetaClient(options: MetaClientOptions): MetaClient {
 
   const client: MetaClient = {
     config,
-    get: (token, path, params = {}) => call(path, urlFor(path, params, token)),
+    get: (token, path, params = {}, getOptions = {}) =>
+      call(
+        path,
+        urlFor(path, params, token),
+        undefined,
+        getOptions.adAccountId === undefined ? path : `act_${getOptions.adAccountId}/${path}`,
+      ),
     getAsApp: (path, params = {}) =>
       call(path, urlFor(path, params, `${config.appId}|${config.appSecret}`)),
     getWithoutToken: (path, params) => call(path, urlFor(path, params, null)),
