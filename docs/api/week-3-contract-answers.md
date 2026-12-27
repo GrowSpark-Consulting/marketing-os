@@ -134,8 +134,8 @@ Routes, under `/api/v1/businesses/{businessId}`:
   - `consent` (optional): `{ intro?, whatsapp?: { text }, email?: { text } }`, at least one channel.
     Show the exact text the person will see; it is stored as the consent wording. Boxes are never
     required and never pre-ticked.
-  - `privacyPolicy`: `{ url (https), linkText? }` — **required** (the Brain has no privacy-policy
-    field yet, so ask for it in the builder).
+  - `privacyPolicy`: `{ url (https), linkText? }`. Optional since day 17: the link in the Business Brain
+    is used when it is left out (see "Day 17", point 5).
   - `thankYou`: `{ title, body?, button: 'none' | 'view_website' | 'call_business', buttonText?,
 websiteUrl? (https, needed for view_website), phone? (E.164, needed for call_business) }`.
 - **Errors:** 400 `VALIDATION_ERROR` (issues with paths; `unknown_asset` on `pageId`,
@@ -199,3 +199,105 @@ contactId, contactOutcome, hasPhone, hasEmail, consentGiven, meta } }`. Written 
 never for imports. Deduplicate on `event.id`; always check consent through the gateway before
 sending. Today a no-op handler logs it (`packages/gateway/src/meta/lead-handlers.ts`); replace it
 with yours (one line in `apps/worker/src/jobs.ts`).
+
+## Day 17: campaign wizard steps 1 and 2, privacy link, returning leads, one contact path
+
+27 Dec 2026, branch `day-17-campaign-drafts`. Contracts (source of truth):
+`packages/contracts/src/shared/campaign-drafts.ts` (routes and rules in its header). Decisions: D26 (goals,
+drafts, targeting), D27 (spend guardrails), D19 "Day 17" (contacts), D23 "Day 17 changes". Everything is
+**additive**.
+
+### 1. Wizard drafts (your screens)
+
+Under `/api/v1/businesses/{businessId}`. "Editors" means Owner, Admin and Editor.
+
+| Route                                             | Who        | Answer                                         |
+| ------------------------------------------------- | ---------- | ---------------------------------------------- |
+| `GET /campaign-drafts`                            | any member | `{ data, nextCursor }`, newest first; `status` |
+| `POST /campaign-drafts` `{ adAccountId?, name? }` | Editors    | 201 the draft (accepts `Idempotency-Key`)      |
+| `GET /campaign-drafts/{draftId}`                  | any member | the draft                                      |
+| `PATCH /campaign-drafts/{draftId}/steps/{step}`   | Editors    | 200 the whole draft                            |
+| `DELETE /campaign-drafts/{draftId}`               | Editors    | 204                                            |
+
+- **Steps:** `campaign` and `ad_set` are open. `ad`, `lead_collection` (day 18), `payment` and `review`
+  (day 19) are in `steps` with `available: false`; a PATCH answers 409 `step_not_available`. Their keys in
+  the answer are camelCase: `adSet`, `leadCollection`.
+- **Save only what changed.** A field left out keeps its value, `null` clears it. Saving on blur or on
+  "Next" both work; `{}` marks the step as started.
+- **Each step:** `status` (`not_started` | `incomplete` | `invalid` | `valid`), `issues`, `warnings`,
+  `savedAt`, `data`. Always render from the answer: saving step 1 can change step 2's issues.
+- **Without `adAccountId`** the default ad account is used, or the only selected one. 409
+  `ad_account_not_selected`: send the user to Connected Accounts. 409 `connection_not_active`: connect
+  Facebook first.
+- **Amounts and dates belong to the ad account:** use `adAccount.currency` and `adAccount.timezone`, not the
+  business's. Dates are `2026-12-30T09:00` without an offset; `startsAtUtc` / `endsAtUtc` are for display.
+  Show `adAccount.warnings` as in Connected Accounts.
+- 409 `draft_submitted`: read only from then on. 409 `draft_changed`: reload and try again (rare).
+
+### 2. Field errors
+
+- **In the answer (200), saved:** `issues: [{ path, code, message }]`. `path` is inside the step's data:
+  `budget`, `ageMin`, `locations.0.radiusKm`. `message` is plain English, ready to show under the field.
+  Codes: `CAMPAIGN_STEP_ISSUE_CODES`. `required` alone means `incomplete`: show those after "Next", not while
+  typing.
+- **`warnings`** look the same and never block (`CAMPAIGN_STEP_WARNING_CODES`): no monthly spend limit yet,
+  the limit is in another currency, Meta's minimum unknown just now, the budget may be too low.
+- **Refused (400), nothing saved:** wrong shapes, `goal_not_available`, `unknown_asset`, `unknown_location`,
+  `unknown_interest`, `unknown_saved_audience`, in `details.issues` as everywhere.
+
+### 3. Step 1 and the goal flags
+
+- `goals: [{ goal, available }]` on every draft: show all five from `CAMPAIGN_GOAL_OPTIONS` and lock those
+  with `available: false` ("Coming soon"). Today only `leads` is open. Do not hard-code this: a flag opens a
+  goal per business.
+- `specialAdCategories` must be answered: `['none']` or one or more of `SPECIAL_AD_CATEGORY_OPTIONS`. Never
+  preselect it: it is the advertiser's own declaration to Facebook.
+- `targetingRules` on the draft says what step 2 may contain after that answer: lock the age range and
+  gender, hide interests, saved audiences and postcodes, and use the smallest radius given.
+- `budgetType` `daily` | `lifetime`; `budgetLevel` `campaign` (default) | `ad_set`. The amount itself is
+  `budget` in step 2.
+
+### 4. Step 2: search, saved audiences, estimate
+
+| Route (after `/campaign-drafts/{draftId}`) | Query                         | Answer                                                              |
+| ------------------------------------------ | ----------------------------- | ------------------------------------------------------------------- |
+| `GET /targeting/locations`                 | `q`, `types?`, `countryCode?` | `{ data: [{ type, key, name, region, countryCode, countryName }] }` |
+| `GET /targeting/interests`                 | `q`                           | `{ data: [{ id, name, path }] }`                                    |
+| `GET /targeting/saved-audiences`           |                               | `{ data: [{ id, name, sizeLowerBound, sizeUpperBound }] }`          |
+| `GET /audience-estimate`                   |                               | `{ status, lowerBound, upperBound }`, always 200                    |
+
+- `q` has 2–80 characters. Wait about 300 ms after the last key: the limit is 60 calls a minute per user
+  (429 with `Retry-After`). `types` is a comma list of `country,region,city,zip`.
+- **Send back what the search returned:** `{ type: 'city', key, radiusKm? }`, `{ type: 'region', key }`,
+  `{ type: 'zip', key }`, `{ type: 'country', key }`, or `{ type: 'business_address', radiusKm }` for the
+  address in the Business Brain. Interests as `{ id }`. Names come from the server; never send them.
+  `locations` and `interests` are always the whole list.
+- A saved audience replaces locations, ages, gender and interests: clear those when one is picked.
+- **Estimate:** call it after a save. Show the range only for `status: 'ready'`; for `audience_incomplete`,
+  `no_estimate` and `unavailable` show a quiet "No estimate yet". It never blocks "Next".
+- **503** (`meta_unavailable`, `meta_rate_limited`, `meta_not_configured`) on a search: "Facebook is not
+  answering, try again". 409 `meta_reconnect_required`: Facebook must be connected again.
+
+### 5. Privacy policy link
+
+- New Business Brain field `links.privacyPolicy` ("Privacy policy page", https only). The website scan
+  suggests it when it finds the page. It is part of `BRAIN_FIELDS`, so your Brain screen shows it.
+- `POST /lead-forms`: `privacyPolicy` is now optional. Left out, the accepted link of the Brain is used
+  (never a suggestion that was not accepted). Neither: 400 with the issue `privacy_policy_required` on
+  `privacyPolicy`. In the builder: prefill the field from the Brain and let people change it.
+
+### 6. Returning leads
+
+- A **Lost** contact who sends a form again becomes **New**, with a timeline entry
+  `lead_status.changed` (reason "Re-enquired", `data.cause: 're_enquired'`). A **Customer** stays a Customer.
+- The notification `lead.new` now says which: "A lost lead enquired again", "An existing customer
+  enquired" or "New lead from Facebook". Show its title as it comes.
+- `ad_lead.received` on the timeline has the optional `previousLeadStatus`.
+
+### 7. Your public form endpoint (Week 4): one way to find a contact
+
+Do not look contacts up by phone or email yourself. Call `findOrCreateContact` from `@marketing-os/core`
+inside `runSerializable(ctx.db, async (tx) => …)` with the raw values as typed; it cleans them, matches,
+fills empty fields, flags possible duplicates, records consent and handles returning leads. Imports and
+Meta leads use the same code. The exact call and what stays yours (your timeline entry, the
+`lead.received` event, the notification) are in D19, "Day 17".

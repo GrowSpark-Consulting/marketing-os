@@ -1,7 +1,8 @@
 /**
  * Reading one HTML page without AI (Week 2 plan day 9): readable text for brain_sources, the page's
  * links, and what can be read "by pattern, not guessed by AI": social links, tel: and mailto: links,
- * WhatsApp links, the Meta Pixel, Google Analytics 4, the site platform and a few brand hints.
+ * WhatsApp links, the privacy policy page, the Meta Pixel, Google Analytics 4, the site platform and a
+ * few brand hints.
  *
  * The page is untrusted data. Nothing here executes it; the text is only ever stored and quoted to
  * the AI as data (brain.draft).
@@ -45,6 +46,8 @@ export interface PageFacts {
   themeColor: string | null;
   logoUrl: string | null;
   fonts: string[];
+  /** The business's privacy policy page (day 17), by its link text or address; https only. */
+  privacyPolicyUrl: string | null;
 }
 
 const SOCIAL_HOSTS: readonly [SocialNetwork, RegExp][] = [
@@ -57,6 +60,28 @@ const SOCIAL_HOSTS: readonly [SocialNetwork, RegExp][] = [
 
 /** Paths that are share buttons or generic pages, not the business's own profile. */
 const NOT_A_PROFILE = /^\/(?:sharer|share|intent|home|login|signup|plugins|dialog|watch)\b|^\/?$/i;
+
+/** A link whose words name the policy ("Privacy Policy", "Privacy notice", or just "Privacy"). */
+const PRIVACY_TEXT = /\bprivacy\s+(?:policy|notice|statement)\b|^privacy$/i;
+/** An address whose last part is the policy: /privacy-policy, /legal/privacy, /privacy.html. */
+const PRIVACY_PAGE =
+  /\/(?:our-)?privacy(?:[-_]?(?:policy|notice|statement))?(?:\.[a-z]{3,5})?\/?$/i;
+/** Services that host a business's own policy page. Any other site's policy is not the business's. */
+const POLICY_HOSTS =
+  /(?:^|\.)(?:iubenda\.com|termly\.io|termsfeed\.com|privacypolicies\.com|freeprivacypolicy\.com|getterms\.io)$/;
+
+/** Whether this link is the business's own privacy policy: on its site, or on a policy service. */
+function isPrivacyPolicy(url: URL, text: string, page: URL): boolean {
+  if (url.protocol !== 'https:') return false;
+  const bare = (host: string) => host.toLowerCase().replace(/^www\./, '');
+  const host = bare(url.hostname);
+  const site = bare(page.hostname);
+  if (host !== site && !host.endsWith(`.${site}`) && !POLICY_HOSTS.test(host)) return false;
+  // "#privacy" on the page itself is not a page of its own.
+  if (host === site && url.pathname === page.pathname && url.search === page.search) return false;
+  const words = text.replace(/\s+/g, ' ').trim();
+  return (words.length <= 80 && PRIVACY_TEXT.test(words)) || PRIVACY_PAGE.test(url.pathname);
+}
 
 const EMAIL = /\b[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,24}\b/gi;
 const IMAGE_FILE = /\.(?:png|jpe?g|gif|webp|svg|avif)$/i;
@@ -141,6 +166,7 @@ export function readHtml(html: string, pageUrl: URL): PageFacts {
   const phones = new Set<string>();
   const emails = new Set<string>();
   const whatsappNumbers = new Set<string>();
+  let privacyPolicyUrl: string | null = null;
   let whatsappButton = /whatsapp:\/\/send/i.test(html);
 
   for (const anchor of root.querySelectorAll('a[href]')) {
@@ -168,6 +194,9 @@ export function readHtml(html: string, pageUrl: URL): PageFacts {
     if (network !== null) {
       social[network] ??= `${url.origin}${url.pathname}`.replace(/\/+$/, '');
       continue;
+    }
+    if (privacyPolicyUrl === null && isPrivacyPolicy(url, anchor.text, pageUrl)) {
+      privacyPolicyUrl = url.href;
     }
     const key = url.href;
     if (!seen.has(key)) {
@@ -216,6 +245,7 @@ export function readHtml(html: string, pageUrl: URL): PageFacts {
     themeColor: /^#[0-9a-f]{6}$/.test(themeColor) ? themeColor : null,
     logoUrl: logo !== null && IMAGE_FILE.test(logo.pathname) ? logo.href : null,
     fonts: [...fonts].slice(0, 3),
+    privacyPolicyUrl,
   };
   const text = readableText(root);
   for (const match of text.matchAll(EMAIL)) emails.add(match[0].toLowerCase());

@@ -49,6 +49,35 @@ export function zonedMidnight(year: number, month: number, day: number, timeZone
   return new Date(second);
 }
 
+const LOCAL_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
+
+/**
+ * The UTC instant of a wall-clock time `YYYY-MM-DDTHH:mm` in `timeZone` (day 17: campaign dates). A
+ * time that a clock change skips becomes the same time an hour on; one that happens twice, the first.
+ */
+export function zonedInstant(local: string, timeZone: string): Date {
+  const match = LOCAL_DATE_TIME.exec(local);
+  if (match === null) throw new RangeError('expected YYYY-MM-DDTHH:mm');
+  const [year = 0, month = 1, day = 1, hour = 0, minute = 0] = match.slice(1).map(Number);
+  const guess = Date.UTC(year, month - 1, day, hour, minute);
+  // The two offsets around the moment differ only near a clock change.
+  const candidates = [-1, 1].map(
+    (side) => guess - zonedParts(guess + side * 86_400_000, timeZone).offsetMs,
+  );
+  const exact = candidates.filter((at) => at + zonedParts(at, timeZone).offsetMs === guess);
+  return new Date(exact.length > 0 ? Math.min(...exact) : Math.max(...candidates));
+}
+
+/** True when this server knows the IANA timezone name. */
+export function isTimeZone(name: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: name });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const pad = (value: number, width = 2) => String(value).padStart(width, '0');
 
 /** `YYYY-MM-DD HH:mm` in `timeZone` (Excel reads it as a date and time). */

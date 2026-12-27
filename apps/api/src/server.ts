@@ -26,6 +26,7 @@ import {
   aiEventRecorder,
   createApprovals,
   createGateway,
+  createCampaignDrafts,
   createLeadForms,
   createMetaConnections,
   createMetaLeads,
@@ -126,12 +127,14 @@ function readMetaClient(): MetaClient | null {
   }
 }
 const metaClient = readMetaClient();
-const metaConnections = createMetaConnections({ vault, meta: metaClient });
+const metaConnections = createMetaConnections({ vault, meta: metaClient, database });
 // Lead forms, leads and Meta's lead webhook (day 16). The Page → business read and the one-business-
 // per-Page claim are the narrow store `@marketing-os/db/meta-webhooks` (approved exception, D23).
 const metaWebhookStore = createMetaWebhookStore(database);
 const metaLeadForms = createLeadForms({ vault, meta: metaClient, claims: metaWebhookStore });
 const metaLeads = createMetaLeads({ vault, meta: metaClient });
+// The campaign wizard's drafts and targeting search (day 17, D26): reads on Meta only.
+const campaignDrafts = createCampaignDrafts({ connections: metaConnections });
 function readVerifyToken(): string | null {
   try {
     return readMetaWebhookVerifyToken(process.env);
@@ -201,6 +204,7 @@ const app = createApp({
     ...(metaCallbacks === undefined ? {} : { metaCallbacks }),
     metaLeadForms,
     metaLeads,
+    campaignDrafts,
     ...(metaWebhook === undefined ? {} : { metaWebhook }),
     // Object storage (D20; day 9): 503 for file routes when STORAGE_ENDPOINT is not set.
     storage: createStorageFromEnv(logger),

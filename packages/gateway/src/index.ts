@@ -73,6 +73,7 @@ export {
   APPROVAL_EXPIRY_SETTING,
   AUTOPILOT_LIMITS_SETTING,
   autopilotLimitsSchema,
+  MONTHLY_SPEND_CAP_SETTING,
   type AutopilotLimits,
 } from './settings.js';
 export { asSystem, asSystemIn } from './system-context.js';
@@ -106,6 +107,17 @@ export {
   metaTokenHealthJob,
 } from './meta/jobs.js';
 export { scheduleTokenHealth, TOKEN_HEALTH_INTERVAL_MS } from './meta/token-health.js';
+export {
+  createCampaignDrafts,
+  MINIMUM_BUDGET_KEPT_MS,
+  MINIMUM_BUDGET_RETRY_MS,
+  TARGETING_CACHE_MS,
+  type CampaignDraftListQuery,
+  type CampaignDrafts,
+  type CampaignDraftsOptions,
+  type CampaignStepSave,
+} from './meta/campaign-drafts.js';
+export { CAMPAIGN_GOAL_FLAGS } from './meta/campaign-goals.js';
 export {
   createLeadForms,
   type LeadFormListQuery,

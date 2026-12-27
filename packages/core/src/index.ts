@@ -12,3 +12,4 @@ export * from './brain-fields.js';
 export * from './phone.js';
 export * from './time.js';
 export * from './contacts.js';
+export * from './contact-match.js';

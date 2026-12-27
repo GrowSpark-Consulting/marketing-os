@@ -83,6 +83,9 @@ model LeadForm {
   lastLeadAt      DateTime?      @map("last_lead_at") @db.Timestamptz(3)
   /// The safety net's last read of this form's leads from Meta (it reads from here on).
   leadsCheckedAt  DateTime?      @map("leads_checked_at") @db.Timestamptz(3)
+  /// The safety net's last turn of this form, read or not. Each run takes the least recently checked
+  /// forms, so every form gets its turn (day 17).
+  lastCheckedAt   DateTime?      @map("last_checked_at") @db.Timestamptz(3)
   createdByType   ActorType      @map("created_by_type")
   /// Not a foreign key: history (D11).
   createdByUserId String?        @map("created_by_user_id") @db.Uuid
@@ -98,6 +101,8 @@ model LeadForm {
   // The list: newest first, by Page.
   @@index([businessId, id(sort: Desc)])
   @@index([businessId, pageExternalId])
+  // The safety net's rotation.
+  @@index([businessId, lastCheckedAt])
   @@map("lead_forms")
 }
 

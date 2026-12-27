@@ -45,6 +45,7 @@ import {
 import {
   approvalExpireHandler,
   createApprovals,
+  createCampaignDrafts,
   createGateway,
   createLeadForms,
   createMetaConnections,
@@ -61,6 +62,7 @@ import {
   scheduledTaskChangeHandler,
   testBroadcastHandler,
   vaultChangeRecorder,
+  type CampaignDrafts,
   type LeadForms,
   type MetaConnections,
   type MetaLeads,
@@ -153,6 +155,8 @@ export interface MetaHarness {
   /** Day 16: lead forms, leads and the Page → business store. */
   leadForms: LeadForms;
   leads: MetaLeads;
+  /** Day 17: the campaign wizard's drafts. */
+  campaignDrafts: CampaignDrafts;
   webhookStore: MetaWebhookStore;
   /** Every Meta request (method, URL, form body) since the last setRoutes. */
   requests(): FixtureFetch['requests'];
@@ -254,7 +258,12 @@ export function createHarness(options: HarnessOptions = {}): Harness {
       sleep: () => Promise.resolve(),
       maxWaitMs: 0,
     });
-    const connections = createMetaConnections({ vault, meta: client, now: () => clock.now });
+    const connections = createMetaConnections({
+      vault,
+      meta: client,
+      database,
+      now: () => clock.now,
+    });
     const store = createMetaCallbackStore(database);
     const webhookStore = createMetaWebhookStore(database);
     meta = {
@@ -268,6 +277,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
         now: () => clock.now,
       }),
       leads: createMetaLeads({ vault, meta: client, now: () => clock.now }),
+      campaignDrafts: createCampaignDrafts({ connections, now: () => clock.now }),
       webhookStore,
       requests: () => recorded.requests,
       setRoutes: (routes) => {
@@ -359,6 +369,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
           },
           metaLeadForms: meta.leadForms,
           metaLeads: meta.leads,
+          campaignDrafts: meta.campaignDrafts,
           metaWebhook: {
             store: meta.webhookStore,
             appSecret: TEST_CONFIG.appSecret,

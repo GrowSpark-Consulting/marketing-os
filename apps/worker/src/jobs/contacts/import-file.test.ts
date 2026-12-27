@@ -1,3 +1,4 @@
+import { normalizeContactPhone } from '@marketing-os/core';
 import { describe, expect, it } from 'vitest';
 import { oleFile, pdfFile, xlsxEntries, xlsxFile, zipFile } from '../../test/files.js';
 import {
@@ -12,7 +13,6 @@ import {
   amountToMinor,
   convertRow,
   dateOf,
-  importPhone,
   leadStatusOf,
   type RowContext,
 } from './import-values.js';
@@ -257,10 +257,10 @@ describe('values', () => {
   });
 
   it('normalises phones with or without the country code', () => {
-    expect(importPhone('98400 11111', 'IN')).toBe('+919840011111');
-    expect(importPhone('919840011111', 'IN')).toBe('+919840011111');
-    expect(importPhone('+1 415 555 2671', 'IN')).toBe('+14155552671');
-    expect(importPhone('52345 67890', 'IN')).toBeNull();
+    expect(normalizeContactPhone('98400 11111', 'IN')).toBe('+919840011111');
+    expect(normalizeContactPhone('919840011111', 'IN')).toBe('+919840011111');
+    expect(normalizeContactPhone('+1 415 555 2671', 'IN')).toBe('+14155552671');
+    expect(normalizeContactPhone('52345 67890', 'IN')).toBeNull();
   });
 
   it('takes the first valid phone and email of a cell and notes the rest', () => {

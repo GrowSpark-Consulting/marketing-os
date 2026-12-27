@@ -9,6 +9,7 @@
  * POST, in this order (CLAUDE.md rule 13):
  * 1. X-Hub-Signature-256 is checked first: HMAC-SHA256 of the RAW body (app.ts keeps it as bytes for
  *    this path) with our app secret, constant-time. Bad or missing → 401, nothing read or stored.
+ *    A valid signature also exempts the call from the general per-IP limit (webhookIpLimit, day 17).
  * 2. Each `leadgen` change names a Page; `@marketing-os/db/meta-webhooks` turns it into the one
  *    business that receives that Page's leads (the only cross-business read, and the one place a
  *    future forwarder needs). Unknown or ambiguous Pages are logged (IDs only) and ignored.
@@ -34,7 +35,7 @@ import {
   ValidationError,
 } from '@marketing-os/core';
 import { asSystemIn } from '@marketing-os/gateway';
-import { Router } from 'express';
+import { Router, type Request, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { sendJson } from '../http.js';
 import type { RouteDependencies } from './deps.js';
@@ -67,6 +68,41 @@ function queryText(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
 
+const verified = new WeakMap<Request, boolean>();
+
+/**
+ * Whether this is a POST to the webhook signed by Meta: HMAC over the raw body with our app secret,
+ * in constant time, worked out once per request. Nothing is read from the body.
+ */
+export function isSignedByMeta(req: Request, hook: RouteDependencies['metaWebhook']): boolean {
+  const raw: unknown = req.body;
+  // Only this path keeps its body as bytes (app.ts): any other request stops here.
+  if (hook === undefined || req.method !== 'POST' || !Buffer.isBuffer(raw)) return false;
+  const known = verified.get(req);
+  if (known !== undefined) return known;
+  const valid = verifyWebhookSignature(raw, req.get(META_SIGNATURE_HEADER), hook.appSecret);
+  verified.set(req, valid);
+  return valid;
+}
+
+/**
+ * The general per-IP limit in front of the webhook (day 17): Meta sends a busy form's leads as many
+ * calls from a few addresses, so a call with a valid signature never counts and is never 429. The
+ * handshake, and calls with a missing or wrong signature, stay limited like every other request.
+ */
+export function webhookIpLimit(
+  hook: RouteDependencies['metaWebhook'],
+  limit: RequestHandler,
+): RequestHandler {
+  return (req, res, next) => {
+    if (isSignedByMeta(req, hook)) {
+      next();
+      return;
+    }
+    return limit(req, res, next);
+  };
+}
+
 /** Router for /api/v1/webhooks/meta (public). */
 export function metaWebhookRouter(deps: RouteDependencies): Router {
   const router = Router();
@@ -92,10 +128,7 @@ export function metaWebhookRouter(deps: RouteDependencies): Router {
     const leads = deps.metaLeads;
     if (hook === undefined || leads === undefined) throw notConfigured();
     const raw: unknown = req.body;
-    if (
-      !Buffer.isBuffer(raw) ||
-      !verifyWebhookSignature(raw, req.get(META_SIGNATURE_HEADER), hook.appSecret)
-    ) {
+    if (!Buffer.isBuffer(raw) || !isSignedByMeta(req, hook)) {
       req.log.warn('meta webhook signature rejected');
       throw new UnauthenticatedError('The signature is invalid.');
     }

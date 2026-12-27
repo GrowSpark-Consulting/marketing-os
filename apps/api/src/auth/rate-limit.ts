@@ -72,6 +72,20 @@ export const RATE_LIMITS = {
     maxPerUser: 60,
     maxPerIp: 120,
   },
+  /** Targeting search and audience estimate of the campaign wizard (day 17): search as you type. */
+  metaTargeting: {
+    name: 'meta-targeting',
+    windowMs: 60 * 1000,
+    maxPerUser: 60,
+    maxPerIp: 180,
+  },
+  /** Saving a wizard step (day 17): may look places and interests up at Meta. */
+  campaignDraftSave: {
+    name: 'campaign-draft-save',
+    windowMs: 60 * 1000,
+    maxPerUser: 60,
+    maxPerIp: 180,
+  },
 } as const satisfies Record<string, RateLimitRule>;
 
 /** General limits on every API route except /health and /ready (requests per minute). */

@@ -1,0 +1,21 @@
+{
+  "status": 200,
+  "body": {
+    "data": [
+      {
+        "id": "6003306084421",
+        "name": "Yoga",
+        "path": ["Interests", "Fitness and wellness", "Yoga"],
+        "description": null,
+        "topic": "Fitness and wellness"
+      },
+      {
+        "id": "6003384248805",
+        "name": "Physical fitness",
+        "path": ["Interests", "Fitness and wellness", "Physical fitness"]
+      },
+      { "id": "6003000000001", "name": "Yoga Journal" }
+    ],
+    "paging": {}
+  }
+}

@@ -17,7 +17,7 @@
  * Logs and the activity log carry IDs only: never an answer, a name, a phone or an email.
  */
 import { randomUUIDv7 } from 'node:crypto';
-import type { Lead as LeadView } from '@marketing-os/contracts';
+import type { Lead as LeadView, LeadStatus } from '@marketing-os/contracts';
 import {
   isTicked,
   leadCreatedAt,
@@ -65,12 +65,16 @@ import {
   SAFETY_NET_INTERVAL_MS,
 } from './lead-tasks.js';
 
-/** The safety net reads forms with a lead (or made) in this window. */
+/** The safety net never reads further back than this (Meta and our raw data keep about 30 days). */
 export const SAFETY_NET_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 /** Each read starts this long before the previous one ended (clock skew, late writes at Meta). */
 export const SAFETY_NET_OVERLAP_MS = 10 * 60 * 1000;
-/** At most this many forms per run (cost and Meta's rate limits); the most recent first. */
-export const SAFETY_NET_MAX_FORMS = 50;
+/**
+ * At most this many forms per business and run (cost and Meta's rate limits), the least recently
+ * checked first: with more forms than this, each run takes the next ones, so every form gets its turn
+ * whatever the number of forms or businesses (D23 "Day 17").
+ */
+export const SAFETY_NET_MAX_FORMS = 20;
 
 export interface MetaLeadsOptions {
   /** Null on a server without the vault: the inbox works, reading leads from Meta does not. */
@@ -267,6 +271,36 @@ function storedPayload(node: LeadNode) {
   };
 }
 
+/** The team's notification for a lead, by who enquired. The form's name only, never the person's. */
+function leadNotice(
+  formName: string,
+  hasContact: boolean,
+  previousLeadStatus: LeadStatus | null,
+): { title: string; body: string } {
+  if (!hasContact) {
+    return {
+      title: 'New lead from Facebook',
+      body: `A lead came in from "${formName}" without a usable phone number or email. Open it to see the answers.`,
+    };
+  }
+  if (previousLeadStatus === 'customer') {
+    return {
+      title: 'An existing customer enquired',
+      body: `One of your customers filled in "${formName}" on Facebook. Call them to find out what they need.`,
+    };
+  }
+  if (previousLeadStatus === 'lost') {
+    return {
+      title: 'A lost lead enquired again',
+      body: `Someone marked Lost filled in "${formName}" on Facebook, so they are back in New. Call them while they remember the ad.`,
+    };
+  }
+  return {
+    title: 'New lead from Facebook',
+    body: `A lead came in from "${formName}". Call them while they remember the ad.`,
+  };
+}
+
 const organic = (value: LeadNode['is_organic']): boolean => value === true || value === '1';
 const eventKeyOf = (pageId: string, leadId: string) => `leadgen:${pageId}:${leadId}`;
 
@@ -401,6 +435,9 @@ export function createMetaLeads(options: MetaLeadsOptions): MetaLeads {
           answers: answers.answers,
           consentGiven,
           ...(result.invalid.length === 0 ? {} : { invalid: result.invalid }),
+          ...(result.returning === null
+            ? {}
+            : { previousLeadStatus: result.returning.previousLeadStatus }),
         });
         await publishLeadReceived(tx, {
           id: randomUUIDv7(),
@@ -434,11 +471,7 @@ export function createMetaLeads(options: MetaLeadsOptions): MetaLeads {
         APPROVER_ROLES,
         {
           type: 'lead.new',
-          title: 'New lead from Facebook',
-          body:
-            contact === null
-              ? `A lead came in from "${form.name}" without a usable phone number or email. Open it to see the answers.`
-              : `A lead came in from "${form.name}". Call them while they remember the ad.`,
+          ...leadNotice(form.name, contact !== null, result.returning?.previousLeadStatus ?? null),
           path: contact === null ? `/leads?leadId=${leadId}` : `/contacts/${contact.id}`,
           entity:
             contact === null
@@ -718,20 +751,30 @@ export function createMetaLeads(options: MetaLeadsOptions): MetaLeads {
         where: {
           pageExternalId: { in: pages.map((p) => p.externalId) },
           status: { notIn: ['archived', 'deleted'] },
-          OR: [{ lastLeadAt: { gte: windowStart } }, { createdAt: { gte: windowStart } }],
         },
-        orderBy: [{ lastLeadAt: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
+        // Least recently checked first (never checked before all): every form gets its turn.
+        orderBy: [{ lastCheckedAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
         take: SAFETY_NET_MAX_FORMS,
       });
       const tokens = new Map<string, string | null>();
       let added = 0;
       let checked = 0;
+      // Its turn is over, read or not: a form that keeps failing never holds up the others. What it
+      // read up to (leadsCheckedAt) only moves on when Meta answered.
+      const turnTaken = (id: string, read: boolean) =>
+        db().leadForm.update({
+          where: { id },
+          data: { lastCheckedAt: at, ...(read ? { leadsCheckedAt: at } : {}) },
+        });
       for (const form of forms) {
         if (!tokens.has(form.pageExternalId)) {
           tokens.set(form.pageExternalId, await pageTokenOf(vault, form.pageExternalId));
         }
         const token = tokens.get(form.pageExternalId) ?? null;
-        if (token === null) continue;
+        if (token === null) {
+          await turnTaken(form.id, false);
+          continue;
+        }
         const from = (form.leadsCheckedAt ?? form.createdAt).getTime() - SAFETY_NET_OVERLAP_MS;
         let nodes: LeadNode[];
         try {
@@ -746,6 +789,7 @@ export function createMetaLeads(options: MetaLeadsOptions): MetaLeads {
           logger.warn({ leadFormId: form.id, metaError: error.kind }, 'safety net: form not read');
           // Meta is down or slowing us: stop here, the next run continues.
           if (metaOutage(error) !== null) break;
+          await turnTaken(form.id, false);
           continue;
         }
         checked += 1;
@@ -767,7 +811,7 @@ export function createMetaLeads(options: MetaLeadsOptions): MetaLeads {
           });
           if (result.outcome === 'stored') added += 1;
         }
-        await db().leadForm.update({ where: { id: form.id }, data: { leadsCheckedAt: at } });
+        await turnTaken(form.id, true);
       }
       if (added > 0)
         logger.info({ added, forms: checked }, 'safety net found leads the webhook missed');

@@ -426,7 +426,10 @@ export const CONTACT_TIMELINE_TYPES = [
   'contact.updated',
   /** data { importId, fileName, tags, filled? } (filled: fields an import filled in) */
   'contact.imported',
-  /** data { from, to, customerValue? } */
+  /**
+   * data { from, to, customerValue?, cause? }. Day 17: `cause: 're_enquired'` (Lost → New by the
+   * system, with the reason "Re-enquired") when a Lost contact sends a new lead or form.
+   */
   'lead_status.changed',
   /** data { channel, status, source } */
   'consent.recorded',
@@ -445,7 +448,8 @@ export const CONTACT_TIMELINE_TYPES = [
    * Day 16: a Meta instant-form lead created or matched the contact. data { leadId, metaLeadId,
    * formId, metaFormId, formName, metaCampaignId, metaAdsetId, metaAdId, isOrganic, via, outcome
    * (created | matched), answers: [{ question, answer }], consentGiven: { whatsapp, email },
-   * invalid?: ['phone' | 'email'] (received but not usable) }
+   * invalid?: ['phone' | 'email'] (received but not usable), previousLeadStatus? (day 17: an
+   * existing contact enquired again; its lead status before this lead) }
    */
   'ad_lead.received',
 ] as const;

@@ -28,6 +28,7 @@ import {
   META_WEBHOOK_BODY_LIMIT,
   META_WEBHOOK_PATH,
   metaWebhookRouter,
+  webhookIpLimit,
 } from './routes/meta-webhook.js';
 
 export const JSON_BODY_LIMIT = '1mb';
@@ -96,7 +97,9 @@ export function createApp(deps: AppDependencies): Express {
       generalRateLimits: deps.accounts.generalRateLimits ?? GENERAL_RATE_LIMITS,
     };
     // General limit by IP before anything else (CLAUDE.md rule 14); by user after sign-in (signedIn).
-    v1.use(ipRateLimit(routeDeps.rateLimits, routeDeps.generalRateLimits));
+    // The one exemption: Meta's webhook calls with a valid signature (day 17).
+    const ipLimit = ipRateLimit(routeDeps.rateLimits, routeDeps.generalRateLimits);
+    v1.use(webhookIpLimit(routeDeps.metaWebhook, ipLimit));
     if (deps.apiDocs === true) v1.use(docsRouter());
     v1.use('/me', meRouter(routeDeps));
     v1.use('/businesses', businessesRouter(routeDeps));

@@ -1,7 +1,7 @@
 /**
  * Found items read from the website by pattern, never by AI (Week 2 plan day 9; D17): the site's
- * own address, social links, phone, WhatsApp number and email from the page links, tracking and
- * platform from the page code, and brand hints (logo, theme colour, fonts). Each value is checked
+ * own address, social links, privacy policy page, phone, WhatsApp number and email from the page
+ * links, tracking and platform from the page code, and brand hints (logo, theme colour, fonts). Each value is checked
  * with the Brain contract; phone numbers are normalised to E.164 in the business's country.
  */
 import type { FoundCandidate } from '@marketing-os/ai';
@@ -65,6 +65,7 @@ export function foundItemsFromFacts(
     candidate('links.linkedin', 'social', facts.social.linkedin, 'high'),
     candidate('links.youtube', 'social', facts.social.youtube, 'high'),
     candidate('links.x', 'social', facts.social.x, 'high'),
+    candidate('links.privacyPolicy', 'social', facts.privacyPolicyUrl ?? undefined, 'high'),
     candidate(
       'contact.phone',
       'contact',

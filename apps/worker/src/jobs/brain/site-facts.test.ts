@@ -17,6 +17,7 @@ const facts = (over: Partial<SiteFacts> = {}): SiteFacts => ({
   themeColor: null,
   logoUrl: null,
   fonts: [],
+  privacyPolicyUrl: null,
   ...over,
 });
 
@@ -30,6 +31,21 @@ describe('foundItemsFromFacts', () => {
       [{ type: 'field', key: 'website.googleAnalytics4' }, false],
       [{ type: 'field', key: 'website.whatsappButton' }, false],
     ]);
+  });
+
+  it('suggests the privacy policy page, https only (Meta requires it on lead forms)', () => {
+    const found = (privacyPolicyUrl: string | null) =>
+      foundItemsFromFacts(facts({ privacyPolicyUrl }), 'https://example.in/', 'IN').find(
+        (item) => item.target.type === 'field' && item.target.key === 'links.privacyPolicy',
+      );
+    expect(found('https://example.in/privacy-policy')).toMatchObject({
+      group: 'social',
+      label: 'Privacy policy page',
+      value: 'https://example.in/privacy-policy',
+      confidence: 'high',
+    });
+    expect(found('http://example.in/privacy-policy')).toBeUndefined();
+    expect(found(null)).toBeUndefined();
   });
 
   it('keeps the first valid phone and email; reads phones in the business country', () => {

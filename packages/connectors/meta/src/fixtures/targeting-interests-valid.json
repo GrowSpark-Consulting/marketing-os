@@ -1,0 +1,9 @@
+{
+  "status": 200,
+  "body": {
+    "data": [
+      { "name": "Yoga", "valid": true, "id": 6003306084421, "audience_size": 150000000 },
+      { "name": "Gone", "valid": false, "id": 6003999999999 }
+    ]
+  }
+}

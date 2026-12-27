@@ -3,8 +3,9 @@
  * shared/contacts.ts; D19, D24). Moved from apps/api/src/services/contacts.ts on day 12 so the import
  * job uses the same normalisation, tag, custom-field and duplicate rules as the contact routes.
  *
- * - Clean data on the way in: phones to E.164 in the business's country (`invalid_phone` on
- *   `phone`), emails trimmed and lower-cased (the contract's emailSchema).
+ * - Clean data on the way in, the same for every path (forms, imports, leads): phones to E.164 in the
+ *   business's country, emails trimmed and lower-cased, text in NFC with single spaces.
+ * - Finding or creating a contact from an import, a lead or a public form: contact-match.ts.
  * - Tags by name, case-insensitive, created when new.
  * - Custom field values checked against the business's active fields.
  * - Duplicate flags: same normalised phone or email as another active contact → an open flag for
@@ -15,13 +16,7 @@
  * Everything runs on the tenant client of the current context, or a transaction of it.
  */
 import { randomUUIDv7 } from 'node:crypto';
-import {
-  calendarDateSchema,
-  CONTACT_LIMITS,
-  emailSchema,
-  type ConsentChannel,
-  type ContactSource,
-} from '@marketing-os/contracts';
+import { calendarDateSchema, CONTACT_LIMITS, emailSchema } from '@marketing-os/contracts';
 import type {
   Contact,
   ContactConsent,
@@ -30,7 +25,6 @@ import type {
   TenantClient,
   TenantTransaction,
 } from '@marketing-os/db';
-import { recordActivity } from './activity.js';
 import { getContext } from './context.js';
 import { ValidationError } from './errors.js';
 import { normalizePhone } from './phone.js';
@@ -69,9 +63,35 @@ export function invalid(path: string, code: string, message: string): Validation
   });
 }
 
+// ---- Normalisation (one set of rules for every path) -----------------------------------------------------
+
+/** NFC, single spaces, trimmed. Any script is kept as written. */
+export function cleanContactText(text: string): string {
+  return text.normalize('NFC').replace(/\s+/g, ' ').trim();
+}
+
+/** A phone as E.164 in `country`, also when written with its country code but no `+`; else null. */
+export function normalizeContactPhone(raw: string, country: string): string | null {
+  const text = raw.trim();
+  if (text === '') return null;
+  const direct = normalizePhone(text, country);
+  if (direct !== null) return direct;
+  const digits = text.replace(/\D/g, '');
+  if (!text.startsWith('+') && digits.length >= 11 && digits.length <= 15) {
+    return normalizePhone(`+${digits}`, country);
+  }
+  return null;
+}
+
+/** An email trimmed and lower-cased; null when it is not one. */
+export function normalizeContactEmail(raw: string): string | null {
+  const parsed = emailSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
+
 /** E.164, or 400 `invalid_phone` on `phone`. */
 export function contactPhone(raw: string, country: string): string {
-  const phone = normalizePhone(raw, country);
+  const phone = normalizeContactPhone(raw, country);
   if (phone === null) throw invalid('phone', 'invalid_phone', 'Enter a valid phone number');
   return phone;
 }
@@ -394,209 +414,6 @@ export async function flagDuplicates(
       matchedOn: on,
     });
   }
-}
-
-// ---- Find or create (day 16) -----------------------------------------------------------------------------
-
-/** One consent the person gave explicitly (a ticked box with this exact wording). */
-export interface GivenConsent {
-  channel: ConsentChannel;
-  /** The exact wording shown next to the box. */
-  wording: string;
-  source: 'form' | 'ad_lead';
-  ipAddress?: string | null;
-}
-
-export interface FindOrCreateContactInput {
-  name?: string | null;
-  /** As received (e.g. `+91 98400 12345`, `09840012345`): normalised to E.164 in the business country. */
-  phone?: string | null;
-  /** As received: trimmed and lower-cased; an invalid one is dropped. */
-  email?: string | null;
-  city?: string | null;
-  /** The source of a new contact (contracts CONTACT_SOURCES), e.g. `ad_lead`. */
-  source: ContactSource;
-  /** Extra data for the new contact's `contact.created` timeline event (IDs only, e.g. `{ leadId }`). */
-  createdData?: EventData;
-  /** Text custom field values (field ID → text) to fill when empty. Unknown or non-text fields are skipped. */
-  customText?: Readonly<Record<string, string>>;
-  /** Consent given with this submission: recorded as `granted` with the wording. */
-  consents?: readonly GivenConsent[];
-}
-
-export interface FindOrCreateContactResult {
-  /** `no_contact`: neither a valid phone nor a valid email, so nothing was written. */
-  outcome: 'created' | 'matched' | 'no_contact';
-  contact: Contact | null;
-  /** Fields filled on a matched contact (it had none): `name`, `phone`, `email`, `city`, custom field IDs. */
-  filled: string[];
-  /** Values received but not usable (they stay in the caller's timeline event, never on the contact). */
-  invalid: ('phone' | 'email')[];
-}
-
-const clip = (value: string | null | undefined, max: number): string | null => {
-  const text = value?.trim() ?? '';
-  return text === '' ? null : text.slice(0, max);
-};
-
-/**
- * Finds the contact for a lead or form submission, or creates it (V1 plan 9.1: one person per
- * business; D19; Week 4 plan day 25). Run inside the caller's serializable transaction (runSerializable)
- * together with everything else the submission writes, so a retry repeats all of it.
- *
- * - Phone to E.164 in the business country, email lower-cased; an invalid value is dropped (`invalid`).
- * - Match on the normalised phone first, then the email, among active contacts. A match is only
- *   filled in where it is empty, never overwritten (D24 `fill_empty`), with a `contact.updated` event;
- *   its lead status is kept. A new contact gets lead status New and `contact.created` with the source.
- * - Duplicate flags as for every create or edit (flagDuplicates): never merged.
- * - Consent: only what `consents` lists, as `granted`, with the exact wording. Nothing is inferred:
- *   a phone number is not WhatsApp consent and an email is not email consent.
- * - The activity log gets IDs and field names only (`contact.created` / `contact.updated`).
- */
-export async function findOrCreateContact(
-  tx: TenantTransaction,
-  input: FindOrCreateContactInput,
-): Promise<FindOrCreateContactResult> {
-  const ctx = getContext();
-  const businessId = ctx.requireBusinessId();
-  const facts = await businessFacts(tx);
-  const invalidValues: ('phone' | 'email')[] = [];
-  const rawPhone = clip(input.phone, 40);
-  const phone = rawPhone === null ? null : normalizePhone(rawPhone, facts.country);
-  if (rawPhone !== null && phone === null) invalidValues.push('phone');
-  const rawEmail = clip(input.email, 254);
-  const parsedEmail = rawEmail === null ? null : emailSchema.safeParse(rawEmail);
-  const email = parsedEmail?.success === true ? parsedEmail.data : null;
-  if (rawEmail !== null && email === null) invalidValues.push('email');
-  if (phone === null && email === null) {
-    return { outcome: 'no_contact', contact: null, filled: [], invalid: invalidValues };
-  }
-  const name = clip(input.name, CONTACT_LIMITS.nameMax);
-  const city = clip(input.city, CONTACT_LIMITS.cityMax);
-
-  // Only active text fields take a lead's free text.
-  const textFieldIds = Object.keys(input.customText ?? {});
-  const textFields =
-    textFieldIds.length === 0
-      ? []
-      : await tx.contactCustomField.findMany({
-          where: { id: { in: textFieldIds }, archivedAt: null, type: 'text' },
-          select: { id: true, type: true, choices: true },
-        });
-  const custom: CustomValues = {};
-  for (const field of textFields) {
-    const checked = checkCustomValue(field, input.customText?.[field.id] ?? '');
-    if (checked.ok && checked.value !== null) custom[field.id] = checked.value;
-  }
-
-  const matches = await tx.contact.findMany({
-    where: {
-      ...ACTIVE,
-      OR: [...(phone === null ? [] : [{ phone }]), ...(email === null ? [] : [{ email }])],
-    },
-    orderBy: { id: 'asc' },
-    take: 20,
-  });
-  const match =
-    (phone === null ? undefined : matches.find((row) => row.phone === phone)) ??
-    (email === null ? undefined : matches.find((row) => row.email === email));
-
-  let contact: Contact;
-  let outcome: 'created' | 'matched';
-  const filled: string[] = [];
-  if (match === undefined) {
-    contact = await tx.contact.create({
-      data: {
-        businessId,
-        name,
-        phone,
-        email,
-        city,
-        source: input.source,
-        customFields: custom,
-        createdByType: ctx.actorType,
-        createdByUserId: ctx.userId ?? null,
-      },
-    });
-    outcome = 'created';
-    await addEvent(tx, contact.id, 'contact.created', {
-      source: input.source,
-      ...(input.createdData ?? {}),
-    });
-    await recordActivity(
-      'contact.created',
-      { type: 'contact', id: contact.id },
-      null,
-      { source: input.source },
-      tx,
-    );
-  } else {
-    outcome = 'matched';
-    const changes: Record<string, { from: JsonValue; to: JsonValue }> = {};
-    const data: { name?: string; phone?: string; email?: string; city?: string } = {};
-    const fill = (field: 'name' | 'phone' | 'email' | 'city', value: string | null) => {
-      if (value === null || match[field] !== null) return;
-      data[field] = value;
-      changes[field] = { from: null, to: value };
-      filled.push(field);
-    };
-    fill('name', name);
-    fill('phone', phone);
-    fill('email', email);
-    fill('city', city);
-    const stored = storedValues(match);
-    const customFields: CustomValues = { ...stored };
-    for (const [id, value] of Object.entries(custom)) {
-      if (stored[id] !== undefined) continue;
-      customFields[id] = value;
-      changes[id] = { from: null, to: value };
-      filled.push(id);
-    }
-    contact =
-      filled.length === 0
-        ? match
-        : await tx.contact.update({ where: { id: match.id }, data: { ...data, customFields } });
-    if (filled.length > 0) {
-      await addEvent(tx, contact.id, 'contact.updated', { changes, source: input.source });
-      await recordActivity(
-        'contact.updated',
-        { type: 'contact', id: contact.id },
-        null,
-        { fields: filled, source: input.source },
-        tx,
-      );
-    }
-  }
-  await flagDuplicates(tx, contact);
-
-  for (const consent of input.consents ?? []) {
-    const row = await tx.contactConsent.create({
-      data: {
-        businessId,
-        contactId: contact.id,
-        channel: consent.channel,
-        status: 'granted',
-        source: consent.source,
-        wording: consent.wording.slice(0, 1000),
-        ipAddress: consent.ipAddress ?? null,
-        recordedByType: ctx.actorType,
-        recordedByUserId: ctx.userId ?? null,
-      },
-    });
-    await addEvent(tx, contact.id, 'consent.recorded', {
-      channel: consent.channel,
-      status: 'granted',
-      source: consent.source,
-    });
-    await recordActivity(
-      'contact.consent_recorded',
-      { type: 'contact', id: contact.id },
-      null,
-      { consentId: row.id, channel: consent.channel, status: 'granted', source: consent.source },
-      tx,
-    );
-  }
-  return { outcome, contact, filled, invalid: invalidValues };
 }
 
 // ---- Filters -------------------------------------------------------------------------------------------

@@ -134,3 +134,10 @@ The contract's statuses stay as Developer B already built them: `uploading`, `re
 
 Without `STORAGE_ENDPOINT` (Developer B's local setup), import create, complete, error-report link,
 export create and link answer 503 `SERVICE_UNAVAILABLE` and write nothing.
+
+## Day 17 note (27 Dec 2026)
+
+Matching, filling, creating and duplicate flags moved from the import job to
+`packages/core/src/contact-match.ts`, shared with Meta leads and the public forms (D19 "Day 17"). The rules
+of this record are unchanged. The import keeps what is its own: tags, the `contact.imported` entry, row
+notes, counts and the resume point.

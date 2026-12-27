@@ -9,6 +9,7 @@ import type { MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
 import type { MetaWebhookStore } from '@marketing-os/db/meta-webhooks';
 import type {
   Approvals,
+  CampaignDrafts,
   Gateway,
   LeadForms,
   MetaConnections,
@@ -61,6 +62,11 @@ export interface AccountDependencies {
   metaLeadForms?: LeadForms;
   /** The leads inbox and the webhook's intake (day 16). Without it those routes answer 503. */
   metaLeads?: MetaLeads;
+  /**
+   * The campaign wizard's drafts (day 17, D26). Without it drafts still work; the targeting search
+   * answers 503 meta_not_configured.
+   */
+  campaignDrafts?: CampaignDrafts;
   /** Meta's lead webhook (day 16). Without it GET and POST /webhooks/meta answer 503. */
   metaWebhook?: MetaWebhookDependencies;
   /**
