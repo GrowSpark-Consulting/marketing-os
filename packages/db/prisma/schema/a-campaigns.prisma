@@ -5,6 +5,7 @@
 // Delete rules (D11), chosen per table:
 // - campaign_drafts → businesses CASCADE: unfinished work with no history value of its own (the
 //   activity log keeps who created and saved it).
+// - meta_ad_images → businesses CASCADE: a note of what Meta already has, worthless without the business.
 
 /// contracts CAMPAIGN_DRAFT_STATUSES.
 enum CampaignDraftStatus {
@@ -50,4 +51,45 @@ model CampaignDraft {
   // The list: newest first.
   @@index([businessId, id(sort: Desc)])
   @@map("campaign_drafts")
+}
+
+/// Where an image is on its way to the ad account's image library.
+enum MetaAdImageStatus {
+  /// To be sent.
+  waiting
+  /// One worker is sending it (`claimed_at`); taken over when that worker disappeared.
+  sending
+  sent
+  /// Meta did not take the file.
+  refused
+
+  @@map("meta_ad_image_status")
+}
+
+/// The images of the media library that Meta already has, per ad account (day 18, D28), so a file is never
+/// sent twice. `image_hash` is what an ad refers to; Meta gives a different library to each ad account.
+model MetaAdImage {
+  id                  String            @id @default(uuid(7)) @db.Uuid
+  businessId          String            @map("business_id") @db.Uuid
+  /// Meta's ID, not a key to connected_assets (as campaign_drafts): it outlives a disconnect.
+  adAccountExternalId String            @map("ad_account_external_id") @db.VarChar(32)
+  /// The media library's asset. Not a foreign key: the image stays at Meta, and in running ads, after the
+  /// asset is deleted here. Written only after the asset was read in this business.
+  mediaAssetId        String            @map("media_asset_id") @db.Uuid
+  status              MetaAdImageStatus @default(waiting)
+  /// Meta's reference; set when `sent`.
+  imageHash           String?           @map("image_hash") @db.VarChar(64)
+  /// The job that is sending it, and since when: the same job may go on after a crash, another only later.
+  claimedBy           String?           @map("claimed_by") @db.VarChar(100)
+  claimedAt           DateTime?         @map("claimed_at") @db.Timestamptz(3)
+  sentAt              DateTime?         @map("sent_at") @db.Timestamptz(3)
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): see the file comment.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([businessId, id])
+  @@unique([businessId, adAccountExternalId, mediaAssetId])
+  @@map("meta_ad_images")
 }

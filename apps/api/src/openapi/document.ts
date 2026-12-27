@@ -139,9 +139,14 @@ import {
   startMetaConnectionResponseSchema,
   updateAssetSelectionRequestSchema,
   updateMetaDefaultsRequestSchema,
+  adSpendLimitSchema,
+  updateAdSpendLimitRequestSchema,
   listScheduledTasksQuerySchema,
   connectedAssetSchema,
   audienceEstimateSchema,
+  adCopySchema,
+  adPolicyCheckSchema,
+  audienceSuggestionsSchema,
   campaignDraftListSchema,
   campaignDraftSchema,
   createCampaignDraftRequestSchema,
@@ -149,10 +154,13 @@ import {
   listCampaignDraftsQuerySchema,
   locationSearchResultSchema,
   saveAdSetStepRequestSchema,
+  saveAdStepRequestSchema,
   saveCampaignStepRequestSchema,
+  saveLeadCollectionStepRequestSchema,
   savedAudienceListSchema,
   searchInterestsQuerySchema,
   searchLocationsQuerySchema,
+  writeAdCopyRequestSchema,
   createLeadFormRequestSchema,
   leadFormListSchema,
   leadFormSchema,
@@ -745,6 +753,19 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
     status: 200,
     response: metaDefaultsSchema,
   },
+  getAdSpendLimit: {
+    summary:
+      'The monthly spend limit of an ad account, in its currency, with a suggested value and where it comes from',
+    status: 200,
+    response: adSpendLimitSchema,
+  },
+  setAdSpendLimit: {
+    summary:
+      'Set the monthly spend limit of an ad account (Owner, Admin); the action gateway enforces it for every campaign of that ad account',
+    body: updateAdSpendLimitRequestSchema,
+    status: 200,
+    response: adSpendLimitSchema,
+  },
   subscribeLeadWebhook: {
     summary:
       "Send this Page's leads to the business (Owner, Admin): the Page as it is now, leadWebhookStatus subscribed or failed with leadWebhookFailure; 409 page_already_linked when another business receives them",
@@ -802,14 +823,19 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
     response: campaignDraftSchema,
   },
   getCampaignDraft: {
-    summary: 'One campaign draft, checked again against today and the current spend cap',
+    summary: 'One campaign draft, checked again against today and the current spend limit',
     status: 200,
     response: campaignDraftSchema,
   },
   saveCampaignDraftStep: {
     summary:
-      'Save step `campaign` (first body shape) or `ad_set` (second); only the fields sent change, broken rules are saved and listed in `issues`. Other steps: 409 step_not_available',
-    body: z.union([saveCampaignStepRequestSchema, saveAdSetStepRequestSchema]),
+      'Save step `campaign`, `ad_set`, `ad` or `lead_collection` (the body shapes in this order); only the fields sent change, broken rules are saved and listed in `issues`. Other steps: 409 step_not_available',
+    body: z.union([
+      saveCampaignStepRequestSchema,
+      saveAdSetStepRequestSchema,
+      saveAdStepRequestSchema,
+      saveLeadCollectionStepRequestSchema,
+    ]),
     status: 200,
     response: campaignDraftSchema,
   },
@@ -839,6 +865,31 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
       'How many people the saved step 2 could reach; always 200, without numbers when Meta has none',
     status: 200,
     response: audienceEstimateSchema,
+  },
+  recheckCampaignDraft: {
+    summary:
+      'Check the pre-launch checklist again: opens the landing page once more and returns the draft (Owner, Admin, Editor)',
+    status: 200,
+    response: campaignDraftSchema,
+  },
+  writeAdCopy: {
+    summary:
+      'Three AI variants of the ad’s texts from the accepted Business Brain, each with a reason (Owner, Admin, Editor); saves nothing. 503 ai_paused, ai_unavailable, ai_answer_unusable; 409 brain_too_empty',
+    body: writeAdCopyRequestSchema,
+    status: 200,
+    response: adCopySchema,
+  },
+  suggestAudiences: {
+    summary:
+      'Up to three AI audience suggestions with reasons; `apply` is the body to save step `ad_set` with. Saves nothing',
+    status: 200,
+    response: audienceSuggestionsSchema,
+  },
+  checkAdPolicy: {
+    summary:
+      'AI check of the saved ad texts against Facebook’s advertising rules: advice, never a block; kept with the draft until the texts change. 409 no_ad_text',
+    status: 200,
+    response: adPolicyCheckSchema,
   },
   listScheduledTasks: {
     summary:

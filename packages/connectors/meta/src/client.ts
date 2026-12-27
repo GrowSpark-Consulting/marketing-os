@@ -70,6 +70,9 @@ export const SLOW_DOWN_PERCENT = 80;
 /** With no "come back in" time from Meta, a reached limit closes the gate this long (decay window). */
 export const BLOCK_WITHOUT_HINT_MS = 60_000;
 
+/** How long a file may take to reach Meta (`postForm`). */
+export const UPLOAD_TIMEOUT_MS = 60_000;
+
 /** The app-wide limiter key (X-App-Usage). */
 export const APP_LIMIT_KEY = 'app';
 
@@ -140,6 +143,16 @@ export interface MetaClient {
     params: GraphParams,
     options?: { retry?: boolean },
   ): Promise<unknown>;
+  /**
+   * Day 18: POST with a token as multipart form data, for a file (an ad image). Longer time-out than the
+   * other calls; the ad account's line stays closed as long. Never retried here: the caller decides.
+   */
+  postForm(
+    token: string,
+    path: string,
+    fields: Readonly<Record<string, string>>,
+    options?: { timeoutMs?: number },
+  ): Promise<unknown>;
   /** Day 16: DELETE with the app access token (e.g. removing our app's own Page subscription). */
   deleteAsApp(path: string, params?: GraphParams): Promise<unknown>;
 }
@@ -162,8 +175,8 @@ export function createMetaClient(options: MetaClientOptions): MetaClient {
   const now = options.now ?? Date.now;
   const sleep = options.sleep ?? realSleep;
   const limiter = options.limiter ?? createMemoryMetaLimiter();
-  /** A call cannot outlive this lock: the request times out first. */
-  const lockMs = timeoutMs + 5_000;
+  /** A call cannot outlive its lock: the request times out first. */
+  const lockMsFor = (callTimeoutMs: number) => callTimeoutMs + 5_000;
 
   function rateLimited(retryAfterSeconds: number): MetaApiError {
     return new MetaApiError({
@@ -189,6 +202,7 @@ export function createMetaClient(options: MetaClientOptions): MetaClient {
   async function acquire(
     scope: { key: string; exclusive: boolean },
     budget: { waitedMs: number },
+    lockMs: number,
   ): Promise<Lease> {
     for (;;) {
       const app = await limiter.tryAcquire(APP_LIMIT_KEY, { exclusive: false, lockMs, now: now() });
@@ -226,8 +240,10 @@ export function createMetaClient(options: MetaClientOptions): MetaClient {
 
   interface Send {
     method: 'GET' | 'POST' | 'DELETE';
-    /** Form-encoded body (POST). */
-    form?: URLSearchParams;
+    /** Form-encoded (URLSearchParams) or multipart (FormData) body (POST). */
+    form?: URLSearchParams | FormData;
+    /** Default: the client's. */
+    timeoutMs?: number;
     /** Retry on outages and rate limits (default true; false for non-idempotent POSTs). */
     retry: boolean;
   }
@@ -242,12 +258,15 @@ export function createMetaClient(options: MetaClientOptions): MetaClient {
         method: send.method,
         headers: {
           Accept: 'application/json',
-          ...(send.form === undefined
-            ? {}
-            : { 'Content-Type': 'application/x-www-form-urlencoded' }),
+          // For multipart, fetch writes the header itself (it holds the boundary).
+          ...(send.form instanceof URLSearchParams
+            ? { 'Content-Type': 'application/x-www-form-urlencoded' }
+            : {}),
         },
-        ...(send.form === undefined ? {} : { body: send.form.toString() }),
-        signal: AbortSignal.timeout(timeoutMs),
+        ...(send.form === undefined
+          ? {}
+          : { body: send.form instanceof FormData ? send.form : send.form.toString() }),
+        signal: AbortSignal.timeout(send.timeoutMs ?? timeoutMs),
       });
     } catch (error) {
       throw Object.assign(unavailableError(error), { usage: null });
@@ -283,7 +302,7 @@ export function createMetaClient(options: MetaClientOptions): MetaClient {
     const scope = limitKeyOf(limitPath, options.businessKey?.());
     const budget = { waitedMs: 0 };
     for (let attempt = 0; ; attempt += 1) {
-      const lease = await acquire(scope, budget);
+      const lease = await acquire(scope, budget, lockMsFor(send.timeoutMs ?? timeoutMs));
       let result: { body: unknown; usage: MetaUsage | null } | undefined;
       let failure: unknown;
       try {
@@ -349,6 +368,16 @@ export function createMetaClient(options: MetaClientOptions): MetaClient {
         method: 'POST',
         form,
         retry: postOptions.retry === true,
+      });
+    },
+    postForm: (token, path, fields, formOptions = {}) => {
+      const form = new FormData();
+      for (const [key, value] of Object.entries(fields)) form.set(key, value);
+      return call(path, urlFor(path, {}, token), {
+        method: 'POST',
+        form,
+        retry: false,
+        timeoutMs: formOptions.timeoutMs ?? UPLOAD_TIMEOUT_MS,
       });
     },
     deleteAsApp: (path, params = {}) =>

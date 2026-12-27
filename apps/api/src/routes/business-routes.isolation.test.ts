@@ -15,7 +15,7 @@
  * - an unknown and a malformed business ID → 404;
  * - for routes with an ID below the business (member, invitation, job, approval, notification, Brain
  *   service, offer, audience, brochure, contact, tag, custom field, duplicate flag, scheduled task,
- *   Facebook Page, lead form, lead, campaign draft): the ID of another business's row → 404, and that
+ *   Facebook Page, ad account, lead form, lead, campaign draft): the ID of another business's row → 404, and that
  *   row is unchanged. (`:task` names an AI task, `:fieldKey` a Brain field, `:questionId` an
  *   onboarding question and `:step` a step of the campaign wizard, not rows.)
  */
@@ -27,6 +27,7 @@ import type {
   Member,
   NotificationList,
 } from '@marketing-os/contracts';
+import { monthlySpendLimitSetting } from '@marketing-os/gateway';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, expectError, type TestUser } from '../test/accounts-harness.js';
@@ -204,6 +205,27 @@ beforeAll(async () => {
     },
   });
   rowsOfB.assetId = pageB.id;
+  // Day 18: an ad account of B, with its monthly spend limit.
+  const adAccountB = await dbB.connectedAsset.create({
+    data: {
+      businessId: businessB,
+      connectedAccountId: connectionB.id,
+      kind: 'ad_account',
+      externalId: '660001',
+      name: 'B ads',
+      currency: 'INR',
+      selected: true,
+      checkedAt: new Date(),
+    },
+  });
+  rowsOfB.adAccountId = adAccountB.id;
+  await dbB.businessSetting.create({
+    data: {
+      businessId: businessB,
+      key: monthlySpendLimitSetting('660001'),
+      value: { amountMinor: 1_000_000, currency: 'INR' },
+    },
+  });
   const formB = await dbB.leadForm.create({
     data: {
       businessId: businessB,
@@ -411,6 +433,13 @@ describe.each(routes.map((r) => [label(r), r] as const))('%s', (_label, route) =
         .get(`/api/v1/businesses/${businessB}/leads/${rowsOfB.leadId ?? ''}`)
         .set('Authorization', `Bearer ${ownerB.token}`);
       expect(leadB.body).toMatchObject({ metaLeadId: '770001', contactOutcome: 'no_contact' });
+      // Day 18: B's monthly spend limit is what B set.
+      const limitB = await request(h.app)
+        .get(
+          `/api/v1/businesses/${businessB}/connections/meta/ad-accounts/${rowsOfB.adAccountId ?? ''}/spend-limit`,
+        )
+        .set('Authorization', `Bearer ${ownerB.token}`);
+      expect(limitB.body).toMatchObject({ limit: { amountMinor: 1_000_000, currency: 'INR' } });
     });
   }
 });

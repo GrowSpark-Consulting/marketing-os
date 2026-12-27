@@ -17,12 +17,14 @@ import type { BusinessResponse, Member, Role } from '@marketing-os/contracts';
 import {
   createLogger,
   createTestSignIn,
+  getContext,
   noopErrorReporter,
   parseVaultKeys,
   type EmailMessage,
   type TenantDatabase,
   type TestTokenClaims,
 } from '@marketing-os/core';
+import type { SafeFetcher } from '@marketing-os/core/fetch';
 import { createDatabase, type Database } from '@marketing-os/db';
 import { createMetaCallbackStore, type MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
 import { createMetaWebhookStore, type MetaWebhookStore } from '@marketing-os/db/meta-webhooks';
@@ -34,16 +36,11 @@ import {
   type Recorded,
 } from '@marketing-os/connector-meta/testing';
 import { createVault, type Vault } from '@marketing-os/vault';
-import {
-  createAi,
-  createFakeProvider,
-  PLATFORM_SETTING,
-  type Ai,
-  type AiDatabase,
-  type FakeProvider,
-} from '@marketing-os/ai';
+import { createAi, createFakeProvider, type Ai, type FakeProvider } from '@marketing-os/ai';
+import { withPrivateAiPause } from '@marketing-os/ai/testing';
 import {
   approvalExpireHandler,
+  createAdImages,
   createApprovals,
   createCampaignDrafts,
   createGateway,
@@ -53,6 +50,7 @@ import {
   createNotifications,
   emailAlertHandler,
   leadReceivedHandler,
+  metaAdImagesSendHandler,
   metaAssetsSyncHandler,
   metaDataDeletionHandler,
   metaLeadProcessHandler,
@@ -69,6 +67,7 @@ import {
 } from '@marketing-os/gateway';
 import { createQueues, invitationEmailHandler, type Queues } from '@marketing-os/queue';
 import {
+  assertKeyInBusiness,
   createS3Storage,
   createUnavailableStorage,
   storageConfigFromEnv,
@@ -183,10 +182,12 @@ export interface HarnessOptions {
   /** Express 'trust proxy' hops (TRUST_PROXY_HOPS). Default 0. */
   trustProxyHops?: number;
   /**
-   * This harness's AI layer sees AI as paused (platform setting `ai.paused`) without writing the
-   * real, global setting, which test files running in parallel would see.
+   * This harness's AI layer starts paused. Every harness has its own pause flag in memory, never the
+   * real, global setting (`ai.paused`), which test files running in parallel would share.
    */
   aiPaused?: boolean;
+  /** What opens landing pages for the campaign checklist (day 18). Default: nothing does. */
+  pages?: Pick<SafeFetcher, 'fetch'>;
   /** Object storage. Default: MinIO from STORAGE_* (`pnpm infra:up`), else every call is 503. */
   storage?: Storage;
 }
@@ -277,7 +278,11 @@ export function createHarness(options: HarnessOptions = {}): Harness {
         now: () => clock.now,
       }),
       leads: createMetaLeads({ vault, meta: client, now: () => clock.now }),
-      campaignDrafts: createCampaignDrafts({ connections, now: () => clock.now }),
+      campaignDrafts: createCampaignDrafts({
+        connections,
+        pages: options.pages ?? null,
+        now: () => clock.now,
+      }),
       webhookStore,
       requests: () => recorded.requests,
       setRoutes: (routes) => {
@@ -286,6 +291,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
       urls: () => recorded.urls,
     };
   }
+  const storage = options.storage ?? testStorage();
   const metaJobs =
     meta === undefined
       ? []
@@ -297,6 +303,14 @@ export function createHarness(options: HarnessOptions = {}): Harness {
           metaLeadsSafetyNetHandler(meta.leads),
           metaLeadsCleanupHandler(meta.leads),
           leadReceivedHandler(),
+          metaAdImagesSendHandler(
+            createAdImages({
+              connections: meta.connections,
+              readFile: (key) =>
+                storage.read(assertKeyInBusiness(key, getContext().requireBusinessId())),
+              now: () => clock.now,
+            }),
+          ),
         ];
   const jobs = [
     ...metaJobs,
@@ -324,18 +338,12 @@ export function createHarness(options: HarnessOptions = {}): Harness {
   const rateLimits = options.rateLimits ?? createMemoryRateLimitStore();
   const aiProvider = createFakeProvider();
   const queues = createQueues({ redisUrl: requireEnv('REDIS_URL'), prefix: `test-api-${run}` });
-  const aiDatabase: AiDatabase = {
-    aiUsage: database.aiUsage,
-    platform: {
-      ...database.platform,
-      getSetting: (key) =>
-        options.aiPaused === true && key === PLATFORM_SETTING.paused
-          ? Promise.resolve({ since: '2026-12-16T00:00:00.000Z' })
-          : database.platform.getSetting(key),
-    },
-  };
   const ai = createAi({
-    database: aiDatabase,
+    // Its own pause flag: the real one is one row for the whole deployment.
+    database: withPrivateAiPause(
+      database,
+      options.aiPaused === true ? { since: '2026-12-16T00:00:00.000Z' } : undefined,
+    ),
     provider: aiProvider,
     logger,
     errorReporter: noopErrorReporter,
@@ -343,7 +351,6 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     now: () => clock.now,
   });
   const actions = apiActionRegistry({ ai, queues, now: () => clock.now });
-  const storage = options.storage ?? testStorage();
 
   const accounts: AccountDependencies = {
     signIn: signIn.adapter,

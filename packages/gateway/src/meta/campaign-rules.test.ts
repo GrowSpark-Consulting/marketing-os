@@ -12,12 +12,11 @@ import {
   checkCampaignStep,
   EMPTY_AD_SET_STEP,
   EMPTY_CAMPAIGN_STEP,
-  moneyText,
-  mostSpentInAMonth,
   targetingRulesOf,
   type DraftFacts,
   type StoredAdSetData,
 } from './campaign-rules.js';
+import { moneyText, mostSpentInAMonth } from '../ad-spend.js';
 import { createTtlCache } from './ttl-cache.js';
 
 /** 27 Dec 2026, 15:30 in India. */
@@ -29,6 +28,7 @@ const FACTS: DraftFacts = {
   goals: new Set(['leads']),
   minimum: { impressionsMinor: 9_000, highFrequencyMinor: 45_000 },
   monthlyCap: { amountMinor: 5_000_000, currency: 'INR' },
+  otherBudgets: [],
   businessAddress: '12 Beach Road, Chennai',
 };
 const CAMPAIGN: CampaignStepData = {
@@ -54,6 +54,22 @@ const AD_SET: StoredAdSetData = {
   budget: inr(50_000),
 };
 
+const AD_STEP_CODES: ReadonlySet<string> = new Set([
+  'card_count',
+  'image_missing',
+  'image_not_ready',
+  'image_type',
+  'image_too_large',
+  'image_too_small',
+  'image_shape',
+  'image_refused',
+  'image_will_be_cropped',
+  'text_may_be_cut',
+  'call_to_action_not_allowed',
+  'method_not_available',
+  'lead_form_not_usable',
+]);
+
 const seen = new Set<string>();
 function check(
   adSet: Partial<StoredAdSetData>,
@@ -77,9 +93,9 @@ function check(
 
 afterAll(() => {
   // A code nobody can get is a promise to the frontend that is not kept.
-  expect([...CAMPAIGN_STEP_ISSUE_CODES, ...CAMPAIGN_STEP_WARNING_CODES].sort()).toEqual(
-    [...seen].sort(),
-  );
+  // The codes of steps 3 and 4 are met in ad-rules.test.ts.
+  const all = [...CAMPAIGN_STEP_ISSUE_CODES, ...CAMPAIGN_STEP_WARNING_CODES];
+  expect(all.filter((code) => !AD_STEP_CODES.has(code)).sort()).toEqual([...seen].sort());
 });
 
 describe('step 1', () => {
@@ -289,7 +305,13 @@ describe('step 2: budget', () => {
 
   it('counts the most one calendar month could cost', () => {
     const most = (type: 'daily' | 'lifetime', start: string, end: string | null, zone = 'UTC') =>
-      mostSpentInAMonth(100, type, new Date(start), end === null ? null : new Date(end), zone);
+      mostSpentInAMonth({
+        amountMinor: 100,
+        type,
+        start: new Date(start),
+        end: end === null ? null : new Date(end),
+        timezone: zone,
+      });
     expect(most('daily', '2027-01-01T00:00:00Z', null)).toBe(3100);
     // 27–31 December and 1–5 January.
     expect(most('daily', '2026-12-27T10:00:00Z', '2027-01-05T10:00:00Z')).toBe(500);

@@ -68,12 +68,16 @@ export {
   type NotificationsService,
   type NotificationView,
 } from './notifications.js';
-export { type Refusal } from './policy.js';
+export { readMonthlyLimit, type AdAction, type StoredSpendLimit } from './ad-guardrails.js';
+export { mostSpentInAMonth, monthlyExcess, type PlannedBudget } from './ad-spend.js';
+export { type Refusal } from './refusal.js';
 export {
+  AD_ASSIST_APPROVAL_SETTING,
+  AD_BUDGET_CHANGE_SETTING,
   APPROVAL_EXPIRY_SETTING,
   AUTOPILOT_LIMITS_SETTING,
   autopilotLimitsSchema,
-  MONTHLY_SPEND_CAP_SETTING,
+  monthlySpendLimitSetting,
   type AutopilotLimits,
 } from './settings.js';
 export { asSystem, asSystemIn } from './system-context.js';
@@ -93,12 +97,22 @@ export {
   type MetaConnectionsOptions,
 } from './meta/connections.js';
 export {
+  metaAdImagesSendHandler,
   metaAssetsSyncHandler,
   metaDataDeletionHandler,
   metaTokenHealthHandler,
   type MetaDataDeletionHandlerDependencies,
 } from './meta/handlers.js';
 export {
+  AD_IMAGE_CLAIM_MS,
+  createAdImages,
+  type AdImages,
+  type AdImagesOptions,
+  type AdImagesSent,
+} from './meta/ad-images.js';
+export { createCampaignAi, type CampaignAi, type CampaignAiOptions } from './meta/campaign-ai.js';
+export {
+  metaAdImagesSendJob,
   metaAssetsSyncJob,
   metaDataDeletionJob,
   metaLeadProcessJob,
@@ -118,6 +132,7 @@ export {
   type CampaignStepSave,
 } from './meta/campaign-drafts.js';
 export { CAMPAIGN_GOAL_FLAGS } from './meta/campaign-goals.js';
+export { getAdSpendLimit, setAdSpendLimit } from './meta/spend-limits.js';
 export {
   createLeadForms,
   type LeadFormListQuery,

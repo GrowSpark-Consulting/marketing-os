@@ -1,7 +1,8 @@
 /**
- * The campaign wizard's drafts, steps 1 and 2, and the targeting search (Week 3 plan day 17; V1 plan
- * 3.1; D26). Contract: packages/contracts/src/shared/campaign-drafts.ts. The work is in the gateway's
- * CampaignDrafts service; these handlers validate input and shape output (rule 10).
+ * The campaign wizard's drafts, steps 1 to 4, the targeting search and the AI help (Week 3 plan days 17
+ * and 18; V1 plan 3.1, 3.9; D26, D28). Contract: packages/contracts/src/shared/campaign-drafts.ts and
+ * campaign-ad-steps.ts. The work is in the gateway's CampaignDrafts and CampaignAi services; these
+ * handlers validate input and shape output (rule 10).
  *
  *   GET    …/campaign-drafts                                      any member
  *   POST   …/campaign-drafts                                      Owner, Admin, Editor (drafts.write) → 201
@@ -12,11 +13,18 @@
  *   GET    …/campaign-drafts/{draftId}/targeting/interests        drafts.write
  *   GET    …/campaign-drafts/{draftId}/targeting/saved-audiences  drafts.write
  *   GET    …/campaign-drafts/{draftId}/audience-estimate          drafts.write
+ *   POST   …/campaign-drafts/{draftId}/checklist                  drafts.write
+ *   POST   …/campaign-drafts/{draftId}/ad-copy                    drafts.write
+ *   POST   …/campaign-drafts/{draftId}/audience-suggestions       drafts.write
+ *   POST   …/campaign-drafts/{draftId}/policy-check               drafts.write
  *
  * A draft that is not this business's is 404 before its query or body is looked at (rule 4).
  */
 import {
+  adCopySchema,
+  adPolicyCheckSchema,
   audienceEstimateSchema,
+  audienceSuggestionsSchema,
   campaignDraftListSchema,
   campaignDraftSchema,
   campaignStepSchema,
@@ -25,13 +33,22 @@ import {
   listCampaignDraftsQuerySchema,
   locationSearchResultSchema,
   saveAdSetStepRequestSchema,
+  saveAdStepRequestSchema,
   saveCampaignStepRequestSchema,
   savedAudienceListSchema,
+  saveLeadCollectionStepRequestSchema,
   searchInterestsQuerySchema,
   searchLocationsQuerySchema,
+  writeAdCopyRequestSchema,
+  type CampaignStep,
 } from '@marketing-os/contracts';
 import { isUuid, NotFoundError } from '@marketing-os/core';
-import { createCampaignDrafts, type CampaignDrafts } from '@marketing-os/gateway';
+import {
+  createCampaignAi,
+  createCampaignDrafts,
+  type CampaignDrafts,
+  type CampaignStepSave,
+} from '@marketing-os/gateway';
 import type { RequestHandler } from 'express';
 import { parseInput, sendJson } from '../http.js';
 import type { RouteDependencies } from './deps.js';
@@ -49,6 +66,26 @@ export interface CampaignDraftHandlers {
   searchInterests: RequestHandler<DraftParams>;
   savedAudiences: RequestHandler<DraftParams>;
   estimate: RequestHandler<DraftParams>;
+  recheck: RequestHandler<DraftParams>;
+  writeAdCopy: RequestHandler<DraftParams>;
+  suggestAudiences: RequestHandler<DraftParams>;
+  checkPolicy: RequestHandler<DraftParams>;
+}
+
+/** The step's own input; the step is one that can be saved (`assertStepOpen`). */
+function stepSaveOf(step: CampaignStep, body: unknown): CampaignStepSave {
+  switch (step) {
+    case 'campaign':
+      return { step, input: parseInput(saveCampaignStepRequestSchema, body) };
+    case 'ad_set':
+      return { step, input: parseInput(saveAdSetStepRequestSchema, body) };
+    case 'ad':
+      return { step, input: parseInput(saveAdStepRequestSchema, body) };
+    case 'lead_collection':
+      return { step, input: parseInput(saveLeadCollectionStepRequestSchema, body) };
+    default:
+      throw new NotFoundError();
+  }
 }
 
 /** The draft's ID from the URL; anything that is not an ID is simply not found. */
@@ -61,6 +98,7 @@ export function campaignDraftHandlers(deps: RouteDependencies): CampaignDraftHan
   // Without the Meta connection service: drafts still work; what needs Meta answers 503.
   const service: CampaignDrafts =
     deps.campaignDrafts ?? createCampaignDrafts({ connections: null, now: deps.now });
+  const campaignAi = createCampaignAi({ ai: deps.ai, drafts: service, now: deps.now });
   return {
     list: async (req, res) => {
       const query = parseInput(listCampaignDraftsQuerySchema, req.query);
@@ -78,12 +116,7 @@ export function campaignDraftHandlers(deps: RouteDependencies): CampaignDraftHan
       const step = campaignStepSchema.safeParse(req.params.step);
       if (!step.success) throw new NotFoundError();
       await service.assertStepOpen(draftId, step.data);
-      const draft = await service.saveStep(
-        draftId,
-        step.data === 'campaign'
-          ? { step: 'campaign', input: parseInput(saveCampaignStepRequestSchema, req.body) }
-          : { step: 'ad_set', input: parseInput(saveAdSetStepRequestSchema, req.body) },
-      );
+      const draft = await service.saveStep(draftId, stepSaveOf(step.data, req.body));
       sendJson(res, campaignDraftSchema, draft);
     },
     remove: async (req, res) => {
@@ -107,6 +140,21 @@ export function campaignDraftHandlers(deps: RouteDependencies): CampaignDraftHan
     },
     estimate: async (req, res) => {
       sendJson(res, audienceEstimateSchema, await service.estimate(draftIdOf(req)));
+    },
+    recheck: async (req, res) => {
+      sendJson(res, campaignDraftSchema, await service.recheck(draftIdOf(req)));
+    },
+    writeAdCopy: async (req, res) => {
+      const draftId = draftIdOf(req);
+      await service.assertStepOpen(draftId, 'ad');
+      const input = parseInput(writeAdCopyRequestSchema, req.body ?? {});
+      sendJson(res, adCopySchema, await campaignAi.writeAdCopy(draftId, input));
+    },
+    suggestAudiences: async (req, res) => {
+      sendJson(res, audienceSuggestionsSchema, await campaignAi.suggestAudiences(draftIdOf(req)));
+    },
+    checkPolicy: async (req, res) => {
+      sendJson(res, adPolicyCheckSchema, await campaignAi.checkPolicy(draftIdOf(req)));
     },
   };
 }

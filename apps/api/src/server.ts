@@ -18,6 +18,7 @@ import {
   loadConfig,
   type Config,
 } from '@marketing-os/core';
+import { createSafeFetcher } from '@marketing-os/core/fetch';
 import { createDatabase, createDatabaseProbe } from '@marketing-os/db';
 import { createMetaCallbackStore } from '@marketing-os/db/meta-callbacks';
 import { createMetaWebhookStore } from '@marketing-os/db/meta-webhooks';
@@ -134,7 +135,9 @@ const metaWebhookStore = createMetaWebhookStore(database);
 const metaLeadForms = createLeadForms({ vault, meta: metaClient, claims: metaWebhookStore });
 const metaLeads = createMetaLeads({ vault, meta: metaClient });
 // The campaign wizard's drafts and targeting search (day 17, D26): reads on Meta only.
-const campaignDrafts = createCampaignDrafts({ connections: metaConnections });
+// Day 18: the checklist opens the landing page a person typed, only through the safe fetcher (day 9).
+const fetcher = createSafeFetcher();
+const campaignDrafts = createCampaignDrafts({ connections: metaConnections, pages: fetcher });
 function readVerifyToken(): string | null {
   try {
     return readMetaWebhookVerifyToken(process.env);
@@ -231,6 +234,7 @@ const shutdown = createShutdown({
     () => rateLimits.close(),
     () => metaLimiter.close(),
     () => queues.close(),
+    () => fetcher.close(),
     () => errorReporter.close(),
   ],
   logger,

@@ -32,7 +32,9 @@ when a decision changes, update the file (with the date) and note it in the week
 | [D25](D25-business-export.md)               | Business export and import (design): tables in dependency order, files per bucket, manifest with checksums, secrets re-sealed in memory for the target key, local dry-run import                     | Proposed (design only)          | 26 Dec 2026 |
 | [D26](D26-campaign-drafts-and-targeting.md) | Campaign goals and their Meta mapping (only "Get leads" on), wizard drafts, targeting search, rules of steps 1 and 2, special ad categories (Week 3 plan "D14")                                      | Decided, steps 1–2 built day 17 | 27 Dec 2026 |
 | [D27](D27-ad-spend-guardrails.md)           | Ad spend guardrails as business settings: monthly cap before the first publish, 20 % a day, AI changes need approval in Assist (Week 3 plan "D15")                                                   | Decided (numbers: Raja)         | 27 Dec 2026 |
+| [D28](D28-creatives-and-checklist.md)       | Wizard steps 3 and 4: image rules, images sent once in the background, AI ad copy, audience and policy help, pre-launch checklist, landing page check (Week 3 plan "D19")                            | Decided, built day 18           | 27 Dec 2026 |
 
 The Week 2 Backend Plan numbers its own decisions D8–D13; the repo had already used D8–D16. Mapping:
 plan D8 → D17, plan D9 → D18, plan D10 → D21, plan D13 → D19; plan D11 and D12 (Meta) → D23.
-The Week 3 Backend Plan's "D14" (campaign goals) → D26 and "D15" (spend guardrails) → D27.
+The Week 3 Backend Plan's "D14" (campaign goals) → D26 and "D15" (spend guardrails) → D27; "D19"
+(ad formats) → D28.

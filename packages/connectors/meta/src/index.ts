@@ -22,6 +22,7 @@ export {
   MAX_PAGES,
   SLOW_DOWN_PERCENT,
   slowDownMsFor,
+  UPLOAD_TIMEOUT_MS,
   type FetchLike,
   type GraphParams,
   type MetaClient,
@@ -105,6 +106,8 @@ export {
   type MetaFormQuestion,
   type MetaFormSpec,
 } from './leads.js';
+export { imageHashSchema, uploadAdImage } from './ad-images.js';
+export { CALL_TO_ACTION_CODES, callToActionsFor } from './call-to-action.js';
 export {
   GOAL_MAPPING,
   type GoalDestination,

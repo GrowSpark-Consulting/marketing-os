@@ -84,6 +84,7 @@ model Business {
   metaLeadPayloads     MetaLeadPayload[]
   webhookEvents        WebhookEvent[]
   campaignDrafts       CampaignDraft[]
+  metaAdImages         MetaAdImage[]
 
   @@map("businesses")
 }

@@ -1,0 +1,11 @@
+{
+  "status": 200,
+  "body": {
+    "images": {
+      "bytes": {
+        "hash": "02bee5277ec507b6fd0f9b9ff2f22d9c",
+        "url": "https://scontent.example.test/v/t45.1600-4/02bee5277ec507b6fd0f9b9ff2f22d9c.jpg"
+      }
+    }
+  }
+}

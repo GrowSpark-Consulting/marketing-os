@@ -3,7 +3,8 @@
  * usage metering, the allowance (heavy blocked at 100%, lead replies keep running), the heavy-task
  * notice, the invalid-key path (pause + alert), outages, logs without prompts, tenant isolation.
  *
- * The pause flag is a platform setting: every test that can set it removes it afterwards.
+ * The pause flag is one row for the whole deployment, so this file has its own in memory
+ * (test-support.ts): other test files on the same database neither see it nor clear it.
  */
 import { randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
@@ -32,6 +33,7 @@ import {
 } from './ai.js';
 import { AiAllowanceReachedError, AiConfirmRequiredError } from './errors.js';
 import { createFakeProvider } from './fake-provider.js';
+import { withPrivateAiPause } from './test-support.js';
 
 function requireEnv(name: string): string {
   const value = process.env[name];
@@ -42,6 +44,8 @@ function requireEnv(name: string): string {
 }
 
 const database: Database = createDatabase({ connectionString: requireEnv('DATABASE_URL') });
+/** What the AI layers under test see: the real database, with this file's own pause flag. */
+const aiDatabase = withPrivateAiPause(database);
 const provider = createFakeProvider();
 const chunks: string[] = [];
 const logger = createLogger({
@@ -63,7 +67,7 @@ const errorReporter: ErrorReporter = {
 };
 let pauses = 0;
 const ai: Ai = createAi({
-  database,
+  database: aiDatabase,
   provider,
   logger,
   errorReporter,
@@ -160,13 +164,12 @@ let a: TestBusiness;
 let b: TestBusiness;
 
 beforeAll(async () => {
-  await database.platform.deleteSetting(PLATFORM_SETTING.paused);
   a = await createBusiness('a');
   b = await createBusiness('b');
 });
 afterEach(async () => {
   provider.reset();
-  await database.platform.deleteSetting(PLATFORM_SETTING.paused);
+  await aiDatabase.platform.deleteSetting(PLATFORM_SETTING.paused);
 });
 afterAll(() => database.close());
 
@@ -422,13 +425,19 @@ describe('estimate, heavy-task notice and "don\'t remind me"', () => {
     const overLimit: AiRateLimitStore = {
       hit: () => Promise.resolve({ count: 61, resetMs: 30_000 }),
     };
-    const limited = createAi({ database, provider, logger, errorReporter, rateLimits: overLimit });
+    const limited = createAi({
+      database: aiDatabase,
+      provider,
+      logger,
+      errorReporter,
+      rateLimits: overLimit,
+    });
     await expect(asUser(a, () => limited.admit({ task: 'ai.test' }))).rejects.toThrow(
       RateLimitedError,
     );
     // The details match the contract; a window about to end still says at least 1 second.
     const almost = createAi({
-      database,
+      database: aiDatabase,
       provider,
       logger,
       errorReporter,
@@ -511,7 +520,7 @@ describe('event hooks (day 6: activity log and notifications)', () => {
   const levels: AiAllowanceLevelChange[] = [];
   const pausesSeen: { event: AiPauseEvent; businessId: string | undefined }[] = [];
   const withEvents: Ai = createAi({
-    database,
+    database: aiDatabase,
     provider,
     logger,
     errorReporter,
@@ -553,7 +562,7 @@ describe('event hooks (day 6: activity log and notifications)', () => {
     await setAllowance(business, 10);
     reports.length = 0;
     const failing = createAi({
-      database,
+      database: aiDatabase,
       provider,
       logger,
       errorReporter,
@@ -586,7 +595,7 @@ describe('event hooks (day 6: activity log and notifications)', () => {
       event: { providerCode: 'insufficient_quota' },
     });
     expect(
-      aiPausedSettingSchema.parse(await database.platform.getSetting(PLATFORM_SETTING.paused)),
+      aiPausedSettingSchema.parse(await aiDatabase.platform.getSetting(PLATFORM_SETTING.paused)),
     ).toMatchObject({ businessId: business.businessId, code: 'insufficient_quota' });
   });
 });

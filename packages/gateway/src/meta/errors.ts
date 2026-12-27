@@ -50,3 +50,23 @@ export function codeExchangeError(error: unknown): unknown {
     })
   );
 }
+
+/** Meta's errors on a call for an ad account, in our words (never Meta's text). */
+export function metaCallError(error: unknown): unknown {
+  if (!(error instanceof MetaApiError)) return error;
+  const outage = metaOutage(error);
+  if (outage !== null) return outage;
+  if (error.kind === 'permission_missing') {
+    return new ConflictError(
+      'Facebook refused: Marketing OS is missing a permission on this ad account. Reconnect Facebook, then try again.',
+      {
+        details: { reason: 'meta_permission_missing', missingPermissions: ['ads_management'] },
+        cause: error,
+      },
+    );
+  }
+  return new ServiceUnavailableError('Facebook did not answer as expected. Try again shortly.', {
+    details: { reason: 'meta_unavailable' },
+    cause: error,
+  });
+}

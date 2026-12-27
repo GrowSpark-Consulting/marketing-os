@@ -133,6 +133,7 @@ import {
   startContactImportHandler,
 } from './contact-imports.js';
 import { getJobHandler } from './jobs.js';
+import { getAdSpendLimitHandler, setAdSpendLimitHandler } from './ad-spend.js';
 import { campaignDraftHandlers } from './campaign-drafts.js';
 import { leadFormHandlers } from './lead-forms.js';
 import { scheduledTaskHandlers } from './scheduled-tasks.js';
@@ -906,6 +907,21 @@ export const BUSINESS_ROUTES = [
     permission: 'business.settings',
     sampleBody: { adAccountId: null, pageId: null },
   },
+  // The monthly spend limit of an ad account (day 18; V1 plan 9.7, D27): everyone sees it, Owner and
+  // Admin set it. The gateway enforces it.
+  {
+    operation: 'getAdSpendLimit',
+    method: 'GET',
+    path: '/connections/meta/ad-accounts/:adAccountId/spend-limit',
+    permission: 'business.read',
+  },
+  {
+    operation: 'setAdSpendLimit',
+    method: 'PUT',
+    path: '/connections/meta/ad-accounts/:adAccountId/spend-limit',
+    permission: 'business.settings',
+    sampleBody: { limit: { amountMinor: 5_000_000, currency: 'INR' } },
+  },
   // Lead forms, the Page lead subscription and the leads inbox (day 16; V1 plan 3.1 steps 4 and 6).
   // Turning a Page's leads on or off: Owner, Admin (the Page itself was chosen by the Owner).
   {
@@ -1024,6 +1040,35 @@ export const BUSINESS_ROUTES = [
     method: 'GET',
     path: '/campaign-drafts/:draftId/audience-estimate',
     permission: 'drafts.write',
+  },
+  {
+    operation: 'recheckCampaignDraft',
+    method: 'POST',
+    path: '/campaign-drafts/:draftId/checklist',
+    permission: 'drafts.write',
+  },
+  // Day 18: the wizard's AI help (D28). Each call uses credits, so a repeat with the same key is replayed.
+  {
+    operation: 'writeAdCopy',
+    method: 'POST',
+    path: '/campaign-drafts/:draftId/ad-copy',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { language: 'en' },
+  },
+  {
+    operation: 'suggestAudiences',
+    method: 'POST',
+    path: '/campaign-drafts/:draftId/audience-suggestions',
+    permission: 'drafts.write',
+    idempotent: true,
+  },
+  {
+    operation: 'checkAdPolicy',
+    method: 'POST',
+    path: '/campaign-drafts/:draftId/policy-check',
+    permission: 'drafts.write',
+    idempotent: true,
   },
   // Scheduled-task registry (day 15; V1 plan 3.7, Module 6): everyone sees it; Owner, Admin and
   // Editor change it. A task that needs approval keeps its approval rules (V1 plan 9.7).
@@ -1240,6 +1285,8 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     ],
     getMetaDefaults: [getMetaDefaultsHandler(deps)],
     updateMetaDefaults: [updateMetaDefaultsHandler(deps)],
+    getAdSpendLimit: [getAdSpendLimitHandler],
+    setAdSpendLimit: [setAdSpendLimitHandler(deps)],
     subscribeLeadWebhook: [metaLeadFormsLimit, leads.subscribePage],
     unsubscribeLeadWebhook: [leads.unsubscribePage],
     listLeadForms: [leads.listForms],
@@ -1260,6 +1307,15 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     searchTargetingInterests: [targetingLimit, drafts.searchInterests],
     listSavedAudiences: [targetingLimit, drafts.savedAudiences],
     getAudienceEstimate: [targetingLimit, drafts.estimate],
+    // As a save: it opens the landing page (the safe fetcher, day 9).
+    recheckCampaignDraft: [
+      rateLimit(deps.rateLimits, RATE_LIMITS.campaignDraftSave),
+      drafts.recheck,
+    ],
+    // The AI layer has its own limit per person (day 5).
+    writeAdCopy: [drafts.writeAdCopy],
+    suggestAudiences: [targetingLimit, drafts.suggestAudiences],
+    checkAdPolicy: [drafts.checkPolicy],
     listScheduledTasks: [tasks.list],
     getScheduledTask: [tasks.get],
     pauseScheduledTask: [tasks.pause],

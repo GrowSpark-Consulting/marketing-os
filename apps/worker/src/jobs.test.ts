@@ -54,6 +54,8 @@ describe('worker job definitions', () => {
       'meta.leads_safety_net',
       'meta.leads_cleanup',
       'lead.received',
+      // Day 18: a draft's images to the ad account's image library.
+      'meta.ad_images_send',
       // Day 15: applies an approved change to a scheduled task (reschedule, run now, retry).
       'scheduled_task.change',
     ]);

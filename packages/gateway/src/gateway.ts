@@ -10,11 +10,13 @@
  * 4. Consent (day 11): an action that messages contacts keeps only those who may be messaged; the
  *    approval and the job get only them, the log keeps the counts. Nobody left → 409
  *    `no_eligible_recipients`.
- * 5. Needs approval → a pending approval, Owners and Admins notified (in-app, and an optional email
+ * 5. Ads (day 18, ad-guardrails.ts): an action on ads that would pass the ad account's monthly spend
+ *    limit is refused (409); it is checked once more in the transaction that queues the job.
+ * 6. Needs approval → a pending approval, Owners and Admins notified (in-app, and an optional email
  *    that only links to the inbox), its expiry scheduled. Otherwise → the job, through the outbox.
- * 6. The result is logged: `approval.requested`, `action.queued`, or `action.refused`.
+ * 7. The result is logged: `approval.requested`, `action.queued`, or `action.refused`.
  *
- * Steps 5 and 6 happen in one transaction with the data they belong to, so a rolled-back request
+ * Steps 6 and 7 happen in one transaction with the data they belong to, so a rolled-back request
  * leaves no approval, job or log entry behind; a refusal is logged on its own and then thrown.
  */
 import {
@@ -27,11 +29,13 @@ import {
 import type { TenantTransaction } from '@marketing-os/db';
 import { enqueueInTransaction } from '@marketing-os/queue';
 import type { ActionDefinition, ActionRegistry, ApprovalDescription } from './actions.js';
+import { assertWithinMonthlyLimit, holdMonthlyLimit, type AdAction } from './ad-guardrails.js';
 import { contactConsent, exclusionCounts, type ConsentFilter } from './consent.js';
 import { approvalExpireJob } from './jobs/approval-expire.js';
 import { emailAlertJob } from './jobs/email-alert.js';
 import { APPROVER_ROLES, notifyRoles } from './notifications.js';
-import { aiReason, assertMayRequest, GatewayRefusal, refusal, route } from './policy.js';
+import { aiReason, assertMayRequest, route } from './policy.js';
+import { GatewayRefusal, refusal } from './refusal.js';
 import { APPROVAL_EXPIRY_SETTING, approvalExpiryHoursSchema, readSetting } from './settings.js';
 
 export interface ExecuteRequest {
@@ -126,10 +130,12 @@ export interface Checked {
   /** The input to go on with: for an action that messages contacts, only the allowed ones. */
   input: unknown;
   recipients?: RecipientCounts;
+  /** What an action on ads does. */
+  ad?: AdAction;
 }
 
 /**
- * Consent, then the action's own check; throws a refusal. An action that messages contacts goes on
+ * Consent, the action's own check, then the monthly ad spend limit; throws a refusal. An action that messages contacts goes on
  * with the allowed contacts only; nobody allowed → 409 `no_eligible_recipients` with the counts per
  * reason (no contact IDs).
  */
@@ -137,6 +143,7 @@ export async function runChecks(
   action: ActionDefinition,
   parsed: unknown,
   consent: ConsentFilter,
+  now: Date,
 ): Promise<Checked> {
   let checked: Checked = { input: parsed };
   if (action.recipients !== undefined) {
@@ -161,12 +168,16 @@ export async function runChecks(
       recipients: { allowed: eligibility.allowed.length, excluded: eligibility.excluded.length },
     };
   }
+  let ad: AdAction | undefined;
   try {
     await action.check(checked.input);
+    ad = await action.adAction(checked.input);
   } catch (error) {
     throw refusal('check_failed', error instanceof Error ? error : new Error(String(error)));
   }
-  return checked;
+  if (ad === undefined) return checked;
+  await assertWithinMonthlyLimit(ad, now);
+  return { ...checked, ad };
 }
 
 /** Activity metadata for the counts: `recipientsAllowed`, `recipientsExcluded`. */
@@ -205,9 +216,9 @@ export function createGateway(options: GatewayOptions): Gateway {
     await assertMayRequest(action);
     const parsed = parseActionInput(action, request.input);
     // Consent first: the limits (people reached) and the approval see only the allowed contacts.
-    const { input, recipients } = await runChecks(action, parsed, consent);
-    const routed = await route(action, input);
-    return { action, input, reason, routed, recipients };
+    const { input, recipients, ad } = await runChecks(action, parsed, consent, now());
+    const routed = await route(action, input, ad);
+    return { action, input, reason, routed, recipients, ad };
   }
 
   async function queueNow(
@@ -217,9 +228,11 @@ export function createGateway(options: GatewayOptions): Gateway {
     selfApproved: boolean,
     autopilot: boolean,
     recipients: RecipientCounts | undefined,
+    ad: AdAction | undefined,
   ): Promise<ExecuteResult> {
     const ctx = getContext();
     return ctx.db.$transaction(async (tx) => {
+      if (ad !== undefined) await holdMonthlyLimit(tx, ad, now());
       const { jobId } = await enqueueInTransaction(
         tx,
         action.job,
@@ -334,9 +347,9 @@ export function createGateway(options: GatewayOptions): Gateway {
     });
   }
 
-  async function decideOrLog(request: ExecuteRequest) {
+  async function loggingRefusals<T>(request: ExecuteRequest, work: () => Promise<T>): Promise<T> {
     try {
-      return await decide(request);
+      return await work();
     } catch (error) {
       if (error instanceof GatewayRefusal) {
         throw await logRefusal(request.type, error, request.reason);
@@ -358,14 +371,18 @@ export function createGateway(options: GatewayOptions): Gateway {
           request.reason,
         );
       }
-      const { action, input, reason, routed, recipients } = await decideOrLog(request);
-      return routed.kind === 'run'
-        ? queueNow(action, input, reason, routed.selfApproved, routed.autopilot, recipients)
-        : requestApproval(action, input, reason, recipients);
+      return loggingRefusals(request, async () => {
+        const { action, input, reason, routed, recipients, ad } = await decide(request);
+        return routed.kind === 'run'
+          ? queueNow(action, input, reason, routed.selfApproved, routed.autopilot, recipients, ad)
+          : requestApproval(action, input, reason, recipients);
+      });
     },
 
     async authorize(request, authorizeOptions = {}) {
-      const { action, input, reason, routed, recipients } = await decideOrLog(request);
+      const { action, input, reason, routed, recipients } = await loggingRefusals(request, () =>
+        decide(request),
+      );
       if (routed.kind === 'run') {
         return {
           outcome: 'allowed',

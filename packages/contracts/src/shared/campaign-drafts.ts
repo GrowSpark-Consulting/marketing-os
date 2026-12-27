@@ -9,14 +9,16 @@
  * GET    …/campaign-drafts/{draftId}                              → campaignDraftSchema        (any member)
  * PATCH  …/campaign-drafts/{draftId}/steps/{step}   the step's request schema → campaignDraftSchema (drafts.write)
  * DELETE …/campaign-drafts/{draftId}                              → 204                        (drafts.write)
+ * POST   …/campaign-drafts/{draftId}/checklist      "check again" (day 18: campaign-checklist.ts) → campaignDraftSchema (drafts.write)
  * GET    …/campaign-drafts/{draftId}/targeting/locations       ?q&types&countryCode → locationSearchResultSchema (drafts.write)
  * GET    …/campaign-drafts/{draftId}/targeting/interests       ?q   → interestSearchResultSchema  (drafts.write)
  * GET    …/campaign-drafts/{draftId}/targeting/saved-audiences      → savedAudienceListSchema     (drafts.write)
  * GET    …/campaign-drafts/{draftId}/audience-estimate              → audienceEstimateSchema      (drafts.write)
  *
  * Steps (`{step}` in the URL; the same step under its camelCase key in `steps`)
- *   1 `campaign`, 2 `ad_set`: open today. 3 `ad`, 4 `lead_collection` (day 18), 5 `payment`, 6 `review`
- *   (day 19): placeholders, `available: false`; PATCH on them is 409 `step_not_available`.
+ *   1 `campaign`, 2 `ad_set`, 3 `ad`, 4 `lead_collection` (day 18: campaign-ad-steps.ts, with the AI
+ *   routes) are open. 5 `payment`, 6 `review` (day 19): placeholders, `available: false`; PATCH on them
+ *   is 409 `step_not_available`.
  *
  * Saving a step (PATCH)
  * - Send only the fields that changed. A field left out keeps its value; `null` clears it.
@@ -25,9 +27,11 @@
  *   (`budget`, `locations.0.radiusKm`). A half-filled step is `incomplete`, a rule broken is `invalid`,
  *   ready is `valid`. Show `message` next to the field; it is plain English. `warnings` never block.
  * - **Refused (400), nothing saved:** a value of the wrong shape, a goal that is not switched on
- *   (`goal_not_available`), and a location, interest or saved audience Meta does not know.
- * - Saving one step re-checks the others (the special ad category in step 1 limits step 2).
- * - GET re-checks the draft against today's date and the current spend cap. The list shows each step's
+ *   (`goal_not_available`), a location, interest or saved audience Meta does not know, and an image,
+ *   form or way of collecting leads that this business does not have (day 18).
+ * - Saving one step re-checks the others (the special ad category in step 1 limits step 2, the way leads
+ *   are collected in step 4 limits the buttons of step 3).
+ * - GET re-checks the draft against today's date and the current spend limit. The list shows each step's
  *   status as of the last save.
  * - Two people may edit at once: each saved field keeps the last value sent.
  *
@@ -48,6 +52,14 @@
 import { z } from 'zod';
 import { activityActorSchema } from './activity.js';
 import { apiListSchema, paginationQuerySchema } from './api.js';
+import {
+  adPolicyCheckResultSchema,
+  adStepDataSchema,
+  callToActionSchema,
+  leadCollectionStepDataSchema,
+  leadMethodAvailabilitySchema,
+} from './campaign-ad-steps.js';
+import { launchChecklistSchema } from './campaign-checklist.js';
 import { moneySchema } from './money.js';
 
 const uuid = z.uuid();
@@ -332,7 +344,7 @@ export const CAMPAIGN_STEP_ISSUE_CODES = [
   'budget_currency',
   /** Below Meta's minimum for the ad account's currency. */
   'budget_below_minimum',
-  /** More than the business's monthly ad spend cap (D27). */
+  /** With the ad account's other campaigns, more than its monthly spend limit (ad-spend.ts, D27). */
   'budget_over_monthly_cap',
   'start_in_past',
   'end_before_start',
@@ -349,18 +361,44 @@ export const CAMPAIGN_STEP_ISSUE_CODES = [
   'special_category_radius',
   /** Meta does not allow ads on social issues, elections or politics in the EU. */
   'special_category_not_allowed_in_eu',
+  // Step 3 (day 18). `path`: `cards.{i}.mediaId` for an image, else the field.
+  /** More than one image for `single_image`. (Too few for a carousel is `required`.) */
+  'card_count',
+  /** The image was deleted from the media library, or could not be prepared. */
+  'image_missing',
+  /** Still being prepared: save or reload in a moment. */
+  'image_not_ready',
+  /** Not a JPG or PNG image (a video, a GIF or a WebP). */
+  'image_type',
+  'image_too_large',
+  'image_too_small',
+  /** Too tall or too wide for a feed ad. */
+  'image_shape',
+  /** Facebook did not take this file. */
+  'image_refused',
+  /** The button does not go with the way leads are collected (step 4). */
+  'call_to_action_not_allowed',
+  // Step 4 (day 18).
+  /** This way was switched off, or does not go with the goal any more. */
+  'method_not_available',
+  /** The form is archived, was deleted, or its Page is no longer connected. */
+  'lead_form_not_usable',
 ] as const;
 
 /** `warnings[].code` of a step: worth showing, never blocking. */
 export const CAMPAIGN_STEP_WARNING_CODES = [
-  /** No monthly ad spend cap yet: one must be set before the first campaign is published (D27). */
+  /** No monthly spend limit for this ad account yet: one must be set before publishing (D27). */
   'monthly_cap_not_set',
-  /** The cap is in another currency than the ad account, so it could not be compared. */
+  /** The limit is in another currency than the ad account, so it could not be compared. */
   'monthly_cap_other_currency',
   /** Meta's minimum could not be read just now; it is checked again on the next save. */
   'minimum_budget_unknown',
   /** Above the lowest minimum, but Meta may ask for more for this goal. */
   'budget_may_be_too_low',
+  /** Longer than what Facebook usually shows: the end may be cut off (step 3). */
+  'text_may_be_cut',
+  /** A carousel image that is not square: Facebook cuts its edges off (step 3). */
+  'image_will_be_cropped',
 ] as const;
 
 export const campaignStepIssueSchema = z.strictObject({
@@ -386,6 +424,12 @@ export const CAMPAIGN_DRAFT_REFUSED_CODES = [
   'unknown_location',
   'unknown_interest',
   'unknown_saved_audience',
+  /** Not an item of this business's media library (or deleted): pick it again (step 3). */
+  'unknown_media',
+  /** Not a lead form of this business (step 4). */
+  'unknown_lead_form',
+  /** This way of collecting leads is not switched on, or not for this goal (step 4). */
+  'method_not_available',
 ] as const;
 
 /** `details.reason` on a 409 (besides META_CONFLICT_REASONS). */
@@ -394,7 +438,7 @@ export const CAMPAIGN_DRAFT_CONFLICT_REASONS = [
   'ad_account_not_selected',
   /** A submitted draft can no longer be changed or deleted. */
   'draft_submitted',
-  /** The step is not open yet (steps 3 to 6). */
+  /** The step is not open yet (steps 5 and 6). */
   'step_not_available',
   /** Someone else kept saving this draft at the same moment: reload and try again. */
   'draft_changed',
@@ -409,7 +453,7 @@ const stepBase = {
   savedAt: isoDate.nullable(),
 };
 
-/** Steps 3 to 6 until days 18 and 19 fill them in. Their `data` gets its own shape then. */
+/** Steps 5 and 6 until day 19 fills them in. Their `data` gets its own shape then. */
 export const placeholderStepSchema = z.strictObject({
   ...stepBase,
   /** False: this step cannot be saved yet. */
@@ -420,8 +464,27 @@ export const placeholderStepSchema = z.strictObject({
 export const campaignStepsSchema = z.strictObject({
   campaign: z.strictObject({ ...stepBase, data: campaignStepDataSchema }),
   adSet: z.strictObject({ ...stepBase, data: adSetStepDataSchema }),
-  ad: placeholderStepSchema.optional(),
-  leadCollection: placeholderStepSchema.optional(),
+  /** Optional since day 18 fills them in: the server always sends them. */
+  ad: z
+    .strictObject({
+      ...stepBase,
+      available: z.boolean(),
+      data: adStepDataSchema,
+      /** The buttons that go with step 4 (all that are possible while step 4 is empty). */
+      callToActions: z.array(callToActionSchema),
+      /** The AI's last look at the texts as they are now; null: not checked since they changed. */
+      policyCheck: adPolicyCheckResultSchema.nullable(),
+    })
+    .optional(),
+  leadCollection: z
+    .strictObject({
+      ...stepBase,
+      available: z.boolean(),
+      data: leadCollectionStepDataSchema,
+      /** The ways that go with the goal, and whether each can be chosen now. */
+      methods: z.array(leadMethodAvailabilitySchema),
+    })
+    .optional(),
   payment: placeholderStepSchema.optional(),
   review: placeholderStepSchema.optional(),
 });
@@ -463,6 +526,8 @@ export const campaignDraftSchema = z.strictObject({
   goals: z.array(z.strictObject({ goal: campaignGoalSchema, available: z.boolean() })),
   targetingRules: targetingRulesSchema,
   steps: campaignStepsSchema,
+  /** What still stops this campaign (campaign-checklist.ts). Optional since day 18: always sent. */
+  checklist: launchChecklistSchema.optional(),
   createdBy: activityActorSchema,
   createdAt: isoDate,
   updatedAt: isoDate,
@@ -582,3 +647,34 @@ export const audienceEstimateSchema = z.strictObject({
   upperBound: z.int().nonnegative().nullable(),
 });
 export type AudienceEstimate = z.infer<typeof audienceEstimateSchema>;
+
+// ---- AI: audience suggestions (day 18; campaign-ad-steps.ts has the other AI routes) ----------------------
+
+export const AUDIENCE_SUGGESTIONS_MAX = 3;
+
+export const audienceSuggestionSchema = z.strictObject({
+  name: z.string(),
+  /** One line: why this audience, from the Business Brain. Show it with the suggestion. */
+  why: z.string(),
+  /** With names, to show. Never sent back: `apply` is. */
+  locations: z.array(draftLocationSchema),
+  interests: z.array(namedMetaObject),
+  /** Places and interests the AI named that Facebook does not know: worth a search by hand. */
+  notFound: z.array(z.string()),
+  /** The body of PATCH …/steps/ad_set when the person accepts. Budget, dates and placements are left alone. */
+  apply: z.strictObject({
+    locations: z.array(draftLocationInputSchema),
+    ageMin: z.int(),
+    ageMax: z.int(),
+    gender: z.enum(GENDERS),
+    interests: z.array(z.strictObject({ id: metaId })),
+    savedAudience: z.null(),
+  }),
+});
+export type AudienceSuggestion = z.infer<typeof audienceSuggestionSchema>;
+
+export const audienceSuggestionsSchema = z.strictObject({
+  suggestions: z.array(audienceSuggestionSchema).min(1).max(AUDIENCE_SUGGESTIONS_MAX),
+  credits: z.int().nonnegative(),
+});
+export type AudienceSuggestions = z.infer<typeof audienceSuggestionsSchema>;

@@ -11,25 +11,19 @@
  *    - the AI: Manual and Assist → approval; Autopilot → runs only within the business's limits
  *      (`gateway.autopilot_limits`; not set → approval, as in Assist).
  * 3. Limits: the action's spend, people reached and live change against those limits.
- * 4. Consent (day 11, consent.ts): an action that messages contacts goes on with only the contacts
+ * 4. Ads (day 18, ad-guardrails.ts, D27): an action on ads stays within the ad account's monthly spend
+ *    limit or is refused; a large budget change in one day, and the AI's changes in Assist, need approval
+ *    even when the action itself does not.
+ * 5. Consent (day 11, consent.ts): an action that messages contacts goes on with only the contacts
  *    who may be messaged on its channel; it is refused (409 `no_eligible_recipients`) only when
  *    nobody is left.
  */
 import { hasPermission, type Role } from '@marketing-os/contracts';
 import { ForbiddenError, getContext, ValidationError } from '@marketing-os/core';
 import type { ActionDefinition, ActionLimits } from './actions.js';
+import { adActionNeedsApproval, type AdAction } from './ad-guardrails.js';
+import { refusal } from './refusal.js';
 import { AUTOPILOT_LIMITS_SETTING, autopilotLimitsSchema, readSetting } from './settings.js';
-
-/** Why the gateway refused an action (`action.refused` metadata.refusal). */
-export type Refusal =
-  | 'unknown_action'
-  | 'invalid_input'
-  | 'ai_reason_required'
-  | 'ai_owner_action'
-  | 'no_member'
-  | 'role_not_allowed'
-  | 'consent'
-  | 'check_failed';
 
 /** The role the action is checked against, or undefined when the actor has none. */
 export async function roleOf(userId: string | undefined): Promise<Role | undefined> {
@@ -89,42 +83,35 @@ export async function withinAutopilotLimits(limits: ActionLimits | undefined): P
 export type Route =
   { kind: 'run'; selfApproved: boolean; autopilot: boolean } | { kind: 'approval' };
 
-/** Step 2 and 3: run now or ask for approval. */
-export async function route(action: ActionDefinition, input: unknown): Promise<Route> {
-  if (!action.needsApproval) return { kind: 'run', selfApproved: false, autopilot: false };
+/** Steps 2 to 4: run now or ask for approval. */
+export async function route(
+  action: ActionDefinition,
+  input: unknown,
+  ad?: AdAction,
+): Promise<Route> {
+  const withinLimits = () => withinAutopilotLimits(action.limits(input));
+  const guarded = ad !== undefined && (await adActionNeedsApproval(ad, withinLimits));
   const ctx = getContext();
+  if (!action.needsApproval && !guarded) {
+    return {
+      kind: 'run',
+      selfApproved: false,
+      autopilot: ad !== undefined && ctx.actorType === 'ai',
+    };
+  }
   if (ctx.actorType === 'user') {
     const role = await roleOf(ctx.userId);
     return role !== undefined && hasPermission(role, 'approvals.decide')
       ? { kind: 'run', selfApproved: true, autopilot: false }
       : { kind: 'approval' };
   }
-  if (ctx.actorType === 'ai') {
+  if (ctx.actorType === 'ai' && !guarded) {
     const business = await ctx.db.business.findFirst({ select: { autonomyLevel: true } });
-    if (
-      business?.autonomyLevel === 'autopilot' &&
-      (await withinAutopilotLimits(action.limits(input)))
-    ) {
+    if (business?.autonomyLevel === 'autopilot' && (await withinLimits())) {
       return { kind: 'run', selfApproved: false, autopilot: true };
     }
   }
   return { kind: 'approval' };
-}
-
-/** An error the gateway refuses with, carrying the refusal code for the activity log. */
-export class GatewayRefusal extends Error {
-  readonly refusal: Refusal;
-  readonly error: Error;
-  constructor(code: Refusal, error: Error) {
-    super(code);
-    this.name = 'GatewayRefusal';
-    this.refusal = code;
-    this.error = error;
-  }
-}
-
-export function refusal(code: Refusal, error: Error): GatewayRefusal {
-  return new GatewayRefusal(code, error);
 }
 
 /** The AI must say why (CLAUDE.md rule 18): a non-empty reason, at most 1000 characters. */

@@ -4,11 +4,13 @@
  * sees it: AI is paused, the `ai` queue stops, and `ai:resume` (clear the flag, resume the queue)
  * lets the waiting job finish.
  *
- * Real PostgreSQL and Redis; its own BullMQ prefix, so it never shares queues with the dev worker.
+ * Real PostgreSQL and Redis; its own BullMQ prefix, so it never shares queues with the dev worker,
+ * and its own pause flag in memory, because the real one is one row for the whole deployment.
  */
 import { randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
 import { createAi, createFakeProvider, PLATFORM_SETTING } from '@marketing-os/ai';
+import { withPrivateAiPause } from '@marketing-os/ai/testing';
 import { createLogger, noopErrorReporter, runWithContext, getContext } from '@marketing-os/core';
 import { createDatabase } from '@marketing-os/db';
 import {
@@ -35,6 +37,7 @@ function requireEnv(name: string): string {
 const redisUrl = requireEnv('REDIS_URL');
 const prefix = `mos-test-ai-${randomUUID().slice(0, 8)}`;
 const database = createDatabase({ connectionString: requireEnv('DATABASE_URL') });
+const aiDatabase = withPrivateAiPause(database);
 const logger = createLogger({
   level: 'silent',
   destination: new Writable({
@@ -65,7 +68,6 @@ const stateIs = (jobId: string, state: JobSnapshot['state']) => async () => {
 };
 
 beforeAll(async () => {
-  await database.platform.deleteSetting(PLATFORM_SETTING.paused);
   const run = randomUUID().slice(0, 8);
   const user = await database.identity.syncUser({
     provider: 'test',
@@ -85,7 +87,7 @@ beforeAll(async () => {
     jobOptions: { backoff: { type: 'exponential', delay: 100 } },
   });
   const ai = createAi({
-    database,
+    database: aiDatabase,
     provider,
     logger,
     errorReporter: noopErrorReporter,
@@ -102,7 +104,7 @@ beforeAll(async () => {
 
 afterEach(async () => {
   provider.reset();
-  await database.platform.deleteSetting(PLATFORM_SETTING.paused);
+  await aiDatabase.platform.deleteSetting(PLATFORM_SETTING.paused);
   await queues.get('ai').resume();
 });
 
@@ -146,7 +148,7 @@ describe('the ai.test job', () => {
     await waitFor('the pause', async () =>
       (await queues.get('ai').isPaused()) ? true : undefined,
     );
-    expect(await database.platform.getSetting(PLATFORM_SETTING.paused)).toMatchObject({
+    expect(await aiDatabase.platform.getSetting(PLATFORM_SETTING.paused)).toMatchObject({
       code: 'invalid_api_key',
     });
     // The job waits for a retry instead of failing for good.
@@ -155,7 +157,7 @@ describe('the ai.test job', () => {
 
     // What `pnpm ai:resume` does, once the key is fixed.
     provider.reset();
-    await database.platform.deleteSetting(PLATFORM_SETTING.paused);
+    await aiDatabase.platform.deleteSetting(PLATFORM_SETTING.paused);
     await queues.get('ai').resume();
     const done = await waitFor('completion', stateIs(jobId, 'completed'));
     expect(done.attempts).toBeGreaterThanOrEqual(2);

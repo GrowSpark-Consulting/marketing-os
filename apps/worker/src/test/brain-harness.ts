@@ -5,13 +5,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
-import {
-  createAi,
-  createFakeProvider,
-  PLATFORM_SETTING,
-  type Ai,
-  type AiDatabase,
-} from '@marketing-os/ai';
+import { createAi, createFakeProvider, type Ai } from '@marketing-os/ai';
+import { withPrivateAiPause } from '@marketing-os/ai/testing';
 import type { ActorType } from '@marketing-os/contracts';
 import { createLogger, noopErrorReporter, runWithContext, type Logger } from '@marketing-os/core';
 import { createDatabase } from '@marketing-os/db';
@@ -42,18 +37,9 @@ export function createBrainHarness(label: string) {
   });
   const runtime: JobRuntime = { database, logger, errorReporter: noopErrorReporter };
   const provider = createFakeProvider();
-  // The real `ai.paused` setting is global: ai-test.integration.test.ts sets it while these files
-  // run in parallel. This AI layer never sees it (and these tests never clear it).
-  const aiDatabase: AiDatabase = {
-    aiUsage: database.aiUsage,
-    platform: {
-      ...database.platform,
-      getSetting: (key) =>
-        key === PLATFORM_SETTING.paused ? Promise.resolve(null) : database.platform.getSetting(key),
-    },
-  };
   const ai: Ai = createAi({
-    database: aiDatabase,
+    // Its own pause flag: the real one is one row for the whole deployment.
+    database: withPrivateAiPause(database),
     provider,
     logger,
     errorReporter: noopErrorReporter,

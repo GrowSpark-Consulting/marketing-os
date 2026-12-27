@@ -844,7 +844,8 @@ describe('the safety net and the clean-up', () => {
     } finally {
       h.clock.now = start;
     }
-  });
+    // Three rounds of every business's outbox, the last one 30 days on: over 10 s on a busy laptop.
+  }, 45_000);
 });
 
 describe('the safety net rotation (day 17)', () => {

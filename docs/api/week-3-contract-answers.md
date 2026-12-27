@@ -219,9 +219,9 @@ Under `/api/v1/businesses/{businessId}`. "Editors" means Owner, Admin and Editor
 | `PATCH /campaign-drafts/{draftId}/steps/{step}`   | Editors    | 200 the whole draft                            |
 | `DELETE /campaign-drafts/{draftId}`               | Editors    | 204                                            |
 
-- **Steps:** `campaign` and `ad_set` are open. `ad`, `lead_collection` (day 18), `payment` and `review`
-  (day 19) are in `steps` with `available: false`; a PATCH answers 409 `step_not_available`. Their keys in
-  the answer are camelCase: `adSet`, `leadCollection`.
+- **Steps:** `campaign`, `ad_set`, and since day 18 `ad` and `lead_collection` are open. `payment` and
+  `review` (day 19) are in `steps` with `available: false`; a PATCH answers 409 `step_not_available`. Their
+  keys in the answer are camelCase: `adSet`, `leadCollection`.
 - **Save only what changed.** A field left out keeps its value, `null` clears it. Saving on blur or on
   "Next" both work; `{}` marks the step as started.
 - **Each step:** `status` (`not_started` | `incomplete` | `invalid` | `valid`), `issues`, `warnings`,
@@ -301,3 +301,95 @@ inside `runSerializable(ctx.db, async (tx) => …)` with the raw values as typed
 fills empty fields, flags possible duplicates, records consent and handles returning leads. Imports and
 Meta leads use the same code. The exact call and what stays yours (your timeline entry, the
 `lead.received` event, the notification) are in D19, "Day 17".
+
+## Day 18: wizard steps 3 and 4, AI help, checklist, monthly spend limit
+
+27 Dec 2026, branch `day-18-creatives-guardrails`. Contracts (source of truth), in
+`packages/contracts/src/shared/`: `campaign-ad-steps.ts`, `campaign-checklist.ts`, `campaign-drafts.ts`,
+`ad-spend.ts`. Decisions: D28 (steps 3 and 4, AI, checklist), D27 (spend limit). Everything is
+**additive**; `steps.ad`, `steps.leadCollection` and `checklist` are optional in the schema only so that
+older test data still parses: the server always sends them.
+
+### 1. Step 3, the ad (your media picker)
+
+`PATCH /campaign-drafts/{draftId}/steps/ad`, all fields optional, only what changed:
+`{ format, cards: [{ mediaId, headline?, description? }], primaryText, headline, description, callToAction }`
+
+- **Picker:** send the media library's **asset IDs**, never a URL. `cards` is always the whole list, in the
+  order shown. `single_image` has 1 card, `carousel` 2 to 10 (more than 10 is a 400). A card without its own
+  headline or description uses the ad's.
+- Offer **ready JPG and PNG images** only. WebP, GIF, video, too small or the wrong shape are saved and come
+  back as an issue on `cards.0.mediaId`, with a message to show at that card. The numbers are in
+  `AD_STEP_LIMITS.image`. An ID that is not in this business's library is a 400 `unknown_media`.
+- **`cards[].imageStatus`:** `waiting` | `sent` | `refused`. Sending to Facebook happens in the background;
+  do not block "Next" on `waiting`. For `refused`, ask for another image (saving `cards` again tries once
+  more).
+- **Buttons:** show `steps.ad.callToActions` with the labels of `CALL_TO_ACTION_OPTIONS`. The list changes with
+  step 4, and step 3 can become `invalid` when the chosen button no longer fits: render from the answer.
+- **Text counters:** `AD_STEP_LIMITS.recommended[format]`. Longer is a warning (`text_may_be_cut`), not an error.
+- Preview: your own media URLs plus these texts. The answer has no image address.
+
+### 2. Step 4, lead collection
+
+`PATCH /campaign-drafts/{draftId}/steps/lead_collection` `{ method?, leadFormId?, landingPageUrl? }`
+
+- Show the three `LEAD_METHOD_OPTIONS` and lock those with `available: false` in
+  `steps.leadCollection.methods` (WhatsApp today).
+- **Instant form:** list with `GET /lead-forms`, or make one with `POST /lead-forms` (day 16) and save its ID.
+- **Landing page:** a full `http(s)://` address. After Week 4 your page picker can fill the same field. This save
+  opens the page once, so it can take up to about 10 seconds: show a spinner.
+- The form and the address are both kept when the method changes, so switching back loses nothing.
+
+### 3. AI help
+
+| Route (after `/campaign-drafts/{draftId}`) | Body                   | Answer                                                                             |
+| ------------------------------------------ | ---------------------- | ---------------------------------------------------------------------------------- |
+| `POST /ad-copy`                            | `{ language?, wish? }` | `{ language, variants: [{ primaryText, headline, callToAction, why }], credits }`  |
+| `POST /audience-suggestions`               |                        | `{ suggestions: [{ name, why, locations, interests, notFound, apply }], credits }` |
+| `POST /policy-check`                       |                        | `{ checkedAt, flags: [{ topic, field, quote, reason, suggestion }], credits }`     |
+
+- Editors and up. All three accept `Idempotency-Key`: send one per click, so a repeat costs nothing.
+- **Nothing is saved until the person chooses.** Ad copy: always three variants. Show `why` under each; on
+  "Use this" fill the fields, let people edit, then PATCH step 3. Audience: show `name`, `why`, places and
+  interests; on "Use this" send `apply` unchanged as the body of `PATCH …/steps/ad_set`. `notFound` are words
+  Facebook does not know: "Search for these yourself".
+- `language` is one of `LANGUAGE_OPTIONS`; left out, the first language of the Business Brain. `why` is
+  always English.
+- **Policy check** is advice and never blocks. The last result is in `steps.ad.policyCheck` and disappears when
+  the texts change.
+- No cost notice needed (light and medium tasks); show `credits` as you do elsewhere.
+- **When AI cannot help**, keep the fields usable and show the message: 503 (`ai_paused`, `ai_unavailable`,
+  `ai_answer_unusable`: "Try again"), 429, 409 `brain_too_empty` (link to the Business Brain), 409 `no_ad_text`
+  (policy check before any text is saved).
+
+### 4. The checklist
+
+`checklist: { ready, items: [{ key, label, status, reason, nextStep, fixIn }] }` comes with every draft answer.
+
+- `status`: `pass` | `warning` | `fail`. **`ready: false` while one item fails:** disable "Submit". Warnings never
+  block.
+- Show `label`, `reason` and `nextStep` as they come; only items that apply are listed, in a fixed order. `fixIn`
+  says where the button should lead: `campaign`, `ad_set`, `ad`, `lead_collection`, `connected_accounts`,
+  `spend_limit`.
+- "Check again" is `POST /campaign-drafts/{draftId}/checklist` (Editors, no body, answers with the draft): it
+  opens the landing page again. For the rest, reading the draft is enough. After a change in Facebook itself:
+  Refresh in Connected Accounts first.
+- Keys, for icons: `steps_complete`, `ad_account`, `payment_method`, `spend_limit_set`, `budget_within_limit`,
+  `special_ad_category`, `facebook_page`, `pixel`, `images`, `privacy_link`, `landing_page`, `ad_policy`.
+
+### 5. Monthly spend limit
+
+| Route (after `/connections/meta/ad-accounts/{adAccountId}`) | Who          | Answer                                               |
+| ----------------------------------------------------------- | ------------ | ---------------------------------------------------- |
+| `GET /spend-limit`                                          | any member   | `{ adAccount, limit, setAt, setBy, suggestion }`     |
+| `PUT /spend-limit` `{ limit: { amountMinor, currency } }`   | Owner, Admin | the same; 400 `other_currency`, `must_be_above_zero` |
+
+- `{adAccountId}` is our asset ID (`draft.adAccount.assetId`). The limit is per ad account, in **its** currency.
+- `limit: null` means not set, and nothing can be published. Prefill the field with `suggestion.limit` and say
+  where it is from (`suggestion.basedOn`, the onboarding answer): "From your answer: ₹25,000 – ₹50,000". It
+  counts only after an Owner or Admin saves it. `suggestion` is `null` when there is no answer or the ad account
+  is not in rupees: leave the field empty.
+- Put it in the wizard next to the budget and on the ad account in Connected Accounts. For an Editor show it
+  read-only: "Ask an Owner or Admin".
+- From day 19, publishing or raising a budget above the limit answers 409 with `details.reason`
+  `monthly_spend_limit_exceeded` or `monthly_spend_limit_not_set`. Show the message.

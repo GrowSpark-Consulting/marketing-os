@@ -4,6 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { createAi, createFakeProvider } from '@marketing-os/ai';
+import { withPrivateAiPause } from '@marketing-os/ai/testing';
 import {
   CLERK_PROVIDER,
   createLogger,
@@ -50,7 +51,7 @@ const directory: ClerkDirectory = {
 
 const database = createDatabase({ connectionString: requireEnv('DATABASE_URL') });
 const ai = createAi({
-  database,
+  database: withPrivateAiPause(database),
   provider: createFakeProvider(),
   logger: createLogger({ level: 'silent' }),
   errorReporter: noopErrorReporter,

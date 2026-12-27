@@ -5,42 +5,41 @@
  * campaign-rules.test.ts; here: that the routes save, refuse and re-check as the contract says, that
  * Meta being down blocks nothing it should not, and that nothing is ever created on Meta.
  */
-import { randomInt } from 'node:crypto';
 import {
   audienceEstimateSchema,
   campaignDraftListSchema,
-  campaignDraftSchema,
-  connectedAssetsSchema,
   interestSearchResultSchema,
   locationSearchResultSchema,
   metaConnectionSchema,
   savedAudienceListSchema,
-  startMetaConnectionResponseSchema,
-  type ActivityList,
   type CampaignDraft,
 } from '@marketing-os/contracts';
-import { fixture, TEST_TOKEN, type Recorded } from '@marketing-os/connector-meta/testing';
+import { fixture, TEST_TOKEN } from '@marketing-os/connector-meta/testing';
 import {
   CAMPAIGN_GOAL_FLAGS,
   MINIMUM_BUDGET_RETRY_MS,
   TARGETING_CACHE_MS,
 } from '@marketing-os/gateway';
-import request from 'supertest';
 import { RATE_LIMITS } from '../auth/rate-limit.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createHarness, expectError, type TestUser } from '../test/accounts-harness.js';
 import {
-  createHarness,
-  expectError,
-  type Harness,
-  type TestUser,
-} from '../test/accounts-harness.js';
+  ACCOUNT,
+  CAMPAIGN,
+  CHENNAI,
+  codes,
+  createCampaignHarness,
+  inr,
+  META_DOWN,
+  noLimits,
+  refusedCodes,
+  TARGETING,
+  warningCodes,
+  type Business,
+} from '../test/campaign-harness.js';
 
-const noLimits = { hit: () => Promise.resolve({ count: 1, resetMs: 60_000 }) };
-const h = createHarness({ meta: true, capture: true, rateLimits: noLimits });
-const meta = (() => {
-  if (h.meta === undefined) throw new Error('meta harness missing');
-  return h.meta;
-})();
+const harness = createCampaignHarness();
+const { h, meta, newBusiness, connected, newDraft, save, read, setCap, activity } = harness;
 /** A server without a Meta app. */
 const plain = createHarness({ rateLimits: noLimits });
 /** The same with the real limits. */
@@ -49,169 +48,6 @@ const limited = createHarness();
 afterAll(async () => {
   await Promise.all([h.close(), plain.close(), limited.close()]);
 });
-
-const ACCOUNT = '1001001001';
-const down: Recorded = fixture('error-server');
-type Routes = Record<string, Recorded | Recorded[]>;
-
-/** Meta's answers for the wizard. */
-const TARGETING: Routes = {
-  'search?type=adgeolocation': fixture('targeting-locations'),
-  'search?type=adgeolocationmeta': fixture('targeting-locations-meta'),
-  'search?type=adinterest': fixture('targeting-interests'),
-  'search?type=adinterestvalid': fixture('targeting-interests-valid'),
-  [`act_${ACCOUNT}/saved_audiences`]: fixture('saved-audiences'),
-  [`act_${ACCOUNT}/minimum_budgets`]: fixture('minimum-budgets'),
-  [`act_${ACCOUNT}/reachestimate`]: fixture('reach-estimate'),
-};
-const META_DOWN: Routes = Object.fromEntries(Object.keys(TARGETING).map((path) => [path, down]));
-
-interface Business {
-  id: string;
-  owner: TestUser;
-  editor: TestUser;
-  viewer: TestUser;
-  call(
-    method: 'get' | 'post' | 'patch' | 'put' | 'delete',
-    path: string,
-    body?: unknown,
-    as?: TestUser,
-  ): request.Test;
-}
-
-let count = 0;
-
-async function newBusiness(on: Harness = h): Promise<Business> {
-  count += 1;
-  const n = String(count);
-  const [owner, editor, viewer] = ['owner', 'editor', 'viewer'].map((role) =>
-    on.user(`draft-${role}-${n}`),
-  );
-  if (!owner || !editor || !viewer) throw new Error('users');
-  const id = (await on.createBusiness(owner, `Draft Co ${n}`)).id;
-  await on.addMember(id, owner, editor, 'editor');
-  await on.addMember(id, owner, viewer, 'viewer');
-  return {
-    id,
-    owner,
-    editor,
-    viewer,
-    call: (method, path, body, as = editor) => {
-      const req = request(on.app)
-        [method](`/api/v1/businesses/${id}${path}`)
-        .set('Authorization', `Bearer ${as.token}`);
-      return body === undefined ? req : req.send(body as object);
-    },
-  };
-}
-
-/** Connected to Facebook; `select`: the Owner chose the ad account. */
-async function connected(
-  options: { select?: boolean; account?: Record<string, unknown> } = {},
-): Promise<Business & { assetId: string; brokenAssetId: string }> {
-  const b = await newBusiness();
-  const active = fixture('ad-account-active');
-  meta.setRoutes({
-    'oauth/access_token': fixture('oauth-exchange'),
-    'me/permissions': fixture('permissions-all'),
-    me: {
-      status: 200,
-      body: {
-        id: `8${String(randomInt(100_000_000_000, 999_999_999_999))}`,
-        client_business_id: '9876543210',
-      },
-    },
-    '9876543210': fixture('business'),
-    debug_token: fixture('debug-token'),
-    act_1001001001: { ...active, body: { ...(active.body as object), ...options.account } },
-    act_1001001002: fixture('ad-account-disabled'),
-    'act_1001001001/adspixels': fixture('adspixels-empty'),
-    'act_1001001002/adspixels': fixture('adspixels-empty'),
-    'act_1001001001/promote_pages': { status: 200, body: { data: [], paging: {} } },
-    'act_1001001002/promote_pages': fixture('error-permission'),
-    '2001001001': fixture('page'),
-    '2001001001?fields=access_token': fixture('page-token'),
-    '3001001001': fixture('ig-user'),
-  });
-  const started = await b.call('post', '/connections/meta/start', {}, b.owner);
-  const url = new URL(startMetaConnectionResponseSchema.parse(started.body).url);
-  const done = await b.call(
-    'post',
-    '/connections/meta/complete',
-    { code: 'AQBrecordedCode', state: url.searchParams.get('state') },
-    b.owner,
-  );
-  expect(metaConnectionSchema.parse(done.body).status, JSON.stringify(done.body)).toBe('active');
-  await h.deliverEmails();
-  const { assets } = connectedAssetsSchema.parse(
-    (await b.call('get', '/connections/meta/assets')).body,
-  );
-  const idOf = (externalId: string) => {
-    const asset = assets.find((a) => a.kind === 'ad_account' && a.externalId === externalId);
-    if (asset === undefined) throw new Error(`ad account ${externalId} missing`);
-    return asset.id;
-  };
-  const assetId = idOf(ACCOUNT);
-  if (options.select !== false) {
-    const selected = await b.call(
-      'put',
-      '/connections/meta/assets/selection',
-      { assetIds: [assetId] },
-      b.owner,
-    );
-    expect(selected.status, JSON.stringify(selected.body)).toBe(200);
-  }
-  meta.setRoutes(TARGETING);
-  return { ...b, assetId, brokenAssetId: idOf('1001001002') };
-}
-
-async function newDraft(b: Business, body: object = {}): Promise<CampaignDraft> {
-  const res = await b.call('post', '/campaign-drafts', body);
-  expect(res.status, JSON.stringify(res.body)).toBe(201);
-  return campaignDraftSchema.parse(res.body);
-}
-async function save(
-  b: Business,
-  draft: { id: string },
-  step: 'campaign' | 'ad_set',
-  body: object,
-): Promise<CampaignDraft> {
-  const res = await b.call('patch', `/campaign-drafts/${draft.id}/steps/${step}`, body);
-  expect(res.status, JSON.stringify(res.body)).toBe(200);
-  return campaignDraftSchema.parse(res.body);
-}
-async function read(b: Business, draft: { id: string }): Promise<CampaignDraft> {
-  const res = await b.call('get', `/campaign-drafts/${draft.id}`, undefined, b.viewer);
-  expect(res.status, JSON.stringify(res.body)).toBe(200);
-  return campaignDraftSchema.parse(res.body);
-}
-const codes = (step: { issues: { path: string; code: string }[] }) =>
-  step.issues.map((i) => `${i.path}:${i.code}`);
-const warningCodes = (step: { warnings: { code: string }[] }) => step.warnings.map((w) => w.code);
-const refusedCodes = (res: { body: unknown }) =>
-  (
-    res.body as { error: { details: { issues: { path: string; code: string }[] } } }
-  ).error.details.issues.map((i) => `${i.path}:${i.code}`);
-
-const setCap = (b: Business, amountMinor: number, currency = 'INR') =>
-  h.database.forBusiness(b.id).businessSetting.create({
-    data: {
-      businessId: b.id,
-      key: 'ads.monthly_spend_cap',
-      value: { amountMinor, currency },
-    },
-  });
-const activity = async (b: Business, action: string) =>
-  ((await b.call('get', `/activity?action=${action}&limit=100`)).body as ActivityList).data;
-
-const CAMPAIGN = {
-  name: 'Free dental check-up',
-  goal: 'leads',
-  specialAdCategories: ['none'],
-  budgetType: 'daily',
-};
-const inr = (amountMinor: number) => ({ amountMinor, currency: 'INR' });
-const CHENNAI = { type: 'city', key: '1023191', radiusKm: 25 };
 
 let main: Awaited<ReturnType<typeof connected>>;
 let other: Business;
@@ -260,9 +96,39 @@ describe('starting a draft', () => {
       issues: [],
       warnings: [],
       savedAt: null,
-      available: false,
-      data: null,
+      available: true,
+      data: {
+        format: null,
+        cards: [],
+        primaryText: null,
+        headline: null,
+        description: null,
+        callToAction: null,
+      },
+      callToActions: [
+        'learn_more',
+        'sign_up',
+        'get_quote',
+        'apply_now',
+        'subscribe',
+        'download',
+        'contact_us',
+        'book_now',
+        'get_offer',
+      ],
+      policyCheck: null,
     });
+    expect(draft.steps.leadCollection).toMatchObject({
+      status: 'not_started',
+      available: true,
+      data: { method: null, leadForm: null, landingPageUrl: null },
+      methods: [
+        { method: 'instant_form', available: true },
+        { method: 'landing_page', available: true },
+        { method: 'whatsapp_chat', available: false },
+      ],
+    });
+    expect(draft.steps.payment).toMatchObject({ available: false, data: null });
     // Starting a draft asks Meta nothing.
     expect(meta.requests()).toEqual([]);
     const [entry] = await activity(main, 'campaign_draft.created');
@@ -344,7 +210,12 @@ describe('step 1: the campaign', () => {
     expect(entry?.metadata).toEqual({
       step: 'campaign',
       fields: ['name'],
-      stepStatuses: { campaign: 'incomplete', adSet: 'not_started' },
+      stepStatuses: {
+        campaign: 'incomplete',
+        adSet: 'not_started',
+        ad: 'not_started',
+        leadCollection: 'not_started',
+      },
     });
   });
 
@@ -387,7 +258,7 @@ describe('step 1: the campaign', () => {
     ]) {
       expectError(await patch('campaign', body), 400, 'VALIDATION_ERROR');
     }
-    for (const step of ['ad', 'lead_collection', 'payment', 'review']) {
+    for (const step of ['payment', 'review']) {
       expectError(await patch(step, {}), 409, 'CONFLICT', 'step_not_available');
     }
     expectError(await patch('billing', {}), 404, 'NOT_FOUND');

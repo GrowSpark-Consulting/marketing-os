@@ -82,3 +82,16 @@ export const metaLeadsCleanupJob = jobType({
   actor: 'system',
   schema: jobPayloadBaseSchema,
 });
+
+// ---- Day 18: campaign drafts ----------------------------------------------------------------------------
+
+/**
+ * `meta.ad_images_send`: sends the images of a campaign draft that Meta does not have yet to the ad
+ * account's image library (ad-images.ts). Queued by a save of the draft's step 3.
+ */
+export const metaAdImagesSendJob = jobType({
+  name: 'meta.ad_images_send',
+  queue: 'default',
+  actor: 'system',
+  schema: jobPayloadBaseSchema.extend({ draftId: z.uuid() }),
+});
