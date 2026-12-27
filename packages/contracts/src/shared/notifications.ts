@@ -50,6 +50,11 @@ export const NOTIFICATION_TYPES = [
    * cleared. entity connected_account
    */
   'meta.default_cleared',
+  /**
+   * Day 16. To Owners and Admins: a new lead from a Meta instant form ("call reminder"). No personal
+   * data in the title or body; the link opens the contact. entity contact
+   */
+  'lead.new',
 ] as const;
 
 export const notificationEntitySchema = z.strictObject({

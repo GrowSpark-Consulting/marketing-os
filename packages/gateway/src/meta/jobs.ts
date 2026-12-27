@@ -40,3 +40,45 @@ export const metaDataDeletionJob = jobType({
   }),
   jobId: (payload) => `meta-data-deletion-${payload.deletionId}-${payload.businessId}`,
 });
+
+// ---- Day 16: lead forms and leads ---------------------------------------------------------------------
+
+/**
+ * `meta.lead_process`: one lead announced by Meta's webhook, in the business the Page belongs to. The
+ * job reads the lead from Meta with the Page token and writes it into contacts. IDs only. One job per
+ * business and Meta lead ID, so a repeated webhook call can never queue it twice.
+ */
+export const metaLeadProcessJob = jobType({
+  name: 'meta.lead_process',
+  queue: 'default',
+  actor: 'system',
+  schema: jobPayloadBaseSchema.extend({
+    metaLeadId: z.string().regex(/^\d{1,32}$/),
+    pageId: z.string().regex(/^\d{1,32}$/),
+    webhookEventId: z.uuid(),
+  }),
+  jobId: (payload) => `meta-lead-${payload.businessId}-${payload.metaLeadId}`,
+});
+
+/**
+ * `meta.leads_safety_net`: every 15 minutes while the business has a subscribed Page (a hidden
+ * system task, rule 8): reads recent leads of its recently used forms and adds any the webhook
+ * missed.
+ */
+export const metaLeadsSafetyNetJob = jobType({
+  name: 'meta.leads_safety_net',
+  queue: 'default',
+  actor: 'system',
+  schema: jobPayloadBaseSchema,
+});
+
+/**
+ * `meta.leads_cleanup`: deletes raw Meta lead payloads 30 days after they arrived (Week 3 plan D18)
+ * and webhook events older than 30 days; runs when the oldest one is due (a hidden system task).
+ */
+export const metaLeadsCleanupJob = jobType({
+  name: 'meta.leads_cleanup',
+  queue: 'default',
+  actor: 'system',
+  schema: jobPayloadBaseSchema,
+});

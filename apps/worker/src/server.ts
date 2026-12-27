@@ -30,7 +30,12 @@ import {
   MetaConfigError,
   type MetaClient,
 } from '@marketing-os/connector-meta';
-import { aiEventRecorder, createMetaConnections, vaultChangeRecorder } from '@marketing-os/gateway';
+import {
+  aiEventRecorder,
+  createMetaConnections,
+  createMetaLeads,
+  vaultChangeRecorder,
+} from '@marketing-os/gateway';
 import { createVault } from '@marketing-os/vault';
 import { createMaintenanceStore } from '@marketing-os/db/maintenance';
 import { createMetaCallbackStore } from '@marketing-os/db/meta-callbacks';
@@ -118,7 +123,10 @@ function readMetaClient(): MetaClient | null {
     throw error;
   }
 }
-const metaConnections = createMetaConnections({ vault, meta: readMetaClient() });
+const metaClient = readMetaClient();
+const metaConnections = createMetaConnections({ vault, meta: metaClient });
+// Day 16: leads from Meta instant forms (the lead job, the 15-minute safety net, the clean-up).
+const metaLeads = createMetaLeads({ vault, meta: metaClient });
 
 const fetcher = createSafeFetcher();
 const maintenanceStore = createMaintenanceStore(database);
@@ -140,6 +148,7 @@ const definitions = jobDefinitions({
   maintenance: maintenanceStore,
   metaConnections,
   metaCallbacks: createMetaCallbackStore(database),
+  metaLeads,
 });
 const workers = startWorkers({ redisUrl: config.redisUrl, definitions, runtime });
 const relay = createOutboxRelay({

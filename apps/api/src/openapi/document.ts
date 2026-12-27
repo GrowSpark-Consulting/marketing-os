@@ -140,6 +140,15 @@ import {
   updateAssetSelectionRequestSchema,
   updateMetaDefaultsRequestSchema,
   listScheduledTasksQuerySchema,
+  connectedAssetSchema,
+  createLeadFormRequestSchema,
+  leadFormListSchema,
+  leadFormSchema,
+  leadListSchema,
+  leadSchema,
+  listLeadFormsQuerySchema,
+  listLeadsQuerySchema,
+  refreshLeadFormsRequestSchema,
   rescheduleTaskRequestSchema,
   scheduledTaskListSchema,
   scheduledTaskSchema,
@@ -724,6 +733,49 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
     status: 200,
     response: metaDefaultsSchema,
   },
+  subscribeLeadWebhook: {
+    summary:
+      "Send this Page's leads to the business (Owner, Admin): the Page as it is now, leadWebhookStatus subscribed or failed with leadWebhookFailure; 409 page_already_linked when another business receives them",
+    body: z.strictObject({}),
+    status: 200,
+    response: connectedAssetSchema,
+  },
+  unsubscribeLeadWebhook: {
+    summary: "Stop sending this Page's leads to the business (Owner, Admin)",
+    status: 200,
+    response: connectedAssetSchema,
+  },
+  listLeadForms: {
+    summary: 'Lead forms (Meta instant forms), newest first',
+    query: listLeadFormsQuerySchema,
+    status: 200,
+    response: leadFormListSchema,
+  },
+  createLeadForm: {
+    summary:
+      'Create a lead form on a Facebook Page (Owner, Admin, Editor); 409 page_not_selected or page_token_missing',
+    body: createLeadFormRequestSchema,
+    status: 201,
+    response: leadFormSchema,
+  },
+  refreshLeadForms: {
+    summary: 'Read the forms already on a Page into the list (Owner, Admin, Editor)',
+    body: refreshLeadFormsRequestSchema,
+    status: 200,
+    response: leadFormListSchema,
+  },
+  getLeadForm: { summary: 'One lead form', status: 200, response: leadFormSchema },
+  listLeads: {
+    summary: 'The leads inbox: leads from Meta instant forms, newest first, with filters',
+    query: listLeadsQuerySchema,
+    status: 200,
+    response: leadListSchema,
+  },
+  getLead: {
+    summary: 'One lead, with its answers while they are kept (30 days)',
+    status: 200,
+    response: leadSchema,
+  },
   listScheduledTasks: {
     summary:
       'Scheduled tasks (Module 6), soonest next run first; system tasks only with includeSystem=true',
@@ -891,6 +943,9 @@ function tagOf(route: BusinessRouteSpec): string {
       return 'Activity log';
     case 'brain':
       return 'Business Brain';
+    case 'lead-forms':
+    case 'leads':
+      return 'Leads';
     default:
       return 'Other';
   }
@@ -990,6 +1045,48 @@ export function buildOpenApiDocument(): JsonObject {
         },
       ),
     },
+  };
+
+  // Meta's lead webhook (day 16): public, called by Meta's servers only.
+  paths['/webhooks/meta'] = {
+    get: {
+      operationId: 'verifyMetaWebhook',
+      summary: "Meta's webhook handshake: echoes hub.challenge when hub.verify_token matches",
+      description:
+        'No sign-in. Called by Meta when the webhook is set up in the App Dashboard. A wrong token: 403.',
+      tags: ['Webhooks'],
+      security: [],
+      parameters: ['hub.mode', 'hub.verify_token', 'hub.challenge'].map((name) => ({
+        name,
+        in: 'query',
+        required: true,
+        schema: { type: 'string' },
+      })),
+      responses: {
+        '200': {
+          description: 'The challenge, as text',
+          content: { 'text/plain': { schema: { type: 'string' } } },
+        },
+        '403': { $ref: '#/components/responses/Error' },
+        '503': { $ref: '#/components/responses/Error' },
+      },
+    },
+    post: operation(
+      'receiveMetaWebhook',
+      {
+        summary: "Meta's change notification (Page leadgen): stored and queued, answered at once",
+        status: 200,
+        response: z.strictObject({}),
+      },
+      {
+        tags: ['Webhooks'],
+        description:
+          'No sign-in. Signed by Meta: X-Hub-Signature-256 (HMAC-SHA256 of the raw body with our app secret); bad or missing: 401. A repeat of a lead is ignored. Leads of a Page no business receives are ignored. 503 when the database is down (Meta retries).',
+        pathParams: [],
+        errors: [400, 401, 503],
+        secured: false,
+      },
+    ),
   };
 
   for (const route of BUSINESS_ROUTES as readonly BusinessRouteSpec[]) {

@@ -3,7 +3,7 @@ import type { BrainMemoryStore } from '@marketing-os/db';
 import type { MaintenanceStore } from '@marketing-os/db/maintenance';
 import type { SafeFetcher } from '@marketing-os/core/fetch';
 import type { MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
-import type { MetaConnections } from '@marketing-os/gateway';
+import type { MetaConnections, MetaLeads } from '@marketing-os/gateway';
 import type { Storage } from '@marketing-os/storage';
 import { createLogEmailSender, createLogger } from '@marketing-os/core';
 import { definitionsByName } from '@marketing-os/queue';
@@ -21,6 +21,7 @@ describe('worker job definitions', () => {
     maintenance: {} as MaintenanceStore,
     metaConnections: {} as MetaConnections,
     metaCallbacks: {} as MetaCallbackStore,
+    metaLeads: {} as MetaLeads,
   });
 
   it('registers every job once, on a known queue', () => {
@@ -48,6 +49,11 @@ describe('worker job definitions', () => {
       'meta.assets_sync',
       'meta.token_health',
       'meta.data_deletion',
+      // Day 16: leads from Meta instant forms, and the lead.received event (no consumer yet).
+      'meta.lead_process',
+      'meta.leads_safety_net',
+      'meta.leads_cleanup',
+      'lead.received',
       // Day 15: applies an approved change to a scheduled task (reschedule, run now, retry).
       'scheduled_task.change',
     ]);

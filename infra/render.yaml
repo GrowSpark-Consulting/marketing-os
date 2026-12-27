@@ -111,6 +111,9 @@ services:
         sync: false
       - key: META_LOGIN_CONFIG_ID
         sync: false
+      # Meta's lead webhook handshake (day 16): API only; empty = the webhook answers 503.
+      - key: META_WEBHOOK_VERIFY_TOKEN
+        sync: false
       # Object storage (D20): Cloudflare R2. Optional until the R2 account exists: without
       # STORAGE_ENDPOINT, file routes answer 503 (docs/staging-runbook.md section 10).
       - key: STORAGE_ENDPOINT

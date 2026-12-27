@@ -4,6 +4,7 @@
  */
 import {
   CONNECTED_ASSET_KINDS,
+  LEAD_WEBHOOK_FAILURES,
   type ConnectedAsset as ConnectedAssetView,
   type ConnectedAssets,
   type MetaConnection,
@@ -93,11 +94,10 @@ export const adAccountDetailsSchema = z.object({
 });
 export const pageDetailsSchema = z.object({
   instagramAccountExternalId: z.string().nullable().default(null),
-  leadWebhookStatus: z
-    .enum(['not_subscribed', 'subscribed', 'failed'])
-    .catch('not_subscribed')
-    .default('not_subscribed'),
 });
+
+/** Day 16: the lead-webhook columns (a failure reason only while `failed`). */
+const leadFailure = z.enum(LEAD_WEBHOOK_FAILURES).nullable().catch(null);
 export const instagramDetailsSchema = z.object({
   username: z.string().nullable().default(null),
   pageExternalId: z.string().nullable().default(null),
@@ -145,7 +145,14 @@ export function toAssetView(row: ConnectedAsset): ConnectedAssetView {
       } as ConnectedAssetView;
     }
     case 'page':
-      return { ...base, kind: 'page', ...pageDetailsSchema.parse(details) } as ConnectedAssetView;
+      return {
+        ...base,
+        kind: 'page',
+        instagramAccountExternalId: pageDetailsSchema.parse(details).instagramAccountExternalId,
+        leadWebhookStatus: row.leadWebhookStatus,
+        leadWebhookFailure:
+          row.leadWebhookStatus === 'failed' ? leadFailure.parse(row.leadWebhookFailure) : null,
+      } as ConnectedAssetView;
     case 'instagram_account':
       return {
         ...base,

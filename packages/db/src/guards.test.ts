@@ -34,6 +34,7 @@ interface GuardLists {
   OUTBOX_RELAY_MODULE: string;
   MAINTENANCE_MODULE: string;
   META_CALLBACKS_MODULE: string;
+  META_WEBHOOKS_MODULE: string;
   ALLOWED_SUBPATH_IMPORTERS: Record<string, string[]>;
   FORBIDDEN_MODULES: string[];
   RAW_SQL_METHODS: string[];
@@ -255,6 +256,7 @@ describe('import guard', async () => {
     ['the outbox relay store (day 5)', 'OUTBOX_RELAY_MODULE', ['apps/worker/', 'packages/queue/']],
     ['the maintenance store (day 11)', 'MAINTENANCE_MODULE', ['apps/worker/']],
     ['the Meta callback store (day 13)', 'META_CALLBACKS_MODULE', ['apps/api/', 'apps/worker/']],
+    ['the Meta lead-webhook store (day 16)', 'META_WEBHOOKS_MODULE', ['apps/api/', 'apps/worker/']],
   ] as const)('only the allowed folders may import %s', (_what, key, folders) => {
     const module = guard[key];
     expect(guard.ALLOWED_SUBPATH_IMPORTERS[module]).toEqual(folders);

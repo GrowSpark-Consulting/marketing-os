@@ -4,7 +4,9 @@
 locked 23 Dec 2026 (day 13)**: system-user token, Graph API v27.0 (sections below; docs re-checked
 23 Dec). Live test with the real Meta app still to do (see "Day 13 results"). **Day 15 (26 Dec 2026):** the
 ad account and Page sync on Refresh and in the daily check, Page tokens in the vault, and the free
-per-ad-account limiter (see "Day 15 results"). Originally recommended
+per-ad-account limiter (see "Day 15 results"). **Day 16 (26 Dec 2026):** instant forms, the Page lead
+subscription, Meta's lead webhook, lead processing, the 15-minute safety net and the 30-day clean-up
+of raw lead data (see "Day 16 results"). Originally recommended
 here and locked on day 13 with the real Meta app (Week 2 plan: "lock D11 and D12
 before writing code"). This record is the Week 2 plan's "D11" (Graph API version) and "D12" (token
 type); the repo had already used those numbers. Implements V1 plan 3.1 steps 1–5 and 9.7, CLAUDE.md
@@ -241,6 +243,121 @@ redirect address of each deployment (Meta needs every redirect address listed in
 3. After a change on Meta's side (payment method removed, account disabled), the next daily check
    shows the new state.
 4. With several ad accounts in one business, one ad account at its limit does not stop the others.
+
+## Day 16 results (26 Dec 2026)
+
+Week 3 plan day 16 (V1 plan 3.1 step 6; plan D18: raw lead data 30 days), built on recorded Meta
+responses and a recorded webhook payload only (the Meta app is not ready). Contracts:
+`packages/contracts/src/shared/lead-forms.ts` (forms, leads inbox), `events.ts` (`lead.received`),
+`connections.ts` (`leadWebhookStatus`, `leadWebhookFailure`). Tables (`a-meta-leads.prisma`):
+`lead_forms`, `meta_leads`, `meta_lead_payloads`, `webhook_events`; `connected_assets` gains
+`lead_webhook_status`, `lead_webhook_failure`, `lead_webhook_changed_at`.
+
+**Lead forms.** `POST …/lead-forms` creates the form on the Page through Meta
+(`POST /{page-id}/leadgen_forms`, Page token from the vault) and records it. Standard questions (full
+name, phone, email, city) map to contact fields; a custom question goes to the contact's timeline, or
+to an active text custom field when one is chosen. A phone or an email question is required (no
+contact without one). The privacy policy link is required in the request: the Business Brain has no
+privacy-policy field yet. The form is shown only to people the ad targets
+(`block_display_for_non_targeted_viewer`). Consent boxes are optional, one per channel (WhatsApp,
+email), never required and never ticked by default, with the exact wording stored for the consent
+proof. `POST …/lead-forms/refresh` reads the forms already on the Page (origin `meta`); those never
+record consent, because their checkboxes are not ours. Creating a form is not retried on a Meta
+outage (a retry could make a second form).
+
+**Page lead subscription (one business per Page).** `POST …/connections/meta/pages/{assetId}/lead-webhook`
+(Owner, Admin; the Page must be selected, which needs the Owner):
+
+1. claims the Page for this business through the narrow store below. Another business already
+   receiving its leads → 409 `page_already_linked` and nothing changes (leads are personal data:
+   one lead never reaches two businesses);
+2. then asks Meta (`POST /{page-id}/subscribed_apps`, `subscribed_fields=leadgen`, Page token).
+   Meta refusing → `leadWebhookStatus: failed` with `leadWebhookFailure` (`permission_missing`,
+   `page_token_missing`, `meta_error`), which also frees the Page; Meta down → 503, the Page as it was.
+
+A unique index on the Page ID alone is impossible (CLAUDE.md rule 2: `business_id` first in every
+index), so the claim takes a transaction-scoped advisory lock on the Page ID: two claims at the same
+moment run one after the other. A Page stops sending leads here (`not_subscribed`, logged
+`meta.lead_webhook_changed` with the cause, and our app's subscription removed on Meta with the app
+token, best effort) on unsubscribe, deselection, a sync that finds it unusable or gone, disconnect,
+and Meta's deauthorise or data deletion.
+
+**`@marketing-os/db/meta-webhooks` (approved narrow exception, CLAUDE.md rule 8, D14).** Meta's lead
+webhook names a Page, not a business, so finding the business is a cross-business read. Like
+`meta-callbacks` it is a subpath importable only by apps/api and apps/worker (ESLint
+`eslint/database-guard.js` + `packages/db/src/guards.test.ts`). It reads only `business_id` of Page
+rows in `connected_assets` (kind, Meta ID, lead-webhook status, connection active or expiring,
+business not deleted) and does the claim above. It is the one place that turns a Page ID into a
+business.
+
+**The webhook** (`GET`/`POST /api/v1/webhooks/meta`, public, listed as such in the isolation suite):
+
+- GET: Meta's handshake, `hub.verify_token` compared in constant time with `META_WEBHOOK_VERIFY_TOKEN`
+  (environment, platform config) → `hub.challenge` as text; otherwise 403.
+- POST, in order: `X-Hub-Signature-256` (HMAC-SHA256 of the raw body with our app secret,
+  constant-time; app.ts keeps this one path's body as bytes) → 401 when bad or missing, nothing read
+  or stored; each `leadgen` change → the business (narrow store); unknown Page → logged with IDs only
+  and ignored; in that business's context, the change is stored in `webhook_events` (unique
+  `(business_id, platform, event_key)`, key `leadgen:{page}:{lead}`, so Meta's retries are ignored)
+  and `meta.lead_process` queued in the same transaction (outbox); 200 at once. A database outage
+  answers 503, so Meta retries (for up to 36 hours) and no lead is lost.
+
+**Processing** (`meta.lead_process`, worker): reads the lead (`GET /{lead-id}`, Page token), then one
+serializable transaction writes the lead (`meta_leads`, unique `(business_id, meta_lead_id)`), its raw
+payload (`meta_lead_payloads`, expires 30 days later), the contact through `findOrCreateContact`
+(phone to E.164 in the business country, email lower-cased, matched on phone then email, filled only
+where empty, duplicates flagged, source `ad_lead`, lead status New for a new contact), the timeline
+entry `ad_lead.received`, consent (only a ticked box of our form, per channel, with its exact
+wording: a phone is not WhatsApp consent and an email is not email consent), the call reminder
+`lead.new` to Owners and Admins (link to the contact; the form's name only, no personal data), the
+domain event `lead.received` (outbox, once per lead) and the activity entry `meta.lead_received`
+(IDs only). There is no "assigned user" on a contact yet, so only Owners and Admins are notified. A
+lead without a usable phone or email is still stored (`no_contact`) and the team is notified with a
+link to the lead. Imported contacts never emit `lead.received` (D24).
+
+**Safety net** (`meta.leads_safety_net`, a hidden system task every 15 minutes while a Page is
+subscribed; it repeats in place: one row per business). It reads recent leads
+(`GET /{form-id}/leads`, `time_created` after the previous read minus 10 minutes) only for forms
+with a lead or created in the last 30 days, at most 50 forms per run, through the per-business
+limiter. Leads already stored are skipped; the unique Meta lead ID stops any duplicate. There is no
+campaigns table yet, so "active campaigns" is not part of the filter; add it when campaigns land.
+
+**Raw data clean-up** (`meta.leads_cleanup`, hidden system task): deletes raw payloads 30 days after
+they arrived and webhook events older than 30 days; it runs when the oldest is due and repeats while
+any are left. The lead row (IDs, outcome) stays; the answers stay on the contact and its timeline.
+Contact erase ("delete my data") also deletes the contact's leads and their payloads.
+
+**Forwarder-ready (Raja's direction; not built).** One shared Meta app may later serve every client
+deployment through a forwarder in GrowSpark's deployment that routes each lead by Page ID. Nothing
+here blocks it:
+
+- "verify + store + queue" (the webhook route) is separate from the processing job;
+- the Page → business step is in one place (`@marketing-os/db/meta-webhooks`), so a forwarder only
+  needs the same Page → deployment map in front of the webhook, and can pass Meta's request on
+  unchanged (the signature is over the raw body with the shared app secret);
+- the verify token and app secret are platform configuration.
+
+Open for that work: how the forwarder learns which deployment holds a Page, and the one-Page rule
+across deployments (today it holds within one deployment).
+
+**To check live once the Meta app exists** (in addition to the day 13 and day 15 lists):
+
+1. App Dashboard → Webhooks → Page object: callback URL `https://<api host>/api/v1/webhooks/meta`,
+   verify token = `META_WEBHOOK_VERIFY_TOKEN`; subscribe the `leadgen` field. The handshake succeeds.
+2. `POST /{page-id}/subscribed_apps` with `subscribed_fields=leadgen` and the Page token works with
+   the system-user setup (permissions `pages_manage_metadata`, `pages_show_list`, `leads_retrieval`,
+   `pages_read_engagement`, `ads_management`), and `DELETE` with the app token removes it.
+3. Meta's Lead Ads Testing Tool: a test lead reaches the webhook with a valid signature, and
+   `GET /{lead-id}` returns `field_data`, `custom_disclaimer_responses` (`is_checked` "1"/""),
+   `campaign_id`, `adset_id`, `ad_id`, `is_organic` (not all confirmed in the reference).
+4. `POST /{page-id}/leadgen_forms` accepts our `questions`, `privacy_policy`, `thank_you_page`,
+   `custom_disclaimer` (checkbox `key`, `is_required: false`, `is_checked_by_default: false`) and
+   `locale` (`EN_US` style); the field names of standard questions in `field_data` (`full_name`,
+   `phone_number`, `email`, `city`).
+5. `GET /{page-id}/leadgen_forms` (the reference page calls it not readable; the guide shows it) and
+   the `status` values of a form.
+6. `GET /{form-id}/leads` with `filtering` on `time_created` (documented on the ad edge).
+7. Meta's leads access permissions on the Page (Leads Access Manager) allow our app.
 
 ## Not chosen
 

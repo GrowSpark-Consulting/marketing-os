@@ -29,6 +29,11 @@
       "@marketing-os/source": "./src/meta-callbacks.ts",
       "types": "./dist/meta-callbacks.d.ts",
       "default": "./dist/meta-callbacks.js"
+    },
+    "./meta-webhooks": {
+      "@marketing-os/source": "./src/meta-webhooks.ts",
+      "types": "./dist/meta-webhooks.d.ts",
+      "default": "./dist/meta-webhooks.js"
     }
   },
   "files": [

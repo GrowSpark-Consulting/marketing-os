@@ -6,12 +6,17 @@ import type { Ai } from '@marketing-os/ai';
 import {
   approvalExpireHandler,
   emailAlertHandler,
+  leadReceivedHandler,
   metaAssetsSyncHandler,
   metaDataDeletionHandler,
+  metaLeadProcessHandler,
+  metaLeadsCleanupHandler,
+  metaLeadsSafetyNetHandler,
   metaTokenHealthHandler,
   scheduledTaskChangeHandler,
   testBroadcastHandler,
   type MetaConnections,
+  type MetaLeads,
 } from '@marketing-os/gateway';
 import type { BrainMemoryStore } from '@marketing-os/db';
 import type { MaintenanceStore } from '@marketing-os/db/maintenance';
@@ -52,6 +57,8 @@ export interface WorkerDependencies extends InvitationEmailDependencies {
   metaConnections: MetaConnections;
   /** Meta's callbacks (day 13): the request's count of businesses left. */
   metaCallbacks: Pick<MetaCallbackStore, 'markBusinessDone'>;
+  /** Leads from Meta instant forms (day 16): the lead job, the safety net and the clean-up. */
+  metaLeads: MetaLeads;
 }
 
 export function jobDefinitions(deps: WorkerDependencies) {
@@ -78,6 +85,10 @@ export function jobDefinitions(deps: WorkerDependencies) {
     metaAssetsSyncHandler(deps.metaConnections),
     metaTokenHealthHandler(deps.metaConnections),
     metaDataDeletionHandler(deps.metaConnections, deps.metaCallbacks),
+    metaLeadProcessHandler(deps.metaLeads),
+    metaLeadsSafetyNetHandler(deps.metaLeads),
+    metaLeadsCleanupHandler(deps.metaLeads),
+    leadReceivedHandler(),
     scheduledTaskChangeHandler(),
   ];
 }

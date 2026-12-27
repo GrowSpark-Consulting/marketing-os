@@ -1,0 +1,94 @@
+/**
+ * Domain events (DEV-A plan section 5; docs/events/README.md). Every event uses one versioned
+ * envelope, `DomainEvent<T>`. Events travel through the outbox as jobs (CLAUDE.md rule 8): the
+ * change and its event are written in the same transaction, and the job ID is `event-{id}`, so an
+ * event is queued once. Consumers deduplicate by `id` and must be safe to retry.
+ *
+ * Payloads hold IDs, flags and counts only (rule 8: never message text or personal data). A consumer
+ * reads what it needs (the contact's phone, the consent record) through the tenant client of the
+ * event's business.
+ *
+ * Day 16: `lead.received`, written once per new lead from a Meta instant form (source
+ * `meta_lead_ad`). Website forms (Developer B, Week 4) will write it with source `website_form`.
+ * Imported contacts never write it (D24). The WhatsApp instant reply (Developer B, later) consumes it.
+ */
+import { z } from 'zod';
+
+const uuid = z.uuid();
+const isoDate = z.iso.datetime({ offset: false });
+const metaId = z.string().regex(/^\d{1,32}$/);
+
+/** The envelope of every domain event. `data` depends on `type` and `version`. */
+export function domainEventSchema<T extends z.ZodType>(data: T) {
+  return z.strictObject({
+    /** UUID v7; consumers deduplicate on it. */
+    id: uuid,
+    /** e.g. `lead.received`. */
+    type: z.string().regex(/^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/),
+    /** The version of `data` for this type; a breaking change makes a new version. */
+    version: z.int().positive(),
+    businessId: uuid,
+    /** When it happened (UTC). */
+    occurredAt: isoDate,
+    /** What produced it, e.g. `meta_lead_ad`. */
+    source: z.string().regex(/^[a-z][a-z0-9_]*$/),
+    /** The main record the event is about (for `lead.received`: the lead). */
+    entityId: uuid,
+    data,
+  });
+}
+
+/** The event types written today. Consumers ignore types they do not know. */
+export const DOMAIN_EVENT_TYPES = ['lead.received'] as const;
+export type DomainEventType = (typeof DOMAIN_EVENT_TYPES)[number];
+
+// ---- lead.received (version 1) --------------------------------------------------------------------
+
+/** Who wrote the lead. `website_form` is Developer B's (Week 4). */
+export const LEAD_RECEIVED_SOURCES = ['meta_lead_ad', 'website_form'] as const;
+export type LeadReceivedSource = (typeof LEAD_RECEIVED_SOURCES)[number];
+
+/** How a Meta lead reached us: Meta's webhook, or the 15-minute safety net (it missed the webhook). */
+export const META_LEAD_VIAS = ['webhook', 'safety_net'] as const;
+export type MetaLeadVia = (typeof META_LEAD_VIAS)[number];
+
+export const leadReceivedDataSchema = z.strictObject({
+  /** Our lead record (Meta: `meta_leads.id`). Same as the envelope's `entityId`. */
+  leadId: uuid,
+  /** The contact the lead created or matched (V1 plan 9.1: one person per business). */
+  contactId: uuid,
+  /** `created`: a new contact; `matched`: an existing contact with the same phone or email. */
+  contactOutcome: z.enum(['created', 'matched']),
+  /** The contact now has a phone / an email (the instant reply needs one). */
+  hasPhone: z.boolean(),
+  hasEmail: z.boolean(),
+  /**
+   * Consent this lead gave, per channel, from an explicit consent question in the form (recorded on
+   * the contact with the exact wording). False means this lead gave none: an earlier record may still
+   * exist, so senders always check with the gateway's `consent.filterEligible`.
+   */
+  consentGiven: z.strictObject({ whatsapp: z.boolean(), email: z.boolean() }),
+  /** Meta's IDs for a `meta_lead_ad` lead; null for other sources. */
+  meta: z
+    .strictObject({
+      /** Our lead form, when Marketing OS knows the form. */
+      formId: uuid.nullable(),
+      metaFormId: metaId,
+      metaPageId: metaId,
+      metaAdId: metaId.nullable(),
+      metaAdsetId: metaId.nullable(),
+      metaCampaignId: metaId.nullable(),
+      /** A lead from the form shown without an ad. */
+      isOrganic: z.boolean(),
+      via: z.enum(META_LEAD_VIAS),
+    })
+    .nullable(),
+});
+export type LeadReceivedData = z.infer<typeof leadReceivedDataSchema>;
+
+export const leadReceivedEventSchema = domainEventSchema(leadReceivedDataSchema).extend({
+  type: z.literal('lead.received'),
+  version: z.literal(1),
+  source: z.enum(LEAD_RECEIVED_SOURCES),
+});
+export type LeadReceivedEvent = z.infer<typeof leadReceivedEventSchema>;

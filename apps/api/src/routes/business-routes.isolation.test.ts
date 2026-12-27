@@ -14,7 +14,8 @@
  *   user has elsewhere, also with a valid body;
  * - an unknown and a malformed business ID → 404;
  * - for routes with an ID below the business (member, invitation, job, approval, notification, Brain
- *   service, offer, audience, brochure, contact, tag, custom field, duplicate flag, scheduled task): the ID of
+ *   service, offer, audience, brochure, contact, tag, custom field, duplicate flag, scheduled task,
+ *   Facebook Page, lead form, lead): the ID of
  *   another business's row → 404, and that row is unchanged. (`:task` names an AI task, `:fieldKey` a Brain field and `:questionId` an onboarding
  *   question, not rows.)
  */
@@ -185,6 +186,48 @@ beforeAll(async () => {
     .send({});
   expect(exportB.status, JSON.stringify(exportB.body)).toBe(202);
   rowsOfB.exportId = (exportB.body as { id: string }).id;
+  // Day 16: a Facebook Page that sends its leads to B, a lead form on it and one lead.
+  const dbB = h.database.forBusiness(businessB);
+  const connectionB = await dbB.connectedAccount.create({
+    data: { businessId: businessB, provider: 'meta', status: 'active' },
+  });
+  const pageB = await dbB.connectedAsset.create({
+    data: {
+      businessId: businessB,
+      connectedAccountId: connectionB.id,
+      kind: 'page',
+      externalId: '880001',
+      name: 'B Page',
+      selected: true,
+      leadWebhookStatus: 'subscribed',
+      checkedAt: new Date(),
+    },
+  });
+  rowsOfB.assetId = pageB.id;
+  const formB = await dbB.leadForm.create({
+    data: {
+      businessId: businessB,
+      metaFormId: '990001',
+      pageExternalId: '880001',
+      name: 'B form',
+      origin: 'marketing_os',
+      createdByType: 'system',
+    },
+  });
+  rowsOfB.formId = formB.id;
+  const leadB = await dbB.metaLead.create({
+    data: {
+      businessId: businessB,
+      metaLeadId: '770001',
+      metaFormId: '990001',
+      metaPageId: '880001',
+      leadFormId: formB.id,
+      contactOutcome: 'no_contact',
+      via: 'webhook',
+      submittedAt: new Date(),
+    },
+  });
+  rowsOfB.leadId = leadB.id;
 });
 
 afterAll(() => h.close());
@@ -225,6 +268,9 @@ describe('business route registry', () => {
         'POST /api/v1/connections/meta/deauthorize',
         'POST /api/v1/connections/meta/data-deletion',
         'GET /api/v1/connections/meta/data-deletion/:code',
+        // Meta's lead webhook (day 16): the handshake and the signed notification, no sign-in.
+        'GET /api/v1/webhooks/meta',
+        'POST /api/v1/webhooks/meta',
       ].sort(),
     );
   });
@@ -336,6 +382,21 @@ describe.each(routes.map((r) => [label(r), r] as const))('%s', (_label, route) =
         .get(`/api/v1/businesses/${businessB}/contacts/duplicates/count`)
         .set('Authorization', `Bearer ${ownerB.token}`);
       expect(open.body).toEqual({ open: 1 });
+      // Day 16: B's Page still sends its leads to B; B's form and lead are unchanged.
+      const pages = await h.database
+        .forBusiness(businessB)
+        .connectedAsset.findMany({ where: { id: rowsOfB.assetId ?? '' } });
+      expect(pages).toEqual([
+        expect.objectContaining({ leadWebhookStatus: 'subscribed', selected: true }),
+      ]);
+      const formB = await request(h.app)
+        .get(`/api/v1/businesses/${businessB}/lead-forms/${rowsOfB.formId ?? ''}`)
+        .set('Authorization', `Bearer ${ownerB.token}`);
+      expect(formB.body).toMatchObject({ name: 'B form', leadsCount: 0 });
+      const leadB = await request(h.app)
+        .get(`/api/v1/businesses/${businessB}/leads/${rowsOfB.leadId ?? ''}`)
+        .set('Authorization', `Bearer ${ownerB.token}`);
+      expect(leadB.body).toMatchObject({ metaLeadId: '770001', contactOutcome: 'no_contact' });
     });
   }
 });

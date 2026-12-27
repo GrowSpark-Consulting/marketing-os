@@ -115,6 +115,7 @@ model Contact {
   events       ContactEvent[]
   duplicatesA  ContactDuplicate[] @relation("ContactDuplicateA")
   duplicatesB  ContactDuplicate[] @relation("ContactDuplicateB")
+  metaLeads    MetaLead[]
 
   @@unique([businessId, id])
   // The list: newest first (UUID v7 follows creation time), cursor on id.

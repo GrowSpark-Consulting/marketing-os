@@ -26,7 +26,10 @@ Implements Week 1 plan day 5 and the AI part of day 4 (with the 14 Dec changes),
   `@marketing-os/db/meta-callbacks` (apps/api and apps/worker; Meta's deauthorise and data-deletion
   callbacks name a Meta user, not a business, so it reads only `(business_id, id)` of matching Meta
   connections; each business is then handled by its own job in its own context; D23, approved on
-  Day 13) and `@marketing-os/db/maintenance` (apps/worker; contact erase and the expired
+  Day 13), `@marketing-os/db/meta-webhooks` (apps/api and apps/worker; Meta's lead webhook names a
+  Page, not a business, so it reads only `business_id` of subscribed Page rows and claims a Page for
+  one business under an advisory lock; each lead is then handled in that business's context; D23,
+  approved on Day 16) and `@marketing-os/db/maintenance` (apps/worker; contact erase and the expired
   idempotency-key clean-up, Day 11).
 - **Invitation tokens are minted at send time.** The outbox row holds only the invitation ID; the email
   job mints a new token, stores its hash and sends the link. A token therefore never sits in the

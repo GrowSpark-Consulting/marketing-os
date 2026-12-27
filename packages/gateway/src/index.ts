@@ -97,8 +97,47 @@ export {
   metaTokenHealthHandler,
   type MetaDataDeletionHandlerDependencies,
 } from './meta/handlers.js';
-export { metaAssetsSyncJob, metaDataDeletionJob, metaTokenHealthJob } from './meta/jobs.js';
+export {
+  metaAssetsSyncJob,
+  metaDataDeletionJob,
+  metaLeadProcessJob,
+  metaLeadsCleanupJob,
+  metaLeadsSafetyNetJob,
+  metaTokenHealthJob,
+} from './meta/jobs.js';
 export { scheduleTokenHealth, TOKEN_HEALTH_INTERVAL_MS } from './meta/token-health.js';
+export {
+  createLeadForms,
+  type LeadFormListQuery,
+  type LeadForms,
+  type LeadFormsOptions,
+  type LeadPageClaims,
+} from './meta/lead-forms.js';
+export {
+  consentsOf,
+  createMetaLeads,
+  readAnswers,
+  SAFETY_NET_MAX_FORMS,
+  SAFETY_NET_OVERLAP_MS,
+  SAFETY_NET_WINDOW_MS,
+  type LeadListQuery,
+  type MetaLeads,
+  type MetaLeadsOptions,
+  type ProcessOutcome,
+  type StoreResult,
+} from './meta/leads.js';
+export {
+  leadReceivedHandler,
+  metaLeadProcessHandler,
+  metaLeadsCleanupHandler,
+  metaLeadsSafetyNetHandler,
+} from './meta/lead-handlers.js';
+export {
+  RAW_LEAD_KEPT_MS,
+  releaseLeadPagesOnMeta,
+  WEBHOOK_EVENTS_KEPT_MS,
+} from './meta/lead-support.js';
+export { SAFETY_NET_INTERVAL_MS, SAFETY_NET_PATTERN } from './meta/lead-tasks.js';
 export {
   createScheduledTasks,
   toTaskViews,

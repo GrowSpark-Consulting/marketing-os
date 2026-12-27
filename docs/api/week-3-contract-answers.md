@@ -105,3 +105,97 @@ Routes, under `/api/v1/businesses/{businessId}/scheduled-tasks`:
   1. the daily re-check (this PR);
   2. one request line per ad account (this PR; a free Redis limiter, D23);
   3. `connect_facebook` reported as done once connected (already since day 14).
+
+## Day 16: lead forms, leads inbox, lead webhook
+
+26 Dec 2026, branch `day-16-lead-forms-webhook`. Contracts (source of truth):
+`packages/contracts/src/shared/lead-forms.ts` (routes and rules in its header), `shared/events.ts`
+(`lead.received`), `shared/connections.ts` (Page lead status). Decisions: D23 ("Day 16 results").
+Everything is **additive**; new fields on existing responses are optional.
+
+### 1. Lead form builder (your screen)
+
+Routes, under `/api/v1/businesses/{businessId}`:
+
+| Route                      | Who                  | Answer                                   |
+| -------------------------- | -------------------- | ---------------------------------------- |
+| `GET /lead-forms`          | any member           | `{ data, nextCursor }`, newest first     |
+| `POST /lead-forms`         | Owner, Admin, Editor | 201 the form (accepts `Idempotency-Key`) |
+| `GET /lead-forms/{formId}` | any member           | the form                                 |
+| `POST /lead-forms/refresh` | Owner, Admin, Editor | 200 `{ data }`: the forms on that Page   |
+
+- **Create body** (`createLeadFormRequestSchema`):
+  - `pageId`: our asset ID of a **selected** Page (from `GET /connections/meta/assets`).
+  - `name` (1–200), `locale` (default `en_US`; list `LEAD_FORM_LOCALES`).
+  - `questions` (1–15): standard `{ type: 'full_name' | 'phone' | 'email' | 'city' }` (each once),
+    or custom `{ type: 'custom', label, options?: string[] (2–10), customFieldId? }`. At least a phone
+    or an email question is required. A custom question with `customFieldId` (an active **text**
+    custom field) fills that field; otherwise its answer goes to the contact's timeline.
+  - `consent` (optional): `{ intro?, whatsapp?: { text }, email?: { text } }`, at least one channel.
+    Show the exact text the person will see; it is stored as the consent wording. Boxes are never
+    required and never pre-ticked.
+  - `privacyPolicy`: `{ url (https), linkText? }` — **required** (the Brain has no privacy-policy
+    field yet, so ask for it in the builder).
+  - `thankYou`: `{ title, body?, button: 'none' | 'view_website' | 'call_business', buttonText?,
+websiteUrl? (https, needed for view_website), phone? (E.164, needed for call_business) }`.
+- **Errors:** 400 `VALIDATION_ERROR` (issues with paths; `unknown_asset` on `pageId`,
+  `unknown_custom_field` on `questions.N.customFieldId`, `meta_rejected_form` when Facebook refuses
+  the form); 409 `page_not_selected`, `page_token_missing` (Refresh the accounts), `connection_not_active`,
+  `meta_permission_missing`; 503 `meta_not_configured`, `meta_unavailable`, `meta_rate_limited`.
+- **The form** (`leadFormSchema`): `id`, `metaFormId`, `page { assetId, externalId, name }`, `name`,
+  `status` (`active` | `archived` | `draft` | `deleted` | `unknown`), `origin` (`marketing_os` |
+  `meta`), `locale`, `questions [{ key, type, label, options, contactField, customFieldId }]`,
+  `consent`, `privacyPolicy`, `thankYou`, `leadsCount`, `lastLeadAt`, `createdBy`, timestamps.
+- **Refresh** (`{ pageId }`) adds the forms already on the Page (made in Ads Manager) with
+  `origin: 'meta'`. Those have `consent: null` and **never record consent**: say so in the UI.
+
+### 2. Leads inbox (your screen)
+
+| Route                 | Who        | Answer                               |
+| --------------------- | ---------- | ------------------------------------ |
+| `GET /leads`          | any member | `{ data, nextCursor }`, newest first |
+| `GET /leads/{leadId}` | any member | the lead                             |
+
+- **Filters:** `formId` (our form), `metaCampaignId`, `contactOutcome` (`created` | `matched` |
+  `no_contact`), `from` / `to` (received, UTC ISO without offset, `[from, to)`); `cursor`, `limit`
+  (default 20, max 100).
+- **A lead** (`leadSchema`): `id`, `metaLeadId`, `submittedAt`, `receivedAt`, `via` (`webhook` |
+  `safety_net`), `contactOutcome`, `contact { id, name, phone, email } | null`, `form { id, metaFormId,
+name }`, `pageExternalId`, `source { metaCampaignId, metaAdsetId, metaAdId, isOrganic }` (Meta IDs;
+  campaign names come later), `consentGiven { whatsapp, email }`, `answers [{ question, answer }] | null`
+  and `answersKeptUntil`. **Answers are kept 30 days** (plan D18), then `answers` and
+  `answersKeptUntil` are null; the contact and its timeline keep them.
+- Standard questions appear as `full_name`, `phone`, `email`, `city` in `answers[].question`; show
+  your own labels for them.
+- `no_contact`: the lead had no usable phone or email. It is still listed; link to the lead, not a
+  contact.
+- **Notification** `lead.new` (Owners and Admins): link `/b/{businessId}/contacts/{contactId}`, or
+  `/b/{businessId}/leads?leadId={leadId}` for a `no_contact` lead (please add that route to the
+  inbox). Title and body have no personal data.
+- **Contact:** source `ad_lead`; timeline type `ad_lead.received` (data documented in
+  `CONTACT_TIMELINE_TYPES`), consent records with source `ad_lead`.
+
+### 3. Turning a Page's leads on (Connected Accounts)
+
+| Route                                                        | Who          | Answer       |
+| ------------------------------------------------------------ | ------------ | ------------ |
+| `POST /connections/meta/pages/{assetId}/lead-webhook` (`{}`) | Owner, Admin | 200 the Page |
+| `DELETE /connections/meta/pages/{assetId}/lead-webhook`      | Owner, Admin | 200 the Page |
+
+- On Page assets: `leadWebhookStatus` (`not_subscribed` | `subscribed` | `failed`) and, new,
+  `leadWebhookFailure` (`page_token_missing` | `permission_missing` | `meta_error`, only when
+  `failed`). Show "Leads on" / "Leads off" / "Couldn't turn on leads: …" with a retry button.
+- **409 `page_already_linked`:** another business in Marketing OS already receives this Page's
+  leads. Plain message from the API; one Page sends leads to one business only.
+- 409 `page_not_selected`: the Owner must select the Page first.
+- Deselecting the Page, disconnecting Facebook or Meta removing access turns leads off on its own.
+
+### 4. `lead.received` (your WhatsApp instant reply)
+
+Payload and rules: `docs/events/README.md` ("Domain events"). In short: a job `lead.received` with
+`{ businessId, correlationId, event }`; `event` is the envelope `{ id, type: 'lead.received',
+version: 1, businessId, occurredAt, source: 'meta_lead_ad', entityId: leadId, data: { leadId,
+contactId, contactOutcome, hasPhone, hasEmail, consentGiven, meta } }`. Written once per lead,
+never for imports. Deduplicate on `event.id`; always check consent through the gateway before
+sending. Today a no-op handler logs it (`packages/gateway/src/meta/lead-handlers.ts`); replace it
+with yours (one line in `apps/worker/src/jobs.ts`).

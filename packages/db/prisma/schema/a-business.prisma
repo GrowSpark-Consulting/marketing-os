@@ -79,6 +79,10 @@ model Business {
   connectedAccounts    ConnectedAccount[]
   connectedAssets      ConnectedAsset[]
   metaConnectStates    MetaConnectState[]
+  leadForms            LeadForm[]
+  metaLeads            MetaLead[]
+  metaLeadPayloads     MetaLeadPayload[]
+  webhookEvents        WebhookEvent[]
 
   @@map("businesses")
 }

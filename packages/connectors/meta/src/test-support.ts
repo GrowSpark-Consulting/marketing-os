@@ -48,21 +48,35 @@ export interface FixtureFetch {
   fetch: FetchLike;
   /** Every URL requested, in order. */
   urls: URL[];
+  /** Day 16: every request with its method and form body (POST), in order. */
+  requests: { method: string; url: URL; form: URLSearchParams | null }[];
 }
 
 /**
  * Routes: Graph path (without the version, e.g. `me/permissions` or `act_123`) → one recorded
  * response, or a list served in order (the last one repeats). A route can match on a query
- * parameter with `path?key=value`.
+ * parameter with `path?key=value`. Day 16: a route for another method than GET starts with it,
+ * e.g. `POST 123/subscribed_apps`; a route without a method matches GET only.
  */
 export function fixtureFetch(routes: Record<string, Recorded | Recorded[]>): FixtureFetch {
   const urls: URL[] = [];
+  const requests: FixtureFetch['requests'] = [];
   const served = new Map<string, number>();
-  const fetch: FetchLike = (input) => {
+  const fetch: FetchLike = (input, init) => {
     const url = new URL(input);
     urls.push(url);
+    const method = (init?.method ?? 'GET').toUpperCase();
+    const body = init?.body;
+    requests.push({
+      method,
+      url,
+      form: typeof body === 'string' ? new URLSearchParams(body) : null,
+    });
     const path = url.pathname.replace(/^\/v\d+\.\d+\//, '');
-    const candidates = Object.keys(routes).filter((key) => {
+    const candidates = Object.keys(routes).filter((route) => {
+      const spaced = /^(GET|POST|DELETE) (.+)$/.exec(route);
+      if ((spaced?.[1] ?? 'GET') !== method) return false;
+      const key = spaced?.[2] ?? route;
       const [p, q] = key.split('?');
       if (p !== path) return false;
       if (q === undefined) return true;
@@ -72,9 +86,9 @@ export function fixtureFetch(routes: Record<string, Recorded | Recorded[]>): Fix
     // Most specific (with a query condition) first.
     candidates.sort((a, b) => b.length - a.length);
     const key = candidates[0];
-    if (key === undefined) return Promise.reject(new Error(`No fixture for ${path}`));
+    if (key === undefined) return Promise.reject(new Error(`No fixture for ${method} ${path}`));
     const entry = routes[key];
-    if (entry === undefined) return Promise.reject(new Error(`No fixture for ${path}`));
+    if (entry === undefined) return Promise.reject(new Error(`No fixture for ${method} ${path}`));
     const list = Array.isArray(entry) ? entry : [entry];
     const index = served.get(key) ?? 0;
     served.set(key, index + 1);
@@ -82,7 +96,7 @@ export function fixtureFetch(routes: Record<string, Recorded | Recorded[]>): Fix
     if (recorded === undefined) return Promise.reject(new Error(`Empty fixture for ${path}`));
     return Promise.resolve(respond(recorded));
   };
-  return { fetch, urls };
+  return { fetch, urls, requests };
 }
 
 /** Makes the global fetch throw for the rest of the test file. */

@@ -10,6 +10,11 @@
  * The token exists only in the vault (kind `meta`, external reference = our connection ID, so a
  * reconnect replaces the same secret). It is read from the vault at the moment of a Meta call and
  * never kept, logged or returned.
+ *
+ * Day 16: a Page that sends its leads here stops doing so (`not_subscribed`, logged, and our app's
+ * subscription removed on Meta, best effort) when it is deselected, becomes unusable or gone in a
+ * sync, or the connection is disconnected or its access removed. That also frees the Page for
+ * another business (one business per Page).
  */
 import { createHash, randomBytes } from 'node:crypto';
 import {
@@ -51,6 +56,7 @@ import type { Vault } from '@marketing-os/vault';
 import { notifyRoles } from '../notifications.js';
 import { codeExchangeError, connectionNotActive, metaNotConfigured, metaOutage } from './errors.js';
 import { metaAssetsSyncJob } from './jobs.js';
+import { releaseLeadPagesOnMeta } from './lead-support.js';
 import { scheduleTokenHealth } from './token-health.js';
 import { toAssetsView, toConnectionView, toDefaultsView } from './views.js';
 
@@ -66,13 +72,6 @@ function runStateOf(
   if (typeof d['canRunAds'] !== 'boolean') return null;
   const reason = d['cannotRunReason'];
   return { canRunAds: d['canRunAds'], cannotRunReason: typeof reason === 'string' ? reason : null };
-}
-
-/** A Page's lead-webhook status as stored (day 16 sets it); `not_subscribed` until then. */
-function leadWebhookStatusOf(details: unknown): string {
-  if (typeof details !== 'object' || details === null) return 'not_subscribed';
-  const status = (details as Record<string, unknown>)['leadWebhookStatus'];
-  return typeof status === 'string' ? status : 'not_subscribed';
 }
 
 const utcDay = (date: Date) => date.toISOString().slice(0, 10);
@@ -175,6 +174,63 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
     };
   }
 
+  type LeadPage = { id: string; externalId: string; leadWebhookStatus: string };
+  const LEAD_PAGE_SELECT = { id: true, externalId: true, leadWebhookStatus: true } as const;
+
+  /** Pages of this connection that send (or tried to send) their leads here. */
+  function leadPages(
+    reader: Pick<TenantTransaction, 'connectedAsset'>,
+    connectionId: string,
+    ids?: readonly string[],
+  ): Promise<LeadPage[]> {
+    return reader.connectedAsset.findMany({
+      where: {
+        connectedAccountId: connectionId,
+        kind: 'page',
+        leadWebhookStatus: { not: 'not_subscribed' },
+        ...(ids === undefined ? {} : { id: { in: [...ids] } }),
+      },
+      select: LEAD_PAGE_SELECT,
+    });
+  }
+
+  /** Sets these Pages `not_subscribed` (frees them for another business) and logs it. */
+  async function markLeadPagesReleased(
+    tx: TenantTransaction,
+    pages: readonly LeadPage[],
+    cause: string,
+  ) {
+    if (pages.length === 0) return;
+    await tx.connectedAsset.updateMany({
+      where: { id: { in: pages.map((page) => page.id) } },
+      data: {
+        leadWebhookStatus: 'not_subscribed',
+        leadWebhookFailure: null,
+        leadWebhookChangedAt: now(),
+      },
+    });
+    for (const page of pages) {
+      await recordActivity(
+        'meta.lead_webhook_changed',
+        { type: 'connected_asset', id: page.id },
+        null,
+        { pageExternalId: page.externalId, status: 'not_subscribed', cause },
+        tx,
+      );
+    }
+  }
+
+  /** Our app's lead subscription removed on Meta for the Pages that had one (best effort). */
+  async function releaseOnMeta(pages: readonly LeadPage[]) {
+    const subscribed = pages.filter((page) => page.leadWebhookStatus === 'subscribed');
+    if (subscribed.length > 0) {
+      await releaseLeadPagesOnMeta(
+        meta,
+        subscribed.map((page) => page.externalId),
+      );
+    }
+  }
+
   /**
    * Stores a sync result in one transaction: assets upserted on their unique Meta ID (the same rows
    * each time, never duplicates), `selected` kept unless the asset became unusable, gone ones removed,
@@ -187,10 +243,10 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
     at: Date,
     via: SyncVia,
   ) {
-    await db().$transaction(async (tx) => {
+    const released = await db().$transaction(async (tx) => {
       const businessId = getContext().requireBusinessId();
       const current = await tx.connectedAccount.findFirst({ where: { id: connection.id } });
-      if (current === null) return;
+      if (current === null) return [];
       const existing = await tx.connectedAsset.findMany({
         where: { connectedAccountId: connection.id },
         select: { id: true, kind: true, externalId: true, selected: true, details: true },
@@ -226,10 +282,6 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
           delete rest['currency'];
           delete rest['spendCapMinor'];
           delete rest['amountSpentMinor'];
-        }
-        if (asset.kind === 'page') {
-          // Placeholder until day 16 subscribes the lead webhook; a stored status is kept.
-          rest['leadWebhookStatus'] = leadWebhookStatusOf(prev?.details);
         }
         const data = {
           name: name.slice(0, 255),
@@ -296,12 +348,24 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
               }),
         },
       });
+      // Pages that can no longer be used (or are gone) stop sending leads here (day 16).
+      const unusablePages = new Set(
+        snapshot.assets
+          .filter((a) => a.kind === 'page' && a.problems.length > 0)
+          .map((a) => a.externalId),
+      );
+      const stopped = (await leadPages(tx, connection.id)).filter(
+        (page) => goneIds.has(page.id) || unusablePages.has(page.externalId),
+      );
+      await markLeadPagesReleased(tx, stopped, 'page_unusable');
       // Before the gone assets are removed: a default pointing at one is cleared first (D12 keys).
       await clearUnusableDefaults(tx, connection.id, { gone: goneIds, notify: true });
       if (goneIds.size > 0) {
         await tx.connectedAsset.deleteMany({ where: { id: { in: [...goneIds] } } });
       }
+      return stopped;
     });
+    await releaseOnMeta(released);
   }
 
   /**
@@ -512,11 +576,15 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
     by: { type: 'user' | 'system'; userId: string | null },
     reason: string,
   ) {
-    // The tokens first (crypto-shredding, D13): if this fails, nothing else changed.
+    // Lead Pages first, while their rows exist (app token: works without the user's token).
+    const pages = await leadPages(db(), connection.id);
+    await releaseOnMeta(pages);
+    // The tokens next (crypto-shredding, D13): if this fails, nothing else changed.
     if (connection.secretId !== null) await vault.revoke(connection.secretId);
     await revokePageTokens();
     const at = now();
     await db().$transaction(async (tx) => {
+      await markLeadPagesReleased(tx, pages, 'disconnected');
       await tx.connectedAccount.update({
         where: { id: connection.id },
         data: {
@@ -713,9 +781,12 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
         return;
       }
       if (row.secretId === null && row.reconnectReason === 'access_removed') return;
+      const pages = await leadPages(db(), row.id);
+      await releaseOnMeta(pages);
       if (row.secretId !== null) await vault.revoke(row.secretId);
       await revokePageTokens();
       await db().$transaction(async (tx) => {
+        await markLeadPagesReleased(tx, pages, 'access_removed');
         await tx.connectedAccount.update({
           where: { id: row.id },
           data: {
@@ -788,7 +859,11 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
         throw new ValidationError('The selection is invalid.', { details: { issues } });
       }
       const selected = new Set(input.assetIds);
+      const deselectedLeadPages = (await leadPages(db(), connection.id)).filter(
+        (page) => !selected.has(page.id),
+      );
       await db().$transaction(async (tx) => {
+        await markLeadPagesReleased(tx, deselectedLeadPages, 'deselected');
         await tx.connectedAsset.updateMany({
           where: { connectedAccountId: connection.id, id: { notIn: [...selected] } },
           data: { selected: false },
@@ -808,6 +883,7 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
         );
         await clearUnusableDefaults(tx, connection.id, { notify: false });
       });
+      await releaseOnMeta(deselectedLeadPages);
       return service.assets();
     },
 

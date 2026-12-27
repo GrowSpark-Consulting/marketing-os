@@ -133,6 +133,7 @@ import {
   startContactImportHandler,
 } from './contact-imports.js';
 import { getJobHandler } from './jobs.js';
+import { leadFormHandlers } from './lead-forms.js';
 import { scheduledTaskHandlers } from './scheduled-tasks.js';
 import { listMembersHandler, removeMemberHandler, updateMemberHandler } from './members.js';
 import {
@@ -904,6 +905,66 @@ export const BUSINESS_ROUTES = [
     permission: 'business.settings',
     sampleBody: { adAccountId: null, pageId: null },
   },
+  // Lead forms, the Page lead subscription and the leads inbox (day 16; V1 plan 3.1 steps 4 and 6).
+  // Turning a Page's leads on or off: Owner, Admin (the Page itself was chosen by the Owner).
+  {
+    operation: 'subscribeLeadWebhook',
+    method: 'POST',
+    path: '/connections/meta/pages/:assetId/lead-webhook',
+    permission: 'business.settings',
+    sampleBody: {},
+  },
+  {
+    operation: 'unsubscribeLeadWebhook',
+    method: 'DELETE',
+    path: '/connections/meta/pages/:assetId/lead-webhook',
+    permission: 'business.settings',
+  },
+  {
+    operation: 'listLeadForms',
+    method: 'GET',
+    path: '/lead-forms',
+    permission: 'business.read',
+  },
+  {
+    operation: 'createLeadForm',
+    method: 'POST',
+    path: '/lead-forms',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: {
+      pageId: '00000000-0000-7000-8000-000000000000',
+      name: 'Free consultation',
+      questions: [{ type: 'full_name' }, { type: 'phone' }],
+      privacyPolicy: { url: 'https://example.com/privacy' },
+      thankYou: { title: 'Thank you' },
+    },
+  },
+  {
+    operation: 'refreshLeadForms',
+    method: 'POST',
+    path: '/lead-forms/refresh',
+    permission: 'drafts.write',
+    sampleBody: { pageId: '00000000-0000-7000-8000-000000000000' },
+  },
+  {
+    operation: 'getLeadForm',
+    method: 'GET',
+    path: '/lead-forms/:formId',
+    permission: 'business.read',
+  },
+  {
+    operation: 'listLeads',
+    method: 'GET',
+    path: '/leads',
+    permission: 'business.read',
+  },
+  {
+    operation: 'getLead',
+    method: 'GET',
+    path: '/leads/:leadId',
+    permission: 'business.read',
+  },
   // Scheduled-task registry (day 15; V1 plan 3.7, Module 6): everyone sees it; Owner, Admin and
   // Editor change it. A task that needs approval keeps its approval rules (V1 plan 9.7).
   {
@@ -988,6 +1049,8 @@ type AnyHandler = RequestHandler<any>;
 function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHandler[]> {
   const brainItems = brainItemHandlers(deps);
   const tasks = scheduledTaskHandlers(deps);
+  const leads = leadFormHandlers(deps);
+  const metaLeadFormsLimit = rateLimit(deps.rateLimits, RATE_LIMITS.metaLeadForms);
   return {
     getBusiness: [getBusinessHandler],
     updateBusiness: [updateBusinessHandler],
@@ -1115,6 +1178,14 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     ],
     getMetaDefaults: [getMetaDefaultsHandler(deps)],
     updateMetaDefaults: [updateMetaDefaultsHandler(deps)],
+    subscribeLeadWebhook: [metaLeadFormsLimit, leads.subscribePage],
+    unsubscribeLeadWebhook: [leads.unsubscribePage],
+    listLeadForms: [leads.listForms],
+    createLeadForm: [metaLeadFormsLimit, leads.createForm],
+    refreshLeadForms: [metaLeadFormsLimit, leads.refreshForms],
+    getLeadForm: [leads.getForm],
+    listLeads: [leads.listLeads],
+    getLead: [leads.getLead],
     listScheduledTasks: [tasks.list],
     getScheduledTask: [tasks.get],
     pauseScheduledTask: [tasks.pause],

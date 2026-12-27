@@ -15,6 +15,8 @@
  * GET    /api/v1/connections/meta/data-deletion/{confirmationCode}         → metaDataDeletionStatusSchema (public, no sign-in)
  * POST   /api/v1/connections/meta/deauthorize      (Meta's server only: form field signed_request) → 200 {}
  * POST   /api/v1/connections/meta/data-deletion    (Meta's server only: form field signed_request) → 200 { url, confirmation_code }
+ * Day 16 (lead-forms.ts): POST / DELETE …/connections/meta/pages/{assetId}/lead-webhook, and Meta's
+ * lead webhook GET / POST /api/v1/webhooks/meta (public, signed by Meta).
  *
  * "Owner + recent sign-in" = `...CONNECTED_ACCOUNT_CHANGE` (CLAUDE.md rule 12): 403 `role_not_allowed`
  * for other roles, 403 `reauth_required` without a sign-in in the last 10 minutes. These checks run
@@ -385,9 +387,23 @@ export const adAccountAssetSchema = z.strictObject({
   lastCheckedAt: isoDate.nullable().optional(),
 });
 
-/** Day 15: whether Marketing OS receives this Page's leads by webhook (day 16 subscribes). */
+/**
+ * Day 15: whether Marketing OS receives this Page's leads by webhook. Day 16: POST / DELETE
+ * …/connections/meta/pages/{assetId}/lead-webhook (lead-forms.ts) subscribes and unsubscribes.
+ */
 export const LEAD_WEBHOOK_STATUSES = ['not_subscribed', 'subscribed', 'failed'] as const;
 export const leadWebhookStatusSchema = z.enum(LEAD_WEBHOOK_STATUSES);
+
+/** Day 16: why the subscription failed (`leadWebhookStatus: 'failed'`), in our words. */
+export const LEAD_WEBHOOK_FAILURES = [
+  /** No Page token in the vault (the system user has no task on the Page): Refresh the assets. */
+  'page_token_missing',
+  /** Meta refused for a missing permission or Page role (pages_manage_metadata, leads_retrieval). */
+  'permission_missing',
+  /** Meta refused for another reason; try again later. */
+  'meta_error',
+] as const;
+export const leadWebhookFailureSchema = z.enum(LEAD_WEBHOOK_FAILURES);
 
 export const pageAssetSchema = z.strictObject({
   ...assetBase,
@@ -399,6 +415,8 @@ export const pageAssetSchema = z.strictObject({
    * subscribes the selected Pages to the lead webhook.
    */
   leadWebhookStatus: leadWebhookStatusSchema.optional(),
+  /** Day 16 (optional; the API always sends it): set while `leadWebhookStatus` is `failed`. */
+  leadWebhookFailure: leadWebhookFailureSchema.nullable().optional(),
 });
 
 export const instagramAccountAssetSchema = z.strictObject({

@@ -74,13 +74,17 @@ export type {
   ContactTagLink,
   FeatureFlag,
   Invitation,
+  LeadForm,
   Membership,
   MetaConnectState,
   MetaDataDeletion,
+  MetaLead,
+  MetaLeadPayload,
   Notification,
   OutboxEvent,
   ScheduledTask,
   User,
+  WebhookEvent,
 } from './generated/prisma/client.js';
 export {
   ActorType,

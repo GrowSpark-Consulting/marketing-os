@@ -1,0 +1,201 @@
+// Developer A: Meta instant (lead) forms, leads and the webhook inbox (Week 3 plan day 16; V1 plan
+// 3.1 step 6; D23 "Day 16 results"). Contract: packages/contracts/src/shared/lead-forms.ts.
+//
+// Delete rules (D11), chosen per table:
+// - lead_forms → businesses CASCADE: our copy of forms on Meta (configuration). meta_leads point at
+//   them with RESTRICT, so a business with leads is removed by the hard-delete job in order.
+// - meta_leads → businesses RESTRICT, → contacts RESTRICT, → lead_forms RESTRICT: personal data tied
+//   to a contact; removed only by the contact erase (maintenance store) or the hard-delete job.
+// - meta_lead_payloads → meta_leads CASCADE: Meta's raw lead (the answers), kept 30 days (Week 3
+//   plan D18), deleted by the clean-up task; it goes with its lead.
+// - webhook_events → businesses RESTRICT: the inbox of Meta's webhook calls (history, like the
+//   outbox, D11 item 5); rows older than 30 days are deleted by the same clean-up task.
+// Between business tables every key is composite (D12).
+
+/// Whether a Page sends its leads to Marketing OS by webhook (contracts LEAD_WEBHOOK_STATUSES).
+enum LeadWebhookStatus {
+  not_subscribed
+  subscribed
+  failed
+
+  @@map("lead_webhook_status")
+}
+
+/// Where a lead form was made (contracts LEAD_FORM_ORIGINS).
+enum LeadFormOrigin {
+  marketing_os
+  meta
+
+  @@map("lead_form_origin")
+}
+
+/// How a lead reached us (contracts META_LEAD_VIAS).
+enum MetaLeadVia {
+  webhook
+  safety_net
+
+  @@map("meta_lead_via")
+}
+
+/// What the lead did to contacts (contracts LEAD_CONTACT_OUTCOMES).
+enum MetaLeadContactOutcome {
+  created
+  matched
+  no_contact
+
+  @@map("meta_lead_contact_outcome")
+}
+
+enum WebhookEventStatus {
+  received
+  processed
+  /// Nothing to do (e.g. the lead was already there from the safety net).
+  ignored
+  failed
+
+  @@map("webhook_event_status")
+}
+
+/// A Meta instant form on one of the business's Pages: made in Marketing OS, or found on the Page
+/// by Refresh. Unique per business and Meta form ID, so a refresh updates the same row.
+model LeadForm {
+  id              String         @id @default(uuid(7)) @db.Uuid
+  businessId      String         @map("business_id") @db.Uuid
+  metaFormId      String         @map("meta_form_id") @db.VarChar(32)
+  /// The Page's Meta ID. Not a key to connected_assets: the form outlives a disconnect.
+  pageExternalId  String         @map("page_external_id") @db.VarChar(32)
+  name            String         @db.VarChar(200)
+  /// Meta's status, lower-cased (contracts LEAD_FORM_STATUSES).
+  status          String         @default("active") @db.VarChar(16)
+  origin          LeadFormOrigin
+  /// contracts LEAD_FORM_LOCALES.
+  locale          String?        @db.VarChar(8)
+  /// contracts leadFormQuestionSchema[]: key, type, label, options, contactField, customFieldId.
+  questions       Json           @default("[]")
+  /// Ours only: { intro, whatsapp: { text, key } | null, email: … }. Null for forms found on Meta,
+  /// so they never record consent.
+  consent         Json?
+  /// { url, linkText }.
+  privacyPolicy   Json?          @map("privacy_policy")
+  /// contracts leadFormThankYouSchema.
+  thankYou        Json?          @map("thank_you")
+  leadsCount      Int            @default(0) @map("leads_count")
+  lastLeadAt      DateTime?      @map("last_lead_at") @db.Timestamptz(3)
+  /// The safety net's last read of this form's leads from Meta (it reads from here on).
+  leadsCheckedAt  DateTime?      @map("leads_checked_at") @db.Timestamptz(3)
+  createdByType   ActorType      @map("created_by_type")
+  /// Not a foreign key: history (D11).
+  createdByUserId String?        @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): configuration (above).
+  business Business   @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  leads    MetaLead[]
+
+  @@unique([businessId, metaFormId])
+  @@unique([businessId, id])
+  // The list: newest first, by Page.
+  @@index([businessId, id(sort: Desc)])
+  @@index([businessId, pageExternalId])
+  @@map("lead_forms")
+}
+
+/// One lead from a Meta instant form (unique per business and Meta lead ID: the webhook and the
+/// safety net can never create it twice). Holds Meta's IDs and our outcome; the answers are in
+/// meta_lead_payloads for 30 days, and in the contact and its timeline.
+model MetaLead {
+  id             String                 @id @default(uuid(7)) @db.Uuid
+  businessId     String                 @map("business_id") @db.Uuid
+  metaLeadId     String                 @map("meta_lead_id") @db.VarChar(32)
+  metaFormId     String                 @map("meta_form_id") @db.VarChar(32)
+  metaPageId     String                 @map("meta_page_id") @db.VarChar(32)
+  metaAdId       String?                @map("meta_ad_id") @db.VarChar(32)
+  metaAdsetId    String?                @map("meta_adset_id") @db.VarChar(32)
+  metaCampaignId String?                @map("meta_campaign_id") @db.VarChar(32)
+  isOrganic      Boolean                @default(false) @map("is_organic")
+  /// Our form, when we know it.
+  leadFormId     String?                @map("lead_form_id") @db.Uuid
+  /// The contact it created or matched; null for `no_contact`.
+  contactId      String?                @map("contact_id") @db.Uuid
+  contactOutcome MetaLeadContactOutcome @map("contact_outcome")
+  /// Consent given by ticking the form's box for the channel (D19: never from a phone or email alone).
+  consentWhatsapp Boolean               @default(false) @map("consent_whatsapp")
+  consentEmail    Boolean               @default(false) @map("consent_email")
+  via            MetaLeadVia
+  /// Meta's `created_time`: when the person sent the form.
+  submittedAt    DateTime               @map("submitted_at") @db.Timestamptz(3)
+  receivedAt     DateTime               @default(now()) @map("received_at") @db.Timestamptz(3)
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE RESTRICT (D11): personal data; removed with its contact (erase) or by the hard delete.
+  business Business          @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  // Composite keys (D12). RESTRICT: never SET NULL on a composite key (it would clear business_id).
+  form     LeadForm?         @relation(fields: [businessId, leadFormId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  contact  Contact?          @relation(fields: [businessId, contactId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  payload  MetaLeadPayload?
+
+  @@unique([businessId, metaLeadId])
+  @@unique([businessId, id])
+  // The inbox: newest first (UUID v7), cursor on id; per form; per contact (erase); per campaign.
+  @@index([businessId, id(sort: Desc)])
+  @@index([businessId, leadFormId, id(sort: Desc)])
+  @@index([businessId, contactId])
+  @@index([businessId, metaCampaignId])
+  @@map("meta_leads")
+}
+
+/// Meta's lead as read from the Graph API (`field_data`, consent answers): kept 30 days for
+/// troubleshooting (Week 3 plan D18), then deleted by the clean-up task. Never logged.
+model MetaLeadPayload {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  leadId     String   @map("lead_id") @db.Uuid
+  payload    Json
+  /// Received + 30 days.
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE RESTRICT to the business (personal data, removed in order by the hard delete);
+  // CASCADE from its lead (composite, D12): it means nothing without the lead.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  lead     MetaLead @relation(fields: [businessId, leadId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([businessId, leadId])
+  @@unique([businessId, id])
+  // The clean-up: expired payloads.
+  @@index([businessId, expiresAt])
+  @@map("meta_lead_payloads")
+}
+
+/// Every webhook call we accepted, per business (Week 3 plan day 16): the event key is unique, so
+/// Meta's retries are ignored. `payload` holds the change's IDs only (Meta's lead webhook carries no
+/// answers). Rows older than 30 days are deleted by the clean-up task.
+model WebhookEvent {
+  id          String             @id @default(uuid(7)) @db.Uuid
+  businessId  String             @map("business_id") @db.Uuid
+  /// `meta` (later: whatsapp, google…).
+  platform    String             @db.VarChar(32)
+  /// e.g. `leadgen:{page id}:{lead id}`.
+  eventKey    String             @map("event_key") @db.VarChar(200)
+  /// Meta's field, e.g. `leadgen`.
+  topic       String             @db.VarChar(64)
+  payload     Json               @default("{}")
+  status      WebhookEventStatus @default(received)
+  /// A short code (e.g. SERVICE_UNAVAILABLE), never a message with customer data.
+  error       String?            @db.VarChar(200)
+  receivedAt  DateTime           @default(now()) @map("received_at") @db.Timestamptz(3)
+  processedAt DateTime?          @map("processed_at") @db.Timestamptz(3)
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE RESTRICT (D11 item 5): history, like the outbox.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([businessId, platform, eventKey])
+  @@unique([businessId, id])
+  @@index([businessId, receivedAt])
+  @@map("webhook_events")
+}

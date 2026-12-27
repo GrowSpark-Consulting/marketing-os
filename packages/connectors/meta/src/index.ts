@@ -81,4 +81,27 @@ export {
   signRequestForTest,
   type SignedRequest,
 } from './signed-request.js';
-export { createMetaClientFromEnv } from './from-env.js';
+export { createMetaClientFromEnv, readMetaWebhookVerifyToken } from './from-env.js';
+export {
+  createLeadForm,
+  isTicked,
+  LEAD_FIELDS,
+  leadCreatedAt,
+  leadFormNodeSchema,
+  leadNodeSchema,
+  META_SIGNATURE_HEADER,
+  META_STANDARD_QUESTION_TYPES,
+  parseLeadgenWebhook,
+  readFormLeads,
+  readLead,
+  readPageLeadForms,
+  signWebhookForTest,
+  subscribePageToLeads,
+  unsubscribePageFromApp,
+  verifyWebhookSignature,
+  type LeadFormNode,
+  type LeadgenChange,
+  type LeadNode,
+  type MetaFormQuestion,
+  type MetaFormSpec,
+} from './leads.js';

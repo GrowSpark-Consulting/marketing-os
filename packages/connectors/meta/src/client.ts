@@ -121,6 +121,19 @@ export interface MetaClient {
   getAsApp(path: string, params?: GraphParams): Promise<unknown>;
   /** GET without any token (the code exchange sends client_id and client_secret itself). */
   getWithoutToken(path: string, params: GraphParams): Promise<unknown>;
+  /**
+   * Day 16: POST with a token; `params` go in a form-encoded body. Not retried unless `retry` is true
+   * (a timed-out create may have worked: retrying could make a second form). Idempotent writes
+   * (e.g. subscribing a Page) pass `retry: true`.
+   */
+  post(
+    token: string,
+    path: string,
+    params: GraphParams,
+    options?: { retry?: boolean },
+  ): Promise<unknown>;
+  /** Day 16: DELETE with the app access token (e.g. removing our app's own Page subscription). */
+  deleteAsApp(path: string, params?: GraphParams): Promise<unknown>;
 }
 
 export function appsecretProof(token: string, appSecret: string): string {
@@ -203,12 +216,29 @@ export function createMetaClient(options: MetaClientOptions): MetaClient {
     await limiter.release(lease.scope.key, lease.token, own, at);
   }
 
-  async function once(url: string): Promise<{ body: unknown; usage: MetaUsage | null }> {
+  interface Send {
+    method: 'GET' | 'POST' | 'DELETE';
+    /** Form-encoded body (POST). */
+    form?: URLSearchParams;
+    /** Retry on outages and rate limits (default true; false for non-idempotent POSTs). */
+    retry: boolean;
+  }
+
+  async function once(
+    url: string,
+    send: Send,
+  ): Promise<{ body: unknown; usage: MetaUsage | null }> {
     let response: Response;
     try {
       response = await options.fetch(url, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
+        method: send.method,
+        headers: {
+          Accept: 'application/json',
+          ...(send.form === undefined
+            ? {}
+            : { 'Content-Type': 'application/x-www-form-urlencoded' }),
+        },
+        ...(send.form === undefined ? {} : { body: send.form.toString() }),
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
@@ -236,7 +266,11 @@ export function createMetaClient(options: MetaClientOptions): MetaClient {
     throw Object.assign(new MetaApiError(info), { usage });
   }
 
-  async function call(path: string, url: string): Promise<unknown> {
+  async function call(
+    path: string,
+    url: string,
+    send: Send = { method: 'GET', retry: true },
+  ): Promise<unknown> {
     const scope = limitKeyOf(path, options.businessKey?.());
     const budget = { waitedMs: 0 };
     for (let attempt = 0; ; attempt += 1) {
@@ -244,7 +278,7 @@ export function createMetaClient(options: MetaClientOptions): MetaClient {
       let result: { body: unknown; usage: MetaUsage | null } | undefined;
       let failure: unknown;
       try {
-        result = await once(url);
+        result = await once(url, send);
       } catch (error) {
         failure = error;
       }
@@ -254,7 +288,10 @@ export function createMetaClient(options: MetaClientOptions): MetaClient {
       if (result !== undefined) return result.body;
       const error = failure;
       if (!(error instanceof MetaApiError)) throw error;
-      const retryable = error.kind === 'unavailable' || error.kind === 'rate_limited';
+      // A refused write was not made, so a rate limit is safe to retry even for a POST; an outage
+      // (timeout) is not: the write may have happened.
+      const retryable =
+        error.kind === 'rate_limited' || (error.kind === 'unavailable' && send.retry);
       if (!retryable || attempt >= maxRetries) throw error;
       const backoff = backoffBaseMs * 2 ** attempt;
       const hinted = (error.info.retryAfterSeconds ?? 0) * 1000;
@@ -288,6 +325,22 @@ export function createMetaClient(options: MetaClientOptions): MetaClient {
     getAsApp: (path, params = {}) =>
       call(path, urlFor(path, params, `${config.appId}|${config.appSecret}`)),
     getWithoutToken: (path, params) => call(path, urlFor(path, params, null)),
+    post: (token, path, params, postOptions = {}) => {
+      const form = new URLSearchParams();
+      for (const [key, value] of Object.entries(params)) {
+        if (value !== undefined) form.set(key, String(value));
+      }
+      return call(path, urlFor(path, {}, token), {
+        method: 'POST',
+        form,
+        retry: postOptions.retry === true,
+      });
+    },
+    deleteAsApp: (path, params = {}) =>
+      call(path, urlFor(path, params, `${config.appId}|${config.appSecret}`), {
+        method: 'DELETE',
+        retry: true,
+      }),
     async getAll(token, path, params = {}) {
       const items: unknown[] = [];
       let after: string | undefined;

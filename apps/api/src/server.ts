@@ -7,6 +7,7 @@ import {
   connectRedisMetaLimiter,
   createMetaClientFromEnv,
   MetaConfigError,
+  readMetaWebhookVerifyToken,
   type MetaClient,
 } from '@marketing-os/connector-meta';
 import {
@@ -19,12 +20,15 @@ import {
 } from '@marketing-os/core';
 import { createDatabase, createDatabaseProbe } from '@marketing-os/db';
 import { createMetaCallbackStore } from '@marketing-os/db/meta-callbacks';
+import { createMetaWebhookStore } from '@marketing-os/db/meta-webhooks';
 import { SUPPORT_EMAIL_SETTING } from '@marketing-os/contracts';
 import {
   aiEventRecorder,
   createApprovals,
   createGateway,
+  createLeadForms,
   createMetaConnections,
+  createMetaLeads,
   createNotifications,
   vaultChangeRecorder,
 } from '@marketing-os/gateway';
@@ -123,6 +127,30 @@ function readMetaClient(): MetaClient | null {
 }
 const metaClient = readMetaClient();
 const metaConnections = createMetaConnections({ vault, meta: metaClient });
+// Lead forms, leads and Meta's lead webhook (day 16). The Page → business read and the one-business-
+// per-Page claim are the narrow store `@marketing-os/db/meta-webhooks` (approved exception, D23).
+const metaWebhookStore = createMetaWebhookStore(database);
+const metaLeadForms = createLeadForms({ vault, meta: metaClient, claims: metaWebhookStore });
+const metaLeads = createMetaLeads({ vault, meta: metaClient });
+function readVerifyToken(): string | null {
+  try {
+    return readMetaWebhookVerifyToken(process.env);
+  } catch (error) {
+    if (error instanceof MetaConfigError) {
+      process.stderr.write(`${error.message}\n`);
+      process.exit(1);
+    }
+    throw error;
+  }
+}
+const metaWebhook =
+  metaClient === null
+    ? undefined
+    : {
+        store: metaWebhookStore,
+        appSecret: metaClient.config.appSecret,
+        verifyToken: readVerifyToken(),
+      };
 // Meta's deauthorise and data-deletion callbacks (day 13): only with our Meta app's secret.
 const metaCallbacks =
   metaClient === null
@@ -171,6 +199,9 @@ const app = createApp({
     vault,
     metaConnections,
     ...(metaCallbacks === undefined ? {} : { metaCallbacks }),
+    metaLeadForms,
+    metaLeads,
+    ...(metaWebhook === undefined ? {} : { metaWebhook }),
     // Object storage (D20; day 9): 503 for file routes when STORAGE_ENDPOINT is not set.
     storage: createStorageFromEnv(logger),
   },

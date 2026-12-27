@@ -1,7 +1,8 @@
 # Events: what a change records, and who may react to it
 
-There is no domain-event bus yet. A change is recorded in two places, both written in the same
-transaction as the change itself:
+There is no domain-event bus yet. Day 16 adds the first **domain event**, `lead.received` (below),
+which travels through the outbox as a job. Otherwise a change is recorded in two places, both written
+in the same transaction as the change itself:
 
 - **Contact timeline** (`contact_events`, per contact): what happened to one contact, with the values.
   Removed by "delete my data".
@@ -45,3 +46,67 @@ events below and must keep the rules in this file.
 
 The entity is the import or export (`contact_import` / `contact_export` and its ID). None of these
 hold a file name, a storage key, a signed URL or anything from the file.
+
+## Domain events (day 16)
+
+Every domain event uses one versioned envelope, `DomainEvent<T>` (`packages/contracts/src/shared/events.ts`),
+written with the change in the same transaction and delivered as a job through the outbox (job ID
+`event-{id}`, so it is queued once). Consumers deduplicate on `id`, must be safe to retry, and ignore
+types and versions they do not know. Payloads hold IDs, flags and counts only (rule 8): a consumer reads
+the contact, the consent record or the form through the tenant client of `businessId`.
+
+```jsonc
+{
+  "id": "0195…",            // UUID v7: deduplicate on it
+  "type": "lead.received",
+  "version": 1,             // a breaking change to `data` makes version 2
+  "businessId": "0194…",
+  "occurredAt": "2026-12-26T10:00:03.120Z",
+  "source": "meta_lead_ad", // or "website_form" (Developer B, Week 4)
+  "entityId": "0195…",      // the lead (meta_leads.id)
+  "data": { … }
+}
+```
+
+### `lead.received` (version 1)
+
+Written **once per new lead** that created or matched a contact: by the Meta lead job (webhook) or the
+15-minute safety net, whichever stores the lead first (the unique Meta lead ID per business makes it
+once). Not written for a lead with no usable phone or email (`no_contact`), for a repeat of a lead, or
+for imported contacts (D24). Job name `lead.received`, queue `default`; today a no-op consumer logs it
+by ID. The WhatsApp instant reply (Developer B) replaces that consumer.
+
+| `data` field                                               | Type                                    | Meaning                                                                                                                      |
+| ---------------------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `leadId`                                                   | UUID                                    | Our lead (same as `entityId`).                                                                                               |
+| `contactId`                                                | UUID                                    | The contact it created or matched (one person per business).                                                                 |
+| `contactOutcome`                                           | `created` \| `matched`                  | A new contact, or an existing one with the same phone or email.                                                              |
+| `hasPhone`                                                 | boolean                                 | The contact now has a phone (E.164).                                                                                         |
+| `hasEmail`                                                 | boolean                                 | The contact now has an email.                                                                                                |
+| `consentGiven`                                             | `{ whatsapp: boolean, email: boolean }` | Consent this lead gave by ticking the form's box for the channel. False means none from this lead; check the consent record. |
+| `meta`                                                     | object \| null                          | Meta's IDs for `meta_lead_ad`; null for other sources.                                                                       |
+| `meta.formId`                                              | UUID \| null                            | Our lead form, when Marketing OS knows it.                                                                                   |
+| `meta.metaFormId`                                          | digits                                  | Meta's form ID.                                                                                                              |
+| `meta.metaPageId`                                          | digits                                  | The Facebook Page.                                                                                                           |
+| `meta.metaAdId`, `meta.metaAdsetId`, `meta.metaCampaignId` | digits \| null                          | The ad that brought the lead; null for an organic lead or when Meta did not say.                                             |
+| `meta.isOrganic`                                           | boolean                                 | The form was filled in without an ad.                                                                                        |
+| `meta.via`                                                 | `webhook` \| `safety_net`               | How the lead reached us.                                                                                                     |
+
+**Rules for consumers (the instant reply):**
+
+- Send only through the gateway and only to channels with consent: always check
+  `consent.filterEligible` (or the latest consent record), never `consentGiven` alone.
+- Never read or copy the lead's answers into a message log; read the contact by `contactId`.
+- `matched` contacts may already be in a conversation: decide per business setting whether to reply.
+
+### Lead timeline and activity
+
+| Record                                 | Data                                                                                                                                                                            |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Timeline `ad_lead.received`            | `{ leadId, metaLeadId, formId, metaFormId, formName, metaCampaignId, metaAdsetId, metaAdId, isOrganic, via, outcome, answers: [{ question, answer }], consentGiven, invalid? }` |
+| Timeline `consent.recorded`            | per channel ticked, with the exact wording (source `ad_lead`)                                                                                                                   |
+| Activity `meta.lead_received`          | `{ metaLeadId, metaFormId, leadFormId, via, contactOutcome, contactId?, consentWhatsapp, consentEmail }`: IDs and flags only                                                    |
+| Activity `meta.lead_form_created`      | `{ metaFormId, pageExternalId, questionTypes, consentChannels }`                                                                                                                |
+| Activity `meta.lead_forms_refreshed`   | `{ pageExternalId, found, added }`                                                                                                                                              |
+| Activity `meta.lead_webhook_changed`   | `{ pageExternalId, status, failure?, cause }`                                                                                                                                   |
+| Notification `lead.new` (Owner, Admin) | Title "New lead from Facebook", the form's name only; link to the contact (or the lead when it has no contact)                                                                  |
