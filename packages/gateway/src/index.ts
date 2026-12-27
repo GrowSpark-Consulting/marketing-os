@@ -110,6 +110,7 @@ export { scheduleTokenHealth, TOKEN_HEALTH_INTERVAL_MS } from './meta/token-heal
 export {
   createCampaignDrafts,
   MINIMUM_BUDGET_KEPT_MS,
+  MINIMUM_BUDGET_RETRY_MS,
   TARGETING_CACHE_MS,
   type CampaignDraftListQuery,
   type CampaignDrafts,

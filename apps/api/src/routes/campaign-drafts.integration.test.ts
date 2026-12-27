@@ -20,8 +20,13 @@ import {
   type CampaignDraft,
 } from '@marketing-os/contracts';
 import { fixture, TEST_TOKEN, type Recorded } from '@marketing-os/connector-meta/testing';
-import { CAMPAIGN_GOAL_FLAGS, TARGETING_CACHE_MS } from '@marketing-os/gateway';
+import {
+  CAMPAIGN_GOAL_FLAGS,
+  MINIMUM_BUDGET_RETRY_MS,
+  TARGETING_CACHE_MS,
+} from '@marketing-os/gateway';
 import request from 'supertest';
+import { RATE_LIMITS } from '../auth/rate-limit.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   createHarness,
@@ -38,9 +43,11 @@ const meta = (() => {
 })();
 /** A server without a Meta app. */
 const plain = createHarness({ rateLimits: noLimits });
+/** The same with the real limits. */
+const limited = createHarness();
 
 afterAll(async () => {
-  await Promise.all([h.close(), plain.close()]);
+  await Promise.all([h.close(), plain.close(), limited.close()]);
 });
 
 const ACCOUNT = '1001001001';
@@ -668,6 +675,23 @@ describe('the targeting search', () => {
     }
   });
 
+  it('is limited per user, for the searches and the estimate together', async () => {
+    const b = await newBusiness(limited);
+    const path = '/campaign-drafts/00000000-0000-7000-8000-000000000000';
+    const statuses: number[] = [];
+    for (let i = 0; i < RATE_LIMITS.metaTargeting.maxPerUser; i += 1) {
+      const kind = i % 2 === 0 ? 'targeting/interests?q=yoga' : 'audience-estimate';
+      statuses.push((await b.call('get', `${path}/${kind}`)).status);
+    }
+    expect(new Set(statuses)).toEqual(new Set([404]));
+    const over = await b.call('get', `${path}/targeting/locations?q=chennai`);
+    expectError(over, 429, 'RATE_LIMITED');
+    expect(Number(over.headers['retry-after'])).toBeGreaterThan(0);
+    // Another member, and the wizard itself, go on.
+    expect((await b.call('get', `${path}/audience-estimate`, undefined, b.owner)).status).toBe(404);
+    expect((await b.call('get', '/campaign-drafts')).status).toBe(200);
+  });
+
   it('lists saved audiences; one can stand in for the other choices', async () => {
     const draft = await newDraft(main);
     const list = savedAudienceListSchema.parse(
@@ -786,10 +810,19 @@ describe('when Meta does not answer', () => {
       'SERVICE_UNAVAILABLE',
       'meta_unavailable',
     );
-    // Back again: the next save reads the minimum and the budget is now too low.
+    // Back again. For a minute saves do not wait for the minimum; then it is read, and the budget
+    // turns out to be too low.
     meta.setRoutes(TARGETING);
-    const later = await save(b, draft, 'ad_set', { locations: [CHENNAI] });
-    expect(codes(later.steps.adSet)).toEqual(['budget:budget_below_minimum']);
+    const soon = await save(b, draft, 'ad_set', { locations: [CHENNAI] });
+    expect(soon.steps.adSet.status).toBe('valid');
+    const before = h.clock.now;
+    try {
+      h.clock.now = new Date(before.getTime() + MINIMUM_BUDGET_RETRY_MS + 1);
+      const later = await save(b, draft, 'ad_set', { ageMin: 31 });
+      expect(codes(later.steps.adSet)).toEqual(['budget:budget_below_minimum']);
+    } finally {
+      h.clock.now = before;
+    }
   });
 
   it('a token Facebook no longer accepts asks for a reconnect; the draft stays', async () => {

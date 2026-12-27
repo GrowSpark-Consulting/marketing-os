@@ -382,6 +382,9 @@ business has its own task, so one business's forms never use up another's turns.
   read starts where the last good one ended, at most 30 days back.
 - When Meta is down or slowing us, the run stops and the forms not reached keep their place.
 
+**Targeting for campaign drafts** uses the same connection, client and per-ad-account line (D26). A token
+Meta refuses during any member's request is recorded as the system (D26).
+
 **One contact-matching path** for imports, leads and public forms: D19 "Day 17".
 
 **Returning leads.** When a lead matches an existing contact:

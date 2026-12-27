@@ -87,6 +87,8 @@ export const MINIMUM_BUDGET_KEPT_MS = 24 * 60 * 60 * 1000;
 /** The same search or estimate again within this time is answered from memory. */
 export const TARGETING_CACHE_MS = 10 * 60 * 1000;
 const FOUND_KEPT_MS = 60 * 60 * 1000;
+/** Meta could not give the minimum budget: do not make every save wait for it again. */
+export const MINIMUM_BUDGET_RETRY_MS = 60 * 1000;
 /** Saves that lost to another save are merged and tried again this often. */
 const SAVE_ATTEMPTS = 4;
 
@@ -227,6 +229,12 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
   });
   const minimums = createTtlCache<StoredMinimum>({
     ttlMs: MINIMUM_BUDGET_KEPT_MS,
+    maxEntries: 1000,
+    now,
+  });
+
+  const minimumMissing = createTtlCache<true>({
+    ttlMs: MINIMUM_BUDGET_RETRY_MS,
     maxEntries: 1000,
     now,
   });
@@ -563,11 +571,15 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
     ) {
       return stored;
     }
+    if (minimumMissing.get(scope(row)) === true) return stored;
     try {
       const read = await withMeta((token, client) =>
         readMinimumBudget(client, token, row.adAccountExternalId, row.adAccountCurrency),
       );
-      if (read === null) return stored;
+      if (read === null) {
+        minimumMissing.set(scope(row), true);
+        return stored;
+      }
       const minimum: StoredMinimum = {
         impressionsMinor: read.impressionsMinor,
         highFrequencyMinor: read.highFrequencyMinor,
@@ -577,8 +589,9 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
       return minimum;
     } catch (error) {
       // Never blocks a save: yesterday's minimum, or a warning.
-      if (isMetaTrouble(error)) return stored;
-      throw error;
+      if (!isMetaTrouble(error)) throw error;
+      minimumMissing.set(scope(row), true);
+      return stored;
     }
   }
 
