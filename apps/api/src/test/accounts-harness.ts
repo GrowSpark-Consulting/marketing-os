@@ -34,14 +34,8 @@ import {
   type Recorded,
 } from '@marketing-os/connector-meta/testing';
 import { createVault, type Vault } from '@marketing-os/vault';
-import {
-  createAi,
-  createFakeProvider,
-  PLATFORM_SETTING,
-  type Ai,
-  type AiDatabase,
-  type FakeProvider,
-} from '@marketing-os/ai';
+import { createAi, createFakeProvider, type Ai, type FakeProvider } from '@marketing-os/ai';
+import { withPrivateAiPause } from '@marketing-os/ai/testing';
 import {
   approvalExpireHandler,
   createApprovals,
@@ -183,8 +177,8 @@ export interface HarnessOptions {
   /** Express 'trust proxy' hops (TRUST_PROXY_HOPS). Default 0. */
   trustProxyHops?: number;
   /**
-   * This harness's AI layer sees AI as paused (platform setting `ai.paused`) without writing the
-   * real, global setting, which test files running in parallel would see.
+   * This harness's AI layer starts paused. Every harness has its own pause flag in memory, never the
+   * real, global setting (`ai.paused`), which test files running in parallel would share.
    */
   aiPaused?: boolean;
   /** Object storage. Default: MinIO from STORAGE_* (`pnpm infra:up`), else every call is 503. */
@@ -324,18 +318,12 @@ export function createHarness(options: HarnessOptions = {}): Harness {
   const rateLimits = options.rateLimits ?? createMemoryRateLimitStore();
   const aiProvider = createFakeProvider();
   const queues = createQueues({ redisUrl: requireEnv('REDIS_URL'), prefix: `test-api-${run}` });
-  const aiDatabase: AiDatabase = {
-    aiUsage: database.aiUsage,
-    platform: {
-      ...database.platform,
-      getSetting: (key) =>
-        options.aiPaused === true && key === PLATFORM_SETTING.paused
-          ? Promise.resolve({ since: '2026-12-16T00:00:00.000Z' })
-          : database.platform.getSetting(key),
-    },
-  };
   const ai = createAi({
-    database: aiDatabase,
+    // Its own pause flag: the real one is one row for the whole deployment.
+    database: withPrivateAiPause(
+      database,
+      options.aiPaused === true ? { since: '2026-12-16T00:00:00.000Z' } : undefined,
+    ),
     provider: aiProvider,
     logger,
     errorReporter: noopErrorReporter,
