@@ -67,6 +67,7 @@ Owner = whose schema file.
 | 39  | `lead_forms`            | A     | Day 16. Meta form IDs kept (the forms live on the Page, not in our database)                                                                                                                                             |
 | 40  | `meta_leads`            | A     | Day 16. → contacts, lead_forms. Personal data, like contacts                                                                                                                                                             |
 | 41  | `meta_lead_payloads`    | A     | Day 16. → meta_leads. Raw answers kept 30 days (plan D18): exported with `expires_at` unchanged; the target's clean-up deletes them on time                                                                              |
+| 42  | `campaign_drafts`       | A     | Day 17. Holds Meta's ad account, location and interest IDs, no key to connected_assets                                                                                                                                   |
 
 ### Not exported
 

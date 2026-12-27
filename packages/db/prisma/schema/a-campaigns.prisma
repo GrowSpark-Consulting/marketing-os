@@ -1,0 +1,53 @@
+// Developer A: Meta campaigns (Week 3 plan day 17; V1 plan 3.1; D26). Contract:
+// packages/contracts/src/shared/campaign-drafts.ts. The campaigns themselves (campaigns, ad_sets,
+// ads, ad_creatives) arrive with publishing on day 19.
+//
+// Delete rules (D11), chosen per table:
+// - campaign_drafts → businesses CASCADE: unfinished work with no history value of its own (the
+//   activity log keeps who created and saved it).
+
+/// contracts CAMPAIGN_DRAFT_STATUSES.
+enum CampaignDraftStatus {
+  draft
+  submitted
+
+  @@map("campaign_draft_status")
+}
+
+/// The campaign wizard's progress: the data of each step and its last check. Lives only here; nothing
+/// is on Meta before the draft is submitted (day 19).
+model CampaignDraft {
+  id                  String              @id @default(uuid(7)) @db.Uuid
+  businessId          String              @map("business_id") @db.Uuid
+  status              CampaignDraftStatus @default(draft)
+  /// The ad account the draft is for, with the currency and timezone its amounts and dates are in.
+  /// Meta's ID, not a key to connected_assets (as lead_forms.page_external_id): a disconnect or a sync
+  /// removes assets, and the draft must outlive that.
+  adAccountExternalId String              @map("ad_account_external_id") @db.VarChar(32)
+  adAccountName       String              @map("ad_account_name") @db.VarChar(255)
+  adAccountCurrency   String              @map("ad_account_currency") @db.Char(3)
+  adAccountTimezone   String              @map("ad_account_timezone") @db.VarChar(64)
+  /// The layout of `steps` (contracts CAMPAIGN_DRAFT_SCHEMA_VERSION).
+  schemaVersion       Int                 @map("schema_version")
+  /// Step → { data, savedAt }, validated with Zod on write and read.
+  steps               Json                @default("{}")
+  /// Step → { status, issues, warnings } of the last save, and Meta's minimum budgets it used.
+  validation          Json                @default("{}")
+  /// Counts saves: a save only wins when nobody saved in between (then it is merged and tried again).
+  version             Int                 @default(1)
+  createdByType       ActorType           @map("created_by_type")
+  /// Not a foreign key: history (D11).
+  createdByUserId     String?             @map("created_by_user_id") @db.Uuid
+  createdAt           DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// Soft delete (rule 19).
+  deletedAt           DateTime?           @map("deleted_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): see the file comment.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([businessId, id])
+  // The list: newest first.
+  @@index([businessId, id(sort: Desc)])
+  @@map("campaign_drafts")
+}

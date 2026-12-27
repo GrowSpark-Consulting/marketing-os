@@ -184,6 +184,13 @@ export const ACTIVITY_ACTIONS = [
    * formId, via, consentGiven: { whatsapp, email } }
    */
   'meta.lead_received',
+  // ---- Campaign drafts (day 17, D26). entity campaign_draft. IDs, statuses and field names only.
+  /** metadata { adAccountExternalId } */
+  'campaign_draft.created',
+  /** metadata { step, fields, stepStatuses: { campaign, adSet } } */
+  'campaign_draft.step_saved',
+  /** metadata {} */
+  'campaign_draft.deleted',
   // ---- Scheduled-task registry (day 15, V1 plan 3.7). entity scheduled_task. metadata { kind, from }
   // plus: rescheduled { runAt, previousRunAt, pattern?, approvalId?, selfApproved }; run_now and
   // retried { approvalId?, selfApproved? }.

@@ -60,6 +60,7 @@ export type {
   Approval,
   Business,
   BusinessSetting,
+  CampaignDraft,
   ConnectedAccount,
   ConnectedAsset,
   Contact,
