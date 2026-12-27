@@ -9,6 +9,7 @@
  * GET    …/campaign-drafts/{draftId}                              → campaignDraftSchema        (any member)
  * PATCH  …/campaign-drafts/{draftId}/steps/{step}   the step's request schema → campaignDraftSchema (drafts.write)
  * DELETE …/campaign-drafts/{draftId}                              → 204                        (drafts.write)
+ * POST   …/campaign-drafts/{draftId}/checklist      "check again" (day 18: campaign-checklist.ts) → campaignDraftSchema (drafts.write)
  * GET    …/campaign-drafts/{draftId}/targeting/locations       ?q&types&countryCode → locationSearchResultSchema (drafts.write)
  * GET    …/campaign-drafts/{draftId}/targeting/interests       ?q   → interestSearchResultSchema  (drafts.write)
  * GET    …/campaign-drafts/{draftId}/targeting/saved-audiences      → savedAudienceListSchema     (drafts.write)
@@ -58,6 +59,7 @@ import {
   leadCollectionStepDataSchema,
   leadMethodAvailabilitySchema,
 } from './campaign-ad-steps.js';
+import { launchChecklistSchema } from './campaign-checklist.js';
 import { moneySchema } from './money.js';
 
 const uuid = z.uuid();
@@ -524,6 +526,8 @@ export const campaignDraftSchema = z.strictObject({
   goals: z.array(z.strictObject({ goal: campaignGoalSchema, available: z.boolean() })),
   targetingRules: targetingRulesSchema,
   steps: campaignStepsSchema,
+  /** What still stops this campaign (campaign-checklist.ts). Optional since day 18: always sent. */
+  checklist: launchChecklistSchema.optional(),
   createdBy: activityActorSchema,
   createdAt: isoDate,
   updatedAt: isoDate,

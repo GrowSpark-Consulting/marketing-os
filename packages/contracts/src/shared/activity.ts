@@ -191,6 +191,8 @@ export const ACTIVITY_ACTIONS = [
   'campaign_draft.step_saved',
   /** A person had the AI check the ad's texts (day 18). metadata { flags: how many problems it named } */
   'campaign_draft.policy_checked',
+  /** "Check again" on the checklist (day 18). metadata { landingPage: how opening it went, or null } */
+  'campaign_draft.checked',
   /** metadata {} */
   'campaign_draft.deleted',
   // ---- Ad spend guardrails (day 18, D27).

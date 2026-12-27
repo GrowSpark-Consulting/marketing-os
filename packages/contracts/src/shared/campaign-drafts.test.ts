@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { launchChecklistSchema } from './campaign-checklist.js';
 import {
   campaignDraftSchema,
   createCampaignDraftRequestSchema,
@@ -204,5 +205,27 @@ describe('steps 3 and 4 (day 18)', () => {
     expect(
       saveAdStepRequestSchema.safeParse({ cards: [{ mediaId, imageStatus: 'sent' }] }).success,
     ).toBe(false);
+  });
+});
+
+describe('the pre-launch checklist (day 18)', () => {
+  const item = {
+    key: 'pixel',
+    label: 'Pixel',
+    status: 'warning',
+    reason: 'No Pixel is chosen.',
+    nextStep: 'Choose one.',
+    fixIn: 'connected_accounts',
+  };
+
+  it('has only known items, results and places, and nothing extra', () => {
+    const ok = (more: object) =>
+      launchChecklistSchema.safeParse({ ready: true, items: [{ ...item, ...more }] }).success;
+    expect(ok({})).toBe(true);
+    expect(ok({ status: 'pass', nextStep: null, fixIn: null })).toBe(true);
+    expect(ok({ key: 'something_else' })).toBe(false);
+    expect(ok({ status: 'blocked' })).toBe(false);
+    expect(ok({ fixIn: 'payment' })).toBe(false);
+    expect(ok({ url: 'https://sunrise.in' })).toBe(false);
   });
 });

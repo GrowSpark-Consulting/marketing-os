@@ -2,7 +2,7 @@
  * What the campaign wizard's test files share (days 17 and 18): a business connected to Facebook on
  * recorded Meta responses (never live calls), its ad account chosen, and short helpers for drafts.
  */
-import { randomInt } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import {
   campaignDraftSchema,
   connectedAssetsSchema,
@@ -13,6 +13,7 @@ import {
 } from '@marketing-os/contracts';
 import { fixture, type Recorded } from '@marketing-os/connector-meta/testing';
 import { monthlySpendLimitSetting } from '@marketing-os/gateway';
+import { createUnavailableStorage } from '@marketing-os/storage';
 import request from 'supertest';
 import { expect } from 'vitest';
 import {
@@ -74,7 +75,23 @@ export const inr = (amountMinor: number) => ({ amountMinor, currency: 'INR' });
 export const CHENNAI = { type: 'city', key: '1023191', radiusKm: 25 };
 
 export function createCampaignHarness(options: HarnessOptions = {}) {
-  const h = createHarness({ meta: true, capture: true, rateLimits: noLimits, ...options });
+  /** The media storage: what the worker would read, by key. */
+  const files = new Map<string, Uint8Array>();
+  const h = createHarness({
+    meta: true,
+    capture: true,
+    rateLimits: noLimits,
+    storage: {
+      ...createUnavailableStorage(),
+      read: (key) => {
+        const file = files.get(key);
+        return file === undefined
+          ? Promise.reject(new Error(`no file ${key}`))
+          : Promise.resolve(file);
+      },
+    },
+    ...options,
+  });
   if (h.meta === undefined) throw new Error('meta harness missing');
   const meta = h.meta;
   let count = 0;
@@ -195,5 +212,63 @@ export function createCampaignHarness(options: HarnessOptions = {}) {
   const activity = async (b: Business, action: string) =>
     ((await b.call('get', `/activity?action=${action}&limit=100`)).body as ActivityList).data;
 
-  return { h, meta, newBusiness, connected, newDraft, save, read, setCap, activity };
+  /** An image as the media library leaves it: ready, with its clean file in storage. */
+  async function image(b: Business, more: object = {}, bytes = 'image bytes'): Promise<string> {
+    const id = randomUUID();
+    const storageKey = `businesses/${b.id}/media/${id}/original.jpg`;
+    files.set(storageKey, Buffer.from(bytes));
+    await h.database.forBusiness(b.id).mediaAsset.create({
+      data: {
+        id,
+        businessId: b.id,
+        kind: 'image',
+        status: 'ready',
+        fileName: 'clinic.jpg',
+        contentType: 'image/jpeg',
+        sizeBytes: 200_000,
+        width: 1080,
+        height: 1080,
+        storageKey,
+        ...more,
+      },
+    });
+    return id;
+  }
+
+  /** A form of the business's connected Page, which it chooses too. */
+  async function leadForm(b: Business, more: object = {}): Promise<string> {
+    const db = h.database.forBusiness(b.id);
+    const page = await db.connectedAsset.findFirst({
+      where: { kind: 'page', externalId: '2001001001' },
+    });
+    if (page === null) throw new Error('page missing');
+    await db.connectedAsset.update({ where: { id: page.id }, data: { selected: true } });
+    const form = await db.leadForm.create({
+      data: {
+        businessId: b.id,
+        metaFormId: String(Date.now()) + String(randomInt(1000)),
+        pageExternalId: page.externalId,
+        name: 'Check-up form',
+        origin: 'marketing_os',
+        privacyPolicy: { url: 'https://sunrise.example.com/privacy', linkText: 'Privacy' },
+        createdByType: 'user',
+        ...more,
+      },
+    });
+    return form.id;
+  }
+
+  return {
+    h,
+    meta,
+    newBusiness,
+    connected,
+    newDraft,
+    save,
+    read,
+    setCap,
+    activity,
+    image,
+    leadForm,
+  };
 }

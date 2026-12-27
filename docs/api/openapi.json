@@ -66332,6 +66332,91 @@
                       ],
                       "additionalProperties": false
                     },
+                    "checklist": {
+                      "type": "object",
+                      "properties": {
+                        "ready": {
+                          "type": "boolean"
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "enum": [
+                                  "steps_complete",
+                                  "ad_account",
+                                  "payment_method",
+                                  "spend_limit_set",
+                                  "budget_within_limit",
+                                  "special_ad_category",
+                                  "facebook_page",
+                                  "pixel",
+                                  "images",
+                                  "privacy_link",
+                                  "landing_page",
+                                  "ad_policy"
+                                ]
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "pass",
+                                  "warning",
+                                  "fail"
+                                ]
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "nextStep": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "fixIn": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "campaign",
+                                      "ad_set",
+                                      "ad",
+                                      "lead_collection",
+                                      "connected_accounts",
+                                      "spend_limit"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "label",
+                              "status",
+                              "reason",
+                              "nextStep",
+                              "fixIn"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "ready",
+                        "items"
+                      ],
+                      "additionalProperties": false
+                    },
                     "createdBy": {
                       "type": "object",
                       "properties": {
@@ -68053,6 +68138,91 @@
                       "required": [
                         "campaign",
                         "adSet"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "checklist": {
+                      "type": "object",
+                      "properties": {
+                        "ready": {
+                          "type": "boolean"
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "enum": [
+                                  "steps_complete",
+                                  "ad_account",
+                                  "payment_method",
+                                  "spend_limit_set",
+                                  "budget_within_limit",
+                                  "special_ad_category",
+                                  "facebook_page",
+                                  "pixel",
+                                  "images",
+                                  "privacy_link",
+                                  "landing_page",
+                                  "ad_policy"
+                                ]
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "pass",
+                                  "warning",
+                                  "fail"
+                                ]
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "nextStep": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "fixIn": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "campaign",
+                                      "ad_set",
+                                      "ad",
+                                      "lead_collection",
+                                      "connected_accounts",
+                                      "spend_limit"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "label",
+                              "status",
+                              "reason",
+                              "nextStep",
+                              "fixIn"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "ready",
+                        "items"
                       ],
                       "additionalProperties": false
                     },
@@ -70379,6 +70549,91 @@
                       ],
                       "additionalProperties": false
                     },
+                    "checklist": {
+                      "type": "object",
+                      "properties": {
+                        "ready": {
+                          "type": "boolean"
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "enum": [
+                                  "steps_complete",
+                                  "ad_account",
+                                  "payment_method",
+                                  "spend_limit_set",
+                                  "budget_within_limit",
+                                  "special_ad_category",
+                                  "facebook_page",
+                                  "pixel",
+                                  "images",
+                                  "privacy_link",
+                                  "landing_page",
+                                  "ad_policy"
+                                ]
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "pass",
+                                  "warning",
+                                  "fail"
+                                ]
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "nextStep": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "fixIn": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "campaign",
+                                      "ad_set",
+                                      "ad",
+                                      "lead_collection",
+                                      "connected_accounts",
+                                      "spend_limit"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "label",
+                              "status",
+                              "reason",
+                              "nextStep",
+                              "fixIn"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "ready",
+                        "items"
+                      ],
+                      "additionalProperties": false
+                    },
                     "createdBy": {
                       "type": "object",
                       "properties": {
@@ -70970,6 +71225,1815 @@
                     "upperBound"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/businesses/{businessId}/campaign-drafts/{draftId}/checklist": {
+      "post": {
+        "operationId": "recheckCampaignDraft",
+        "summary": "Check the pre-launch checklist again: opens the landing page once more and returns the draft (Owner, Admin, Editor)",
+        "description": "Permission: `drafts.write`. Another business, or a row of another business: 404 NOT_FOUND with no data.",
+        "tags": [
+          "Campaigns"
+        ],
+        "parameters": [
+          {
+            "name": "businessId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "draftId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "draft",
+                        "submitted"
+                      ]
+                    },
+                    "schemaVersion": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "adAccount": {
+                      "type": "object",
+                      "properties": {
+                        "assetId": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "externalId": {
+                          "type": "string",
+                          "pattern": "^\\d{1,32}$"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
+                        },
+                        "timezone": {
+                          "type": "string"
+                        },
+                        "warnings": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "currency_mismatch",
+                              "timezone_mismatch"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "assetId",
+                        "externalId",
+                        "name",
+                        "currency",
+                        "timezone",
+                        "warnings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "goals": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "goal": {
+                            "type": "string",
+                            "enum": [
+                              "leads",
+                              "whatsapp_chats",
+                              "website_visits",
+                              "calls",
+                              "followers"
+                            ]
+                          },
+                          "available": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "goal",
+                          "available"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "targetingRules": {
+                      "type": "object",
+                      "properties": {
+                        "ageLocked": {
+                          "type": "boolean"
+                        },
+                        "genderLocked": {
+                          "type": "boolean"
+                        },
+                        "interestsAllowed": {
+                          "type": "boolean"
+                        },
+                        "savedAudiencesAllowed": {
+                          "type": "boolean"
+                        },
+                        "zipsAllowed": {
+                          "type": "boolean"
+                        },
+                        "minRadiusKm": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "minRadiusKmEurope": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "ageLocked",
+                        "genderLocked",
+                        "interestsAllowed",
+                        "savedAudiencesAllowed",
+                        "zipsAllowed",
+                        "minRadiusKm",
+                        "minRadiusKmEurope"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "steps": {
+                      "type": "object",
+                      "properties": {
+                        "campaign": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "not_started",
+                                "incomplete",
+                                "invalid",
+                                "valid"
+                              ]
+                            },
+                            "issues": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string",
+                                    "enum": [
+                                      "required",
+                                      "goal_not_available",
+                                      "business_address_missing",
+                                      "age_out_of_range",
+                                      "age_order",
+                                      "radius_out_of_range",
+                                      "saved_audience_with_targeting",
+                                      "budget_currency",
+                                      "budget_below_minimum",
+                                      "budget_over_monthly_cap",
+                                      "start_in_past",
+                                      "end_before_start",
+                                      "end_required",
+                                      "run_too_short",
+                                      "special_category_age",
+                                      "special_category_gender",
+                                      "special_category_interests",
+                                      "special_category_saved_audience",
+                                      "special_category_zip",
+                                      "special_category_radius",
+                                      "special_category_not_allowed_in_eu",
+                                      "card_count",
+                                      "image_missing",
+                                      "image_not_ready",
+                                      "image_type",
+                                      "image_too_large",
+                                      "image_too_small",
+                                      "image_shape",
+                                      "image_refused",
+                                      "call_to_action_not_allowed",
+                                      "method_not_available",
+                                      "lead_form_not_usable"
+                                    ]
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "code",
+                                  "message"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "warnings": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string",
+                                    "enum": [
+                                      "monthly_cap_not_set",
+                                      "monthly_cap_other_currency",
+                                      "minimum_budget_unknown",
+                                      "budget_may_be_too_low",
+                                      "text_may_be_cut",
+                                      "image_will_be_cropped"
+                                    ]
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "code",
+                                  "message"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "savedAt": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "data": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "goal": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "leads",
+                                        "whatsapp_chats",
+                                        "website_visits",
+                                        "calls",
+                                        "followers"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "specialAdCategories": {
+                                  "anyOf": [
+                                    {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "enum": [
+                                          "none",
+                                          "housing",
+                                          "employment",
+                                          "financial_products_services",
+                                          "issues_elections_politics"
+                                        ]
+                                      }
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "budgetType": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "daily",
+                                        "lifetime"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "budgetLevel": {
+                                  "type": "string",
+                                  "enum": [
+                                    "campaign",
+                                    "ad_set"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "goal",
+                                "specialAdCategories",
+                                "budgetType",
+                                "budgetLevel"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "issues",
+                            "warnings",
+                            "savedAt",
+                            "data"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "adSet": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "not_started",
+                                "incomplete",
+                                "invalid",
+                                "valid"
+                              ]
+                            },
+                            "issues": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string",
+                                    "enum": [
+                                      "required",
+                                      "goal_not_available",
+                                      "business_address_missing",
+                                      "age_out_of_range",
+                                      "age_order",
+                                      "radius_out_of_range",
+                                      "saved_audience_with_targeting",
+                                      "budget_currency",
+                                      "budget_below_minimum",
+                                      "budget_over_monthly_cap",
+                                      "start_in_past",
+                                      "end_before_start",
+                                      "end_required",
+                                      "run_too_short",
+                                      "special_category_age",
+                                      "special_category_gender",
+                                      "special_category_interests",
+                                      "special_category_saved_audience",
+                                      "special_category_zip",
+                                      "special_category_radius",
+                                      "special_category_not_allowed_in_eu",
+                                      "card_count",
+                                      "image_missing",
+                                      "image_not_ready",
+                                      "image_type",
+                                      "image_too_large",
+                                      "image_too_small",
+                                      "image_shape",
+                                      "image_refused",
+                                      "call_to_action_not_allowed",
+                                      "method_not_available",
+                                      "lead_form_not_usable"
+                                    ]
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "code",
+                                  "message"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "warnings": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string",
+                                    "enum": [
+                                      "monthly_cap_not_set",
+                                      "monthly_cap_other_currency",
+                                      "minimum_budget_unknown",
+                                      "budget_may_be_too_low",
+                                      "text_may_be_cut",
+                                      "image_will_be_cropped"
+                                    ]
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "code",
+                                  "message"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "savedAt": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "data": {
+                              "type": "object",
+                              "properties": {
+                                "locations": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "country",
+                                          "region",
+                                          "city",
+                                          "zip",
+                                          "business_address"
+                                        ]
+                                      },
+                                      "key": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "name": {
+                                        "type": "string"
+                                      },
+                                      "region": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "countryCode": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "pattern": "^[A-Z]{2}$"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "radiusKm": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "key",
+                                      "name",
+                                      "region",
+                                      "countryCode",
+                                      "radiusKm"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "ageMin": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "ageMax": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "gender": {
+                                  "type": "string",
+                                  "enum": [
+                                    "all",
+                                    "female",
+                                    "male"
+                                  ]
+                                },
+                                "interests": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^\\d{1,32}$"
+                                      },
+                                      "name": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "name"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "savedAudience": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string",
+                                          "pattern": "^\\d{1,32}$"
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "name"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "placements": {
+                                  "oneOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "mode": {
+                                          "type": "string",
+                                          "const": "automatic"
+                                        }
+                                      },
+                                      "required": [
+                                        "mode"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "mode": {
+                                          "type": "string",
+                                          "const": "manual"
+                                        },
+                                        "platforms": {
+                                          "minItems": 1,
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string",
+                                            "enum": [
+                                              "facebook",
+                                              "instagram"
+                                            ]
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "mode",
+                                        "platforms"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  ]
+                                },
+                                "budget": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "amountMinor": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "currency": {
+                                          "type": "string",
+                                          "pattern": "^[A-Z]{3}$"
+                                        }
+                                      },
+                                      "required": [
+                                        "amountMinor",
+                                        "currency"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "startsAt": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])T([01]\\d|2[0-3]):[0-5]\\d$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "endsAt": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])T([01]\\d|2[0-3]):[0-5]\\d$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "startsAtUtc": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "format": "date-time",
+                                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "endsAtUtc": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "format": "date-time",
+                                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "locations",
+                                "ageMin",
+                                "ageMax",
+                                "gender",
+                                "interests",
+                                "savedAudience",
+                                "placements",
+                                "budget",
+                                "startsAt",
+                                "endsAt",
+                                "startsAtUtc",
+                                "endsAtUtc"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "issues",
+                            "warnings",
+                            "savedAt",
+                            "data"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "ad": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "not_started",
+                                "incomplete",
+                                "invalid",
+                                "valid"
+                              ]
+                            },
+                            "issues": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string",
+                                    "enum": [
+                                      "required",
+                                      "goal_not_available",
+                                      "business_address_missing",
+                                      "age_out_of_range",
+                                      "age_order",
+                                      "radius_out_of_range",
+                                      "saved_audience_with_targeting",
+                                      "budget_currency",
+                                      "budget_below_minimum",
+                                      "budget_over_monthly_cap",
+                                      "start_in_past",
+                                      "end_before_start",
+                                      "end_required",
+                                      "run_too_short",
+                                      "special_category_age",
+                                      "special_category_gender",
+                                      "special_category_interests",
+                                      "special_category_saved_audience",
+                                      "special_category_zip",
+                                      "special_category_radius",
+                                      "special_category_not_allowed_in_eu",
+                                      "card_count",
+                                      "image_missing",
+                                      "image_not_ready",
+                                      "image_type",
+                                      "image_too_large",
+                                      "image_too_small",
+                                      "image_shape",
+                                      "image_refused",
+                                      "call_to_action_not_allowed",
+                                      "method_not_available",
+                                      "lead_form_not_usable"
+                                    ]
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "code",
+                                  "message"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "warnings": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string",
+                                    "enum": [
+                                      "monthly_cap_not_set",
+                                      "monthly_cap_other_currency",
+                                      "minimum_budget_unknown",
+                                      "budget_may_be_too_low",
+                                      "text_may_be_cut",
+                                      "image_will_be_cropped"
+                                    ]
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "code",
+                                  "message"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "savedAt": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "available": {
+                              "type": "boolean"
+                            },
+                            "data": {
+                              "type": "object",
+                              "properties": {
+                                "format": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "single_image",
+                                        "carousel"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "cards": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "mediaId": {
+                                        "type": "string",
+                                        "format": "uuid",
+                                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                      },
+                                      "headline": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "description": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "imageStatus": {
+                                        "type": "string",
+                                        "enum": [
+                                          "waiting",
+                                          "sent",
+                                          "refused"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "mediaId",
+                                      "headline",
+                                      "description",
+                                      "imageStatus"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "primaryText": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "headline": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "description": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "callToAction": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "learn_more",
+                                        "sign_up",
+                                        "get_quote",
+                                        "apply_now",
+                                        "subscribe",
+                                        "download",
+                                        "contact_us",
+                                        "book_now",
+                                        "get_offer",
+                                        "whatsapp_message"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "format",
+                                "cards",
+                                "primaryText",
+                                "headline",
+                                "description",
+                                "callToAction"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "callToActions": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "learn_more",
+                                  "sign_up",
+                                  "get_quote",
+                                  "apply_now",
+                                  "subscribe",
+                                  "download",
+                                  "contact_us",
+                                  "book_now",
+                                  "get_offer",
+                                  "whatsapp_message"
+                                ]
+                              }
+                            },
+                            "policyCheck": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "checkedAt": {
+                                      "type": "string",
+                                      "format": "date-time",
+                                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                    },
+                                    "flags": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "topic": {
+                                            "type": "string",
+                                            "enum": [
+                                              "personal_attributes",
+                                              "health_and_body",
+                                              "misleading_claim",
+                                              "discrimination",
+                                              "restricted_product",
+                                              "language",
+                                              "financial_claim",
+                                              "other"
+                                            ]
+                                          },
+                                          "field": {
+                                            "type": "string",
+                                            "enum": [
+                                              "primary_text",
+                                              "headline",
+                                              "description",
+                                              "cards"
+                                            ]
+                                          },
+                                          "quote": {
+                                            "type": "string"
+                                          },
+                                          "reason": {
+                                            "type": "string"
+                                          },
+                                          "suggestion": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "topic",
+                                          "field",
+                                          "quote",
+                                          "reason",
+                                          "suggestion"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "checkedAt",
+                                    "flags"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "issues",
+                            "warnings",
+                            "savedAt",
+                            "available",
+                            "data",
+                            "callToActions",
+                            "policyCheck"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "leadCollection": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "not_started",
+                                "incomplete",
+                                "invalid",
+                                "valid"
+                              ]
+                            },
+                            "issues": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string",
+                                    "enum": [
+                                      "required",
+                                      "goal_not_available",
+                                      "business_address_missing",
+                                      "age_out_of_range",
+                                      "age_order",
+                                      "radius_out_of_range",
+                                      "saved_audience_with_targeting",
+                                      "budget_currency",
+                                      "budget_below_minimum",
+                                      "budget_over_monthly_cap",
+                                      "start_in_past",
+                                      "end_before_start",
+                                      "end_required",
+                                      "run_too_short",
+                                      "special_category_age",
+                                      "special_category_gender",
+                                      "special_category_interests",
+                                      "special_category_saved_audience",
+                                      "special_category_zip",
+                                      "special_category_radius",
+                                      "special_category_not_allowed_in_eu",
+                                      "card_count",
+                                      "image_missing",
+                                      "image_not_ready",
+                                      "image_type",
+                                      "image_too_large",
+                                      "image_too_small",
+                                      "image_shape",
+                                      "image_refused",
+                                      "call_to_action_not_allowed",
+                                      "method_not_available",
+                                      "lead_form_not_usable"
+                                    ]
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "code",
+                                  "message"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "warnings": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string",
+                                    "enum": [
+                                      "monthly_cap_not_set",
+                                      "monthly_cap_other_currency",
+                                      "minimum_budget_unknown",
+                                      "budget_may_be_too_low",
+                                      "text_may_be_cut",
+                                      "image_will_be_cropped"
+                                    ]
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "code",
+                                  "message"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "savedAt": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "available": {
+                              "type": "boolean"
+                            },
+                            "data": {
+                              "type": "object",
+                              "properties": {
+                                "method": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "instant_form",
+                                        "landing_page",
+                                        "whatsapp_chat"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "leadForm": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string",
+                                          "format": "uuid",
+                                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "pageExternalId": {
+                                          "type": "string",
+                                          "pattern": "^\\d{1,32}$"
+                                        },
+                                        "privacyPolicyUrl": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "name",
+                                        "pageExternalId",
+                                        "privacyPolicyUrl"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "landingPageUrl": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "method",
+                                "leadForm",
+                                "landingPageUrl"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "methods": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "method": {
+                                    "type": "string",
+                                    "enum": [
+                                      "instant_form",
+                                      "landing_page",
+                                      "whatsapp_chat"
+                                    ]
+                                  },
+                                  "available": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "method",
+                                  "available"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "issues",
+                            "warnings",
+                            "savedAt",
+                            "available",
+                            "data",
+                            "methods"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "payment": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "not_started",
+                                "incomplete",
+                                "invalid",
+                                "valid"
+                              ]
+                            },
+                            "issues": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string",
+                                    "enum": [
+                                      "required",
+                                      "goal_not_available",
+                                      "business_address_missing",
+                                      "age_out_of_range",
+                                      "age_order",
+                                      "radius_out_of_range",
+                                      "saved_audience_with_targeting",
+                                      "budget_currency",
+                                      "budget_below_minimum",
+                                      "budget_over_monthly_cap",
+                                      "start_in_past",
+                                      "end_before_start",
+                                      "end_required",
+                                      "run_too_short",
+                                      "special_category_age",
+                                      "special_category_gender",
+                                      "special_category_interests",
+                                      "special_category_saved_audience",
+                                      "special_category_zip",
+                                      "special_category_radius",
+                                      "special_category_not_allowed_in_eu",
+                                      "card_count",
+                                      "image_missing",
+                                      "image_not_ready",
+                                      "image_type",
+                                      "image_too_large",
+                                      "image_too_small",
+                                      "image_shape",
+                                      "image_refused",
+                                      "call_to_action_not_allowed",
+                                      "method_not_available",
+                                      "lead_form_not_usable"
+                                    ]
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "code",
+                                  "message"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "warnings": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string",
+                                    "enum": [
+                                      "monthly_cap_not_set",
+                                      "monthly_cap_other_currency",
+                                      "minimum_budget_unknown",
+                                      "budget_may_be_too_low",
+                                      "text_may_be_cut",
+                                      "image_will_be_cropped"
+                                    ]
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "code",
+                                  "message"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "savedAt": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "available": {
+                              "type": "boolean"
+                            },
+                            "data": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {
+                                    "$ref": "#/$defs/__schema0"
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "issues",
+                            "warnings",
+                            "savedAt",
+                            "available",
+                            "data"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "review": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "not_started",
+                                "incomplete",
+                                "invalid",
+                                "valid"
+                              ]
+                            },
+                            "issues": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string",
+                                    "enum": [
+                                      "required",
+                                      "goal_not_available",
+                                      "business_address_missing",
+                                      "age_out_of_range",
+                                      "age_order",
+                                      "radius_out_of_range",
+                                      "saved_audience_with_targeting",
+                                      "budget_currency",
+                                      "budget_below_minimum",
+                                      "budget_over_monthly_cap",
+                                      "start_in_past",
+                                      "end_before_start",
+                                      "end_required",
+                                      "run_too_short",
+                                      "special_category_age",
+                                      "special_category_gender",
+                                      "special_category_interests",
+                                      "special_category_saved_audience",
+                                      "special_category_zip",
+                                      "special_category_radius",
+                                      "special_category_not_allowed_in_eu",
+                                      "card_count",
+                                      "image_missing",
+                                      "image_not_ready",
+                                      "image_type",
+                                      "image_too_large",
+                                      "image_too_small",
+                                      "image_shape",
+                                      "image_refused",
+                                      "call_to_action_not_allowed",
+                                      "method_not_available",
+                                      "lead_form_not_usable"
+                                    ]
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "code",
+                                  "message"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "warnings": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string",
+                                    "enum": [
+                                      "monthly_cap_not_set",
+                                      "monthly_cap_other_currency",
+                                      "minimum_budget_unknown",
+                                      "budget_may_be_too_low",
+                                      "text_may_be_cut",
+                                      "image_will_be_cropped"
+                                    ]
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "code",
+                                  "message"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "savedAt": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "available": {
+                              "type": "boolean"
+                            },
+                            "data": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {
+                                    "$ref": "#/$defs/__schema0"
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "issues",
+                            "warnings",
+                            "savedAt",
+                            "available",
+                            "data"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "campaign",
+                        "adSet"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "checklist": {
+                      "type": "object",
+                      "properties": {
+                        "ready": {
+                          "type": "boolean"
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "enum": [
+                                  "steps_complete",
+                                  "ad_account",
+                                  "payment_method",
+                                  "spend_limit_set",
+                                  "budget_within_limit",
+                                  "special_ad_category",
+                                  "facebook_page",
+                                  "pixel",
+                                  "images",
+                                  "privacy_link",
+                                  "landing_page",
+                                  "ad_policy"
+                                ]
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "pass",
+                                  "warning",
+                                  "fail"
+                                ]
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "nextStep": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "fixIn": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "campaign",
+                                      "ad_set",
+                                      "ad",
+                                      "lead_collection",
+                                      "connected_accounts",
+                                      "spend_limit"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "label",
+                              "status",
+                              "reason",
+                              "nextStep",
+                              "fixIn"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "ready",
+                        "items"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "createdBy": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "ai",
+                            "system"
+                          ]
+                        },
+                        "userId": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "userId",
+                        "name"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "schemaVersion",
+                    "adAccount",
+                    "goals",
+                    "targetingRules",
+                    "steps",
+                    "createdBy",
+                    "createdAt",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false,
+                  "$defs": {
+                    "__schema0": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/$defs/__schema0"
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "$ref": "#/$defs/__schema0"
+                          }
+                        }
+                      ]
+                    }
+                  }
                 }
               }
             }

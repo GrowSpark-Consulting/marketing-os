@@ -1041,6 +1041,12 @@ export const BUSINESS_ROUTES = [
     path: '/campaign-drafts/:draftId/audience-estimate',
     permission: 'drafts.write',
   },
+  {
+    operation: 'recheckCampaignDraft',
+    method: 'POST',
+    path: '/campaign-drafts/:draftId/checklist',
+    permission: 'drafts.write',
+  },
   // Day 18: the wizard's AI help (D28). Each call uses credits, so a repeat with the same key is replayed.
   {
     operation: 'writeAdCopy',
@@ -1301,6 +1307,11 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     searchTargetingInterests: [targetingLimit, drafts.searchInterests],
     listSavedAudiences: [targetingLimit, drafts.savedAudiences],
     getAudienceEstimate: [targetingLimit, drafts.estimate],
+    // As a save: it opens the landing page (the safe fetcher, day 9).
+    recheckCampaignDraft: [
+      rateLimit(deps.rateLimits, RATE_LIMITS.campaignDraftSave),
+      drafts.recheck,
+    ],
     // The AI layer has its own limit per person (day 5).
     writeAdCopy: [drafts.writeAdCopy],
     suggestAudiences: [targetingLimit, drafts.suggestAudiences],

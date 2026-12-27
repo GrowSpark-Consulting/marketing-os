@@ -13,6 +13,7 @@
  *   GET    …/campaign-drafts/{draftId}/targeting/interests        drafts.write
  *   GET    …/campaign-drafts/{draftId}/targeting/saved-audiences  drafts.write
  *   GET    …/campaign-drafts/{draftId}/audience-estimate          drafts.write
+ *   POST   …/campaign-drafts/{draftId}/checklist                  drafts.write
  *   POST   …/campaign-drafts/{draftId}/ad-copy                    drafts.write
  *   POST   …/campaign-drafts/{draftId}/audience-suggestions       drafts.write
  *   POST   …/campaign-drafts/{draftId}/policy-check               drafts.write
@@ -65,6 +66,7 @@ export interface CampaignDraftHandlers {
   searchInterests: RequestHandler<DraftParams>;
   savedAudiences: RequestHandler<DraftParams>;
   estimate: RequestHandler<DraftParams>;
+  recheck: RequestHandler<DraftParams>;
   writeAdCopy: RequestHandler<DraftParams>;
   suggestAudiences: RequestHandler<DraftParams>;
   checkPolicy: RequestHandler<DraftParams>;
@@ -138,6 +140,9 @@ export function campaignDraftHandlers(deps: RouteDependencies): CampaignDraftHan
     },
     estimate: async (req, res) => {
       sendJson(res, audienceEstimateSchema, await service.estimate(draftIdOf(req)));
+    },
+    recheck: async (req, res) => {
+      sendJson(res, campaignDraftSchema, await service.recheck(draftIdOf(req)));
     },
     writeAdCopy: async (req, res) => {
       const draftId = draftIdOf(req);

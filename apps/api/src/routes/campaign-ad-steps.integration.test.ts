@@ -13,7 +13,6 @@ import {
 } from '@marketing-os/contracts';
 import { fixture, type Recorded } from '@marketing-os/connector-meta/testing';
 import { AD_IMAGE_CLAIM_MS, CAMPAIGN_GOAL_FLAGS } from '@marketing-os/gateway';
-import { createUnavailableStorage } from '@marketing-os/storage';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { expectError } from '../test/accounts-harness.js';
 import {
@@ -27,20 +26,9 @@ import {
   type Business,
 } from '../test/campaign-harness.js';
 
-/** The media storage: what the worker would read, by key. */
-const files = new Map<string, Uint8Array>();
-const harness = createCampaignHarness({
-  storage: {
-    ...createUnavailableStorage(),
-    read: (key) => {
-      const file = files.get(key);
-      return file === undefined
-        ? Promise.reject(new Error(`no file ${key}`))
-        : Promise.resolve(file);
-    },
-  },
-});
-const { h, meta, newBusiness, connected, newDraft, save, read, activity } = harness;
+const harness = createCampaignHarness();
+const { h, meta, newBusiness, connected, newDraft, save, read, activity, image, leadForm } =
+  harness;
 afterAll(() => h.close());
 
 let main: Awaited<ReturnType<typeof connected>>;
@@ -61,29 +49,6 @@ afterEach(async () => {
 });
 
 const db = (b: Business) => h.database.forBusiness(b.id);
-
-/** An image as the media library leaves it: ready, with its clean file in storage. */
-async function image(b: Business, more: object = {}, bytes = 'image bytes'): Promise<string> {
-  const id = randomUUID();
-  const storageKey = `businesses/${b.id}/media/${id}/original.jpg`;
-  files.set(storageKey, Buffer.from(bytes));
-  await db(b).mediaAsset.create({
-    data: {
-      id,
-      businessId: b.id,
-      kind: 'image',
-      status: 'ready',
-      fileName: 'clinic.jpg',
-      contentType: 'image/jpeg',
-      sizeBytes: 200_000,
-      width: 1080,
-      height: 1080,
-      storageKey,
-      ...more,
-    },
-  });
-  return id;
-}
 
 const TEXTS = {
   primaryText: 'Book your free dental check-up this week.',
@@ -111,28 +76,6 @@ const answering = (...answers: Recorded[]) => {
   meta.setRoutes({ ...TARGETING, [UPLOAD]: answers });
 };
 const uploaded = fixture('ad-image-uploaded');
-
-/** A form of the business's connected Page. */
-async function leadForm(b: Business, more: object = {}): Promise<string> {
-  const page = await db(b).connectedAsset.findFirst({
-    where: { kind: 'page', externalId: '2001001001' },
-  });
-  if (page === null) throw new Error('page missing');
-  await db(b).connectedAsset.update({ where: { id: page.id }, data: { selected: true } });
-  const form = await db(b).leadForm.create({
-    data: {
-      businessId: b.id,
-      metaFormId: String(Date.now()) + String(Math.floor(Math.random() * 1000)),
-      pageExternalId: page.externalId,
-      name: 'Check-up form',
-      origin: 'marketing_os',
-      privacyPolicy: { url: 'https://sunrise.example.com/privacy', linkText: 'Privacy' },
-      createdByType: 'user',
-      ...more,
-    },
-  });
-  return form.id;
-}
 
 describe('step 3: the ad', () => {
   it('takes an image of the media library and the texts, and becomes valid', async () => {

@@ -58,6 +58,7 @@ import {
   ServiceUnavailableError,
   ValidationError,
 } from '@marketing-os/core';
+import type { SafeFetcher } from '@marketing-os/core/fetch';
 import type { CampaignDraft, ConnectedAsset } from '@marketing-os/db';
 import { z } from 'zod';
 import { userNames } from '../approvals.js';
@@ -93,6 +94,8 @@ import {
   type StoredAdSetData,
 } from './campaign-rules.js';
 import type { MetaConnections } from './connections.js';
+import { openLandingPage, type LandingPageCheck } from './landing-page.js';
+import { launchChecklist } from './launch-checklist.js';
 import {
   storedStepsSchema,
   storedValidationSchema,
@@ -103,7 +106,7 @@ import {
 } from './draft-store.js';
 import { connectionNotActive, metaCallError, metaNotConfigured } from './errors.js';
 import { createTtlCache } from './ttl-cache.js';
-import { adAccountDetailsSchema } from './views.js';
+import { adAccountDetailsSchema, pixelDetailsSchema } from './views.js';
 
 /** Meta's minimum budgets change rarely; read again after this long. */
 export const MINIMUM_BUDGET_KEPT_MS = 24 * 60 * 60 * 1000;
@@ -118,6 +121,8 @@ const SAVE_ATTEMPTS = 4;
 export interface CampaignDraftsOptions {
   /** Null on a server without a Meta app: drafts work, anything that needs Meta answers 503. */
   connections: Pick<MetaConnections, 'withMeta'> | null;
+  /** The safe fetcher (packages/core/fetch), to see whether a landing page opens. Null: never checked. */
+  pages?: Pick<SafeFetcher, 'fetch'> | null;
   now?: () => Date;
 }
 
@@ -140,7 +145,7 @@ const OPEN_STEPS: readonly CampaignStep[] = ['campaign', 'ad_set', 'ad', 'lead_c
 /** Everything the checks of a draft need to know besides its own data. */
 interface Facts extends DraftFacts {
   ad: AdFacts;
-  leadForm: LeadFormFacts | null;
+  leadForm: (LeadFormFacts & { madeHere: boolean }) | null;
 }
 
 export interface CampaignDrafts {
@@ -159,6 +164,8 @@ export interface CampaignDrafts {
     draftId: string,
     check: { texts: AdTexts; flags: AdPolicyFlag[]; checkedAt: string },
   ): Promise<void>;
+  /** Opens the landing page again and answers with the draft and its checklist. */
+  recheck(draftId: string): Promise<CampaignDraftView>;
   remove(draftId: string): Promise<void>;
   searchLocations(draftId: string, query: SearchLocationsQuery): Promise<LocationSearchResult>;
   searchInterests(draftId: string, q: string): Promise<InterestSearchResult>;
@@ -265,12 +272,22 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
     return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
   }
 
+  const usable = (asset: Pick<ConnectedAsset, 'selected' | 'problems'>) =>
+    asset.selected && asset.problems.length === 0;
+
   /** The chosen lead form, and whether its Page can still be used; null when it is gone. */
-  async function leadFormFacts(id: string | null): Promise<LeadFormFacts | null> {
+  async function leadFormFacts(id: string | null): Promise<Facts['leadForm']> {
     if (id === null) return null;
     const form = await db().leadForm.findFirst({
       where: { id },
-      select: { id: true, name: true, status: true, pageExternalId: true, privacyPolicy: true },
+      select: {
+        id: true,
+        name: true,
+        status: true,
+        origin: true,
+        pageExternalId: true,
+        privacyPolicy: true,
+      },
     });
     if (form === null) return null;
     const page = await db().connectedAsset.findFirst({
@@ -284,7 +301,8 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
       status: form.status,
       pageExternalId: form.pageExternalId,
       privacyPolicyUrl: policy.success ? policy.data.url : null,
-      pageUsable: page !== null && page.selected && page.problems.length === 0,
+      pageUsable: page !== null && usable(page),
+      madeHere: form.origin === 'marketing_os',
     };
   }
 
@@ -351,14 +369,61 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
     };
   }
 
+  /** What the last sync says about the ad account, its Pixels and the Page an ad is shown as. */
+  async function connectionFacts(row: CampaignDraft) {
+    const [connection, assets] = await Promise.all([
+      db().connectedAccount.findFirst({ where: { provider: 'meta' } }),
+      db().connectedAsset.findMany({
+        where: {
+          OR: [
+            { kind: 'ad_account', externalId: row.adAccountExternalId },
+            { kind: { in: ['pixel', 'page'] }, selected: true },
+          ],
+        },
+      }),
+    ]);
+    const connected = connection?.status === 'active' || connection?.status === 'expiring';
+    const account = assets.find((a) => a.kind === 'ad_account') ?? null;
+    const details = account === null ? null : adAccountDetailsSchema.parse(account.details);
+    const pages = assets.filter((a) => a.kind === 'page');
+    const page =
+      pages.find((p) => p.id === connection?.defaultPageId) ??
+      (pages.length === 1 ? pages[0] : undefined);
+    return {
+      assetId: account?.id ?? null,
+      adAccount:
+        !connected || account === null || details === null
+          ? null
+          : {
+              selected: account.selected,
+              problems: account.problems,
+              canRunAds: details.canRunAds,
+              cannotRunReason: details.cannotRunReason,
+              reasonText: details.metaReasonText,
+              nextStep: details.nextStep,
+              hasPaymentMethod: details.hasPaymentMethod,
+            },
+      pageNames: new Map(pages.map((p) => [p.externalId, p.name])),
+      defaultPage: page === undefined ? null : { name: page.name, usable: usable(page) },
+      pixels: assets
+        .filter(
+          (a) =>
+            a.kind === 'pixel' &&
+            usable(a) &&
+            pixelDetailsSchema
+              .parse(a.details)
+              .adAccountExternalIds.includes(row.adAccountExternalId),
+        )
+        .map((a) => ({ receivesEvents: !a.warnings.includes('pixel_not_receiving_events') })),
+    };
+  }
+
   async function toView(row: CampaignDraft): Promise<CampaignDraftView> {
     const steps = stepsOf(row);
-    const [facts, asset, business, names] = await Promise.all([
-      factsFor(row, steps, validationOf(row).minimumBudget ?? null),
-      db().connectedAsset.findFirst({
-        where: { kind: 'ad_account', externalId: row.adAccountExternalId },
-        select: { id: true },
-      }),
+    const stored = validationOf(row);
+    const [facts, connection, business, names] = await Promise.all([
+      factsFor(row, steps, stored.minimumBudget ?? null),
+      connectionFacts(row),
       db().business.findFirst({ select: { currency: true, timezone: true } }),
       userNames(row.createdByUserId === null ? [] : [row.createdByUserId]),
     ]);
@@ -371,6 +436,30 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
     const checks = checkSteps(steps, facts);
     const ad = steps.ad?.data ?? EMPTY_AD_STEP;
     const leads = steps.lead_collection?.data ?? EMPTY_LEAD_COLLECTION_STEP;
+    const policyCheck = currentPolicyCheck(stored.policyCheck, ad);
+    const { leadForm } = facts;
+    const checklist = launchChecklist({
+      steps: checks,
+      campaign,
+      ad,
+      method: leads.method,
+      leadForm,
+      adAccount: connection.adAccount,
+      // An instant form belongs to a Page, and its ad is shown as that Page.
+      page:
+        leads.method === 'instant_form' && leadForm !== null
+          ? {
+              name: connection.pageNames.get(leadForm.pageExternalId) ?? 'The form’s Page',
+              usable: leadForm.pageUsable,
+            }
+          : connection.defaultPage,
+      pixels: connection.pixels,
+      spendLimit: facts.monthlyCap,
+      currency: row.adAccountCurrency,
+      landingPage:
+        stored.landingPage?.url === leads.landingPageUrl ? (stored.landingPage ?? null) : null,
+      policyFlags: policyCheck?.flags.length ?? null,
+    });
     const later = { ...NOT_STARTED, savedAt: null, available: false, data: null };
     const warnings: CampaignDraftView['adAccount']['warnings'] = [];
     if (business !== null && business.currency !== row.adAccountCurrency) {
@@ -384,7 +473,7 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
       status: row.status,
       schemaVersion: row.schemaVersion,
       adAccount: {
-        assetId: asset?.id ?? null,
+        assetId: connection.assetId,
         externalId: row.adAccountExternalId,
         name: row.adAccountName,
         currency: row.adAccountCurrency,
@@ -416,7 +505,7 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
             })),
           },
           callToActions: checks.callToActions,
-          policyCheck: currentPolicyCheck(validationOf(row).policyCheck, ad),
+          policyCheck,
         },
         leadCollection: {
           ...checks.leadCollection,
@@ -425,13 +514,13 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
           data: {
             method: leads.method,
             leadForm:
-              facts.leadForm === null
+              leadForm === null
                 ? null
                 : {
-                    id: facts.leadForm.id,
-                    name: facts.leadForm.name,
-                    pageExternalId: facts.leadForm.pageExternalId,
-                    privacyPolicyUrl: facts.leadForm.privacyPolicyUrl,
+                    id: leadForm.id,
+                    name: leadForm.name,
+                    pageExternalId: leadForm.pageExternalId,
+                    privacyPolicyUrl: leadForm.privacyPolicyUrl,
                   },
             landingPageUrl: leads.landingPageUrl,
           },
@@ -440,6 +529,7 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
         payment: later,
         review: later,
       },
+      checklist,
       createdBy: {
         type: row.createdByType,
         userId: row.createdByUserId,
@@ -800,10 +890,20 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
     };
   }
 
+  /** The landing page of step 4 as it is now; undefined while leads are collected another way. */
+  const landingPageOf = (steps: StoredSteps): string | undefined => {
+    const { method, landingPageUrl } = steps.lead_collection?.data ?? EMPTY_LEAD_COLLECTION_STEP;
+    return method === 'landing_page' ? (landingPageUrl ?? undefined) : undefined;
+  };
+
+  const openPage = (url: string) => openLandingPage(options.pages ?? null, url, now());
+
   /** Data and check of every step, ready to store. */
   async function prepare(
     row: CampaignDraft,
     save: CampaignStepSave,
+    /** Opens a page at most once for this save, however often it is tried. */
+    open: (url: string) => Promise<LandingPageCheck>,
   ): Promise<{ steps: StoredSteps; validation: StoredValidation; media: AdFacts['media'] }> {
     const steps = stepsOf(row);
     const savedAt = now().toISOString();
@@ -831,6 +931,11 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
         : await minimumFor(row);
     const facts = await factsFor(row, steps, minimum, goals);
     const checks = checkSteps(steps, facts);
+    const pageUrl = landingPageOf(steps);
+    const landingPage =
+      save.step === 'lead_collection' && pageUrl !== undefined
+        ? await open(pageUrl)
+        : (validationOf(row).landingPage ?? null);
     return {
       steps,
       validation: {
@@ -841,9 +946,39 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
         minimumBudget: minimum,
         // Kept while the texts are the ones it read; shown only then (currentPolicyCheck).
         policyCheck: validationOf(row).policyCheck ?? null,
+        landingPage,
       },
       media: facts.ad.media,
     };
+  }
+
+  /** Keeps the result of a check with the draft. A save at the same moment wins or is waited out. */
+  async function keepResult(
+    draftId: string,
+    result: Pick<StoredValidation, 'policyCheck' | 'landingPage'>,
+    log: { action: string; metadata: Record<string, string | number | null> },
+  ): Promise<void> {
+    for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt += 1) {
+      const row = await findDraft(draftId);
+      assertOpen(row);
+      const kept = await db().$transaction(async (tx) => {
+        const written = await tx.campaignDraft.updateMany({
+          where: { id: row.id, version: row.version, status: 'draft', deletedAt: null },
+          data: { validation: { ...validationOf(row), ...result }, version: { increment: 1 } },
+        });
+        if (written.count !== 1) return false;
+        await recordActivity(
+          log.action,
+          { type: 'campaign_draft', id: row.id },
+          null,
+          log.metadata,
+          tx,
+        );
+        return true;
+      });
+      if (kept) return;
+    }
+    throw draftChanged();
   }
 
   const statusOf = (check: StepCheck | undefined) => check?.status ?? 'not_started';
@@ -960,10 +1095,16 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
 
     async saveStep(draftId, save) {
       const ctx = getContext();
+      const opened = new Map<string, Promise<LandingPageCheck>>();
+      const open = (url: string) => {
+        const check = opened.get(url) ?? openPage(url);
+        opened.set(url, check);
+        return check;
+      };
       for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt += 1) {
         const row = await findDraft(draftId);
         assertOpen(row);
-        const { steps, validation, media } = await prepare(row, save);
+        const { steps, validation, media } = await prepare(row, save, open);
         const saved = await ctx.db.$transaction(async (tx) => {
           const written = await tx.campaignDraft.updateMany({
             where: { id: row.id, version: row.version, status: 'draft', deletedAt: null },
@@ -1004,31 +1145,23 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
     },
 
     async keepPolicyCheck(draftId, { texts, flags, checkedAt }) {
-      const policyCheck = { checkedAt, textsHash: adTextsHash(texts), flags };
-      for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt += 1) {
-        const row = await findDraft(draftId);
-        assertOpen(row);
-        const kept = await db().$transaction(async (tx) => {
-          const written = await tx.campaignDraft.updateMany({
-            where: { id: row.id, version: row.version, status: 'draft', deletedAt: null },
-            data: {
-              validation: { ...validationOf(row), policyCheck },
-              version: { increment: 1 },
-            },
-          });
-          if (written.count !== 1) return false;
-          await recordActivity(
-            'campaign_draft.policy_checked',
-            { type: 'campaign_draft', id: row.id },
-            null,
-            { flags: flags.length },
-            tx,
-          );
-          return true;
-        });
-        if (kept) return;
-      }
-      throw draftChanged();
+      await keepResult(
+        draftId,
+        { policyCheck: { checkedAt, textsHash: adTextsHash(texts), flags } },
+        { action: 'campaign_draft.policy_checked', metadata: { flags: flags.length } },
+      );
+    },
+
+    async recheck(draftId) {
+      const row = await findDraft(draftId);
+      assertOpen(row);
+      const url = landingPageOf(stepsOf(row));
+      const landingPage = url === undefined ? null : await openPage(url);
+      await keepResult(draftId, landingPage === null ? {} : { landingPage }, {
+        action: 'campaign_draft.checked',
+        metadata: { landingPage: landingPage?.result ?? null },
+      });
+      return toView(await findDraft(draftId));
     },
 
     async remove(draftId) {

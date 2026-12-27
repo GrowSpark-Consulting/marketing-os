@@ -866,6 +866,12 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
     status: 200,
     response: audienceEstimateSchema,
   },
+  recheckCampaignDraft: {
+    summary:
+      'Check the pre-launch checklist again: opens the landing page once more and returns the draft (Owner, Admin, Editor)',
+    status: 200,
+    response: campaignDraftSchema,
+  },
   writeAdCopy: {
     summary:
       'Three AI variants of the ad’s texts from the accepted Business Brain, each with a reason (Owner, Admin, Editor); saves nothing. 503 ai_paused, ai_unavailable, ai_answer_unusable; 409 brain_too_empty',

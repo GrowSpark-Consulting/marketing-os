@@ -17,6 +17,7 @@ import { zonedInstant } from '@marketing-os/core';
 import type { TenantTransaction } from '@marketing-os/db';
 import { z } from 'zod';
 import type { PlannedBudget } from '../ad-spend.js';
+import { landingPageCheckSchema } from './landing-page.js';
 
 const isoDate = z.iso.datetime({ offset: false });
 
@@ -68,6 +69,8 @@ export const storedValidationSchema = z.object({
       flags: z.array(adPolicyFlagSchema),
     })
     .nullish(),
+  /** Whether the landing page of step 4 opened, and which address that was. */
+  landingPage: landingPageCheckSchema.nullish(),
 });
 export type StoredValidation = z.infer<typeof storedValidationSchema>;
 

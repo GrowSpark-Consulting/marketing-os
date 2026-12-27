@@ -24,6 +24,7 @@ import {
   type TenantDatabase,
   type TestTokenClaims,
 } from '@marketing-os/core';
+import type { SafeFetcher } from '@marketing-os/core/fetch';
 import { createDatabase, type Database } from '@marketing-os/db';
 import { createMetaCallbackStore, type MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
 import { createMetaWebhookStore, type MetaWebhookStore } from '@marketing-os/db/meta-webhooks';
@@ -185,6 +186,8 @@ export interface HarnessOptions {
    * real, global setting (`ai.paused`), which test files running in parallel would share.
    */
   aiPaused?: boolean;
+  /** What opens landing pages for the campaign checklist (day 18). Default: nothing does. */
+  pages?: Pick<SafeFetcher, 'fetch'>;
   /** Object storage. Default: MinIO from STORAGE_* (`pnpm infra:up`), else every call is 503. */
   storage?: Storage;
 }
@@ -275,7 +278,11 @@ export function createHarness(options: HarnessOptions = {}): Harness {
         now: () => clock.now,
       }),
       leads: createMetaLeads({ vault, meta: client, now: () => clock.now }),
-      campaignDrafts: createCampaignDrafts({ connections, now: () => clock.now }),
+      campaignDrafts: createCampaignDrafts({
+        connections,
+        pages: options.pages ?? null,
+        now: () => clock.now,
+      }),
       webhookStore,
       requests: () => recorded.requests,
       setRoutes: (routes) => {
