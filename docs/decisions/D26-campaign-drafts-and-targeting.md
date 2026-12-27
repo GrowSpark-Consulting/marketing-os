@@ -2,7 +2,7 @@
 
 **Status:** Decided and built for wizard steps 1 and 2, 27 Dec 2026 (Week 3, day 17, Developer A). This
 is the Week 3 Backend Plan's decision "D14" (the repo already used that number). Implements V1 plan 3.1
-"Creating a campaign". The spend guardrails are D27. Contract:
+"Creating a campaign". The spend guardrails are D27, steps 3 and 4 and the checklist D28. Contract:
 `packages/contracts/src/shared/campaign-drafts.ts`.
 
 Meta's docs were read on 27 Dec 2026 for the pinned version, Marketing API v27.0: ad set reference

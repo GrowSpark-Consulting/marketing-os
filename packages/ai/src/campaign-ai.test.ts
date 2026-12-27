@@ -3,6 +3,7 @@
  * what matters is which ones are refused, that a refused one is asked once more, and what goes in.
  */
 import { describe, expect, it } from 'vitest';
+import type { GenerateJsonInput } from './ai.js';
 import {
   checkAdPolicy,
   numbersAreKnown,
@@ -17,10 +18,7 @@ function modelAnswering(...answers: unknown[]) {
   return {
     asked,
     ai: {
-      generateJson: (
-        task: string,
-        input: { instructions?: string; input: string; schema: unknown },
-      ) => {
+      generateJson: (task: string, input: GenerateJsonInput) => {
         asked.push({
           task,
           instructions: input.instructions ?? '',
