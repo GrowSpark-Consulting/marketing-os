@@ -1,8 +1,8 @@
 /**
  * One file row → the values to import (Week 2 plan day 12; D19, D24). Pure: no database.
  *
- * - Phones: E.164 in the business's country; a number written with its country code but no `+`
- *   (919840011111) is tried with one. Several in one cell (`98400 11111 / 98400 22222`): the first
+ * - Phones, emails and text go through the normalisers of @marketing-os/core, the same as leads and
+ *   forms. A number written with its country code but no `+` (919840011111) is tried with one. Several in one cell (`98400 11111 / 98400 22222`): the first
  *   valid one is imported and the rest noted (`extra_phone_ignored`).
  * - Emails: trimmed, lower-cased, checked like the contact form; several in one cell as for phones.
  * - Name: the full-name column, else first + last name. Any script is kept as written (NFC).
@@ -16,12 +16,16 @@
  */
 import {
   CONTACT_LIMITS,
-  emailSchema,
   type ContactImportRowIssue,
   type ImportFieldId,
   type LeadStatus,
 } from '@marketing-os/contracts';
-import { checkCustomValue, normalizePhone } from '@marketing-os/core';
+import {
+  checkCustomValue,
+  cleanContactText,
+  normalizeContactEmail,
+  normalizeContactPhone,
+} from '@marketing-os/core';
 import { cellToText, type Cell } from './import-file.js';
 import type { CustomFieldInfo } from './import-mapping.js';
 
@@ -121,19 +125,6 @@ export function leadStatusOf(text: string): LeadStatus | null {
   return LEAD_STATUS_WORDS.get(key) ?? LEAD_STATUS_WORDS.get(key.replace(/-/g, ' ')) ?? null;
 }
 
-/** A phone as E.164, also when written with its country code but no `+`. */
-export function importPhone(raw: string, country: string): string | null {
-  const text = raw.trim();
-  if (text === '') return null;
-  const direct = normalizePhone(text, country);
-  if (direct !== null) return direct;
-  const digits = text.replace(/\D/g, '');
-  if (!text.startsWith('+') && digits.length >= 11 && digits.length <= 15) {
-    return normalizePhone(`+${digits}`, country);
-  }
-  return null;
-}
-
 /** An amount in major units → minor units (no sign, at most the currency's decimals). */
 export function amountToMinor(raw: string, digits: number): number | null {
   const text = raw
@@ -216,7 +207,6 @@ export function dateOf(cell: Cell | undefined): string | null {
 const SPLIT_PHONES = /\s*(?:[,;/|\n]|\bor\b)\s*/i;
 const SPLIT_EMAILS = /[\s,;/|]+/;
 
-const clean = (text: string) => text.normalize('NFC').replace(/\s+/g, ' ').trim();
 const noteValue = (text: string) => (text.length > 200 ? `${text.slice(0, 199)}…` : text);
 
 export function convertRow(
@@ -245,7 +235,7 @@ export function convertRow(
 
   for (const { column, field, header } of ctx.plan) {
     const cell = cells[column];
-    const raw = clean(cellToText(cell));
+    const raw = cleanContactText(cellToText(cell));
     if (raw === '') continue;
     switch (field) {
       case 'name':
@@ -268,7 +258,7 @@ export function convertRow(
           .split(SPLIT_PHONES)
           .map((part) => part.trim())
           .filter((part) => part !== '');
-        const valid = parts.map((part) => importPhone(part, ctx.country));
+        const valid = parts.map((part) => normalizeContactPhone(part, ctx.country));
         const first = valid.findIndex((value) => value !== null);
         if (first === -1) {
           note(header, raw, 'invalid_phone');
@@ -280,10 +270,7 @@ export function convertRow(
       }
       case 'email': {
         const parts = raw.split(SPLIT_EMAILS).filter((part) => part !== '');
-        const valid = parts.map((part) => {
-          const parsed = emailSchema.safeParse(part.toLowerCase());
-          return parsed.success ? parsed.data : null;
-        });
+        const valid = parts.map(normalizeContactEmail);
         const first = valid.findIndex((value) => value !== null);
         if (first === -1) {
           note(header, raw, 'invalid_email');

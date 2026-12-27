@@ -34,7 +34,7 @@ import {
   TEST_PAGE_TOKEN,
   type Recorded,
 } from '@marketing-os/connector-meta/testing';
-import { getContext } from '@marketing-os/core';
+import { createLogger, getContext } from '@marketing-os/core';
 import { asSystemIn } from '@marketing-os/gateway';
 import request from 'supertest';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -292,6 +292,46 @@ describe('the webhook handshake (GET)', () => {
   });
 });
 
+describe('the webhook and the general per-IP limit (day 17)', () => {
+  it('a burst of validly signed calls is never 429; unsigned, wrongly signed and GET calls are', async () => {
+    const small = createHarness({
+      meta: true,
+      generalRateLimits: { perIpPerMinute: 5, perUserPerMinute: 1000 },
+    });
+    try {
+      const raw = webhookBody(newPageId());
+      const call = (signature?: string) => {
+        const req = request(small.app)
+          .post('/api/v1/webhooks/meta')
+          .set('Content-Type', 'application/json');
+        return (signature === undefined ? req : req.set('X-Hub-Signature-256', signature)).send(
+          raw,
+        );
+      };
+      const valid = signWebhookForTest(raw, TEST_APP_SECRET);
+      const wrong = signWebhookForTest(raw, 'not-the-app-secret');
+      const burst = await Promise.all(Array.from({ length: 40 }, () => call(valid)));
+      expect(burst.map((res) => res.status)).toEqual(Array.from({ length: 40 }, () => 200));
+      // The burst used none of the limit: five bad calls are answered, then they are refused.
+      const bad: number[] = [];
+      for (const signature of [undefined, wrong, undefined, wrong, undefined, wrong, undefined]) {
+        bad.push((await call(signature)).status);
+      }
+      expect(bad).toEqual([401, 401, 401, 401, 401, 429, 429]);
+      const handshake = await request(small.app).get('/api/v1/webhooks/meta').query({
+        'hub.mode': 'subscribe',
+        'hub.verify_token': TEST_WEBHOOK_VERIFY_TOKEN,
+        'hub.challenge': '1',
+      });
+      expectError(handshake, 429, 'RATE_LIMITED');
+      // Someone else's bad calls from the same address never stop Meta's.
+      expect((await call(valid)).status).toBe(200);
+    } finally {
+      await small.close();
+    }
+  });
+});
+
 describe('Page lead subscription', () => {
   it('subscribes a selected Page (Owner or Admin); Editors and Viewers cannot', async () => {
     const b = await connectedBusiness();
@@ -453,7 +493,11 @@ describe('lead form builder', () => {
       thankYou: { title: 'Thanks' },
     };
     const { privacyPolicy: _p, ...noPrivacy } = base;
-    expectError(await b.post('/lead-forms', noPrivacy), 400, 'VALIDATION_ERROR');
+    const missing = await b.post('/lead-forms', noPrivacy);
+    expectError(missing, 400, 'VALIDATION_ERROR');
+    expect((missing.body as { error: { details: unknown } }).error.details).toMatchObject({
+      issues: [{ path: 'privacyPolicy', code: 'privacy_policy_required' }],
+    });
     expectError(
       await b.post('/lead-forms', { ...base, questions: [{ type: 'city' }] }),
       400,
@@ -464,6 +508,54 @@ describe('lead form builder', () => {
     const otherAsset = await selectPage(other);
     const res = await b.post('/lead-forms', { ...base, pageId: otherAsset });
     expectError(res, 400, 'VALIDATION_ERROR');
+  });
+
+  it('uses the privacy policy page accepted in the Brain when the request has none', async () => {
+    const b = await readyBusiness();
+    const patch = (fields: object, as: TestUser = b.editor) =>
+      request(h.app)
+        .patch(`/api/v1/businesses/${b.id}/brain`)
+        .set('Authorization', `Bearer ${as.token}`)
+        .send({ fields });
+    // Like other fields: Viewers cannot set it; https only.
+    const link = 'https://sunrise.example.com/legal/privacy-policy';
+    expectError(await patch({ 'links.privacyPolicy': link }, b.viewer), 403, 'FORBIDDEN');
+    expectError(
+      await patch({ 'links.privacyPolicy': 'http://sunrise.example.com/privacy' }),
+      400,
+      'VALIDATION_ERROR',
+    );
+    const saved = await patch({ 'links.privacyPolicy': link });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+
+    const form = {
+      pageId: b.assetId,
+      name: 'Form with the Brain link',
+      questions: [{ type: 'phone' }],
+      thankYou: { title: 'Thanks' },
+    };
+    meta.setRoutes(
+      b.routes({ [`POST ${b.pageId}/leadgen_forms`]: { status: 200, body: { id: '4001001077' } } }),
+    );
+    const created = await b.post('/lead-forms', form, b.editor);
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    expect(leadFormSchema.parse(created.body).privacyPolicy).toEqual({
+      url: link,
+      linkText: 'Privacy policy',
+    });
+    const sent = meta.requests().find((r) => r.url.pathname.endsWith('/leadgen_forms'));
+    expect(sent?.form?.get('privacy_policy')).toContain(link);
+    // The request's own link still wins.
+    meta.setRoutes(
+      b.routes({ [`POST ${b.pageId}/leadgen_forms`]: { status: 200, body: { id: '4001001078' } } }),
+    );
+    const own = await b.post('/lead-forms', {
+      ...form,
+      privacyPolicy: { url: 'https://other.example.com/privacy' },
+    });
+    expect(leadFormSchema.parse(own.body).privacyPolicy?.url).toBe(
+      'https://other.example.com/privacy',
+    );
   });
 
   it('refresh reads the forms already on the Page (those never record consent)', async () => {
@@ -747,6 +839,151 @@ describe('the safety net and the clean-up', () => {
       expect(lead).toMatchObject({ answers: null, answersKeptUntil: null });
     } finally {
       h.clock.now = start;
+    }
+  });
+});
+
+describe('the safety net rotation (day 17)', () => {
+  it('takes the least recently checked forms, so every form is checked across runs', async () => {
+    const b = await readyBusiness();
+    const start = h.clock.now;
+    // 45 more forms on the Page: one never has leads, one had its last lead long ago.
+    const ids = Array.from({ length: 45 }, (_, i) => String(4_002_000_000 + i));
+    await system(b, () =>
+      getContext().db.leadForm.createMany({
+        data: ids.map((metaFormId, i) => ({
+          businessId: b.id,
+          metaFormId,
+          pageExternalId: b.pageId,
+          name: `Form ${metaFormId}`,
+          origin: 'meta' as const,
+          createdByType: 'system' as const,
+          createdAt: new Date(start.getTime() - 200 * 24 * 60 * 60_000),
+          ...(i === 0 ? { lastLeadAt: new Date(start.getTime() - 90 * 24 * 60 * 60_000) } : {}),
+        })),
+      }),
+    );
+    const refused = ids[3] ?? '';
+    const empty = { status: 200, body: { data: [] } };
+    const routes = {
+      ...Object.fromEntries(ids.map((id) => [`${id}/leads`, empty])),
+      [`${FORM_ID}/leads`]: empty,
+      // Meta refuses this one every time: it must not hold up the others.
+      [`${refused}/leads`]: fixture('error-permission'),
+    };
+    const logger = createLogger({ level: 'silent' });
+    const runOnce = async () => {
+      meta.setRoutes(b.routes(routes));
+      await system(b, () => meta.leads.safetyNet({ taskId: undefined, logger }));
+      return meta
+        .urls()
+        .filter((u) => u.pathname.endsWith('/leads'))
+        .map((u) => u.pathname.split('/').at(-2) ?? '');
+    };
+    try {
+      const runs: string[][] = [];
+      for (let i = 1; i <= 5; i += 1) {
+        h.clock.now = new Date(start.getTime() + i * 15 * 60_000);
+        runs.push(await runOnce());
+      }
+      // Bounded: never more than 20 forms in one run.
+      expect(runs.map((forms) => forms.length)).toEqual([20, 20, 20, 20, 20]);
+      // 46 forms: all of them within three runs, and nobody twice before everybody once.
+      expect(new Set(runs.slice(0, 3).flat())).toEqual(new Set([...ids, FORM_ID]));
+      expect(new Set(runs.slice(0, 2).flat()).size).toBe(40);
+      // The next round starts again with those checked longest ago.
+      expect(runs[2]?.slice(6)).toEqual(runs[0]?.slice(0, 14));
+      const row = await system(b, () =>
+        getContext().db.leadForm.findFirstOrThrow({ where: { metaFormId: refused } }),
+      );
+      // Its turns were taken, but nothing was read, so the next good read starts where it left off.
+      expect(row.lastCheckedAt).not.toBeNull();
+      expect(row.leadsCheckedAt).toBeNull();
+    } finally {
+      h.clock.now = start;
+    }
+  });
+
+  it('stops at an outage without using up the turns of the forms it did not read', async () => {
+    const b = await readyBusiness();
+    meta.setRoutes(b.routes({ [`${FORM_ID}/leads`]: fixture('error-server') }));
+    await system(b, () =>
+      meta.leads.safetyNet({ taskId: undefined, logger: createLogger({ level: 'silent' }) }),
+    );
+    const row = await system(b, () =>
+      getContext().db.leadForm.findFirstOrThrow({ where: { metaFormId: FORM_ID } }),
+    );
+    expect(row.lastCheckedAt).toBeNull();
+  });
+});
+
+describe('a returning lead (day 17)', () => {
+  const cases = [
+    { status: 'lost', after: 'new', title: 'A lost lead enquired again' },
+    { status: 'customer', after: 'customer', title: 'An existing customer enquired' },
+    { status: 'contacted', after: 'contacted', title: 'New lead from Facebook' },
+    { status: 'new', after: 'new', title: 'New lead from Facebook' },
+  ] as const;
+  it.each(cases)('$status becomes $after', async ({ status, after, title }) => {
+    const b = await readyBusiness();
+    const made = await b.post('/contacts', { name: 'Asha R', phone: '98400 77777' });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const contactId = (made.body as { id: string }).id;
+    if (status !== 'new') {
+      const set = await request(h.app)
+        .put(`/api/v1/businesses/${b.id}/contacts/${contactId}/lead-status`)
+        .set('Authorization', `Bearer ${b.owner.token}`)
+        .send({
+          status,
+          ...(status === 'customer'
+            ? { customerValue: { amountMinor: 150000, currency: 'INR' } }
+            : {}),
+        });
+      expect(set.status, JSON.stringify(set.body)).toBe(200);
+    }
+    meta.setRoutes(b.routes());
+    expect((await postWebhook(webhookBody(b.pageId))).status).toBe(200);
+    await drain();
+
+    const contact = (await b.get(`/contacts/${contactId}`)).body as { leadStatus: string };
+    expect(contact.leadStatus).toBe(after);
+    const timeline = contactTimelineSchema.parse(
+      (await b.get(`/contacts/${contactId}/timeline?limit=100`)).body,
+    ).data;
+    // Always the lead itself, with the form and the campaign it came from.
+    expect(timeline.find((e) => e.type === 'ad_lead.received')?.data).toMatchObject({
+      formName: 'Free dental check-up',
+      metaCampaignId: expect.stringMatching(/^\d+$/) as unknown,
+      outcome: 'matched',
+      previousLeadStatus: status,
+    });
+    const reopened = timeline.filter(
+      (e) => e.type === 'lead_status.changed' && e.actor.type === 'system',
+    );
+    const logged = (await activity(b, 'contact.lead_status_changed')).filter(
+      (entry) => entry.actor.type === 'system',
+    );
+    if (status === 'lost') {
+      expect(reopened).toEqual([
+        expect.objectContaining({
+          reason: 'Re-enquired',
+          data: { from: 'lost', to: 'new', cause: 're_enquired' },
+        }),
+      ]);
+      expect(logged).toEqual([
+        expect.objectContaining({
+          metadata: { from: 'lost', to: 'new', cause: 're_enquired', source: 'ad_lead' },
+        }),
+      ]);
+    } else {
+      expect(reopened).toEqual([]);
+      expect(logged).toEqual([]);
+    }
+    const notices = notificationListSchema.parse((await b.get('/notifications')).body).data;
+    const notice = notices.find((n) => n.type === 'lead.new');
+    expect(notice?.title).toBe(title);
+    for (const personal of PERSON) {
+      expect(`${notice?.title ?? ''} ${notice?.body ?? ''}`).not.toContain(personal);
     }
   });
 });

@@ -105,3 +105,44 @@ the consent rule for many recipients.
   first contact.
 - **DB enum:** `consent_channel` already holds `sms` (adding an enum value later is a migration).
   The contract accepts only WhatsApp and email until V2.
+
+## Day 17: one path that finds or creates a contact (27 Dec 2026)
+
+`packages/core/src/contact-match.ts` is the only code that matches a person to a contact. Contact
+imports, Meta leads and the public form endpoint (Week 4, Developer B) all use it, so they cannot drift
+apart. A test runs the same people through the import and through a lead and compares the result
+(`apps/worker/src/jobs/contacts/contact-match.integration.test.ts`).
+
+**The shared rules**
+
+- **Normalisation:** phone to E.164 in the business's country, also when written with its country code
+  but no `+` (`919840011111`); email trimmed and lower-cased; text in NFC with single spaces. Adding a
+  contact by hand uses the same phone rule.
+- **Match** on the phone first, then the email, among active contacts; the oldest contact wins. Only
+  empty fields are filled. Nothing is overwritten and contacts are never merged.
+- **Duplicates:** when the phone belongs to one contact and the email to another, the phone match is
+  used and the pair is flagged for review (new for leads; imports already did this).
+- **Consent** is only ever a `granted` record with its exact wording.
+
+**What each caller adds**
+
+|                             | Import (`findOrCreateContacts`)                | Lead or form (`findOrCreateContact`)        |
+| --------------------------- | ---------------------------------------------- | ------------------------------------------- |
+| Existing contact            | the user's rule: fill, skip or add a duplicate | always fill empty fields                    |
+| Lead status of a match      | never changed                                  | Lost becomes New; others stay               |
+| Consent on a channel        | only where the contact has no record yet       | always recorded (the person ticked the box) |
+| `lead.received`, call alert | never                                          | the caller sends them                       |
+
+**For the public form endpoint.** In one `runSerializable(ctx.db, async (tx) => { … })`:
+
+1. `const result = await findOrCreateContact(tx, { name, phone, email, city, source: 'form', createdData, customText, consents })`
+   with the raw values as typed; `consents` lists only the boxes the person ticked, each with its exact
+   wording, `source: 'form'` and the IP address.
+2. `result.outcome` is `created`, `matched` or `no_contact` (no valid phone or email: nothing was
+   written). `result.returning` tells an existing contact's lead status before and after, for the
+   notification's wording.
+3. Write the form's own timeline entry with `addEvent`, and everything else the submission stores, with
+   the same `tx`.
+
+Two submissions of a new person at the same moment then make one contact, because a conflicting
+transaction is run again from the start. Do not query contacts by phone or email in the form code.

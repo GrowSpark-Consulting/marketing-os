@@ -32,6 +32,7 @@ import {
   ConflictError,
   getContext,
   NotFoundError,
+  readStoredBrainFields,
   recordActivity,
   ServiceUnavailableError,
   ValidationError,
@@ -190,6 +191,13 @@ export function createLeadForms(options: LeadFormsOptions): LeadForms {
     return row;
   }
 
+  /** The Business Brain's accepted privacy policy page (never a draft); null when there is none. */
+  async function brainPrivacyPolicy(): Promise<string | null> {
+    const brain = await db().businessBrain.findFirst({ select: { fields: true } });
+    const value = readStoredBrainFields(brain?.fields)['links.privacyPolicy']?.value;
+    return typeof value === 'string' ? value : null;
+  }
+
   async function tokenFor(page: ConnectedAsset): Promise<string> {
     const token = await pageTokenOf(vault, page.externalId);
     if (token === null) throw pageTokenMissing();
@@ -323,6 +331,16 @@ export function createLeadForms(options: LeadFormsOptions): LeadForms {
         }
       });
 
+      // The request's privacy policy, else the one accepted in the Business Brain (day 17).
+      const privacyUrl = input.privacyPolicy?.url ?? (await brainPrivacyPolicy());
+      if (privacyUrl === null) {
+        throw issue(
+          'privacyPolicy',
+          'privacy_policy_required',
+          'Add the link to your privacy policy page. Facebook requires one on every form.',
+        );
+      }
+
       const questions: LeadFormQuestion[] = [];
       const metaQuestions: MetaFormQuestion[] = [];
       let custom = 0;
@@ -376,8 +394,8 @@ export function createLeadForms(options: LeadFormsOptions): LeadForms {
                   : { text: input.consent.email.text, key: CONSENT_KEYS.email },
             };
       const privacyPolicy = {
-        url: input.privacyPolicy.url,
-        linkText: input.privacyPolicy.linkText ?? 'Privacy policy',
+        url: privacyUrl,
+        linkText: input.privacyPolicy?.linkText ?? 'Privacy policy',
       };
       const thankYou = {
         title: input.thankYou.title,

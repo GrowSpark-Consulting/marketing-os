@@ -37,6 +37,8 @@ export interface SiteFacts {
   themeColor: string | null;
   logoUrl: string | null;
   fonts: string[];
+  /** The first privacy policy link found, the home page first. */
+  privacyPolicyUrl: string | null;
 }
 
 export type WebsiteReadResult =
@@ -221,6 +223,8 @@ export async function readWebsite(
       themeColor: home.facts.themeColor,
       logoUrl: home.facts.logoUrl,
       fonts: home.facts.fonts,
+      privacyPolicyUrl:
+        pages.map((page) => page.facts.privacyPolicyUrl).find((link) => link !== null) ?? null,
     },
   };
 }

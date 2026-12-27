@@ -40,9 +40,9 @@ describe('createLeadFormRequestSchema', () => {
         privacyPolicy: { url: 'http://sunrise.example/privacy' },
       }).success,
     ).toBe(false);
-    expect(
-      createLeadFormRequestSchema.safeParse({ ...valid, privacyPolicy: undefined }).success,
-    ).toBe(false);
+    expect(createLeadFormRequestSchema.safeParse({ ...valid, privacyPolicy: {} }).success).toBe(
+      false,
+    );
   });
 
   it('needs the website for a "view website" button and a phone for "call us"', () => {

@@ -188,6 +188,13 @@ const text = (max: number) => z.string().trim().min(1).max(max);
 const list = (maxItems: number, maxLength: number) =>
   z.array(z.string().trim().min(1).max(maxLength)).min(1).max(maxItems);
 const url = z.url({ protocol: /^https?$/, hostname: z.regexes.domain }).max(2048);
+const httpsUrl = z
+  .url({
+    protocol: /^https$/,
+    hostname: z.regexes.domain,
+    error: 'Enter a full address that starts with https://',
+  })
+  .max(2000);
 /** E.164, normalised by the server (e.g. +919840011111). */
 export const e164PhoneSchema = z.string().regex(/^\+[1-9]\d{6,14}$/);
 const email = z
@@ -275,6 +282,8 @@ export const BRAIN_FIELD_VALUE_SCHEMAS = {
   'links.linkedin': url,
   'links.youtube': url,
   'links.x': url,
+  /** Day 17: https only, because Meta's lead forms require it. */
+  'links.privacyPolicy': httpsUrl,
   'website.platform': z.enum(values(WEBSITE_PLATFORM_OPTIONS)),
   'website.metaPixel': z.boolean(),
   'website.googleAnalytics4': z.boolean(),
@@ -425,6 +434,8 @@ export const BRAIN_FIELDS: readonly BrainFieldDefinition[] = Object.freeze([
   field('links.linkedin', 'url', 'LinkedIn'),
   field('links.youtube', 'url', 'YouTube'),
   field('links.x', 'url', 'X (Twitter)'),
+  // Day 17: the default privacy policy link of lead forms (lead-forms.ts).
+  field('links.privacyPolicy', 'url', 'Privacy policy page'),
   field('website.platform', 'choice', 'Website platform', {
     readOnly: true,
     choices: 'websitePlatform',

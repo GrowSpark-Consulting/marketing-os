@@ -6,7 +6,8 @@ locked 23 Dec 2026 (day 13)**: system-user token, Graph API v27.0 (sections belo
 ad account and Page sync on Refresh and in the daily check, Page tokens in the vault, and the free
 per-ad-account limiter (see "Day 15 results"). **Day 16 (26 Dec 2026):** instant forms, the Page lead
 subscription, Meta's lead webhook, lead processing, the 15-minute safety net and the 30-day clean-up
-of raw lead data (see "Day 16 results"). Originally recommended
+of raw lead data (see "Day 16 results"). **Day 17 (27 Dec 2026):** the webhook's rate limit, the safety
+net's rotation, returning leads and the default privacy policy link (see "Day 17 changes"). Originally recommended
 here and locked on day 13 with the real Meta app (Week 2 plan: "lock D11 and D12
 before writing code"). This record is the Week 2 plan's "D11" (Graph API version) and "D12" (token
 type); the repo had already used those numbers. Implements V1 plan 3.1 steps 1–5 and 9.7, CLAUDE.md
@@ -358,6 +359,51 @@ across deployments (today it holds within one deployment).
    the `status` values of a form.
 6. `GET /{form-id}/leads` with `filtering` on `time_created` (documented on the ad edge).
 7. Meta's leads access permissions on the Page (Leads Access Manager) allow our app.
+
+## Day 17 changes (27 Dec 2026)
+
+Follow-ups to day 16. Where they differ from "Day 16 results", these rules hold.
+
+**Webhook rate limit.** A `POST /api/v1/webhooks/meta` with a **valid signature** does not count towards
+the general per-IP limit and is never answered 429: Meta sends a busy form's leads as many calls from a
+few addresses. The signature check is first and cheap (one HMAC over the raw body, at most 1 MB,
+constant-time, worked out once per request). The handshake (GET) and calls with a missing or wrong
+signature stay under the general limit, and using it up never blocks Meta's signed calls.
+
+**Safety net fairness.** At most **20 forms per business and run** (`SAFETY_NET_MAX_FORMS`), the least
+recently checked first (`lead_forms.last_checked_at`, never checked before all), so with more than 20
+forms each run takes the next ones: 100 forms are all checked within five runs (75 minutes). Each
+business has its own task, so one business's forms never use up another's turns.
+
+- All forms on a subscribed Page that are not archived or deleted take part. The day 16 filter "a lead
+  or created in the last 30 days" is gone: an old form can get leads again.
+- `last_checked_at` moves on for every form tried, also when Meta refuses it, so one bad form never
+  holds up the others. `leads_checked_at` (what was read up to) moves only after a good read, so the next
+  read starts where the last good one ended, at most 30 days back.
+- When Meta is down or slowing us, the run stops and the forms not reached keep their place.
+
+**One contact-matching path** for imports, leads and public forms: D19 "Day 17".
+
+**Returning leads.** When a lead matches an existing contact:
+
+| Lead status before | After     | Team notification (`lead.new`)  |
+| ------------------ | --------- | ------------------------------- |
+| Lost               | New       | "A lost lead enquired again"    |
+| Customer           | Customer  | "An existing customer enquired" |
+| New, Contacted     | unchanged | "New lead from Facebook"        |
+
+Lost → New writes `lead_status.changed` on the timeline (by the system, reason "Re-enquired", data
+`cause: "re_enquired"`) and `contact.lead_status_changed` in the activity log. The timeline always gets
+`ad_lead.received` with the form's name and Meta's campaign, ad set and ad IDs (now also
+`previousLeadStatus`). Notifications name the form, never the person.
+
+**Privacy policy link.** The Business Brain has an optional field `links.privacyPolicy` ("Privacy policy
+page", https only, with the same accept and draft rules as every field; never written by AI). The
+website scan suggests it when it finds the link, by pattern: the link's words ("privacy policy",
+"privacy notice", "privacy") or its address (`/privacy-policy`), on the business's own site or a policy
+service such as iubenda or termly; never another company's policy. `privacyPolicy` in
+`POST …/lead-forms` is now optional: left out, the accepted Brain value is used; with neither, 400
+`privacy_policy_required` on `privacyPolicy`.
 
 ## Not chosen
 

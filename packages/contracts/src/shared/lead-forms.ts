@@ -23,7 +23,9 @@
  * - Consent (V1 plan 9.1, D19): optional checkboxes, one per channel, with the exact wording shown.
  *   Consent is recorded only when the person ticks the box for that channel. A phone number alone is
  *   NOT WhatsApp consent and an email alone is NOT email consent.
- * - The privacy policy link is required by Meta on every form (`privacyPolicy.url`, https).
+ * - Meta requires a privacy policy link on every form (https). Day 17: leave `privacyPolicy` out to use
+ *   the Business Brain's accepted "Privacy policy page" (field `links.privacyPolicy`; the website scan
+ *   suggests it). With neither: 400, issue `privacy_policy_required` on `privacyPolicy`.
  * - The form is shown only to people the ad targets (never shared organically).
  * - `refresh` reads the forms already on a Page (made in Meta's own tools) into our list
  *   (`origin: 'meta'`). Their consent checkboxes are not ours, so they never record consent.
@@ -304,7 +306,8 @@ export const createLeadFormRequestSchema = z.strictObject({
       { error: 'Each standard question once' },
     ),
   consent: leadFormConsentInputSchema.optional(),
-  privacyPolicy: leadFormPrivacyPolicySchema,
+  /** Optional since day 17: left out, the Brain's accepted `links.privacyPolicy` is used. */
+  privacyPolicy: leadFormPrivacyPolicySchema.optional(),
   thankYou: leadFormThankYouInputSchema,
 });
 export type CreateLeadFormRequest = z.infer<typeof createLeadFormRequestSchema>;
@@ -313,6 +316,8 @@ export type CreateLeadFormRequest = z.infer<typeof createLeadFormRequestSchema>;
 export const LEAD_FORM_ISSUE_CODES = [
   /** `customFieldId` is not an active text custom field of this business. */
   'unknown_custom_field',
+  /** No `privacyPolicy` in the request and none accepted in the Business Brain (on `privacyPolicy`). */
+  'privacy_policy_required',
   /** Meta refused the form as invalid (a question, a link or the wording); fix and retry. */
   'meta_rejected_form',
 ] as const;
