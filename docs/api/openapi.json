@@ -626,6 +626,367 @@
         }
       }
     },
+    "/forwarder/pages/claim": {
+      "post": {
+        "operationId": "claimForwarderPage",
+        "summary": "A spoke claims a Page before its leads are turned on; taken: 409",
+        "description": "Between our own deployments, never for the web app. Signed with the spoke's secret (X-Forwarder-Spoke, -Time, -Nonce, -Signature); wrong, old or repeated: 401. 404 unless this deployment is a hub (FORWARDER_MODE, off by default).",
+        "tags": [
+          "Forwarder"
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pageId": {
+                    "type": "string",
+                    "pattern": "^\\d{1,32}$"
+                  }
+                },
+                "required": [
+                  "pageId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/forwarder/pages/release": {
+      "post": {
+        "operationId": "releaseForwarderPages",
+        "summary": "A spoke gives Pages back",
+        "description": "Between our own deployments, never for the web app. Signed with the spoke's secret (X-Forwarder-Spoke, -Time, -Nonce, -Signature); wrong, old or repeated: 401. 404 unless this deployment is a hub (FORWARDER_MODE, off by default).",
+        "tags": [
+          "Forwarder"
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pageIds": {
+                    "maxItems": 5000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^\\d{1,32}$"
+                    }
+                  }
+                },
+                "required": [
+                  "pageIds"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/forwarder/pages/sync": {
+      "post": {
+        "operationId": "syncForwarderPages",
+        "summary": "A spoke names all its Pages; the answer lists those that belong to another one",
+        "description": "Between our own deployments, never for the web app. Signed with the spoke's secret (X-Forwarder-Spoke, -Time, -Nonce, -Signature); wrong, old or repeated: 401. 404 unless this deployment is a hub (FORWARDER_MODE, off by default).",
+        "tags": [
+          "Forwarder"
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pageIds": {
+                    "maxItems": 5000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^\\d{1,32}$"
+                    }
+                  }
+                },
+                "required": [
+                  "pageIds"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "conflicts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^\\d{1,32}$"
+                      }
+                    }
+                  },
+                  "required": [
+                    "conflicts"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/forwarder/events": {
+      "post": {
+        "operationId": "receiveForwardedEvent",
+        "summary": "The hub passes on Meta's event: a lead (IDs only) or an app removal (hashes only)",
+        "description": "Between our own deployments, never for the web app. Signed with the spoke's secret (X-Forwarder-Spoke, -Time, -Nonce, -Signature); wrong, old or repeated: 401. 404 unless this deployment is a spoke (FORWARDER_MODE, off by default).",
+        "tags": [
+          "Forwarder"
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "const": "lead"
+                      },
+                      "lead": {
+                        "type": "object",
+                        "properties": {
+                          "leadId": {
+                            "type": "string",
+                            "pattern": "^\\d{1,32}$"
+                          },
+                          "pageId": {
+                            "type": "string",
+                            "pattern": "^\\d{1,32}$"
+                          },
+                          "formId": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^\\d{1,32}$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "adId": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^\\d{1,32}$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "createdTime": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "leadId",
+                          "pageId",
+                          "formId",
+                          "adId",
+                          "createdTime"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "lead"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "const": "removal"
+                      },
+                      "removal": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "deauthorize",
+                              "data_deletion"
+                            ]
+                          },
+                          "requestHash": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{64}$"
+                          },
+                          "userHash": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{64}$"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "requestHash",
+                          "userHash"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "removal"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "done",
+                        "in_progress"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/businesses/{businessId}": {
       "get": {
         "operationId": "getBusiness",

@@ -237,6 +237,7 @@ export interface ForwarderDeliveries {
     limit: number,
   ): Promise<{ id: string; attempts: number; event: ForwardedEvent }[]>;
   markDone(id: string, now: Date): Promise<void>;
+  releaseOtherSpokes(spokes: readonly string[]): Promise<number>;
   tryAgain(id: string, at: Date, error: string | null, tried: boolean): Promise<void>;
   giveUp(leadsBefore: Date, removalsBefore: Date): Promise<number>;
   deleteOld(doneBefore: Date, failedBefore: Date): Promise<number>;
@@ -282,8 +283,16 @@ export function createForwarderRelay(options: {
     }
   }
 
+  /** Once per start: the list changes with a deployment only, and an older worker may still be running then. */
+  let tidied = false;
+
   return every(2000, async () => {
     try {
+      if (!tidied) {
+        const freed = await store.releaseOtherSpokes(spokes.map(({ name }) => name));
+        tidied = true;
+        if (freed > 0) logger.warn({ pages: freed }, 'pages of removed deployments are free again');
+      }
       const failed = await store.giveUp(ago(LEAD_GIVE_UP_MS), ago(REMOVAL_GIVE_UP_MS));
       if (failed > 0) {
         logger.error({ failed }, 'events given up: see pnpm forwarder:failed');

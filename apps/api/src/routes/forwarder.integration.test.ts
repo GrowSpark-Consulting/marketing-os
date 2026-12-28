@@ -289,6 +289,16 @@ describe('one Page, one deployment', () => {
     expect(now).toEqual([null, ACME, ACME, ZEN, ACME]);
   });
 
+  it('the Pages of a deployment that is off the list are free after the next start', async () => {
+    const [left, kept] = [newId(), newId()];
+    await store.claimPage(left, 'gone-client', new Date());
+    await store.claimPage(kept, ZEN, new Date());
+    expect((await claim(left)).status).toBe(409);
+    await relayTo(() => 200).pass();
+    expect((await claim(left)).status).toBe(200);
+    expect(await store.spokeOfPage(kept)).toBe(ZEN);
+  });
+
   it('a spoke tells the hub every Page it has', async () => {
     const told: string[][] = [];
     const sync = createForwarderPageSync({

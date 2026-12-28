@@ -51,6 +51,8 @@ export interface MetaForwarderStore {
   /** `taken`: another spoke has the Page, or a business on the hub itself. */
   claimPage(pageId: string, spoke: string, now: Date): Promise<'claimed' | 'taken'>;
   releasePages(pageIds: readonly string[], spoke: string): Promise<void>;
+  /** The Pages of deployments that are no longer on the hub's list are free again. */
+  releaseOtherSpokes(spokes: readonly string[]): Promise<number>;
   /** Makes the hub's list what the spoke says it has. Claims made after `claimedBefore` are left alone. */
   syncPages(
     pageIds: readonly string[],
@@ -125,6 +127,12 @@ export function createMetaForwarderStore(database: Database): MetaForwarderStore
     claimPage,
     async releasePages(pageIds, spoke) {
       await prisma.forwarderPage.deleteMany({ where: { spoke, pageId: { in: [...pageIds] } } });
+    },
+    async releaseOtherSpokes(spokes) {
+      const { count } = await prisma.forwarderPage.deleteMany({
+        where: { spoke: { notIn: [...spokes] } },
+      });
+      return count;
     },
     async syncPages(pageIds, spoke, claimedBefore, now) {
       await prisma.forwarderPage.deleteMany({

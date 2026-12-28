@@ -114,6 +114,10 @@ services:
       # Meta's lead webhook handshake (day 16): API only; empty = the webhook answers 503.
       - key: META_WEBHOOK_VERIFY_TOKEN
         sync: false
+      # Forwarder for the shared Meta app (day 22, D23): off, hub or spoke. A hub or spoke also needs the other
+      # FORWARDER_* values, the same on the API and the worker (infra/new-instance.md, step 10).
+      - key: FORWARDER_MODE
+        value: 'off'
       # Object storage (D20): Cloudflare R2. Optional until the R2 account exists: without
       # STORAGE_ENDPOINT, file routes answer 503 (docs/staging-runbook.md section 10).
       - key: STORAGE_ENDPOINT
@@ -189,6 +193,10 @@ services:
       # (docs/staging-runbook.md section 11). Set "true" by hand in the Environment tab.
       - key: META_PUBLISH_ENABLED
         sync: false
+      # Forwarder for the shared Meta app (day 22, D23): off, hub or spoke. A hub or spoke also needs the other
+      # FORWARDER_* values, the same on the API and the worker (infra/new-instance.md, step 10).
+      - key: FORWARDER_MODE
+        value: 'off'
       # Object storage (D20): Cloudflare R2. Optional until the R2 account exists: without
       # STORAGE_ENDPOINT, file routes answer 503 (docs/staging-runbook.md section 10).
       - key: STORAGE_ENDPOINT

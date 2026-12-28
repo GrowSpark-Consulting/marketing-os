@@ -219,17 +219,8 @@ through a small free limiter instead:
 - **Tests:** recorded headers only (`limiter.test.ts`). `limiter.integration.test.ts` runs two
   limiters on the real Redis, standing in for two processes.
 
-**Meta's callbacks for several deployments (Raja's direction, 26 Dec 2026; not built).** One shared
-Meta app serves all client deployments. A forwarder inside GrowSpark's own deployment receives Meta's
-callbacks (deauthorise, data deletion) and passes each one to the right client deployment. Nothing
-built so far conflicts with this:
-
-- the app ID and secret are platform configuration (environment);
-- the callbacks verify Meta's `signed_request` themselves and find the affected businesses by Meta's
-  user ID, so a forwarder can pass a request on unchanged.
-
-Open for that work: how the forwarder knows which deployment holds a given Meta user, and the login
-redirect address of each deployment (Meta needs every redirect address listed in the app).
+**Meta's callbacks for several deployments:** built on day 22, see "Forwarder" below. Each deployment's login redirect address
+must still be listed in the Meta app.
 
 **To check live once the Meta app exists** (in addition to the day 13 list):
 
@@ -328,18 +319,7 @@ they arrived and webhook events older than 30 days; it runs when the oldest is d
 any are left. The lead row (IDs, outcome) stays; the answers stay on the contact and its timeline.
 Contact erase ("delete my data") also deletes the contact's leads and their payloads.
 
-**Forwarder-ready (Raja's direction; not built).** One shared Meta app may later serve every client
-deployment through a forwarder in GrowSpark's deployment that routes each lead by Page ID. Nothing
-here blocks it:
-
-- "verify + store + queue" (the webhook route) is separate from the processing job;
-- the Page → business step is in one place (`@marketing-os/db/meta-webhooks`), so a forwarder only
-  needs the same Page → deployment map in front of the webhook, and can pass Meta's request on
-  unchanged (the signature is over the raw body with the shared app secret);
-- the verify token and app secret are platform configuration.
-
-Open for that work: how the forwarder learns which deployment holds a Page, and the one-Page rule
-across deployments (today it holds within one deployment).
+**Several deployments behind one Meta app:** built on day 22, see "Forwarder" below.
 
 **To check live once the Meta app exists** (in addition to the day 13 and day 15 lists):
 
@@ -407,6 +387,56 @@ website scan suggests it when it finds the link, by pattern: the link's words ("
 service such as iubenda or termly; never another company's policy. `privacyPolicy` in
 `POST …/lead-forms` is now optional: left out, the accepted Brain value is used; with neither, 400
 `privacy_policy_required` on `privacyPolicy`.
+
+## Forwarder (day 22, 28 Dec 2026)
+
+Raja's direction of 26 Dec 2026, built and **off by default**. Meta allows one webhook, one deauthorise and one data-deletion address
+per app, and one shared app serves every client. So GrowSpark's own deployment (the **hub**) receives Meta's calls and passes each one
+to the right client deployment (a **spoke**). Setting it up for a client: `infra/new-instance.md`, step 10.
+
+**Platform configuration** (environment, API and worker): `FORWARDER_MODE` = `off`, `hub` or `spoke`, `FORWARDER_NAME`, and
+
+- hub: `FORWARDER_SPOKES` = `name|https://api address|name of the secret's variable`, separated by commas, and that variable per spoke;
+- spoke: `FORWARDER_HUB_URL` and `FORWARDER_SECRET`.
+
+With anything missing or two spokes sharing a secret, the server does not start. The problem names the variable, never its value.
+
+**What goes where**
+
+- **A lead** goes only to the deployment that has its Page. The hub's own Pages are found in its own tables, as before, and handled in
+  the process: the hub is also its own spoke, without a call to itself. A Page that nobody has is ignored, as before.
+- **A removal or a data deletion** goes to every spoke, because Meta names a person, not a deployment. The hub answers Meta at once
+  with the one confirmation code and the address of its own status page. That page says "completed" when the hub and every spoke are
+  done. The hub asks a spoke again until it says so.
+- **A spoke** handles a forwarded event with the same code as one from Meta. Only the signature it checks is another.
+
+**One Page, one deployment.** Turning leads on asks the hub first, then Meta. Taken elsewhere: 409 `page_already_linked_elsewhere`.
+The hub does not answer: 503, and nothing is turned on. Turning leads off releases the Page. Every 15 minutes a spoke also tells the
+hub its whole list, which mends a lost release and fills a new hub. A conflict in that list goes to the error log. The Pages of a deployment taken off the
+hub's list are free again when the hub's worker starts.
+
+**Signatures.** HMAC-SHA256 with a secret per spoke, over the version, spoke, route, time, a nonce and the hash of the exact body. Good
+for 5 minutes, each nonce once (`forwarder_nonces`). Wrong, old and repeated ones are the same 401. Forwarder off, or the other kind
+of deployment: 404. The secrets are never stored in the database or logged.
+
+**What the hub keeps:** the IDs of the lead, Page, form and ad, the deployment's name, the delivery status and a short error code.
+Never a lead's answers. Meta's user ID leaves the hub only as a SHA-256 hash; it is a pseudonym, not anonymous. Three global tables
+(`docs/global-tables.md`), reached only through `@marketing-os/db/meta-forwarder` (API and worker). Across businesses that store
+reads one thing: the Meta IDs of the Pages with leads on.
+
+**When a spoke is down:** tried again after 5 seconds, then less and less often, at most every 15 minutes. A lead is given up after
+2 days, a removal after 14. That goes to the error reporter; `pnpm forwarder:failed` lists it and `-- --retry` puts it back in line.
+Delivered leads are deleted after 30 days, failed ones after 90. Removals stay, because the public status page reads them; a failed one
+stays "in progress" there.
+A spoke's own check every 15 minutes (day 16) still finds a lead that never arrived.
+
+**A timer, not a job:** forwarding belongs to no business, so like the outbox relay it runs on a timer in the worker (rule 8 covers
+jobs of a business).
+
+**Known gap (from day 13):** if the database fails between recording a removal and queueing its jobs, a repeat of the same request does
+not queue them. On a spoke this now shows as a removal that never ends.
+
+**To check live:** one real removal and one real test lead through a hub to a spoke, and that Meta still accepts our answer time.
 
 ## Not chosen
 

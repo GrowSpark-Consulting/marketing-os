@@ -186,6 +186,13 @@ import {
   scheduledTaskListSchema,
   scheduledTaskSchema,
 } from '@marketing-os/contracts';
+import {
+  claimPageSchema,
+  forwardedEventSchema,
+  forwardedResultSchema,
+  pageListSchema,
+  syncResultSchema,
+} from '@marketing-os/gateway';
 import { z } from 'zod';
 import {
   BUSINESS_ROUTES,
@@ -1305,6 +1312,66 @@ export function buildOpenApiDocument(): JsonObject {
       },
     ),
   };
+
+  // The forwarder of the shared Meta app (day 22): between our own deployments only.
+  const forwarder = (
+    operationId: string,
+    doc: { summary: string; body: z.ZodType; response: z.ZodType },
+    side: 'hub' | 'spoke',
+    errors: number[],
+  ) => ({
+    post: operation(
+      operationId,
+      { ...doc, status: 200 },
+      {
+        tags: ['Forwarder'],
+        description: `Between our own deployments, never for the web app. Signed with the spoke's secret (X-Forwarder-Spoke, -Time, -Nonce, -Signature); wrong, old or repeated: 401. 404 unless this deployment is a ${side} (FORWARDER_MODE, off by default).`,
+        pathParams: [],
+        errors: [400, 401, 404, ...errors, 503],
+        secured: false,
+      },
+    ),
+  });
+  paths['/forwarder/pages/claim'] = forwarder(
+    'claimForwarderPage',
+    {
+      summary: 'A spoke claims a Page before its leads are turned on; taken: 409',
+      body: claimPageSchema,
+      response: z.strictObject({}),
+    },
+    'hub',
+    [409],
+  );
+  paths['/forwarder/pages/release'] = forwarder(
+    'releaseForwarderPages',
+    {
+      summary: 'A spoke gives Pages back',
+      body: pageListSchema,
+      response: z.strictObject({}),
+    },
+    'hub',
+    [],
+  );
+  paths['/forwarder/pages/sync'] = forwarder(
+    'syncForwarderPages',
+    {
+      summary: 'A spoke names all its Pages; the answer lists those that belong to another one',
+      body: pageListSchema,
+      response: syncResultSchema,
+    },
+    'hub',
+    [],
+  );
+  paths['/forwarder/events'] = forwarder(
+    'receiveForwardedEvent',
+    {
+      summary: "The hub passes on Meta's event: a lead (IDs only) or an app removal (hashes only)",
+      body: forwardedEventSchema,
+      response: forwardedResultSchema,
+    },
+    'spoke',
+    [],
+  );
 
   for (const route of BUSINESS_ROUTES as readonly BusinessRouteSpec[]) {
     const doc = BUSINESS_DOCS[route.operation as BusinessOperation];

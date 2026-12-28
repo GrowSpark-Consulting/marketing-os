@@ -99,6 +99,10 @@ export const PRICES = Object.freeze({
 });
 
 /** @typedef {{ provider: string, name: string, usd: number, perInstance: boolean, note: string }} Resource */
+/** The hub's variable for one spoke's secret. @param {string} instance */
+const forwarderSecret = (instance) =>
+  `FORWARDER_SECRET_${instance.toUpperCase().replaceAll('-', '_')}`;
+
 /** @typedef {{ title: string, how: string, actions: string[], resources?: Resource[] }} Step */
 
 const NAME = /^[a-z][a-z0-9-]{1,23}$/;
@@ -340,9 +344,18 @@ export function newInstanceSteps({ instance, env, webDomain, apiDomain }) {
       how: 'Meta app dashboard (manual)',
       actions: [
         `Facebook Login for Business → Settings → Valid OAuth Redirect URIs: add ${WEB}/connections/meta/callback`,
-        `Deauthorize callback URL: ${API}/api/v1/connections/meta/deauthorize`,
-        `Data Deletion Request URL: ${API}/api/v1/connections/meta/data-deletion`,
-        'Meta keeps one deauthorize and one data-deletion URL per app: with several instances these point at the instance that owns the callback routing (see infra/new-instance.md, Meta note).',
+        `Only for GrowSpark's own instance (the hub), once: Deauthorize callback URL ${API}/api/v1/connections/meta/deauthorize, Data Deletion Request URL ${API}/api/v1/connections/meta/data-deletion, Webhooks → Page → leadgen ${API}/api/v1/webhooks/meta. Meta keeps one of each per app; never point them at a client.`,
+      ],
+    },
+    {
+      title: 'Forwarder: tell the hub about this instance (day 22, D23)',
+      how: 'Render dashboard, this instance and GrowSpark’s own (manual)',
+      actions: [
+        `A new secret, kept in the password manager:   node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`,
+        `This instance, API and worker: FORWARDER_MODE=spoke, FORWARDER_NAME=${instance}, FORWARDER_HUB_URL=https://<GrowSpark's API address>, FORWARDER_SECRET=<the secret>.`,
+        `GrowSpark's instance (hub), API and worker: add ${instance}|${API}|${forwarderSecret(instance)} to FORWARDER_SPOKES and set ${forwarderSecret(instance)}=<the same secret>.`,
+        'Check: this instance’s worker log says "pages told to the hub" within 15 minutes (details: infra/new-instance.md, step 10).',
+        'Skip this step for GrowSpark’s own instance and for an instance with its own Meta app.',
       ],
     },
     {
@@ -473,6 +486,7 @@ export function deleteInstanceSteps({ instance, env, webDomain, apiDomain }) {
       actions: [
         `Clerk: delete the application of ${prefix}.`,
         `Meta app: remove https://${webDomain}/connections/meta/callback from Valid OAuth Redirect URIs (and the callback URLs if they point at https://${apiDomain}).`,
+        `Forwarder: on GrowSpark's instance (API and worker) remove ${instance} from FORWARDER_SPOKES and delete ${forwarderSecret(instance)}.`,
         'Resend: revoke the instance’s key if it had its own. Sentry: delete its client key (DSN) if it had its own.',
       ],
     },
