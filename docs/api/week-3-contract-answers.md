@@ -646,13 +646,14 @@ server always sends them.
   `dailyFrequency`, `clicks`, `ctr`, `cpm`, `leads`, `costPerLead`. Null: nothing to divide by; show a dash. A higher
   `costPerLead` or `cpm` is bad news: do not colour every rise green.
 - **`dailyReach` is people on an average day.** Facebook counts people per day and the same person comes back, so days
-  cannot be added up. Call it "Reach (daily average)", never "people reached this month".
+  cannot be added up. The average is over the days on which ads were shown. Call it "Reach (daily average)", never "people reached this month".
 - `byDay` has every day of the period, zeros included: ready for a chart.
 - `campaigns`: the most spent first, at most 100; `moreCampaigns` counts the rest.
   - `pacing`: spend against the budget since it started; `pace` `slow`, `on_track` or `fast`. Null: not running, or too
     early to say.
   - `fatigue`: people see the ad too often and click less. Show `message` and `nextStep`.
-- `best` and `worst`: by cost per lead, among campaigns with at least 5 leads. Null: show `bestWorstNote`.
+- `best` and `worst`: by cost per lead, among campaigns with at least 5 leads. When there is only one, it is `best` and
+  `worst` is null. Whenever one of them is null, show `bestWorstNote`.
 - `adAccounts[].month`: this month against the monthly limit, whatever days are shown. `warningLevel` is 80, 90 or 100;
   `projected` is where the month ends if it goes on like this. **It counts the whole ad account**, campaigns made in Ads
   Manager included, so it can be more than `totals.spent`.
