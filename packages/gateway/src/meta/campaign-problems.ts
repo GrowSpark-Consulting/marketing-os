@@ -39,7 +39,7 @@ export const PROBLEMS = {
   stoppedByPause: {
     code: 'stopped_by_pause',
     message: 'It was stopped by "Pause all campaigns" before it was switched on.',
-    nextStep: 'Retry when it may run, or delete what was created.',
+    nextStep: 'An Owner or Admin can resume it when it may run. Or delete what was created.',
   },
   aiPaused: {
     code: 'ai_paused',

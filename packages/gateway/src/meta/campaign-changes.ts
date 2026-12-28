@@ -9,9 +9,12 @@
  * - One change at a time: a second resume or budget change is refused (409) while one is under way or
  *   waits in the inbox.
  *
+ * - Hold (day 21, D31): "Pause all" and the monthly limit put what they stop on hold. Then only an Owner or
+ *   Admin resumes it (pause-hold.ts), and the AI may do nothing with it.
+ *
  * The rows change in the transaction that queues the job; only the job talks to Meta (campaign-control.ts).
  */
-import type { CampaignPauseReason, Money } from '@marketing-os/contracts';
+import type { CampaignHoldKind, CampaignPauseReason, Money } from '@marketing-os/contracts';
 import { ConflictError, getContext, NotFoundError, recordActivity } from '@marketing-os/core';
 import type { TenantTransaction } from '@marketing-os/db';
 import { enqueueInTransaction } from '@marketing-os/queue';
@@ -37,9 +40,11 @@ import {
   loadCampaign,
   mayRun,
   NO_CHANGE,
+  onHold,
   type CampaignRow,
 } from './campaign-store.js';
 import { metaCampaignChangeJob, metaCampaignPauseJob } from './jobs.js';
+import { assertMayLift, assertNotHeldFromAi, assertNotOnHold } from './pause-hold.js';
 
 const campaignInput = z.strictObject({ campaignId: z.uuid() });
 const minor = z.int().positive().max(Number.MAX_SAFE_INTEGER);
@@ -75,14 +80,16 @@ export function assertChangeable(row: CampaignRow, action: 'resume' | 'editBudge
     );
   }
   if (!actionsFor(row, now)[action]) {
-    throw campaignConflict(
-      row.status,
-      action === 'resume'
-        ? 'Only a paused campaign that has not ended can be resumed.'
-        : 'Only the budget of a running or paused campaign can be changed.',
-    );
+    throw action === 'resume'
+      ? notPaused(row)
+      : campaignConflict(
+          row.status,
+          'Only the budget of a running or paused campaign can be changed.',
+        );
   }
 }
+const notPaused = (row: CampaignRow) =>
+  campaignConflict(row.status, 'Only a paused campaign that has not ended can be resumed.');
 
 /** Who asked: after an approval that is not who approves it. */
 async function requesterOf(tx: TenantTransaction, allowed: Allowed) {
@@ -102,6 +109,15 @@ const howAllowed = (allowed: Allowed) =>
     ? { selfApproved: allowed.selfApproved, ...(allowed.autopilot ? { autopilot: true } : {}) }
     : { approvalId: allowed.approvalId };
 const reasonOf = (allowed: Allowed) => (allowed.approvalId === null ? allowed.reason : null);
+/** Why it was asked for, also when that was before an approval. */
+async function reasonGiven(tx: TenantTransaction, allowed: Allowed): Promise<string | null> {
+  if (allowed.approvalId === null) return allowed.reason;
+  const approval = await tx.approval.findFirst({
+    where: { id: allowed.approvalId },
+    select: { reason: true },
+  });
+  return approval?.reason ?? null;
+}
 
 export function campaignChangeActions({ now }: { now: () => Date }): ActionDefinition[] {
   async function found(campaignId: string, tx?: TenantTransaction): Promise<CampaignRow> {
@@ -151,7 +167,10 @@ export function campaignChangeActions({ now }: { now: () => Date }): ActionDefin
     by: { type: 'user' | 'ai' | 'system'; userId: string | null },
     allowed: Allowed,
     all: boolean,
+    /** Puts it on hold as well; null: a pause of this one campaign. */
+    hold: CampaignHoldKind | null = null,
   ): Promise<Date | null | 'nothing'> {
+    const why = hold === null ? null : await reasonGiven(tx, allowed);
     for (let look = 0; look < 5; look += 1) {
       const row = await found(campaignId, tx);
       const making = row.status === 'publishing' || row.status === 'waiting_for_images';
@@ -169,6 +188,16 @@ export function campaignChangeActions({ now }: { now: () => Date }): ActionDefin
           changeRequestedAt: now(),
           changeRequestedByType: by.type,
           changeRequestedByUserId: by.userId,
+          // The first hold stays: it says since when, and what has to be put right.
+          ...(hold === null || row.holdKind !== null
+            ? {}
+            : {
+                holdKind: hold,
+                heldAt: now(),
+                heldByType: by.type,
+                heldByUserId: by.userId,
+                holdReason: why,
+              }),
           ...(making
             ? {
                 status: 'blocked' as const,
@@ -205,6 +234,7 @@ export function campaignChangeActions({ now }: { now: () => Date }): ActionDefin
         {
           cause,
           from: row.status,
+          ...(hold === null ? {} : { hold: row.holdKind ?? hold }),
           ...(allowed.approvalId === null ? {} : { approvalId: allowed.approvalId }),
         },
         tx,
@@ -256,6 +286,7 @@ export function campaignChangeActions({ now }: { now: () => Date }): ActionDefin
     adAction: async ({ campaignId }) => pauses(await found(campaignId)),
     async check({ campaignId }) {
       const row = await found(campaignId);
+      assertNotHeldFromAi(row);
       if (!actionsFor(row, now()).pause) {
         throw campaignConflict(row.status, 'This campaign is not running.');
       }
@@ -335,18 +366,23 @@ export function campaignChangeActions({ now }: { now: () => Date }): ActionDefin
     // `check` runs before an approval too, when this very change is the one that waits.
     async check({ campaignId }) {
       const row = await found(campaignId);
+      await assertMayLift(row, now());
       assertChangeable({ ...row, pendingApproval: null }, 'resume', now());
+      // Stopped before it ever ran: the publish goes on (CAMPAIGN_RETRY_ACTION).
+      if (row.status !== 'paused' && row.status !== 'active') throw notPaused(row);
     },
     onApprovalRequested: (tx, input, approval) => waitFor(tx, input, approval),
     async inTransaction(tx, { campaignId }, jobId, allowed) {
       const row = await found(campaignId, tx);
+      // Asked for by someone else, perhaps before it was put on hold: an approval does not lift it.
+      if (allowed.approvalId !== null) assertNotOnHold(row);
       assertChangeable(row, 'resume', now());
       await takeForChange(tx, row, jobId, 'resume', allowed, null);
       await recordActivity(
         'campaign.resume_requested',
         { type: 'campaign', id: row.id },
         reasonOf(allowed),
-        howAllowed(allowed),
+        { ...howAllowed(allowed), ...(onHold(row) ? { hold: row.holdKind } : {}) },
         tx,
       );
     },
@@ -392,12 +428,14 @@ export function campaignChangeActions({ now }: { now: () => Date }): ActionDefin
     },
     async check({ campaignId, fromMinor }) {
       const row = await found(campaignId);
+      assertNotHeldFromAi(row);
       assertChangeable({ ...row, pendingApproval: null }, 'editBudget', now());
       if (Number(row.budgetMinor) !== fromMinor) throw budgetMoved();
     },
     onApprovalRequested: (tx, input, approval) => waitFor(tx, input, approval),
     async inTransaction(tx, { campaignId, fromMinor, toMinor }, jobId, allowed) {
       const row = await found(campaignId, tx);
+      assertNotHeldFromAi(row, (await requesterOf(tx, allowed)).type);
       assertChangeable(row, 'editBudget', now());
       if (Number(row.budgetMinor) !== fromMinor) throw budgetMoved();
       await takeForChange(tx, row, jobId, 'budget', allowed, toMinor);
@@ -489,6 +527,7 @@ export function campaignChangeActions({ now }: { now: () => Date }): ActionDefin
           by,
           allowed,
           everything,
+          everything ? 'pause_all' : 'monthly_limit',
         );
         if (left === 'nothing') continue;
         count += 1;

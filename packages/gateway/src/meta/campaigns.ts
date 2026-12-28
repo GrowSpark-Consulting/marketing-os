@@ -3,7 +3,8 @@
  * packages/contracts/src/shared/campaigns.ts. Works on the business of the current request; the API route
  * checks the role first. Nothing is sent to Meta here but one read (recheck-payment): the actions go through
  * the gateway (campaign-actions.ts, campaign-changes.ts) and the work is the worker's (campaign-publish.ts,
- * campaign-control.ts). Day 20 (D30): the numbers, the warnings, pause, resume and budget.
+ * campaign-control.ts). Day 20 (D30): the numbers, the warnings, pause, resume and budget. Day 21 (D31):
+ * campaigns on hold, and submitting the version that was on the screen.
  */
 import {
   CAMPAIGN_OUTSIDE_FIELDS,
@@ -43,17 +44,22 @@ import {
   campaignMoney,
   changing,
   deliveryOf,
+  draftChangedConflict,
   IN_PROGRESS,
   liveCampaignOf,
   loadCampaign,
+  onHold,
   partsOf,
   STOPPED,
   type CampaignRow,
 } from './campaign-store.js';
+import { planHashOf } from './campaign-actions.js';
+import type { CampaignDrafts } from './campaign-drafts.js';
 import type { MetaConnections } from './connections.js';
 import { metaCallError, metaNotConfigured } from './errors.js';
 import { NO_SPENDING_LIMIT } from './launch-checklist.js';
 import { limitUse } from './monthly-limit.js';
+import { assertMayLift, assertNotOnHold, holdView } from './pause-hold.js';
 
 export interface CampaignListQuery extends ResultDays {
   cursor?: string | undefined;
@@ -62,7 +68,11 @@ export interface CampaignListQuery extends ResultDays {
 }
 
 export interface Campaigns {
-  submit(draftId: string, input: { reason?: string | undefined }): Promise<CampaignView>;
+  /** `version`: the draft's as it was shown; left out, the draft as it is now. */
+  submit(
+    draftId: string,
+    input: { reason?: string | undefined; version?: number | undefined },
+  ): Promise<CampaignView>;
   /** 404 before the body is read (rule 4). */
   assertDraftExists(draftId: string): Promise<void>;
   list(query: CampaignListQuery): Promise<{
@@ -90,6 +100,7 @@ export interface Campaigns {
 
 export interface CampaignsOptions {
   gateway: Pick<Gateway, 'execute'>;
+  drafts: Pick<CampaignDrafts, 'launchPlan'>;
   /** Null on a server without a Meta app: recheck-payment answers 503. */
   connections: Pick<MetaConnections, 'withMeta'> | null;
   now?: () => Date;
@@ -147,6 +158,7 @@ function statusTextOf(row: CampaignRow, now: Date): string {
           return 'Ready. It starts by itself on its start date.';
       }
     case 'active':
+      if (onHold(row)) return 'On hold here, but it may be running on Facebook. Pause it again.';
       switch (row.deliveryStatus === null ? null : deliveryOf(row.deliveryStatus)) {
         case 'running':
           return 'Running.';
@@ -215,7 +227,12 @@ function pendingOf(row: CampaignRow): CampaignSummary['pendingApproval'] {
 
 type Results = Awaited<ReturnType<typeof readResults>>;
 
-function toSummary(row: CampaignRow, results: Results, now: Date): CampaignSummary {
+function toSummary(
+  row: CampaignRow,
+  results: Results,
+  names: ReadonlyMap<string, string>,
+  now: Date,
+): CampaignSummary {
   return {
     id: row.id,
     draftId: row.draftId,
@@ -252,6 +269,7 @@ function toSummary(row: CampaignRow, results: Results, now: Date): CampaignSumma
             at: row.changedOutsideAt.toISOString(),
             fields: CAMPAIGN_OUTSIDE_FIELDS.filter((f) => row.changedOutsideFields.includes(f)),
           },
+    hold: holdView(row, names),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -322,7 +340,9 @@ export function createCampaigns(options: CampaignsOptions): Campaigns {
     const { adSet, creative, ad } = partsOf(row);
     const [names, results, warnings] = await Promise.all([
       userNames(
-        [row.requestedByUserId, row.approvedByUserId].filter((id): id is string => id !== null),
+        [row.requestedByUserId, row.approvedByUserId, row.heldByUserId].filter(
+          (id): id is string => id !== null,
+        ),
       ),
       readResults([row.id], ['campaign', 'ad_set', 'ad'], days),
       OVER.includes(row.status) ? [] : warningsOf([row]),
@@ -340,7 +360,7 @@ export function createCampaigns(options: CampaignsOptions): Campaigns {
     const nameOf = (id: string | null) => (id === null ? null : (names.get(id) ?? null));
     const stopped = (STOPPED as readonly CampaignStatus[]).includes(row.status);
     return {
-      ...toSummary(row, results, now()),
+      ...toSummary(row, results, names, now()),
       adSets: row.adSets.map((set) => ({
         ...part(set, set.metaAdSetId),
         ads: set.ads.map((one) => part(one, one.metaAdId)),
@@ -398,7 +418,7 @@ export function createCampaigns(options: CampaignsOptions): Campaigns {
   async function findDraft(draftId: string) {
     const draft = await db().campaignDraft.findFirst({
       where: { id: draftId, deletedAt: null },
-      select: { id: true, status: true, version: true },
+      select: { id: true, status: true, contentVersion: true },
     });
     if (draft === null) throw new NotFoundError();
     return draft;
@@ -411,6 +431,7 @@ export function createCampaigns(options: CampaignsOptions): Campaigns {
     done: readonly CampaignStatus[],
   ): Promise<CampaignView> {
     const row = await found(campaignId);
+    if (action === 'retry' && !done.includes(row.status)) assertNotOnHold(row);
     if (!actionsFor(row, now())[action]) {
       if (done.includes(row.status)) return toView(row);
       throw campaignConflict(
@@ -449,14 +470,20 @@ export function createCampaigns(options: CampaignsOptions): Campaigns {
       await findDraft(draftId);
     },
 
-    async submit(draftId, { reason }) {
+    async submit(draftId, { reason, version }) {
       const draft = await findDraft(draftId);
+      if (version !== undefined && version !== draft.contentVersion) {
+        throw draftChangedConflict(
+          'This campaign was changed since you opened it. Load it again, check it, then submit it.',
+        );
+      }
       const existing = draft.status === 'submitted' ? await liveCampaignOf(draftId) : null;
       if (existing !== null) return toView(existing);
+      const plan = await options.drafts.launchPlan(draftId, { openPage: false });
       try {
         await options.gateway.execute({
           type: CAMPAIGN_PUBLISH_ACTION,
-          input: { draftId, version: draft.version },
+          input: { draftId, version: draft.contentVersion, planHash: planHashOf(plan) },
           reason: reason ?? null,
         });
       } catch (error) {
@@ -481,12 +508,13 @@ export function createCampaigns(options: CampaignsOptions): Campaigns {
         take: query.limit + 1,
       });
       const page = rows.slice(0, query.limit);
-      const [results, accounts] = await Promise.all([
+      const [results, names, accounts] = await Promise.all([
         readResults(
           page.map((row) => row.id),
           ['campaign'],
           query,
         ),
+        userNames(page.flatMap((row) => row.heldByUserId ?? [])),
         db().campaign.findMany({
           where: { status: { notIn: [...OVER] } },
           distinct: ['adAccountExternalId'],
@@ -500,7 +528,7 @@ export function createCampaigns(options: CampaignsOptions): Campaigns {
         }),
       ]);
       return {
-        data: page.map((row) => toSummary(row, results, now())),
+        data: page.map((row) => toSummary(row, results, names, now())),
         warnings: await warningsOf(accounts),
         nextCursor: rows.length > query.limit ? (page.at(-1)?.id ?? null) : null,
       };
@@ -521,6 +549,7 @@ export function createCampaigns(options: CampaignsOptions): Campaigns {
         if (row.status === 'publishing') return toView(row);
         throw campaignConflict(row.status, 'This campaign does not wait for a payment method.');
       }
+      assertNotOnHold(row);
       if (options.connections === null) throw metaNotConfigured();
       const account = checkAdAccount(
         await options.connections
@@ -551,11 +580,22 @@ export function createCampaigns(options: CampaignsOptions): Campaigns {
 
     async resume(campaignId, reason) {
       const row = await found(campaignId);
-      if (row.status === 'active' || (row.changeKind === 'resume' && changing(row, now()))) {
+      const held = onHold(row);
+      if (
+        (row.status === 'active' && !held) ||
+        (row.changeKind === 'resume' && changing(row, now()))
+      ) {
         return toView(row);
       }
+      if (held) {
+        await assertMayLift(row, now());
+        // Pressed twice: what was stopped is being made again.
+        if (['publishing', 'waiting_for_images'].includes(row.status)) return toView(row);
+      }
       assertChangeable(row, 'resume', now());
-      return change(row, CAMPAIGN_RESUME_ACTION, { campaignId }, reason);
+      return row.status === 'paused' || row.status === 'active'
+        ? change(row, CAMPAIGN_RESUME_ACTION, { campaignId }, reason)
+        : change(row, CAMPAIGN_RETRY_ACTION, { campaignId, liftHold: true }, reason);
     },
 
     async setBudget(campaignId, { budget }, reason) {

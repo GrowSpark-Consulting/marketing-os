@@ -546,6 +546,7 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
       id: row.id,
       status: row.status,
       schemaVersion: row.schemaVersion,
+      version: row.contentVersion,
       adAccount: {
         assetId: connection.assetId,
         externalId: row.adAccountExternalId,
@@ -1188,6 +1189,7 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
               validation,
               schemaVersion: CAMPAIGN_DRAFT_SCHEMA_VERSION,
               version: { increment: 1 },
+              contentVersion: { increment: 1 },
             },
           });
           if (written.count !== 1) return false;

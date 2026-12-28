@@ -321,6 +321,9 @@ importers:
       '@marketing-os/db':
         specifier: workspace:*
         version: link:../db
+      '@marketing-os/media':
+        specifier: workspace:*
+        version: link:../media
       '@marketing-os/queue':
         specifier: workspace:*
         version: link:../queue

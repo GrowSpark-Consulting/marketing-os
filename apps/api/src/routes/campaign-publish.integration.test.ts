@@ -7,6 +7,7 @@ import {
   approvalSchema,
   campaignListSchema,
   campaignSchema,
+  notificationListSchema,
   type Campaign,
 } from '@marketing-os/contracts';
 import { fixture, type Recorded } from '@marketing-os/connector-meta/testing';
@@ -399,6 +400,86 @@ describe('submitting', () => {
     expect((await read(b, draft)).status).toBe('draft');
     expect(posts()).toEqual([]);
   });
+
+  it('submits the version that was on the screen, and no other (day 21, D31)', async () => {
+    const draft = await ready();
+    const { version = 0 } = draft;
+    // A new look at the same data is no change.
+    const checked = await b.call('post', `/campaign-drafts/${draft.id}/checklist`);
+    expect((checked.body as { version: number }).version).toBe(version);
+    const saved = await save(b, draft, 'campaign', { name: 'Free check-up, new name' });
+    expect(saved.version).toBe(version + 1);
+    expectError(await submitting(draft, b.owner, { version }), 409, 'CONFLICT', 'draft_changed');
+    expect((await read(b, draft)).status).toBe('draft');
+    expectError(await submitting(draft, b.owner, { version: 0 }), 400, 'VALIDATION_ERROR');
+    const waiting = await submit(draft, b.editor, { version: version + 1 });
+    expect((await submit(draft, b.editor, { version: version + 1 })).id).toBe(waiting.id);
+    await b.call('post', `/approvals/${waiting.approval?.id ?? ''}/cancel`, {}, b.editor);
+    // Open again: what was on the screen before is old.
+    expect((await read(b, draft)).version).toBe(version + 2);
+  });
+
+  it.each([
+    [
+      'the draft',
+      (id: string) =>
+        h.database
+          .forBusiness(b.id)
+          .campaignDraft.update({ where: { id }, data: { contentVersion: { increment: 1 } } }),
+    ],
+    [
+      'what it would publish',
+      async () => {
+        // The same form, now at another ID at Facebook.
+        const db = h.database.forBusiness(b.id);
+        const metaFormId = `99${String(Date.now())}`;
+        await db.leadForm.update({ where: { id: formId }, data: { metaFormId } });
+      },
+    ],
+  ])(
+    '%s changed while it waited: closed as stale, and the draft opens again',
+    async (_, change) => {
+      const draft = await ready();
+      const waiting = await submit(draft, b.editor);
+      const path = `/approvals/${waiting.approval?.id ?? ''}`;
+      await change(draft.id);
+      expectError(
+        await b.call('post', `${path}/approve`, {}, b.owner),
+        409,
+        'CONFLICT',
+        'draft_changed',
+      );
+      await h.deliverEmails();
+      expect(posts()).toEqual([]);
+      const closed = approvalSchema.parse((await b.call('get', path)).body);
+      expect(closed).toMatchObject({
+        status: 'cancelled',
+        stale: true,
+        decidedBy: null,
+        jobId: null,
+      });
+      expect((await get(waiting)).status).toBe('not_approved');
+      expect((await read(b, draft)).status).toBe('draft');
+      const { data } = notificationListSchema.parse(
+        (await b.call('get', '/notifications?limit=20', undefined, b.editor)).body,
+      );
+      expect(data[0]).toMatchObject({
+        type: 'approval.decided',
+        title: 'Please review and submit again',
+      });
+      // Submitted again as it is now, it can be approved.
+      const again = await submit(draft, b.editor);
+      const approved = await b.call(
+        'post',
+        `/approvals/${again.approval?.id ?? ''}/approve`,
+        {},
+        b.owner,
+      );
+      expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+      expect(approvalSchema.parse(approved.body).stale).toBe(false);
+      await h.deliverEmails();
+    },
+  );
 
   it('checks role, input and business', async () => {
     const draft = await ready();
@@ -884,6 +965,7 @@ describe('a campaign the AI asks for', () => {
             work(
               createCampaigns({
                 gateway: h.accounts.gateway,
+                drafts: meta.campaignDrafts,
                 connections: meta.connections,
                 now: () => h.clock.now,
               }),
@@ -1030,6 +1112,77 @@ describe('a start in the future', () => {
     expect(posts().map((p) => p.form.start_time)).toContain(
       `${h.clock.now.toISOString().slice(0, 19)}+0000`,
     );
+  });
+
+  it('"Pause all" holds the start too: nothing starts it but an Owner’s resume (day 21, D31)', async () => {
+    const { start, campaign } = await planned();
+    const all = await b.call('post', '/campaigns/pause-all', {}, b.owner);
+    expect(all.status, JSON.stringify(all.body)).toBe(202);
+    await h.deliverEmails();
+    expect(await get(campaign)).toMatchObject({
+      status: 'scheduled',
+      hold: { kind: 'pause_all' },
+      actions: { retry: false, resume: true, deleteCreated: true },
+    });
+    const path = `/scheduled-tasks/${campaign.scheduledTaskId ?? ''}`;
+    for (const action of ['resume', 'run-now']) {
+      expectError(
+        await b.call('post', `${path}/${action}`, {}, b.owner),
+        409,
+        'CONFLICT',
+        'campaign_on_hold',
+      );
+    }
+    // Moved, it is still on hold, and nothing starts at the new time.
+    const later = inDays(4).at;
+    const moved = await b.call(
+      'post',
+      `${path}/reschedule`,
+      { runAt: later.toISOString() },
+      b.owner,
+    );
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    // The run it had before is refused.
+    await expect(at(new Date(later.getTime() + 60_000))).rejects.toThrow('task_not_current');
+    await h.database.forBusiness(b.id).outboxEvent.updateMany({
+      where: { sentAt: null },
+      data: { sentAt: new Date() },
+    });
+    expect(await get(campaign)).toMatchObject({ status: 'scheduled', hold: { kind: 'pause_all' } });
+    expect(switchedOn()).toEqual([]);
+
+    expectError(await act(campaign, 'resume', b.editor), 409, 'CONFLICT', 'campaign_on_hold');
+    const lifted = await act(campaign, 'resume');
+    expect(lifted.status, JSON.stringify(lifted.body)).toBe(202);
+    await h.deliverEmails();
+    const planned2 = await get(campaign);
+    expect(planned2).toMatchObject({ status: 'scheduled', hold: null });
+    expect(planned2.scheduledTaskId).not.toBe(campaign.scheduledTaskId);
+    expect((await task(campaign)).status).toBe('cancelled');
+    expect(planned2.startsAt).toBe(later.toISOString());
+    expect(start.at < later).toBe(true);
+    expect(MADE.flatMap(createsOf)).toHaveLength(4);
+    await at(new Date(later.getTime() + 60_000));
+    expect((await get(campaign)).status).toBe('active');
+  });
+
+  it('stopped while it was being made: an Owner’s resume goes on where it stopped', async () => {
+    const waiting = await submit(await ready());
+    await b.call('post', '/campaigns/pause-all', {}, b.owner);
+    await h.deliverEmails();
+    expect(await get(waiting)).toMatchObject({
+      status: 'blocked',
+      problem: { code: 'stopped_by_pause' },
+      hold: { kind: 'pause_all' },
+    });
+    expect(MADE.flatMap(createsOf)).toEqual([]);
+    expectError(await act(waiting, 'retry'), 409, 'CONFLICT', 'campaign_on_hold');
+    expect((await act(waiting, 'resume')).status).toBe(202);
+    // Pressed twice.
+    expect((await act(waiting, 'resume')).status).toBe(202);
+    await h.deliverEmails();
+    expect(await get(waiting)).toMatchObject({ status: 'active', hold: null });
+    expect(createsOf('campaign')).toHaveLength(1);
   });
 
   it('a check fails at the start: not switched on, its task says failed, retry works from both', async () => {

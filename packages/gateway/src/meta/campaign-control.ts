@@ -31,6 +31,8 @@ import {
   CAMPAIGN_INCLUDE,
   deliveryOf,
   NO_CHANGE,
+  NO_HOLD,
+  onHold,
   partsOf,
   type CampaignRow,
 } from './campaign-store.js';
@@ -234,6 +236,7 @@ export function createCampaignControl(options: CampaignControlOptions): Campaign
           status: 'active',
           pausedAt: null,
           pausedReason: null,
+          ...NO_HOLD,
           deliveryStatus: delivery,
           deliveryCheckedAt: at,
         },
@@ -244,7 +247,10 @@ export function createCampaignControl(options: CampaignControlOptions): Campaign
         'campaign.resumed',
         entity(row),
         null,
-        { delivery: delivery === null ? null : deliveryOf(delivery) },
+        {
+          delivery: delivery === null ? null : deliveryOf(delivery),
+          ...(onHold(row) ? { holdLifted: row.holdKind } : {}),
+        },
         tx,
       );
     });
@@ -290,6 +296,9 @@ export function createCampaignControl(options: CampaignControlOptions): Campaign
     });
   }
 
+  const pauseReasonOf = (row: CampaignRow) =>
+    row.holdKind === 'monthly_limit' ? ('monthly_limit' as const) : ('person' as const);
+
   /** Saves why it did not work. A resume that may have switched the campaign on pauses it again first. */
   async function giveUp(hold: Hold, kind: 'resume' | 'budget', problem: Problem, error: unknown) {
     const row = await current(hold);
@@ -300,8 +309,15 @@ export function createCampaignControl(options: CampaignControlOptions): Campaign
         () => true,
         () => false,
       );
-      if (off) data = { metaState: 'paused' };
-      else {
+      if (off) {
+        data = {
+          metaState: 'paused',
+          // It ran while it was on hold here (switched on in Ads Manager, or a pause that never arrived).
+          ...(row.status === 'active'
+            ? { status: 'paused', pausedAt: now(), pausedReason: pauseReasonOf(row) }
+            : {}),
+        };
+      } else {
         // Perhaps on: shown as running, so it can be paused and counts for the limit. The sync finds out.
         data = { status: 'active', pausedAt: null, pausedReason: null };
         nextStep = `Check in Ads Manager that the campaign is off. ${nextStep}`;

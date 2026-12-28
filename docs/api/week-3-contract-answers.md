@@ -619,9 +619,13 @@ server always sends them.
   has to resume this campaign." An Editor who asks anyway gets 409 `campaign_on_hold`.
 - `monthly_limit`: resuming works only after the limit is raised or the new month began. Before that: 409
   `campaign_on_hold` with what to do. Link to the limit.
-- The hold goes away when the campaign really runs again (or is planned again), not at the click.
-- Scheduled Tasks: "Run now" and "Retry" of a held start answer 409 `campaign_on_hold`; "Resume" there lifts the hold too
-  (Owner, Admin).
+- The hold goes away when the campaign really runs again (or is planned again), not at the click. All checks run first;
+  one that fails leaves it on hold, with the reason in `change` or `problem`.
+- **`active` and on hold at the same time is possible:** the pause did not reach Facebook, or someone switched it on in Ads
+  Manager. Both `actions.pause` and `actions.resume` are then true.
+- Scheduled Tasks: "Resume", "Run now" and "Retry" of a held start answer 409 `campaign_on_hold`: show the message and link to
+  the campaign, where it is resumed. Moving the start stays possible; it stays on hold.
+- `recheck-payment` answers the same 409 while it is on hold.
 
 ### 3. Draft version
 
@@ -629,7 +633,7 @@ server always sends them.
 - **Please send it with submit:** `{ "version": 7, "reason": "…" }`, the version of the draft on the review screen. It
   is optional until your screen sends it; then we make it required.
 - 409 `draft_changed` on submit: someone changed the draft meanwhile. Load it again and show it.
-- 409 `draft_changed` on **approve**: the draft, or something it would publish (Page, lead form, saved audience), changed
+- 409 `draft_changed` on **approve**: the draft, or something it would publish (Page, lead form, business address), changed
   since it was sent. The approval is closed (`status: cancelled`, new field `stale: true`) and the draft is open again.
   Show the message, refresh the inbox, and show stale approvals as "Changed since it was sent" instead of "Cancelled".
 

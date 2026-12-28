@@ -65,7 +65,9 @@
  *   `campaign_on_hold`, and approvals asked for before it can no longer resume it.
  * - Only an Owner or Admin lifts it, with …/resume (`actions.resume`), whatever the status is: a paused
  *   campaign runs again, one stopped while it was being made goes on, a start still to come is planned
- *   again. All checks run first; the hold goes when they passed.
+ *   again. All checks run first; the hold goes when they passed. Not in Scheduled Tasks: resume, run now and
+ *   retry of a held start answer 409 `campaign_on_hold` there; it can be moved.
+ * - `active` and on hold: the pause did not reach Facebook, or it was switched on in Ads Manager.
  * - `monthly_limit`: only once the limit is raised or the new month began; before that 409
  *   `campaign_on_hold` too.
  * - Pausing, deleting what was made and changing the budget stay possible for members.

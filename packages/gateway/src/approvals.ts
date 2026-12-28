@@ -9,6 +9,9 @@
  *   click finds it no longer pending (409 approval_not_pending) and queues nothing.
  * - reject (a note is required) and cancel (the requester, or an Owner or Admin) work the same way.
  *
+ * - A campaign that changed since it was sent (day 21, D31) cannot be approved: the approval is closed as
+ *   `cancelled` and `stale`, its draft opens again, and the person who asked is told to look at it again.
+ *
  * An action on ads must still fit the ad account's monthly spend limit (D27), checked again in that
  * transaction.
  *
@@ -42,7 +45,12 @@ import {
   type Checked,
 } from './gateway.js';
 import { expireApproval } from './jobs/approval-expire.js';
-import { isChecklistConflict, releaseCampaign } from './meta/campaign-store.js';
+import {
+  isChecklistConflict,
+  isDraftChanged,
+  isOnHoldConflict,
+  releaseCampaign,
+} from './meta/campaign-store.js';
 import { notifyUsers } from './notifications.js';
 import { roleOf } from './policy.js';
 import { GatewayRefusal, refusal } from './refusal.js';
@@ -126,6 +134,7 @@ async function toViews(rows: readonly Approval[]): Promise<ApprovalView[]> {
     decidedAt: row.decidedAt?.toISOString() ?? null,
     decisionNote: row.decisionNote,
     jobId: row.jobId,
+    stale: row.stale,
   }));
 }
 
@@ -226,6 +235,31 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
     );
   }
 
+  /** What it asked for is not what would happen any more: closed, by nobody. */
+  async function closeStale(row: Approval, at: Date): Promise<void> {
+    await getContext().db.$transaction(async (tx) => {
+      const closed = await tx.approval.updateMany({
+        where: { id: row.id, status: 'pending' },
+        data: { status: 'cancelled', stale: true, decidedAt: at },
+      });
+      if (closed.count === 0) return;
+      await recordActivity(
+        'approval.cancelled',
+        { type: 'approval', id: row.id },
+        null,
+        { actionType: row.actionType, stale: true },
+        tx,
+      );
+      await releaseCampaign(tx, row, 'stale');
+      await tellRequester(
+        row,
+        'Please review and submit again',
+        `"${row.title}" changed since you sent it for approval, so the request was closed. Check the campaign and submit it again.`,
+        tx,
+      );
+    });
+  }
+
   return {
     async list({ status, cursor, limit }) {
       const db = getContext().db;
@@ -297,6 +331,14 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
       const noLongerAllowed = async (error: unknown): Promise<never> => {
         if (!(error instanceof GatewayRefusal)) throw error;
         await logRefusal(row.actionType, error, note, { approvalId: row.id });
+        if (isOnHoldConflict(error.error)) throw error.error;
+        if (isDraftChanged(error.error)) {
+          await closeStale(row, at);
+          throw new ConflictError(
+            'This campaign changed since it was sent for approval, so the request was closed. Its draft is open again: review it and submit it again.',
+            { details: { reason: 'draft_changed', status: 'cancelled' } },
+          );
+        }
         throw conflict(
           'action_no_longer_allowed',
           'pending',

@@ -37,6 +37,8 @@ model Approval {
   decidedByUserId   String?        @map("decided_by_user_id") @db.Uuid
   decidedAt         DateTime?      @map("decided_at") @db.Timestamptz(3)
   decisionNote      String?        @map("decision_note") @db.VarChar(1000)
+  /// Day 21 (D31): closed (`cancelled`) because what it was asked for changed.
+  stale             Boolean        @default(false)
   /// The job queued on approve.
   jobId             String?        @map("job_id") @db.VarChar(200)
   correlationId     String         @map("correlation_id") @db.VarChar(128)

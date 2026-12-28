@@ -239,6 +239,7 @@ const asAi = <T>(work: (service: ReturnType<typeof createCampaigns>) => Promise<
           work(
             createCampaigns({
               gateway: h.accounts.gateway,
+              drafts: meta.campaignDrafts,
               connections: meta.connections,
               now: () => h.clock.now,
             }),
@@ -771,7 +772,7 @@ describe('pause all', () => {
     expect(await get(making)).toMatchObject({
       status: 'blocked',
       problem: { code: 'stopped_by_pause' },
-      actions: { retry: true, deleteCreated: true },
+      actions: { retry: false, resume: true, deleteCreated: true },
     });
     expect((await get(later)).statusText).toContain('paused in Scheduled Tasks');
     expect((await get(off)).status).toBe('paused');
@@ -798,6 +799,145 @@ describe('pause all', () => {
     expect((await get(mine)).status).toBe('paused');
     expect(await get(broken)).toMatchObject({ status: 'active', change: { status: 'failed' } });
     expect((await get(elsewhere)).status).toBe('active');
+  });
+});
+
+describe('on hold (day 21, D31)', () => {
+  const pauseAll = async (as: TestUser = b.owner) => {
+    const res = await b.call('post', '/campaigns/pause-all', {}, as);
+    expect(res.status, JSON.stringify(res.body)).toBe(202);
+    await h.deliverEmails();
+  };
+  const onHold = async (): Promise<Live> => {
+    const c = await live({}, { full: true });
+    await pauseAll();
+    answer({});
+    return c;
+  };
+
+  it('"Pause all" says who, when and why; a pause of one campaign makes no hold', async () => {
+    const c = await onHold();
+    expect(await get(c)).toMatchObject({
+      status: 'paused',
+      hold: {
+        kind: 'pause_all',
+        at: NOW.toISOString(),
+        by: { type: 'user', name: b.owner.name },
+        reason: '"Pause all campaigns" stopped it. An Owner or Admin has to resume it.',
+      },
+      actions: { retry: false, resume: true },
+    });
+    const listed = campaignListSchema
+      .parse((await b.call('get', '/campaigns?limit=100')).body)
+      .data.find((one) => one.id === c.id);
+    expect(listed?.hold?.by.name).toBe(b.owner.name);
+    const one = await live();
+    await ok(act(one, 'pause'));
+    await h.deliverEmails();
+    expect(await get(one)).toMatchObject({ status: 'paused', hold: null });
+  });
+
+  it('an Editor and the AI are refused; the Owner resumes it, and only then the hold goes', async () => {
+    const c = await onHold();
+    for (const action of ['resume', 'retry']) {
+      expectError(await act(c, action), 409, 'CONFLICT', 'campaign_on_hold');
+    }
+    expectError(await act(c, 'retry', b.owner), 409, 'CONFLICT', 'campaign_on_hold');
+    const why = 'Leads fell.';
+    const refusal = { details: { reason: 'campaign_on_hold' } };
+    await expect(asAi((s) => s.resume(c.id, why))).rejects.toMatchObject(refusal);
+    await expect(
+      asAi((s) => s.setBudget(c.id, { budget: inr(51_000) }, why)),
+    ).rejects.toMatchObject(refusal);
+    await h.deliverEmails();
+    expect(posts()).toEqual([]);
+
+    // A check that fails leaves it paused and on hold.
+    await flag(false);
+    await ok(act(c, 'resume', b.owner));
+    await h.deliverEmails();
+    expect(await get(c)).toMatchObject({ status: 'paused', hold: { kind: 'pause_all' } });
+    await flag(true);
+    expect((await ok(act(c, 'resume', b.owner))).hold).not.toBeNull();
+    await h.deliverEmails();
+    expect(await get(c)).toMatchObject({ status: 'active', hold: null });
+    expect((await activity(b, 'campaign.resumed'))[0]?.metadata).toMatchObject({
+      holdLifted: 'pause_all',
+    });
+    // Free again for everyone.
+    await ok(act(c, 'pause'));
+    await h.deliverEmails();
+    await ok(act(c, 'resume'));
+  });
+
+  it('approvals asked for before the hold do not go around it', async () => {
+    const c = await live({}, { full: true });
+    const asked = await asAi((s) => s.setBudget(c.id, { budget: inr(55_000) }, 'It does well.'));
+    expect(asked.pendingApproval).toMatchObject({ change: 'budget' });
+    await pauseAll();
+    answer({});
+    expectError(await approve(asked.pendingApproval?.id), 409, 'CONFLICT', 'campaign_on_hold');
+
+    await b.call('post', `/approvals/${asked.pendingApproval?.id ?? ''}/cancel`, {}, b.owner);
+    await db().campaign.update({
+      where: { id: c.id },
+      data: { holdKind: null, heldAt: null, heldByType: null, heldByUserId: null },
+    });
+    const resume = await asAi((s) => s.resume(c.id, 'It does well.'));
+    await db().campaign.update({
+      where: { id: c.id },
+      data: { holdKind: 'pause_all', heldAt: NOW, heldByType: 'user' },
+    });
+    expectError(await approve(resume.pendingApproval?.id), 409, 'CONFLICT', 'campaign_on_hold');
+    await h.deliverEmails();
+    expect(posts()).toEqual([]);
+    await b.call('post', `/approvals/${resume.pendingApproval?.id ?? ''}/cancel`, {}, b.owner);
+  });
+
+  it('members may still pause it and change its budget', async () => {
+    const c = await onHold();
+    await ok(setBudget(c, 45_000));
+    await h.deliverEmails();
+    expect(await get(c)).toMatchObject({ budget: inr(45_000), hold: { kind: 'pause_all' } });
+  });
+
+  it('switched on in Ads Manager: runs, stays on hold; an Owner’s resume checks it, or pauses it', async () => {
+    const c = await onHold();
+    answer(onMeta(c));
+    await sync('status');
+    h.clock.now = NOW;
+    expect(await get(c)).toMatchObject({
+      status: 'active',
+      hold: { kind: 'pause_all' },
+      actions: { pause: true, resume: true, retry: false },
+    });
+    expectError(await act(c, 'resume'), 409, 'CONFLICT', 'campaign_on_hold');
+    await flag(false);
+    await ok(act(c, 'resume', b.owner));
+    await h.deliverEmails();
+    expect(posts()).toEqual([[c.meta, 'status=PAUSED']]);
+    expect(await get(c)).toMatchObject({
+      status: 'paused',
+      change: { kind: 'resume', status: 'failed' },
+      hold: { kind: 'pause_all' },
+    });
+    await flag(true);
+    await ok(act(c, 'resume', b.owner));
+    await h.deliverEmails();
+    expect(await get(c)).toMatchObject({ status: 'active', hold: null });
+  });
+
+  it('at the monthly limit: only after the limit is raised, or in the new month', async () => {
+    const c = await live(
+      { holdKind: 'monthly_limit', heldAt: NOW, heldByType: 'system' },
+      { state: 'paused' },
+    );
+    await spentBefore(LIMIT);
+    expectError(await act(c, 'resume', b.owner), 409, 'CONFLICT', 'campaign_on_hold');
+    // 1 February in India, still January in UTC.
+    h.clock.now = new Date('2027-01-31T19:00:00.000Z');
+    expectError(await act(c, 'resume'), 409, 'CONFLICT', 'campaign_on_hold');
+    await ok(act(c, 'resume', b.owner));
   });
 });
 
@@ -957,7 +1097,17 @@ describe('the monthly limit', () => {
     await spend('200001');
     expect(posts()).toEqual([]);
     expect(await told('ads.monthly_limit_reached')).toHaveLength(1);
-    expectError(await act(one, 'resume'), 409, 'CONFLICT', 'monthly_spend_limit_exceeded');
+    const held = await get(one);
+    expect(held).toMatchObject({
+      hold: { kind: 'monthly_limit', by: { type: 'system', userId: null, name: null } },
+      actions: { resume: true, retry: false },
+    });
+    expect(held.hold?.reason).toContain('Monthly spend limit reached');
+    // Not while the limit is reached, not even for the Owner; then not for an Editor.
+    expectError(await act(one, 'resume', b.owner), 409, 'CONFLICT', 'campaign_on_hold');
+    await cap(4 * limit);
+    expectError(await act(one, 'resume'), 409, 'CONFLICT', 'campaign_on_hold');
+    await ok(act(one, 'resume', b.owner));
   });
 
   it('the new month counts from zero', async () => {

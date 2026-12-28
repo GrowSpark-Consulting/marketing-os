@@ -32,7 +32,11 @@ import {
 import { z } from 'zod';
 import { defineAction } from '../actions.js';
 import { adSpendOf } from '../ad-guardrails.js';
-import { adActionOfStart, moveCampaignStart } from '../meta/campaign-schedule.js';
+import {
+  adActionOfStart,
+  assertStartNotHeld,
+  moveCampaignStart,
+} from '../meta/campaign-schedule.js';
 import { metaCampaignStartJob } from '../meta/jobs.js';
 
 const isoDate = z.iso.datetime({ offset: false });
@@ -327,6 +331,7 @@ export function scheduledTaskChangeAction(now: () => Date = () => new Date()) {
         now(),
         pendingId,
       );
+      await assertStartNotHeld(row.id, input.change);
     },
   });
 }
@@ -344,6 +349,7 @@ export function scheduledTaskChangeHandler(now: () => Date = () => new Date()) {
     let applied = false;
     try {
       assertChangeAllowed(row, payload.change, runAt, payload.pattern, at, payload.approvalId);
+      await assertStartNotHeld(row.id, payload.change);
       applied = await applyChange(row, payload.change, runAt, payload.pattern, at, {
         ...(payload.approvalId === undefined ? {} : { approvalId: payload.approvalId }),
       });

@@ -57,6 +57,8 @@ import { EDGE, fieldsFor, OBJECT_STEPS, referenceOf, type ObjectStep } from './c
 import {
   deliveryOf,
   NO_CHANGE,
+  NO_HOLD,
+  onHold,
   partsOf,
   reopenDraft,
   STOPPED,
@@ -68,6 +70,7 @@ import { metaCallError } from './errors.js';
 import { metaCampaignDeleteJob, metaCampaignPublishJob, metaCampaignStartJob } from './jobs.js';
 import { blockingItems } from './launch-checklist.js';
 import { readAdMedia } from './media-read.js';
+import { assertNotOnHold } from './pause-hold.js';
 import type { PublishSwitch } from './publish-switch.js';
 
 /** Sending the images is many calls. */
@@ -531,12 +534,16 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
           ...(row.approvalId === null ? {} : { approvalId: row.approvalId }),
         },
       );
-      await keep(hold, { status: 'scheduled', scheduledTaskId: taskId, ...letGo }, tx);
+      await keep(hold, { status: 'scheduled', scheduledTaskId: taskId, ...NO_HOLD, ...letGo }, tx);
       await recordActivity(
         'campaign.scheduled',
         { type: 'campaign', id: row.id },
         null,
-        { startsAt: startsAt.toISOString(), scheduledTaskId: taskId },
+        {
+          startsAt: startsAt.toISOString(),
+          scheduledTaskId: taskId,
+          ...(onHold(row) ? { holdLifted: row.holdKind } : {}),
+        },
         tx,
       );
     });
@@ -603,6 +610,7 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
           publishStep: 'activate',
           activatedAt: at,
           ...NO_CHANGE,
+          ...NO_HOLD,
           ...(status === null
             ? {}
             : { deliveryStatus: status.slice(0, 40), deliveryCheckedAt: at }),
@@ -619,6 +627,7 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
           ...(row.approvalId === null ? {} : { approvalId: row.approvalId }),
           approvedByUserId: row.approvedByUserId,
           delivery,
+          ...(onHold(row) ? { holdLifted: row.holdKind } : {}),
         },
         tx,
       );
@@ -666,6 +675,8 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
         where: {
           id: campaignId,
           scheduledTaskId,
+          // Everything was paused just now: only an Owner or Admin starts it again (D31).
+          holdKind: null,
           AND: [
             free,
             {
@@ -675,8 +686,6 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
                 {
                   status: { in: [...STOPPED] },
                   publishStep: 'ad',
-                  // Someone paused everything: only a retry goes on.
-                  NOT: { problemCode: PROBLEMS.stoppedByPause.code },
                 },
                 // This job again, after a pause or a crash.
                 { status: 'publishing', jobId: run.jobId },
@@ -695,8 +704,13 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
           problemNextStep: null,
         },
       });
-      // Deleted, switched on already, or tried again from the campaign itself.
-      if (taken.count !== 1) return { outcome: 'not_current' };
+      if (taken.count !== 1) {
+        const row = await db().campaign.findFirst({ where: { id: campaignId, scheduledTaskId } });
+        // Its task must not look as if the campaign had started.
+        if (row !== null) assertNotOnHold(row);
+        // Deleted, switched on already, or tried again from the campaign itself.
+        return { outcome: 'not_current' };
+      }
       const hold: Hold = { id: campaignId, jobId: run.jobId, token, step: 'activate' };
       const result = await working(hold, run, () => activate(hold, true));
       if (result.outcome !== 'active' && result.outcome !== 'not_current') {
