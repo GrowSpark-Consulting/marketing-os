@@ -19,12 +19,10 @@
 import { randomUUID } from 'node:crypto';
 import type { CampaignPublishStep, CampaignStatus } from '@marketing-os/contracts';
 import {
-  checkAdAccount,
   createPausedObject,
   deleteObject,
   findByReference,
   MetaApiError,
-  readAdAccount,
   readObjectStatus,
   readSavedAudienceTargeting,
   setAdSetStart,
@@ -40,24 +38,21 @@ import {
 } from '@marketing-os/core';
 import type { TenantTransaction } from '@marketing-os/db';
 import { enqueueInTransaction, scheduleTask } from '@marketing-os/queue';
-import { assertWithinMonthlyLimit } from '../ad-guardrails.js';
 import { APPROVER_ROLES, notifyRoles, notifyUsers } from '../notifications.js';
-import { GatewayRefusal } from '../refusal.js';
 import type { AdImages } from './ad-images.js';
 import { EMPTY_AD_STEP, sendableImages } from './ad-rules.js';
 import type { CampaignDrafts, LaunchPlan } from './campaign-drafts.js';
+import { checkSpend, publishChecks, Stop } from './campaign-last-checks.js';
 import {
   checklistProblem,
   deleteProblem,
   isRetryable,
   problemOf,
   PROBLEMS,
-  spendProblem,
   type Problem,
 } from './campaign-problems.js';
 import { EDGE, fieldsFor, OBJECT_STEPS, referenceOf, type ObjectStep } from './campaign-spec.js';
 import {
-  campaignAdAction,
   deliveryOf,
   loadCampaign,
   partsOf,
@@ -117,16 +112,6 @@ export interface CampaignPublisher {
 /** Another job took over: this one leaves everything as it is. */
 class Superseded extends Error {}
 
-/** A decision to stop here, as opposed to an error. */
-class Stop extends Error {
-  constructor(
-    readonly status: (typeof STOPPED)[number],
-    readonly problem: Problem,
-  ) {
-    super(problem.code);
-  }
-}
-
 /** The campaign as this run holds it. */
 interface Hold {
   id: string;
@@ -148,6 +133,7 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
     options.sleep ?? ((ms: number) => new Promise<void>((resolve) => void setTimeout(resolve, ms)));
   const { withMeta } = options.connections;
   const db = () => getContext().db;
+  const lastChecks = { ...options, now };
   const from = (ms: number) => new Date(now().getTime() + ms);
 
   // ---- Holding the campaign ------------------------------------------------------------------------------
@@ -239,8 +225,8 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
   ): Promise<void> {
     const row = await current(hold);
     let { nextStep } = problem;
-    const pausedAgain = hold.step === 'activate' ? await pauseAgain(row) : null;
-    if (pausedAgain === false) {
+    const paused = hold.step === 'activate' ? await pauseAgain(row) : null;
+    if (paused !== null && !paused.includes('campaign')) {
       nextStep = `Check in Ads Manager that the campaign is off. ${nextStep}`;
     }
     await db().$transaction(async (tx) => {
@@ -252,11 +238,16 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
           problemCode: problem.code,
           problemMessage: problem.message.slice(0, 1000),
           problemNextStep: nextStep.slice(0, 500),
-          ...(pausedAgain === true ? { metaState: 'paused' } : {}),
           ...letGo,
         },
         tx,
       );
+      if (paused !== null) {
+        for (const step of paused) await saveObject(tx, row, step, { metaState: 'paused' });
+        // Perhaps on, perhaps not: until we know, it counts as on and cannot be deleted here.
+        if (!paused.includes('campaign'))
+          await saveObject(tx, row, 'campaign', { metaState: 'active' });
+      }
       const info = error instanceof MetaApiError ? error.info : null;
       await recordActivity(
         'campaign.publish_stopped',
@@ -281,18 +272,33 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
   }
 
   /**
-   * The campaign is switched on last, so with its ad set still paused it cannot be running. After that,
-   * Meta may have switched it on without telling us: it is paused again to be sure. Null: no need.
+   * Switches off again what this publish may have switched on, the campaign first. The campaign is switched
+   * on last, so with its ad set still paused it cannot be running; after that, Meta may have switched it on
+   * without telling us. Returns what is surely paused now; null: nothing was on.
    */
-  async function pauseAgain(row: CampaignRow): Promise<boolean | null> {
-    if (partsOf(row).adSet.metaState !== 'active' || row.metaCampaignId === null) return null;
-    const id = row.metaCampaignId;
-    return withMeta((token, client) =>
-      setObjectStatus(client, token, row.adAccountExternalId, id, 'PAUSED'),
-    ).then(
-      () => true,
-      () => false,
-    );
+  async function pauseAgain(row: CampaignRow): Promise<ObjectStep[] | null> {
+    const { adSet, ad } = partsOf(row);
+    const campaignMayBeOn = adSet.metaState === 'active' || row.metaState === 'active';
+    const on: [ObjectStep, string | null][] = [
+      ['campaign', campaignMayBeOn ? row.metaCampaignId : null],
+      ['ad_set', adSet.metaState === 'active' ? adSet.metaAdSetId : null],
+      ['ad', ad.metaState === 'active' ? ad.metaAdId : null],
+    ];
+    // The ad alone is on: nothing can run, and the campaign was never touched.
+    const paused: ObjectStep[] = campaignMayBeOn ? [] : ['campaign'];
+    let any = false;
+    for (const [step, id] of on) {
+      if (id === null) continue;
+      any = true;
+      const done = await withMeta((token, client) =>
+        setObjectStatus(client, token, row.adAccountExternalId, id, 'PAUSED'),
+      ).then(
+        () => true,
+        () => false,
+      );
+      if (done) paused.push(step);
+    }
+    return any ? paused : null;
   }
 
   /** Runs the work; an error worth another try goes back to the queue, everything else is a stop. */
@@ -329,17 +335,6 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
         if (second instanceof Superseded) return { outcome: 'not_current' };
         throw second;
       }
-    }
-  }
-
-  /** The monthly limit (D27) as it is now, which the checklist would only name as "not ready". */
-  async function checkSpend(row: CampaignRow, status: (typeof STOPPED)[number]): Promise<void> {
-    const at = now();
-    try {
-      await assertWithinMonthlyLimit(campaignAdAction(row, at), at);
-    } catch (error) {
-      if (!(error instanceof GatewayRefusal)) throw error;
-      throw new Stop(status, spendProblem(error.error.message));
     }
   }
 
@@ -541,7 +536,7 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
     hold.step = OBJECT_STEPS.find((step) => objectOf(row, step).metaId === null) ?? 'campaign';
     if (row.publishStep === null) hold.step = 'images';
     await guard(hold);
-    await checkSpend(row, 'failed');
+    await checkSpend(row, now(), 'failed');
     const plan = await options.drafts.launchPlan(row.draftId, {
       openPage: false,
       startsAt: row.startsAt,
@@ -583,36 +578,6 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
 
   // ---- Switching it on -----------------------------------------------------------------------------------
 
-  /** Everything that has to be true at the moment the campaign is switched on (or its start is planned). */
-  async function lastChecks(row: CampaignRow, startsLater: boolean): Promise<void> {
-    const at = now();
-    if (row.approvedAt === null) throw new Error(`Campaign ${row.id} was never approved.`);
-    if (row.endsAt !== null && row.endsAt <= at) throw new Stop('blocked', PROBLEMS.endPassed);
-    await checkSpend(row, 'blocked');
-    const plan = await options.drafts.launchPlan(row.draftId, {
-      openPage: true,
-      startsAt: row.startsAt,
-    });
-    const failing = blockingItems(plan.checklist.items);
-    if (failing.length > 0) throw new Stop('blocked', checklistProblem(failing));
-    const account = checkAdAccount(
-      await withMeta((token, client) => readAdAccount(client, token, row.adAccountExternalId)),
-    );
-    if (account.cannotRunReason !== null && account.cannotRunReason !== 'no_payment_method') {
-      throw new Stop('blocked', {
-        code: 'ad_account_cannot_run',
-        message: account.metaReasonText ?? 'Facebook does not let this ad account run ads.',
-        nextStep: `${account.nextStep ?? 'Check the ad account in Ads Manager.'} Then retry.`,
-      });
-    }
-    if (account.hasPaymentMethod === false) {
-      throw new Stop('needs_payment_method', PROBLEMS.noPaymentMethod);
-    }
-    if (!startsLater && row.requestedByType === 'ai' && (await options.aiPaused())) {
-      throw new Stop('blocked', PROBLEMS.aiPaused);
-    }
-  }
-
   /** Complete and paused until its start: the start is a task in the registry (Module 6). */
   async function planStart(hold: Hold, row: CampaignRow, startsAt: Date): Promise<CampaignStatus> {
     const ctx = getContext();
@@ -648,38 +613,36 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
   async function activate(hold: Hold, atStart: boolean): Promise<CampaignStatus> {
     hold.step = 'activate';
     let row = await current(hold);
-    // Already on, and we stopped before writing the rest down: only that is left.
-    if (row.metaState !== 'active') {
+    // Also when we think it is on already (an earlier run stopped before or after a pause we never heard back
+    // from): a retry may come days later, so nothing counts as checked. A check that fails pauses it again.
+    await guard(hold);
+    const startsLater = !atStart && row.startsAt !== null && row.startsAt > now();
+    await publishChecks(lastChecks, row, startsLater);
+    if (startsLater && row.startsAt !== null) return planStart(hold, row, row.startsAt);
+    const { adSet } = partsOf(row);
+    const adSetId = adSet.metaAdSetId;
+    if (adSetId !== null && adSet.metaStartsAt !== null && adSet.metaStartsAt > now()) {
+      // Started earlier than Meta was told.
       await guard(hold);
-      const startsLater = !atStart && row.startsAt !== null && row.startsAt > now();
-      await lastChecks(row, startsLater);
-      if (startsLater && row.startsAt !== null) return planStart(hold, row, row.startsAt);
-      const { adSet } = partsOf(row);
-      const adSetId = adSet.metaAdSetId;
-      if (adSetId !== null && adSet.metaStartsAt !== null && adSet.metaStartsAt > now()) {
-        // Started earlier than Meta was told.
-        await guard(hold);
-        const start = now();
-        const account = row.adAccountExternalId;
-        await withMeta((token, client) => setAdSetStart(client, token, account, adSetId, start));
-        await change(hold, row, 'ad_set', { metaStartsAt: start });
-      }
-      for (const step of ['ad', 'ad_set', 'campaign'] as const) {
-        row = await current(hold);
-        const { metaId } = objectOf(row, step);
-        const { adSet: set, ad } = partsOf(row);
-        const state = { ad: ad.metaState, ad_set: set.metaState, campaign: row.metaState }[step];
-        if (metaId === null) throw new Error(`Campaign ${row.id} is not complete.`);
-        if (state === 'active') continue;
-        await guard(hold);
-        const account = row.adAccountExternalId;
-        await withMeta((token, client) =>
-          setObjectStatus(client, token, account, metaId, 'ACTIVE'),
-        );
-        await change(hold, row, step, { metaState: 'active' });
-      }
-      row = await current(hold);
+      const start = now();
+      const account = row.adAccountExternalId;
+      await withMeta((token, client) => setAdSetStart(client, token, account, adSetId, start));
+      await change(hold, row, 'ad_set', { metaStartsAt: start });
     }
+    for (const step of ['ad', 'ad_set', 'campaign'] as const) {
+      row = await current(hold);
+      const { metaId } = objectOf(row, step);
+      const { adSet: set, ad } = partsOf(row);
+      const state = { ad: ad.metaState, ad_set: set.metaState, campaign: null }[step];
+      if (metaId === null) throw new Error(`Campaign ${row.id} is not complete.`);
+      // The campaign is always told again: it is the one that decides whether anything runs.
+      if (state === 'active') continue;
+      await guard(hold);
+      const account = row.adAccountExternalId;
+      await withMeta((token, client) => setObjectStatus(client, token, account, metaId, 'ACTIVE'));
+      await change(hold, row, step, { metaState: 'active' });
+    }
+    row = await current(hold);
     await finish(hold, row);
     return 'active';
   }

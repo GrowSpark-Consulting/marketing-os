@@ -96,7 +96,8 @@ export function actionsFor(
     row.status === 'scheduled' &&
     !['scheduled', 'paused', 'running'].includes(row.scheduledTask?.status ?? '');
   const partlyDeleted = [row, adSet, creative, ad].some((o) => o.metaState === 'deleted');
-  const ran = row.activatedAt !== null || row.metaState === 'active';
+  // Ran, runs, or may be partly on: a deletion here is only for what never ran.
+  const ran = row.activatedAt !== null || [row, adSet, ad].some((o) => o.metaState === 'active');
   return {
     retry: !partlyDeleted && (stopped || startGone || (stuck && row.status !== 'deleting')),
     deleteCreated: !ran && (stopped || row.status === 'scheduled' || stuck),

@@ -564,18 +564,93 @@ describe('a publish that fails halfway', () => {
     expect(createsOf('ad')).toHaveLength(1);
   });
 
-  it('no answer when the campaign is switched on: paused again to be sure, and retry finishes', async () => {
+  /** Switched on, no answer, and no answer to the pause either: it may be running. */
+  async function perhapsOn(): Promise<Campaign> {
     const draft = await ready();
-    meta.setRoutes({ ...META, [`POST ${IDS.campaign}`]: [down, down, down, down, down, down] });
+    meta.setRoutes({ ...META, [`POST ${IDS.campaign}`]: down });
     const failed = await publish(draft);
     expect(failed).toMatchObject({ status: 'failed', problem: { step: 'activate' } });
-    expect(posts().at(-1)).toEqual({ what: `POST ${IDS.campaign}`, form: { status: 'PAUSED' } });
+    return failed;
+  }
+
+  it('no answer when the campaign is switched on: all paused again to be sure, and retry finishes', async () => {
+    const failed = await perhapsOn();
+    const paused = posts().filter((p) => p.form.status === 'PAUSED' && !p.what.includes('act_'));
+    expect([...new Set(paused.map((p) => p.what))]).toEqual([
+      `POST ${IDS.campaign}`,
+      `POST ${IDS.ad_set}`,
+      `POST ${IDS.ad}`,
+    ]);
     expect(failed.problem?.nextStep).toContain('Check in Ads Manager');
+    // It may be on: not something to delete here.
+    expect(failed.actions).toMatchObject({ retry: true, deleteCreated: false });
+    expectError(await act(failed, 'delete-created'), 409, 'CONFLICT', 'campaign_state');
     meta.setRoutes(META);
     await act(failed, 'retry');
     await h.deliverEmails();
     expect((await get(failed)).status).toBe('active');
-    expect(switchedOn().map((p) => p.what)).toEqual([`POST ${IDS.campaign}`]);
+    expect(switchedOn().map((p) => p.what)).toEqual([
+      `POST ${IDS.ad}`,
+      `POST ${IDS.ad_set}`,
+      `POST ${IDS.campaign}`,
+    ]);
+  });
+
+  it('a retry days later checks everything again, also when the campaign may be on already', async () => {
+    const failed = await perhapsOn();
+    meta.setRoutes(META);
+    const before = h.clock.now;
+    h.clock.now = new Date(before.getTime() + 5 * 86_400_000);
+    try {
+      // The limit was lowered meanwhile: refused at the click.
+      await cap(100_000);
+      const click = await act(failed, 'retry', b.editor);
+      expectError(click, 409, 'CONFLICT', 'monthly_spend_limit_exceeded');
+      expect(posts()).toEqual([]);
+
+      // Lowered between the click and the work: stopped there, and switched off again to be sure.
+      await cap(1_000_000_000);
+      expect((await act(failed, 'retry', b.editor)).status).toBe(202);
+      await cap(100_000);
+      await h.deliverEmails();
+      const blocked = await get(failed);
+      expect(blocked).toMatchObject({ status: 'blocked', problem: { code: 'spend_limit' } });
+      expect(switchedOn()).toEqual([]);
+      expect(posts()).toEqual([{ what: `POST ${IDS.campaign}`, form: { status: 'PAUSED' } }]);
+      expect(blocked.actions.deleteCreated).toBe(true);
+
+      await cap(1_000_000_000);
+      meta.setRoutes({ ...META, ...noPayment });
+      await act(failed, 'retry', b.editor);
+      await h.deliverEmails();
+      expect((await get(failed)).status).toBe('needs_payment_method');
+      await h.database
+        .forBusiness(b.id)
+        .leadForm.update({ where: { id: formId }, data: { status: 'archived' } });
+      meta.setRoutes(META);
+      await act(failed, 'retry', b.editor);
+      await h.deliverEmails();
+      expect((await get(failed)).problem?.code).toBe('checklist_not_ready');
+      expect(switchedOn()).toEqual([]);
+    } finally {
+      h.clock.now = before;
+      await h.database
+        .forBusiness(b.id)
+        .leadForm.update({ where: { id: formId }, data: { status: 'active' } });
+    }
+  });
+
+  it('partly or fully switched on: cannot be deleted here', async () => {
+    const live = await publish(await ready());
+    expectError(await act(live, 'delete-created'), 409, 'CONFLICT', 'campaign_state');
+    newIds();
+    const failed = await perhapsOn();
+    const db = h.database.forBusiness(b.id);
+    await db.campaign.update({ where: { id: failed.id }, data: { metaState: 'paused' } });
+    await db.ad.updateMany({ where: { metaAdId: IDS.ad }, data: { metaState: 'active' } });
+    meta.setRoutes(META);
+    expectError(await act(failed, 'delete-created'), 409, 'CONFLICT', 'campaign_state');
+    expect(posts()).toEqual([]);
   });
 
   it('another run still holds the campaign: a second look later, no work twice', async () => {
