@@ -393,3 +393,101 @@ older test data still parses: the server always sends them.
   read-only: "Ask an Owner or Admin".
 - From day 19, publishing or raising a budget above the limit answers 409 with `details.reason`
   `monthly_spend_limit_exceeded` or `monthly_spend_limit_not_set`. Show the message.
+
+## Day 19: submit, publish status, payment method, retry and delete
+
+28 Dec 2026, branch `day-19-publish`. Contract (source of truth):
+`packages/contracts/src/shared/campaigns.ts`. Decision: D29. Everything is **additive**;
+`checklist.canSubmit` and the draft's `campaignId` are optional in the schema only so that older test data still
+parses: the server always sends them.
+
+**Publishing is switched off everywhere for now.** You can build and test the whole flow: a submitted campaign
+ends as `publishing_off`, and nothing is made on Facebook.
+
+### 1. Routes
+
+| Route                                          | Who                  | Answer                                              |
+| ---------------------------------------------- | -------------------- | --------------------------------------------------- |
+| `POST /campaign-drafts/{draftId}/submit`       | Owner, Admin, Editor | 202 the campaign. Body `{ reason? }` or `{}`        |
+| `GET /campaigns?cursor&limit&status`           | any member           | `{ data, nextCursor }`, newest first                |
+| `GET /campaigns/{campaignId}`                  | any member           | the campaign, with `progress`, `problem`, `actions` |
+| `POST /campaigns/{campaignId}/retry`           | Owner, Admin, Editor | 202 the campaign                                    |
+| `POST /campaigns/{campaignId}/delete-created`  | Owner, Admin, Editor | 202 the campaign                                    |
+| `POST /campaigns/{campaignId}/recheck-payment` | Owner, Admin, Editor | 200 the campaign                                    |
+
+Send an `Idempotency-Key` with submit, retry and delete-created.
+
+### 2. Submit
+
+- Enable "Submit" on **`checklist.canSubmit`**, no longer on `ready`: a missing payment method is still shown
+  as a `fail`, but does not stop the submit.
+- It opens the landing page once more: up to about 10 seconds, so show a spinner.
+- `reason` is an optional note for the approver. Offer it to Editors.
+- Then go to the campaign (`id`). The draft is `submitted`, cannot be changed, and names its `campaignId`.
+  Submitting again gives the same campaign.
+- 409, by `details.reason`: `checklist_not_ready` (`details.items` are the failed items: show them like the
+  checklist), `monthly_spend_limit_exceeded`, `monthly_spend_limit_not_set`, `currency_not_supported`,
+  `draft_submitted` (read the draft again). Show `message`.
+
+### 3. Statuses
+
+Show `statusText` as it comes. While `inProgress` is true, read the campaign again every 3 to 5 seconds.
+
+| `status`               | Meaning                                           | What to offer                                       |
+| ---------------------- | ------------------------------------------------- | --------------------------------------------------- |
+| `waiting_for_approval` | an Owner or Admin has to approve it               | link to the approval (`approval.id`)                |
+| `publishing`           | being made, or being switched on                  | `progress`                                          |
+| `waiting_for_images`   | goes on by itself                                 | `progress`                                          |
+| `publishing_off`       | publishing is switched off for this workspace     | `problem`, Retry, Delete                            |
+| `failed`               | a step failed; nothing runs                       | `problem`, Retry, Delete                            |
+| `needs_payment_method` | complete, paused                                  | the payment window, Check again, Delete             |
+| `blocked`              | complete, paused: a last check said no            | `problem`, Retry, Delete                            |
+| `scheduled`            | complete, paused until `startsAt`                 | link to Scheduled Tasks (`scheduledTaskId`), Delete |
+| `active`               | switched on; `delivery.status` is Facebook's side | nothing yet (day 20)                                |
+| `deleting`             | being deleted                                     |                                                     |
+| `deleted`              | gone before it ran; the draft is open again       | link to the draft (`draftId`)                       |
+| `not_approved`         | rejected, cancelled or expired; the draft is open | link to the draft                                   |
+
+- **Show buttons from `actions`** (`retry`, `deleteCreated`, `recheckPayment`), not from the status, and hide them
+  from Viewers.
+- `progress` is always the same six steps (`images`, `campaign`, `ad_set`, `creative`, `ad`, `activate`), each
+  `waiting`, `done` or `failed`.
+- `active` does not mean people see the ad yet: `delivery.status` is mostly `in_review` at first. Values:
+  `in_review`, `running`, `rejected`, `paused`, `payment_needed`, `with_issues`, `deleted`, `unknown`. It is read once,
+  when the campaign is switched on; day 20 keeps it up to date.
+
+### 4. Waiting for approval
+
+- The item is in the Approvals inbox with action type `meta.campaign.publish` and a summary in plain words. Approve
+  and reject are the routes you have.
+- Approving runs the checklist and the spend limit again. A 409 there leaves the item waiting: show the message.
+- Rejected, cancelled or expired: the campaign is `not_approved` and the draft can be changed and submitted again.
+
+### 5. Payment method
+
+1. Show the problem and a button "Add a payment method" that opens **Meta's own payment window** for
+   `adAccount.externalId`. Never a card form of ours.
+2. When the window closes, and on a "Check again" button, call `recheck-payment`.
+3. The answer is `publishing` (found, it goes on) or still `needs_payment_method` ("Facebook does not show a payment
+   method yet").
+
+### 6. After a failure
+
+- `problem: { step, code, message, nextStep }`: show `message` and `nextStep`.
+- **Retry** goes on from the step that failed; nothing is made twice. It can answer 409 with a spend limit reason.
+- **Delete what was created:** ask first ("The paused campaign is deleted on Facebook. Your draft stays."). It ends as
+  `deleted`; the draft is then open and a new submit makes a new campaign.
+- `campaign_state` (409) means the status changed meanwhile: read the campaign again.
+
+### 7. Other
+
+- Notifications: `campaign.needs_attention` and `campaign.live`, with path `/ads/campaigns/{campaignId}`. **That page
+  does not exist in the web app yet**; tell us if you want another path.
+- Moving the start in Scheduled Tasks can answer 409 with a spend limit reason or `start_after_end`, and an Editor's change
+  waits for approval.
+- **For your Week 4 forms:** landing pages get `utm_source=facebook`, `utm_medium=paid`, `utm_campaign=<campaign ID>` and
+  `utm_content=<ad ID>`. A tag the address had already is kept, so check that `utm_campaign` is one of our IDs before
+  you look it up.
+- **`getMediaForAds(ctx, mediaIds)`** is not on `main` yet, so the ads code still reads your tables in one marked place
+  (`packages/gateway/src/meta/media-read.ts`). Two requests: also return `sizeBytes` (Meta's 30 MB limit), and
+  put it where `packages/gateway` can import it (a package, not `apps/`).

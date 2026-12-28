@@ -1,11 +1,17 @@
 // Developer A: Meta campaigns (Week 3 plan day 17; V1 plan 3.1; D26). Contract:
-// packages/contracts/src/shared/campaign-drafts.ts. The campaigns themselves (campaigns, ad_sets,
-// ads, ad_creatives) arrive with publishing on day 19.
+// packages/contracts/src/shared/campaign-drafts.ts. The campaigns themselves (day 19, D29: campaigns,
+// ad_sets, ad_creatives, ads): packages/contracts/src/shared/campaigns.ts.
 //
 // Delete rules (D11), chosen per table:
 // - campaign_drafts → businesses CASCADE: unfinished work with no history value of its own (the
 //   activity log keeps who created and saved it).
 // - meta_ad_images → businesses CASCADE: a note of what Meta already has, worthless without the business.
+// - campaigns → businesses RESTRICT: what was sent to Meta and spends money, with who approved it, is
+//   history; only the hard-delete job removes it. → campaign_drafts, approvals, scheduled_tasks RESTRICT:
+//   a campaign never loses the draft and the approval it came from (drafts are soft-deleted). A hard
+//   delete of a business therefore removes campaigns before those three.
+// - ad_sets, ad_creatives, ads → businesses RESTRICT, as campaigns; → their campaign (and the ad's ad set
+//   and creative) CASCADE: parts of the campaign, with no meaning alone.
 
 /// contracts CAMPAIGN_DRAFT_STATUSES.
 enum CampaignDraftStatus {
@@ -45,7 +51,8 @@ model CampaignDraft {
   deletedAt           DateTime?           @map("deleted_at") @db.Timestamptz(3)
 
   // ON DELETE CASCADE (D11): see the file comment.
-  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  business  Business   @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  campaigns Campaign[]
 
   @@unique([businessId, id])
   // The list: newest first.
@@ -92,4 +99,209 @@ model MetaAdImage {
   @@unique([businessId, id])
   @@unique([businessId, adAccountExternalId, mediaAssetId])
   @@map("meta_ad_images")
+}
+
+/// contracts CAMPAIGN_STATUSES.
+enum CampaignStatus {
+  waiting_for_approval
+  publishing
+  waiting_for_images
+  publishing_off
+  failed
+  needs_payment_method
+  blocked
+  scheduled
+  active
+  deleting
+  deleted
+  not_approved
+
+  @@map("campaign_status")
+}
+
+/// contracts CAMPAIGN_PUBLISH_STEPS.
+enum CampaignPublishStep {
+  images
+  campaign
+  ad_set
+  creative
+  ad
+  activate
+
+  @@map("campaign_publish_step")
+}
+
+enum CampaignBudgetType {
+  daily
+  lifetime
+
+  @@map("campaign_budget_type")
+}
+
+enum CampaignBudgetLevel {
+  campaign
+  ad_set
+
+  @@map("campaign_budget_level")
+}
+
+/// Our side of one object on Meta: what we last did to it.
+enum MetaObjectState {
+  not_created
+  paused
+  active
+  deleted
+
+  @@map("meta_object_state")
+}
+
+/// One submitted draft on its way to Meta and after (day 19, D29). Written when the draft is submitted, with
+/// its ad set, creative and ad, so each has its ID before Meta is asked. One draft has at most one campaign
+/// that is not `deleted` or `not_approved`: the draft is claimed (`submitted`) in the same transaction.
+///
+/// For each object on Meta (here and in the three tables below): `meta_…_id` is saved before the next step
+/// starts, and `create_started_at` is set before Meta is asked to make it. Set without an ID means "we do not
+/// know": Meta is searched for our name before anything is made again.
+model Campaign {
+  id                  String              @id @default(uuid(7)) @db.Uuid
+  businessId          String              @map("business_id") @db.Uuid
+  draftId             String              @map("draft_id") @db.Uuid
+  status              CampaignStatus
+  name                String              @db.VarChar(200)
+  goal                String              @db.VarChar(32)
+  leadMethod          String              @map("lead_method") @db.VarChar(32)
+  adAccountExternalId String              @map("ad_account_external_id") @db.VarChar(32)
+  adAccountName       String              @map("ad_account_name") @db.VarChar(255)
+  /// The ad account's: `budget_minor` is in it.
+  currency            String              @db.Char(3)
+  timezone            String              @db.VarChar(64)
+  budgetMinor         BigInt              @map("budget_minor")
+  budgetType          CampaignBudgetType  @map("budget_type")
+  budgetLevel         CampaignBudgetLevel @map("budget_level")
+  /// Null: as soon as it is switched on. Follows its scheduled task when that is moved.
+  startsAt            DateTime?           @map("starts_at") @db.Timestamptz(3)
+  endsAt              DateTime?           @map("ends_at") @db.Timestamptz(3)
+
+  metaCampaignId    String?         @map("meta_campaign_id") @db.VarChar(32)
+  metaState         MetaObjectState @default(not_created) @map("meta_state")
+  createStartedAt   DateTime?       @map("create_started_at") @db.Timestamptz(3)
+  /// Meta's `effective_status` of the ad, as it came, and when we asked.
+  deliveryStatus    String?         @map("delivery_status") @db.VarChar(40)
+  deliveryCheckedAt DateTime?       @map("delivery_checked_at") @db.Timestamptz(3)
+
+  /// The last step that is done.
+  publishStep     CampaignPublishStep? @map("publish_step")
+  /// Where it stopped and why (contracts CAMPAIGN_PROBLEM_CODES), in our words; never Meta's text.
+  failedStep      CampaignPublishStep? @map("failed_step")
+  problemCode     String?              @map("problem_code") @db.VarChar(40)
+  problemMessage  String?              @map("problem_message") @db.VarChar(1000)
+  problemNextStep String?              @map("problem_next_step") @db.VarChar(500)
+
+  requestedByType   ActorType @map("requested_by_type")
+  /// Not foreign keys: history (D11).
+  requestedByUserId String?   @map("requested_by_user_id") @db.Uuid
+  reason            String?   @db.VarChar(1000)
+  approvalId        String?   @map("approval_id") @db.Uuid
+  approvedByUserId  String?   @map("approved_by_user_id") @db.Uuid
+  approvedAt        DateTime? @map("approved_at") @db.Timestamptz(3)
+  selfApproved      Boolean   @default(false) @map("self_approved")
+
+  /// The one job that may work on it now; an older job finds another name here and stops.
+  jobId           String?   @map("job_id") @db.VarChar(200)
+  /// Which run of that job holds it, and until when, so two runs never work at the same time.
+  leaseToken      String?   @map("lease_token") @db.Uuid
+  leaseUntil      DateTime? @map("lease_until") @db.Timestamptz(3)
+  /// The start in the scheduled-task registry.
+  scheduledTaskId String?   @map("scheduled_task_id") @db.Uuid
+  activatedAt     DateTime? @map("activated_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // Delete rules (D11): see the file comment. Composite keys (D12).
+  business      Business       @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  draft         CampaignDraft  @relation(fields: [businessId, draftId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  approval      Approval?      @relation(fields: [businessId, approvalId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  scheduledTask ScheduledTask? @relation(fields: [businessId, scheduledTaskId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  adSets        AdSet[]
+  adCreatives   AdCreative[]
+
+  @@unique([businessId, id])
+  /// A sync updates the same row, never a copy.
+  @@unique([businessId, metaCampaignId])
+  @@unique([businessId, approvalId])
+  // The list: newest first.
+  @@index([businessId, id(sort: Desc)])
+  @@index([businessId, draftId])
+  @@index([businessId, scheduledTaskId])
+  @@map("campaigns")
+}
+
+model AdSet {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  businessId      String          @map("business_id") @db.Uuid
+  campaignId      String          @map("campaign_id") @db.Uuid
+  name            String          @db.VarChar(255)
+  metaAdSetId     String?         @map("meta_ad_set_id") @db.VarChar(32)
+  metaState       MetaObjectState @default(not_created) @map("meta_state")
+  createStartedAt DateTime?       @map("create_started_at") @db.Timestamptz(3)
+  /// The start Meta has; a moved start is sent before the campaign is switched on. Null: none was sent.
+  metaStartsAt    DateTime?       @map("meta_starts_at") @db.Timestamptz(3)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  campaign Campaign @relation(fields: [businessId, campaignId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+  ads      Ad[]
+
+  @@unique([businessId, id])
+  @@unique([businessId, metaAdSetId])
+  @@index([businessId, campaignId])
+  @@map("ad_sets")
+}
+
+model AdCreative {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  businessId      String          @map("business_id") @db.Uuid
+  campaignId      String          @map("campaign_id") @db.Uuid
+  name            String          @db.VarChar(255)
+  metaCreativeId  String?         @map("meta_creative_id") @db.VarChar(32)
+  metaState       MetaObjectState @default(not_created) @map("meta_state")
+  createStartedAt DateTime?       @map("create_started_at") @db.Timestamptz(3)
+  /// A landing page with our UTM tags; null for an instant form.
+  destinationUrl  String?         @map("destination_url") @db.VarChar(4096)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  campaign Campaign @relation(fields: [businessId, campaignId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+  ads      Ad[]
+
+  @@unique([businessId, id])
+  @@unique([businessId, metaCreativeId])
+  @@index([businessId, campaignId])
+  @@map("ad_creatives")
+}
+
+/// `id` is the `utm_content` of its landing page.
+model Ad {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  businessId      String          @map("business_id") @db.Uuid
+  adSetId         String          @map("ad_set_id") @db.Uuid
+  creativeId      String          @map("creative_id") @db.Uuid
+  name            String          @db.VarChar(255)
+  metaAdId        String?         @map("meta_ad_id") @db.VarChar(32)
+  metaState       MetaObjectState @default(not_created) @map("meta_state")
+  createStartedAt DateTime?       @map("create_started_at") @db.Timestamptz(3)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business Business   @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  adSet    AdSet      @relation(fields: [businessId, adSetId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+  creative AdCreative @relation(fields: [businessId, creativeId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([businessId, id])
+  @@unique([businessId, metaAdId])
+  @@index([businessId, adSetId])
+  @@index([businessId, creativeId])
+  @@map("ads")
 }

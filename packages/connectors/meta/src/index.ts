@@ -115,6 +115,20 @@ export {
   SPECIAL_AD_CATEGORY_CODES,
 } from './goals.js';
 export {
+  createPausedObject,
+  deleteObject,
+  findByReference,
+  metaTime,
+  readObjectStatus,
+  readSavedAudienceTargeting,
+  setAdSetStart,
+  setObjectStatus,
+  type AdObjectEdge,
+  type AdObjectParent,
+  type ObjectStatus,
+} from './publish.js';
+export { explainPublishError, type PublishErrorText } from './publish-errors.js';
+export {
   readInterests,
   readLocations,
   readMinimumBudget,

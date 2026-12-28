@@ -10,6 +10,7 @@
 import { getContext, recordActivity } from '@marketing-os/core';
 import { defineJob, jobPayloadBaseSchema, jobType } from '@marketing-os/queue';
 import { z } from 'zod';
+import { releaseCampaign } from '../meta/campaign-store.js';
 import { notifyUsers } from '../notifications.js';
 
 export const approvalExpireJob = jobType({
@@ -50,6 +51,7 @@ export async function expireApproval(approvalId: string, now: Date): Promise<Exp
       { actionType: approval.actionType },
       tx,
     );
+    await releaseCampaign(tx, { id: approvalId, actionType: approval.actionType }, 'expired');
     if (approval.requestedByUserId !== null) {
       await notifyUsers(
         [approval.requestedByUserId],

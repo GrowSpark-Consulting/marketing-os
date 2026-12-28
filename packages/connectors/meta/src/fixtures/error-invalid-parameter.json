@@ -1,0 +1,14 @@
+{
+  "status": 400,
+  "body": {
+    "error": {
+      "message": "(recorded) Meta message text that must never reach our logs",
+      "type": "OAuthException",
+      "code": 100,
+      "error_subcode": 1487390,
+      "error_user_title": "(recorded) title",
+      "error_user_msg": "(recorded) Meta user text",
+      "fbtrace_id": "APublish01"
+    }
+  }
+}

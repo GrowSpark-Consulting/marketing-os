@@ -43,15 +43,20 @@ import {
   createAdImages,
   createApprovals,
   createCampaignDrafts,
+  createCampaignPublisher,
   createGateway,
   createLeadForms,
   createMetaConnections,
   createMetaLeads,
   createNotifications,
+  createPublishSwitch,
   emailAlertHandler,
   leadReceivedHandler,
   metaAdImagesSendHandler,
   metaAssetsSyncHandler,
+  metaCampaignDeleteHandler,
+  metaCampaignPublishHandler,
+  metaCampaignStartHandler,
   metaDataDeletionHandler,
   metaLeadProcessHandler,
   metaLeadsCleanupHandler,
@@ -136,9 +141,10 @@ export interface Harness {
   /**
    * Runs the pending outbox rows of every business the app has touched, in-process: emails (the
    * invitation and the alerts), the fake broadcast and approval expiry (when due on `clock`).
-   * The AI test job is not run (it needs the worker's AI handler).
+   * The AI test job is not run (it needs the worker's AI handler). `maxAttempts` above 1: a job that throws
+   * could still be tried again, and the next delivery does.
    */
-  deliverEmails(): Promise<void>;
+  deliverEmails(maxAttempts?: number): Promise<void>;
   /** Delivers pending emails, then returns the token from the last invitation email to `email`. */
   invitationTokenFor(email: string): Promise<string>;
   close(): Promise<void>;
@@ -156,6 +162,10 @@ export interface MetaHarness {
   leads: MetaLeads;
   /** Day 17: the campaign wizard's drafts. */
   campaignDrafts: CampaignDrafts;
+  /** Day 19: META_PUBLISH_ENABLED of this harness (default off, as everywhere), and the AI pause it sees. */
+  publishing: { platformEnabled: boolean; aiPaused: boolean };
+  /** How long the publish job slept, in ms (it never really does here). */
+  slept: number[];
   webhookStore: MetaWebhookStore;
   /** Every Meta request (method, URL, form body) since the last setRoutes. */
   requests(): FixtureFetch['requests'];
@@ -283,6 +293,8 @@ export function createHarness(options: HarnessOptions = {}): Harness {
         pages: options.pages ?? null,
         now: () => clock.now,
       }),
+      publishing: { platformEnabled: false, aiPaused: false },
+      slept: [],
       webhookStore,
       requests: () => recorded.requests,
       setRoutes: (routes) => {
@@ -292,6 +304,31 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     };
   }
   const storage = options.storage ?? testStorage();
+  const metaJobsOf = ({ connections, campaignDrafts, publishing, slept }: MetaHarness) => {
+    const images = createAdImages({
+      connections,
+      readFile: (key) => storage.read(assertKeyInBusiness(key, getContext().requireBusinessId())),
+      now: () => clock.now,
+    });
+    const publisher = createCampaignPublisher({
+      connections,
+      drafts: campaignDrafts,
+      images,
+      switchedOn: () => createPublishSwitch(publishing)(),
+      aiPaused: async () => publishing.aiPaused || (await ai.isPaused()),
+      now: () => clock.now,
+      sleep: (ms) => {
+        slept.push(ms);
+        return Promise.resolve();
+      },
+    });
+    return [
+      metaAdImagesSendHandler(images),
+      metaCampaignPublishHandler(publisher),
+      metaCampaignStartHandler(publisher),
+      metaCampaignDeleteHandler(publisher),
+    ];
+  };
   const metaJobs =
     meta === undefined
       ? []
@@ -303,14 +340,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
           metaLeadsSafetyNetHandler(meta.leads),
           metaLeadsCleanupHandler(meta.leads),
           leadReceivedHandler(),
-          metaAdImagesSendHandler(
-            createAdImages({
-              connections: meta.connections,
-              readFile: (key) =>
-                storage.read(assertKeyInBusiness(key, getContext().requireBusinessId())),
-              now: () => clock.now,
-            }),
-          ),
+          ...metaJobsOf(meta),
         ];
   const jobs = [
     ...metaJobs,
@@ -324,13 +354,14 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     approvalExpireHandler(() => clock.now),
     scheduledTaskChangeHandler(() => clock.now),
   ];
-  const deliverEmails = async () => {
+  const deliverEmails = async (maxAttempts = 1) => {
     for (const businessId of businesses) {
       await deliverOutbox(
         businessId,
         jobs,
         { database, logger, errorReporter: noopErrorReporter },
         () => clock.now,
+        maxAttempts,
       );
     }
   };
@@ -350,7 +381,13 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     rateLimits,
     now: () => clock.now,
   });
-  const actions = apiActionRegistry({ ai, queues, now: () => clock.now });
+  const actions = apiActionRegistry({
+    ai,
+    queues,
+    campaignDrafts:
+      meta?.campaignDrafts ?? createCampaignDrafts({ connections: null, now: () => clock.now }),
+    now: () => clock.now,
+  });
 
   const accounts: AccountDependencies = {
     signIn: signIn.adapter,

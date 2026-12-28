@@ -195,6 +195,34 @@ export const ACTIVITY_ACTIONS = [
   'campaign_draft.checked',
   /** metadata {} */
   'campaign_draft.deleted',
+  // ---- Campaigns (day 19, D29). entity campaign. The reason is the requester's, the AI's included.
+  /** metadata { draftId, adAccountExternalId, approvalId? } */
+  'campaign.submitted',
+  /** metadata { draftId, approvalId?, selfApproved, autopilot?, approvedByUserId } */
+  'campaign.publish_approved',
+  /** The approval was rejected, cancelled or expired. metadata { draftId, approvalId, outcome } */
+  'campaign.publish_not_approved',
+  /** System: made on Meta, paused. metadata { step, metaObjectId, found: it was there already } */
+  'campaign.step_created',
+  /** System: metadata { status, step, problem, metaCode?, metaSubcode?, metaTraceId? } */
+  'campaign.publish_stopped',
+  /** System: complete and paused until its start. metadata { startsAt, scheduledTaskId } */
+  'campaign.scheduled',
+  /** System: switched on. metadata { approvalId?, approvedByUserId, delivery } */
+  'campaign.activated',
+  /** metadata { from, step } */
+  'campaign.retry_requested',
+  /** The payment method was checked again. metadata { found } */
+  'campaign.payment_rechecked',
+  /** metadata { from } */
+  'campaign.delete_requested',
+  /** System: gone from Meta before it ever ran. metadata { draftId, deleted: how many objects } */
+  'campaign.deleted',
+  /**
+   * System: `pnpm meta:publish` switched a feature of the business on or off (day 19). metadata
+   * { flag, enabled }
+   */
+  'feature_flag.changed',
   // ---- Ad spend guardrails (day 18, D27).
   /**
    * An Owner or Admin set an ad account's monthly spend limit. entity connected_asset; metadata

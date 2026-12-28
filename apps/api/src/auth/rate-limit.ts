@@ -86,6 +86,13 @@ export const RATE_LIMITS = {
     maxPerUser: 60,
     maxPerIp: 180,
   },
+  /** Submit, retry, delete and payment check of a campaign (day 19): each is work at Meta. */
+  campaignPublish: {
+    name: 'campaign-publish',
+    windowMs: 60 * 1000,
+    maxPerUser: 20,
+    maxPerIp: 60,
+  },
 } as const satisfies Record<string, RateLimitRule>;
 
 /** General limits on every API route except /health and /ready (requests per minute). */

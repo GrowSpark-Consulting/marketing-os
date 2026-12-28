@@ -24,6 +24,7 @@
     "vault:keygen": "pnpm --filter @marketing-os/vault run vault:keygen",
     "vault:rotate": "pnpm --filter @marketing-os/vault run vault:rotate",
     "ai:resume": "pnpm --filter @marketing-os/worker run ai:resume",
+    "meta:publish": "pnpm --filter @marketing-os/worker run meta:publish",
     "ai:quality-test": "pnpm --filter @marketing-os/ai run ai:quality-test",
     "auth:clerk-check": "pnpm --filter @marketing-os/core run auth:clerk-check",
     "api:openapi": "pnpm --filter @marketing-os/api run api:openapi",

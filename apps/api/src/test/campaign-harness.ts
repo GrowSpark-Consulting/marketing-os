@@ -74,6 +74,13 @@ export const CAMPAIGN = {
 export const inr = (amountMinor: number) => ({ amountMinor, currency: 'INR' });
 export const CHENNAI = { type: 'city', key: '1023191', radiusKm: 25 };
 
+/** Fails when an answer names a storage key, a storage path or a bucket. */
+export function expectNoStoragePath(text: string | undefined): void {
+  expect(text ?? '').not.toMatch(
+    /storage_?key|businesses\/[0-9a-f-]{36}\/|\/original\.|files-private/i,
+  );
+}
+
 export function createCampaignHarness(options: HarnessOptions = {}) {
   /** The media storage: what the worker would read, by key. */
   const files = new Map<string, Uint8Array>();
@@ -115,6 +122,10 @@ export function createCampaignHarness(options: HarnessOptions = {}) {
         const req = request(on.app)
           [method](`/api/v1/businesses/${id}${path}`)
           .set('Authorization', `Bearer ${as.token}`);
+        // Where a file is stored is ours alone: checked on every answer the campaign tests get.
+        void req.expect((res) => {
+          expectNoStoragePath(res.text);
+        });
         return body === undefined ? req : req.send(body as object);
       },
     };

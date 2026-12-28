@@ -111,6 +111,9 @@ model ScheduledTask {
   // Composite key (D12), RESTRICT like the one above: approvals are history.
   pendingApproval Approval? @relation("TaskPendingChange", fields: [businessId, pendingApprovalId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
 
+  /// Day 19: the campaign this task starts.
+  campaigns Campaign[]
+
   // Module 6 list: by status and next run; filters by module and creation.
   @@index([businessId, status, nextRunAt])
   @@index([businessId, module, createdAt])

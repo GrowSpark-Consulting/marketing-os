@@ -321,6 +321,39 @@ later imports, exports and media) answer 503, everything else works.
 6. Check: upload a brochure in the web app; the brochure reaches `ready`. Start a contact export; its
    download link works. Then run `docs/developer-b/media-storage-verification.md` section 2 (Dev B).
 
+## 11. Publishing campaigns to Meta: the controlled test (day 19, D29)
+
+**This can spend real money.** Publishing needs two switches, and both are off by default. Switch them on only for
+GrowSpark's own business, for the test, with somebody watching Ads Manager.
+
+Before:
+
+1. Use a **sandbox ad account** first. A sandbox account never shows ads and never charges. The real ad account
+   only after everything in D29 "To confirm live" that a sandbox can show is right.
+2. For the real ad account: set a small **account spending limit in Meta** (Ads Manager, Billing), and a small
+   monthly spend limit in Marketing OS (Connected Accounts).
+3. Use a small daily budget, and a start date a day ahead: the campaign is then made paused and waits in
+   Scheduled Tasks, so you can look at it in Ads Manager before anything runs.
+
+Switch on:
+
+1. **Platform:** Render → worker → Environment: `META_PUBLISH_ENABLED` = `true`, save, let it redeploy. The API does
+   not need it.
+2. **Business:** Render → worker → Shell, with the business ID from the web address (`/b/<business ID>`):
+
+```sh
+npx --yes pnpm@11.10.0 meta:publish --business <business ID>          # shows the switch, changes nothing
+npx --yes pnpm@11.10.0 meta:publish --business <business ID> --on
+```
+
+3. A campaign that already stopped as "Publishing is switched off for this workspace" goes on with **Retry**.
+
+Switch off again after the test: the same command with `--off`, and `META_PUBLISH_ENABLED` = `false`. The command
+works at once, also on a publish that is under way. **It does not pause campaigns that already run:** pause those in
+Ads Manager.
+
+Locally: `META_PUBLISH_ENABLED=true` in `.env`, restart the worker, and `pnpm meta:publish --business <business ID> --on`.
+
 ## Manual steps (for the client-instance script, Week 2)
 
 | #   | Step                                                                       | Automatable?                                   |
