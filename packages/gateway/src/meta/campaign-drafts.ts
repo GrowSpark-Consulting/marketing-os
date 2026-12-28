@@ -63,7 +63,7 @@ import type { CampaignDraft, ConnectedAsset } from '@marketing-os/db';
 import { z } from 'zod';
 import { userNames } from '../approvals.js';
 import { readMonthlyLimit } from '../ad-guardrails.js';
-import { queueAdImages, readAdImageStatuses, readAdMedia } from './ad-images.js';
+import { queueAdImages, readAdImageStatuses } from './ad-images.js';
 import {
   adTextsHash,
   buttonsFor,
@@ -96,6 +96,7 @@ import {
 import type { MetaConnections } from './connections.js';
 import { openLandingPage, type LandingPageCheck } from './landing-page.js';
 import { launchChecklist } from './launch-checklist.js';
+import { readAdMedia } from './media-read.js';
 import {
   storedStepsSchema,
   storedValidationSchema,

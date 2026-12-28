@@ -16,44 +16,15 @@ import { MetaApiError, uploadAdImage } from '@marketing-os/connector-meta';
 import { getContext, recordActivity, type Logger } from '@marketing-os/core';
 import type { TenantTransaction } from '@marketing-os/db';
 import { enqueueInTransaction } from '@marketing-os/queue';
-import {
-  sendableImages,
-  type AdFacts,
-  type AdImageStatus,
-  type AdMedia,
-  type StoredAdData,
-} from './ad-rules.js';
+import { sendableImages, type AdFacts, type AdImageStatus, type StoredAdData } from './ad-rules.js';
 import type { MetaConnections } from './connections.js';
 import { storedStepsSchema } from './draft-store.js';
 import { metaCallError } from './errors.js';
 import { metaAdImagesSendJob } from './jobs.js';
+import { readAdMedia } from './media-read.js';
 
 /** After this long another job may take over an image that was being sent (the upload times out sooner). */
 export const AD_IMAGE_CLAIM_MS = 5 * 60 * 1000;
-
-/**
- * What the media library (Developer B's module, D22) says about these items. Read by asset ID in the
- * current business; deleted items are left out. Never writes, never leaves this package.
- */
-export async function readAdMedia(
-  ids: readonly string[],
-): Promise<Map<string, AdMedia & { storageKey: string }>> {
-  if (ids.length === 0) return new Map();
-  const rows = await getContext().db.mediaAsset.findMany({
-    where: { id: { in: [...new Set(ids)] }, deletedAt: null },
-    select: {
-      id: true,
-      kind: true,
-      status: true,
-      contentType: true,
-      sizeBytes: true,
-      width: true,
-      height: true,
-      storageKey: true,
-    },
-  });
-  return new Map(rows.map(({ id, ...media }) => [id, media]));
-}
 
 /** Where the images are on their way to this ad account. */
 export async function readAdImageStatuses(

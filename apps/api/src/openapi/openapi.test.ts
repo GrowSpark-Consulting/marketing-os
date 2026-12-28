@@ -30,6 +30,16 @@ describe('OpenAPI document', () => {
     expect(readFileSync(file, 'utf8').replace(/\r\n/g, '\n')).toBe(serialiseOpenApi(document));
   });
 
+  it('no answer about ads has a field for where a file is stored (day 19)', () => {
+    const ads = Object.entries(paths).filter(([path]) =>
+      /\/(campaign-drafts|campaigns|lead-forms|leads|approvals)\b/.test(path),
+    );
+    expect(ads.length).toBeGreaterThan(10);
+    for (const [path, item] of ads) {
+      expect(JSON.stringify(item), path).not.toMatch(/storage_?(key|path|url|bucket)/i);
+    }
+  });
+
   it('renders a docs page with no script and escaped content', () => {
     const page = renderDocsPage(document);
     expect(page).not.toMatch(/<script/i);
