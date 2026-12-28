@@ -1,7 +1,9 @@
 /**
- * Meta Connect routes (contracts shared/connections.ts; D23).
+ * Meta Connect routes (contracts shared/connections.ts; D23) and the monthly spend limit of an ad
+ * account (shared/ad-spend.ts; D27).
  */
 import {
+  adSpendLimitSchema,
   apiErrorSchema,
   connectedAssetsSchema,
   metaConnectionSchema,
@@ -17,6 +19,7 @@ import {
   type MetaDataDeletionStatus,
   type MetaDefaults,
   type StartMetaConnectionResponse,
+  type UpdateAdSpendLimitRequest,
   type UpdateAssetSelectionRequest,
   type UpdateMetaDefaultsRequest,
 } from '@marketing-os/contracts';
@@ -129,6 +132,24 @@ export function createConnectionsEndpoints(getToken: GetToken) {
         ? apiRequest(getToken, { method: 'POST', path, body: {}, schema: pageAssetSchema })
         : apiRequest(getToken, { method: 'DELETE', path, schema: pageAssetSchema });
     },
+
+    /** Any member may read it; `adAccountId` is our asset ID. */
+    getSpendLimit: (businessId: string, adAccountId: string, signal?: AbortSignal) =>
+      apiRequest(getToken, {
+        method: 'GET',
+        path: `${metaBase(businessId)}/ad-accounts/${encodeURIComponent(adAccountId)}/spend-limit`,
+        schema: adSpendLimitSchema,
+        ...withSignal(signal),
+      }),
+
+    /** Owner and Admin, in the ad account's currency. */
+    setSpendLimit: (businessId: string, adAccountId: string, body: UpdateAdSpendLimitRequest) =>
+      apiRequest(getToken, {
+        method: 'PUT',
+        path: `${metaBase(businessId)}/ad-accounts/${encodeURIComponent(adAccountId)}/spend-limit`,
+        body,
+        schema: adSpendLimitSchema,
+      }),
   };
 }
 

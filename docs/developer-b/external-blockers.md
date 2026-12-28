@@ -1,6 +1,6 @@
 # External blockers (Developer B)
 
-State on 24 Dec 2026. Developer B cannot clear these alone. Update a row when its acceptance criteria
+State on 28 Dec 2026. Developer B cannot clear these alone. Update a row when its acceptance criteria
 are met, with the date and the evidence. No dates are promised here unless their owner wrote them down.
 
 | #   | Blocker                                  | Owner                       | Blocks                                     |
@@ -11,8 +11,10 @@ are met, with the date and the evidence. No dates are promised here unless their
 | 4   | Approved consent wording                 | Raja                        | Production use of contact imports          |
 | 5   | Production support email                 | Raja                        | Data-deletion page, production             |
 | 6   | Object storage on staging (R2)           | Developer A, Raja           | Media, imports and exports on staging      |
-| 7   | Daily re-check of the connected accounts | Developer A                 | Current ad account health                  |
+| 7   | Daily re-check of the connected accounts | Cleared on 26 Dec 2026      | Nothing                                    |
 | 8   | Staging API and worker; production       | Raja (payment), Developer A | All staging checks beyond sign-in          |
+| 9   | Ad spend numbers                         | Raja                        | Relying on the spend rules in production   |
+| 10  | Campaign submit API and contract         | Developer A                 | Day 19: submitting a campaign              |
 
 ## 1. Meta app set-up
 
@@ -28,9 +30,10 @@ are met, with the date and the evidence. No dates are promised here unless their
 - **Needed:** a business portfolio with an ad account, a Page, a linked Instagram account and a Pixel,
   and a person who may share them with the app.
 - **Why it blocks:** D23 lists answers only a live call can give: how shared assets are listed, whether the
-  code exchange takes `redirect_uri`, the deauthorise payload, and the unit of `amount_spent`.
-- **Can continue:** nothing on these four points. Recorded responses are not proof.
-- **Done when:** each "Confirm live" point in `docs/decisions/D23-meta-connection.md` has a recorded result, and
+  code exchange takes `redirect_uri`, the deauthorise payload, and the unit of `amount_spent`. D26 and D28
+  end with the same kind of list for campaigns (targeting, estimates, image upload, buttons, carousels).
+- **Can continue:** nothing on these points. Recorded responses are not proof.
+- **Done when:** each live point in D23, D26 and D28 (`docs/decisions/`) has a recorded result, and
   the currency, time zone, payment method and spend shown match Ads Manager.
 
 ## 3. Approved Privacy Policy
@@ -63,26 +66,37 @@ are met, with the date and the evidence. No dates are promised here unless their
 - **Can continue:** the same code passes against MinIO in CI (#55).
 - **Done when:** every step in `docs/developer-b/media-storage-verification.md` (#55) is recorded as passed.
 
-## 7. Daily re-check of the connected accounts (Developer A's code)
+## 7. Daily re-check of the connected accounts: cleared
 
-- **Request:** in the daily `meta.token_health` job, when `checkToken` finds the connection usable, also run
-  the asset sync that "Refresh accounts" uses. It should update account status, spend cap, amount spent and
-  Pixel health, set the asset's last-checked time, clear a default that is no longer usable, and notify the
-  Owners when an ad account becomes restricted. The contract and D23 describe this; the job only checks the
-  token today.
-- **Also:** one request queue per ad account (`TODO(day 15)` in `packages/connectors/meta/src/client.ts`),
-  and `connect_facebook` reported as done once connected (`apps/api/src/routes/dashboard.ts`, always
-  `false` today).
-- **Why it blocks:** the health card can show an old state until someone presses Refresh.
-- **Can continue:** manual refresh works, and the screen shows when the accounts were last checked.
-- **Done when:** a test changes an ad account's status between two daily runs and the stored status, the
-  default and the notification follow without a user action.
+- **Done by:** Developer A in #60 (day 15): the daily Meta check also re-checks ad accounts and Pages, and calls go
+  through one queue per ad account. The dashboard now reports the Facebook step as done once connected.
+- **Still to see:** a daily run on staging with a real account (blockers 1, 2 and 8).
 
 ## 8. Staging API and worker; production
 
 - **Needed:** a payment method on Render, then sections 6 to 8 of `docs/staging-runbook.md`. For production:
   its own Clerk instance, database, Redis, storage, vault keys and domain.
-- **Why it blocks:** on 24 Dec the planned staging API address answers 404 with Render's "no server".
+- **Why it blocks:** on 24 and 28 Dec the planned staging API address answers 404 with Render's "no server".
 - **Can continue:** sign-in tests run against the staging web app.
 - **Done when:** `/api/v1/health` answers on staging, the seed has run, and the full Playwright suite passes
   with no skipped test.
+
+## 9. Ad spend numbers
+
+- **Needed:** a yes or other values for three points in `docs/decisions/D27`: a budget change above 20% in a
+  day needs approval, every change the AI proposes in Assist mode needs approval, and the suggested monthly
+  limits (₹10,000 to ₹1,00,000, from the onboarding answer).
+- **Why it blocks:** they decide when money is spent without a second person looking.
+- **Can continue:** the screens. The web app shows what the server sends and holds none of these numbers.
+- **Done when:** D27 no longer says that the numbers wait for confirmation.
+
+## 10. Campaign submit API and contract
+
+- **Needed from Developer A:** the contract and route to submit a draft: who may submit, the answer when it
+  needs approval, the campaign's states until it is live, what a partly failed publish looks like and how to
+  retry it, and the refusals (checklist not ready, spend limit, images still on their way).
+- **Why it blocks:** on `main` at 0a1d92a there is no submit route, and the contract for the draft marks the steps
+  `payment` and `review` as not available.
+- **Can continue:** the review step already shows the checklist and "Check again". Submit stays disabled.
+- **Done when:** the contract is in `packages/contracts/src/shared/` and the route answers. Developer B then
+  builds the submit button, the waiting and failed states, and their tests.

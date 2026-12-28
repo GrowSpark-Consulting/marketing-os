@@ -3,6 +3,8 @@ import { cx } from '@/lib/cx';
 
 export type EmptyStateProps = {
   title: ReactNode;
+  /** 'h1' when this is the whole page, so the page has a heading. */
+  titleAs?: 'p' | 'h1';
   description?: ReactNode;
   /** Decorative icon, e.g. <InboxIcon />. */
   icon?: ReactNode;
@@ -12,7 +14,14 @@ export type EmptyStateProps = {
 };
 
 /** What to show when a list or screen has nothing yet, and what the user can do about it. */
-export function EmptyState({ title, description, icon, action, className }: EmptyStateProps) {
+export function EmptyState({
+  title,
+  titleAs: Title = 'p',
+  description,
+  icon,
+  action,
+  className,
+}: EmptyStateProps) {
   return (
     <div className={cx('flex flex-col items-center px-4 py-10 text-center', className)}>
       {icon && (
@@ -20,7 +29,7 @@ export function EmptyState({ title, description, icon, action, className }: Empt
           {icon}
         </div>
       )}
-      <p className="text-subtitle font-semibold text-fg">{title}</p>
+      <Title className="text-subtitle font-semibold text-fg">{title}</Title>
       {description && <p className="mt-1 max-w-sm text-body text-fg-subtle">{description}</p>}
       {action && <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div>}
     </div>

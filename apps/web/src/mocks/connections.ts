@@ -162,6 +162,11 @@ const defaultsByBusiness = new Map<string, MetaDefaults>();
 const pendingStates = new Map<string, string>();
 const syncJobs = new Map<string, MockAiJob>();
 
+/** The default Page and ad account of a business. */
+export function getMockMetaDefaults(businessId: string): MetaDefaults {
+  return defaultsByBusiness.get(businessId) ?? { adAccountId: null, pageId: null };
+}
+
 export function resetMockConnections() {
   connectionsByBusiness.clear();
   assetsByBusiness.clear();
@@ -178,7 +183,7 @@ export function setMockMetaAssets(businessId: string, assets: ConnectedAssets) {
   assetsByBusiness.set(businessId, connectedAssetsSchema.parse(assets));
 }
 
-function getConnection(businessId: string): MetaConnection {
+export function getMockMetaConnection(businessId: string): MetaConnection {
   return connectionsByBusiness.get(businessId) ?? INITIAL_CONNECTION;
 }
 
@@ -223,7 +228,7 @@ export const connectionHandlers = [
     const businessId = String(params.businessId);
     const role = memberRole(businessId);
     if (role === null) return err(404, 'NOT_FOUND', 'Business not found');
-    return HttpResponse.json(metaConnectionSchema.parse(getConnection(businessId)));
+    return HttpResponse.json(metaConnectionSchema.parse(getMockMetaConnection(businessId)));
   }),
 
   http.post(`${BASE}/start`, ({ params }) => {
@@ -323,7 +328,7 @@ export const connectionHandlers = [
     const businessId = String(params.businessId);
     const role = memberRole(businessId);
     if (role === null) return err(404, 'NOT_FOUND', 'Business not found');
-    const conn = getConnection(businessId);
+    const conn = getMockMetaConnection(businessId);
     if (conn.status === 'not_connected' || conn.status === 'disconnected') {
       return HttpResponse.json(
         connectedAssetsSchema.parse({ syncedAt: null, syncing: false, assets: [] }),
@@ -341,7 +346,7 @@ export const connectionHandlers = [
         reason: 'role_not_allowed',
       });
     }
-    const conn = getConnection(businessId);
+    const conn = getMockMetaConnection(businessId);
     if (conn.status !== 'active' && conn.status !== 'expiring') {
       return err(409, 'CONFLICT', 'Connect Facebook before choosing accounts.', {
         reason: 'connection_not_active',
@@ -418,7 +423,7 @@ export const connectionHandlers = [
         reason: 'role_not_allowed',
       });
     }
-    const conn = getConnection(businessId);
+    const conn = getMockMetaConnection(businessId);
     if (conn.status !== 'active' && conn.status !== 'expiring') {
       return err(409, 'CONFLICT', 'Connect Facebook first.', { reason: 'connection_not_active' });
     }
@@ -458,7 +463,7 @@ export const connectionHandlers = [
         reason: 'role_not_allowed',
       });
     }
-    const conn = getConnection(businessId);
+    const conn = getMockMetaConnection(businessId);
     if (conn.status !== 'active' && conn.status !== 'expiring') {
       return err(409, 'CONFLICT', 'Connect Facebook before choosing defaults.', {
         reason: 'connection_not_active',

@@ -14,7 +14,56 @@ const folders: MediaFolder[] = [
   },
 ];
 
-let assets: MediaAsset[] = [
+/** A drawn picture, so the mock library shows something without a network. */
+function picture(width: number, height: number, colour: string, text: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${String(width)} ${String(height)}"><rect width="100%" height="100%" fill="${colour}"/><text x="50%" y="50%" fill="white" font-family="sans-serif" font-size="${String(Math.round(width / 10))}" text-anchor="middle" dominant-baseline="middle">${text}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+function image(
+  id: string,
+  fileName: string,
+  [width, height]: readonly [number, number],
+  colour: string,
+  part: Partial<MediaAsset> = {},
+): MediaAsset {
+  const url = picture(width, height, colour, fileName.replace(/\.\w+$/, ''));
+  return {
+    id,
+    kind: 'image',
+    status: 'ready',
+    fileName,
+    contentType: fileName.endsWith('.png') ? 'image/png' : 'image/jpeg',
+    sizeBytes: 180_000,
+    width,
+    height,
+    durationMs: null,
+    url,
+    thumbnailUrl: url,
+    altText: '',
+    tags: [],
+    folderId: null,
+    failureReason: null,
+    createdAt: '2026-12-14T10:00:00Z',
+    updatedAt: '2026-12-14T10:01:00Z',
+    ...part,
+  };
+}
+
+/** For the campaign wizard: images Facebook takes, and some it does not. */
+export const MOCK_IMAGES = {
+  banner: '01950000-0000-7000-8000-000000000201',
+  clinic: '01950000-0000-7000-8000-000000000202',
+  smile: '01950000-0000-7000-8000-000000000203',
+  logo: '01950000-0000-7000-8000-000000000204',
+  poster: '01950000-0000-7000-8000-000000000205',
+} as const;
+
+const SEED: readonly MediaAsset[] = [
+  image(MOCK_IMAGES.clinic, 'clinic.jpg', [1080, 1080], '#0f6cbd'),
+  image(MOCK_IMAGES.smile, 'smile.png', [1080, 1080], '#0e700e'),
+  image(MOCK_IMAGES.logo, 'logo-small.png', [300, 300], '#8a3707'),
+  image(MOCK_IMAGES.poster, 'poster.webp', [1080, 1350], '#5c2e91', { contentType: 'image/webp' }),
   {
     id: '01950000-0000-7000-8000-000000000201',
     kind: 'image',
@@ -36,6 +85,16 @@ let assets: MediaAsset[] = [
     updatedAt: '2026-12-12T10:01:00Z',
   },
 ];
+let assets: MediaAsset[] = [...SEED];
+
+export const getMockMedia = (id: string): MediaAsset | undefined =>
+  assets.find((asset) => asset.id === id);
+export function setMockMedia(id: string, part: Partial<MediaAsset>): void {
+  assets = assets.map((asset) => (asset.id === id ? { ...asset, ...part } : asset));
+}
+export function resetMockMedia(): void {
+  assets = [...SEED];
+}
 
 export const mediaHandlers = [
   http.get(`${BASE}/tags`, () => {
@@ -82,6 +141,16 @@ export const mediaHandlers = [
       return true;
     });
     return HttpResponse.json({ data: filtered, nextCursor: null });
+  }),
+
+  http.get(`${BASE}/:mediaId`, ({ params }) => {
+    const found = getMockMedia(String(params.mediaId));
+    return found === undefined
+      ? HttpResponse.json(
+          { error: { code: 'NOT_FOUND', message: 'Not found', requestId: 'req-mock-media' } },
+          { status: 404 },
+        )
+      : HttpResponse.json(found);
   }),
 
   http.post(`${BASE}/uploads`, async ({ request }) => {

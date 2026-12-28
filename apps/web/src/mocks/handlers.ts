@@ -4,6 +4,7 @@ import { activityHandlers } from './activity';
 import { aiHandlers } from './ai';
 import { approvalHandlers } from './approvals';
 import { brainHandlers } from './brain';
+import { campaignHandlers } from './campaigns';
 import { connectionHandlers } from './connections';
 import { contactImportHandlers } from './contact-imports';
 import { contactHandlers } from './contacts';
@@ -12,6 +13,7 @@ import { leadFormHandlers } from './lead-forms';
 import { mediaHandlers } from './media';
 import { notificationHandlers } from './notifications';
 import { onboardingHandlers } from './onboarding';
+import { spendLimitHandlers } from './spend-limits';
 import type { MockGroup } from './config';
 
 /** The handlers of each mock group (one group per contract file in packages/contracts). */
@@ -22,7 +24,8 @@ const GROUP_HANDLERS: Record<MockGroup, readonly RequestHandler[]> = {
   notifications: notificationHandlers,
   activity: activityHandlers,
   brain: brainHandlers,
-  connections: connectionHandlers,
+  campaigns: campaignHandlers,
+  connections: [...connectionHandlers, ...spendLimitHandlers],
   'contact-imports': contactImportHandlers,
   contacts: contactHandlers,
   'lead-forms': leadFormHandlers,
