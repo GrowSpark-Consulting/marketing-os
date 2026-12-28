@@ -84,6 +84,7 @@ export type {
   Membership,
   MetaConnectState,
   MetaDataDeletion,
+  MetaAdVideo,
   MetaLead,
   MetaLeadPayload,
   Notification,

@@ -16,7 +16,13 @@ import { MetaApiError, uploadAdImage } from '@marketing-os/connector-meta';
 import { getContext, recordActivity, type Logger } from '@marketing-os/core';
 import type { TenantTransaction } from '@marketing-os/db';
 import { enqueueInTransaction } from '@marketing-os/queue';
-import { sendableImages, type AdFacts, type AdImageStatus, type StoredAdData } from './ad-rules.js';
+import {
+  imageIdsOf,
+  sendableImages,
+  type AdFacts,
+  type AdImageStatus,
+  type StoredAdData,
+} from './ad-rules.js';
 import type { MetaConnections } from './connections.js';
 import { storedStepsSchema } from './draft-store.js';
 import { metaCallError } from './errors.js';
@@ -125,7 +131,7 @@ export function createAdImages(options: AdImagesOptions): AdImages {
       const draft = await db.campaignDraft.findFirst({ where: { id: draftId, deletedAt: null } });
       const data = draft === null ? undefined : storedStepsSchema.parse(draft.steps).ad?.data;
       if (draft === null || data === undefined) return outcome;
-      const media = await readAdMedia(data.cards.map((card) => card.mediaId));
+      const media = await readAdMedia(imageIdsOf(data));
 
       for (const mediaAssetId of sendableImages(data, media)) {
         const file = media.get(mediaAssetId);

@@ -105,6 +105,7 @@ export {
 } from './meta/connections.js';
 export {
   metaAdImagesSendHandler,
+  metaAdVideoHandler,
   metaCampaignChangeHandler,
   metaCampaignPauseHandler,
   metaCampaignSyncHandlers,
@@ -123,9 +124,18 @@ export {
   type AdImagesOptions,
   type AdImagesSent,
 } from './meta/ad-images.js';
+export {
+  AD_VIDEO_CLAIM_MS,
+  AD_VIDEO_GIVE_UP_MS,
+  createAdVideos,
+  PIECE_BYTES,
+  type AdVideos,
+  type AdVideosOptions,
+} from './meta/ad-videos.js';
 export { createCampaignAi, type CampaignAi, type CampaignAiOptions } from './meta/campaign-ai.js';
 export {
   metaAdImagesSendJob,
+  metaAdVideoJob,
   metaCampaignChangeJob,
   metaCampaignPauseJob,
   metaCampaignStatusSyncJob,

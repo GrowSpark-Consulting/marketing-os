@@ -14,9 +14,12 @@ import {
   sendableImages,
   type AdFacts,
   type AdMedia,
+  type AdVideoFacts,
   type LeadFormFacts,
   type StoredAdData,
 } from './ad-rules.js';
+import type { AdVideoThumbnail } from '@marketing-os/contracts';
+import { videoLimitProblem } from './ad-videos.js';
 import type { StepCheck } from './campaign-rules.js';
 
 const A = '01a2b755-0000-7000-8000-00000000000a';
@@ -36,6 +39,7 @@ const facts = (a: AdMedia | null, b: AdMedia | null = image()): AdFacts => ({
     ...(b === null ? [] : [[B, b] as const]),
   ]),
   images: new Map(),
+  video: null,
 });
 const card = (mediaId: string, headline: string | null = null) => ({
   mediaId,
@@ -45,6 +49,7 @@ const card = (mediaId: string, headline: string | null = null) => ({
 const single: StoredAdData = {
   format: 'single_image',
   cards: [card(A)],
+  video: null,
   primaryText: 'Book your free check-up this week.',
   headline: 'Free dental check-up',
   description: null,
@@ -81,6 +86,11 @@ afterAll(() => {
     'method_not_available',
     'required',
     'text_may_be_cut',
+    'video_failed',
+    'video_missing',
+    'video_not_ready',
+    'video_too_large',
+    'video_type',
   ]);
 });
 
@@ -176,6 +186,100 @@ describe('step 3: images', () => {
       B,
     ]);
     expect(sendableImages({ ...single, format: null }, media)).toEqual([]);
+  });
+});
+
+describe('step 3: a video (day 22, D32)', () => {
+  const film = (more: Partial<AdMedia> = {}): AdMedia => ({
+    ...image({ kind: 'video', contentType: 'video/mp4', width: null, height: null }),
+    ...more,
+  });
+  const withVideo = (thumbnail: AdVideoThumbnail | null = { source: 'suggested', id: '600' }) => ({
+    ...single,
+    format: 'single_video' as const,
+    video: { mediaId: A, thumbnail },
+  });
+  const sent = (more: Partial<AdVideoFacts>): AdVideoFacts => ({
+    status: 'ready',
+    reason: null,
+    durationMs: null,
+    width: null,
+    height: null,
+    ...more,
+  });
+
+  it('needs the video and its thumbnail; the cards chosen before are left alone', () => {
+    // Card A is a video, which no image ad could use.
+    expect(check(withVideo(), facts(film()))).toEqual({
+      status: 'valid',
+      issues: [],
+      warnings: [],
+    });
+    const empty = check({ ...withVideo(), video: null });
+    expect(codes(empty)).toEqual(['video.mediaId:required']);
+    expect(empty.status).toBe('incomplete');
+    expect(codes(check(withVideo(null), facts(film())))).toEqual(['video.thumbnail:required']);
+  });
+
+  it.each([
+    ['deleted', null, 'video_missing'],
+    ['failed', film({ status: 'failed' }), 'video_missing'],
+    ['processing', film({ status: 'processing' }), 'video_not_ready'],
+    ['an image', image(), 'video_type'],
+    ['WebM', film({ contentType: 'video/webm' }), 'video_type'],
+    ['over 2 GB', film({ sizeBytes: 2 * 1024 ** 3 + 1 }), 'video_too_large'],
+  ])('%s', (_name, media, code) => {
+    expect(codes(check(withVideo(), facts(media)))).toEqual([`video.mediaId:${code}`]);
+  });
+
+  it('on its way is no problem; one Facebook cannot use is, with the reason', () => {
+    const at = (video: AdVideoFacts) => check(withVideo(), { ...facts(film()), video });
+    for (const status of ['waiting', 'processing', 'ready'] as const) {
+      expect(codes(at(sent({ status })))).toEqual([]);
+    }
+    const failed = at(sent({ status: 'failed', reason: 'Too long.' }));
+    expect(codes(failed)).toEqual(['video.mediaId:video_failed']);
+    expect(failed.issues[0]?.message).toBe('Too long.');
+    expect(at(sent({ status: 'failed' })).issues[0]?.message).toContain('Choose another one');
+  });
+
+  it('an image as thumbnail follows the rules of images, except for the shape', () => {
+    const own = withVideo({ source: 'media', mediaId: B });
+    const thumbnail = (media: AdMedia | null) => codes(check(own, facts(film(), media)));
+    expect(thumbnail(image({ width: 1080, height: 1920 }))).toEqual([]);
+    expect(thumbnail(null)).toEqual(['video.thumbnail:image_missing']);
+    expect(thumbnail(image({ contentType: 'image/webp' }))).toEqual(['video.thumbnail:image_type']);
+    const refused = { ...facts(film()), images: new Map([[B, 'refused' as const]]) };
+    expect(codes(check(own, refused))).toEqual(['video.thumbnail:image_refused']);
+    // Only the thumbnail goes to the image library, never the cards of an earlier format.
+    expect(sendableImages(own, facts(image(), image()).media)).toEqual([B]);
+    expect(sendableImages(withVideo(), facts(image()).media)).toEqual([]);
+  });
+
+  it('the policy check does not read the texts of unused cards', () => {
+    const cards = [card(A, 'Old card')];
+    expect(adTextsOf({ ...withVideo(), cards })).toEqual(adTextsOf(withVideo()));
+  });
+
+  it.each([
+    [{ durationMs: 999 }, 'shorter than 1 second'],
+    [{ durationMs: 40 * 60_000 + 1 }, 'up to 40 minutes'],
+    [{ width: 249, height: 249 }, '250 pixels wide'],
+    [{ width: 1000, height: 1900 }, 'too tall'],
+    [{ width: 2000, height: 1000 }, 'too wide'],
+  ])('%o cannot be sent', (more, words) => {
+    expect(videoLimitProblem({ durationMs: null, width: null, height: null, ...more })).toContain(
+      words,
+    );
+  });
+  it('takes the edges, and does not judge what it does not know', () => {
+    for (const [durationMs, width, height] of [
+      [null, null, null],
+      [1000, 1080, 1920],
+      [40 * 60_000, 1920, 1080],
+    ] as const) {
+      expect(videoLimitProblem({ durationMs, width, height })).toBeNull();
+    }
   });
 });
 

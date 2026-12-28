@@ -96,6 +96,17 @@ export const metaAdImagesSendJob = jobType({
   schema: jobPayloadBaseSchema.extend({ draftId: z.uuid() }),
 });
 
+/**
+ * `meta.ad_video` (day 22): takes one video to the ad account and waits until Meta has prepared it
+ * (ad-videos.ts). A hidden scheduled task that repeats itself. `videoId`: our meta_ad_videos row.
+ */
+export const metaAdVideoJob = jobType({
+  name: 'meta.ad_video',
+  queue: 'default',
+  actor: 'system',
+  schema: jobPayloadBaseSchema.extend({ videoId: z.uuid() }),
+});
+
 // ---- Day 19: publishing campaigns -----------------------------------------------------------------------
 
 /**

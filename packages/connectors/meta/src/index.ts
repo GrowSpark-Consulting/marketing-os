@@ -22,6 +22,7 @@ export {
   MAX_PAGES,
   SLOW_DOWN_PERCENT,
   slowDownMsFor,
+  UPLOAD_IDLE_MS,
   UPLOAD_TIMEOUT_MS,
   type FetchLike,
   type GraphParams,
@@ -107,6 +108,25 @@ export {
   type MetaFormSpec,
 } from './leads.js';
 export { imageHashSchema, uploadAdImage } from './ad-images.js';
+export {
+  streamUpload,
+  type UploadRequest,
+  type UploadResponse,
+  type UploadTransport,
+} from './upload.js';
+export {
+  explainVideoError,
+  finishVideoUpload,
+  isMetaUploadUrl,
+  readVideoStatus,
+  readVideoThumbnails,
+  sendVideoFile,
+  startVideoUpload,
+  videoUploadMayWork,
+  type VideoStatus,
+  type VideoThumbnail,
+  type VideoUpload,
+} from './videos.js';
 export { CALL_TO_ACTION_CODES, callToActionsFor } from './call-to-action.js';
 export {
   GOAL_MAPPING,

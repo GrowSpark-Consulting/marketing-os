@@ -20,6 +20,7 @@ import {
   CAMPAIGN_GOALS,
   SEARCHABLE_LOCATION_TYPES,
   type AdPolicyFlag,
+  type AdVideoThumbnailList,
   type AudienceEstimate,
   type CampaignDraft as CampaignDraftView,
   type CampaignDraftSummary,
@@ -67,6 +68,7 @@ import { z } from 'zod';
 import { userNames } from '../approvals.js';
 import { readMonthlyLimit } from '../ad-guardrails.js';
 import { queueAdImages, readAdImageStatuses } from './ad-images.js';
+import { findAdVideo, queueAdVideo, readAdVideo, suggestedThumbnails } from './ad-videos.js';
 import {
   adTextsHash,
   buttonsFor,
@@ -203,6 +205,8 @@ export interface CampaignDrafts {
   searchInterests(draftId: string, q: string): Promise<InterestSearchResult>;
   savedAudiences(draftId: string): Promise<SavedAudienceList>;
   estimate(draftId: string): Promise<AudienceEstimate>;
+  /** Day 22: the still pictures Meta suggests for the draft's video; 409 `video_not_ready` before it is ready. */
+  videoThumbnails(draftId: string): Promise<AdVideoThumbnailList>;
 }
 
 // ---- Refusals ------------------------------------------------------------------------------------------
@@ -244,6 +248,12 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
     now,
   });
   const estimates = createTtlCache<AudienceEstimate>({
+    ttlMs: TARGETING_CACHE_MS,
+    maxEntries: 500,
+    now,
+  });
+  /** By Meta's video ID. The addresses in it expire, but not within minutes. */
+  const thumbnails = createTtlCache<AdVideoThumbnailList['data']>({
     ttlMs: TARGETING_CACHE_MS,
     maxEntries: 500,
     now,
@@ -347,17 +357,23 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
     goals?: DraftFacts['goals'],
     at: Date = now(),
   ): Promise<Facts> {
-    const imageIds = steps.ad?.data.cards.map((card) => card.mediaId) ?? [];
+    const ad = steps.ad?.data ?? EMPTY_AD_STEP;
+    const { thumbnail, mediaId: videoId } = ad.video ?? { thumbnail: null, mediaId: undefined };
+    const imageIds = [
+      ...ad.cards.map((card) => card.mediaId),
+      ...(thumbnail?.source === 'media' ? [thumbnail.mediaId] : []),
+    ];
     const real = now();
-    const [enabled, cap, otherBudgets, actual, address, media, images, leadForm] =
+    const [enabled, cap, otherBudgets, actual, address, media, images, video, leadForm] =
       await Promise.all([
         goals ?? enabledCampaignGoals(),
         readMonthlyLimit(row.adAccountExternalId),
         submittedBudgets(db(), row.adAccountExternalId, row.id),
         readMonthSpend(db(), row.adAccountExternalId, row.adAccountTimezone, real),
         businessAddress(),
-        readAdMedia(imageIds),
+        readAdMedia([...imageIds, ...(videoId === undefined ? [] : [videoId])]),
         readAdImageStatuses(row.adAccountExternalId, imageIds),
+        readAdVideo(row.adAccountExternalId, videoId),
         leadFormFacts(steps.lead_collection?.data.leadFormId ?? null),
       ]);
     return {
@@ -370,7 +386,7 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
       otherBudgets,
       spend: { at: real, actual },
       businessAddress: address,
-      ad: { media, images },
+      ad: { media, images, video },
       leadForm,
     };
   }
@@ -503,6 +519,7 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
       steps: checks,
       campaign,
       ad,
+      videoStatus: facts.ad.video?.status ?? null,
       method: leads.method,
       leadForm,
       adAccount: connection.adAccount,
@@ -578,6 +595,17 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
               ...card,
               imageStatus: facts.ad.images.get(card.mediaId) ?? 'waiting',
             })),
+            video:
+              ad.video === null
+                ? null
+                : {
+                    ...ad.video,
+                    videoStatus: facts.ad.video?.status ?? 'waiting',
+                    reason: facts.ad.video?.reason ?? null,
+                    durationMs: facts.ad.video?.durationMs ?? null,
+                    width: facts.ad.video?.width ?? null,
+                    height: facts.ad.video?.height ?? null,
+                  },
           },
           callToActions: checks.callToActions,
           policyCheck,
@@ -893,11 +921,73 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
     return next;
   }
 
-  async function mergeAd(data: StoredAdData, input: SaveAdStepRequest): Promise<StoredAdData> {
+  const unknownMedia = (path: string, what: string) =>
+    refuse([
+      {
+        path,
+        code: 'unknown_media',
+        message: `This ${what} is not in your media library. Choose another one.`,
+      },
+    ]);
+
+  /** Meta's suggested pictures of this video in the draft's ad account; null: it is not ready. */
+  async function thumbnailsOf(
+    row: CampaignDraft,
+    mediaId: string,
+  ): Promise<AdVideoThumbnailList['data'] | null> {
+    const video = await findAdVideo(row.adAccountExternalId, mediaId);
+    if (video?.status !== 'ready' || video.metaVideoId === null) return null;
+    const { adAccountExternalId, metaVideoId } = video;
+    const cached = thumbnails.get(scope(row) + metaVideoId);
+    if (cached !== undefined) return cached;
+    const found = await suggestedThumbnails(withMeta, { adAccountExternalId, metaVideoId });
+    // Meta makes them a moment after the video: an empty list is asked for again.
+    if (found.length > 0) thumbnails.set(scope(row) + metaVideoId, found);
+    return found;
+  }
+
+  /** As for images: what is chosen now must exist; what was chosen before and is gone stays, as an issue. */
+  async function mergeVideo(
+    row: CampaignDraft,
+    saved: StoredAdData['video'],
+    input: SaveAdStepRequest['video'],
+  ): Promise<StoredAdData['video']> {
+    if (input === undefined) return saved;
+    if (input === null) return null;
+    const { mediaId, thumbnail } = input;
+    const before = saved?.mediaId === mediaId ? saved : null;
+    if (before === null && !(await readAdMedia([mediaId])).has(mediaId)) {
+      throw unknownMedia('video.mediaId', 'video');
+    }
+    if (thumbnail === undefined) return { mediaId, thumbnail: before?.thumbnail ?? null };
+    const same = JSON.stringify(thumbnail) === JSON.stringify(before?.thumbnail);
+    if (thumbnail === null || same) return { mediaId, thumbnail };
+    if (thumbnail.source === 'media') {
+      if (!(await readAdMedia([thumbnail.mediaId])).has(thumbnail.mediaId)) {
+        throw unknownMedia('video.thumbnail.mediaId', 'image');
+      }
+    } else if (!((await thumbnailsOf(row, mediaId)) ?? []).some(({ id }) => id === thumbnail.id)) {
+      throw refuse([
+        {
+          path: 'video.thumbnail.id',
+          code: 'unknown_thumbnail',
+          message: 'Facebook does not offer this picture for the video. Load the list again.',
+        },
+      ]);
+    }
+    return { mediaId, thumbnail };
+  }
+
+  async function mergeAd(
+    row: CampaignDraft,
+    data: StoredAdData,
+    input: SaveAdStepRequest,
+  ): Promise<StoredAdData> {
     const pick = <T>(sent: T | undefined, saved: T): T => (sent === undefined ? saved : sent);
     const next: StoredAdData = {
       format: pick(input.format, data.format),
       cards: data.cards,
+      video: await mergeVideo(row, data.video, input.video),
       primaryText: pick(input.primaryText, data.primaryText),
       headline: pick(input.headline, data.headline),
       description: pick(input.description, data.description),
@@ -991,7 +1081,8 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
       const data = await mergeAdSet(row, steps.ad_set?.data ?? EMPTY_AD_SET_STEP, save.input);
       steps.ad_set = { data, savedAt };
     } else if (save.step === 'ad') {
-      steps.ad = { data: await mergeAd(steps.ad?.data ?? EMPTY_AD_STEP, save.input), savedAt };
+      const data = await mergeAd(row, steps.ad?.data ?? EMPTY_AD_STEP, save.input);
+      steps.ad = { data, savedAt };
     } else {
       const data = await mergeLeadCollection(
         steps.lead_collection?.data ?? EMPTY_LEAD_COLLECTION_STEP,
@@ -1211,8 +1302,11 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
           );
           // With any step: an image still being prepared at the last save may be ready now.
           if (steps.ad !== undefined) {
-            const pickedNow = save.step === 'ad' && save.input.cards !== undefined;
-            await queueAdImages(tx, row, steps.ad.data, media, pickedNow);
+            const picked = save.step === 'ad' ? save.input : {};
+            const { data } = steps.ad;
+            const images = data.format === 'single_video' ? picked.video?.thumbnail : picked.cards;
+            await queueAdImages(tx, row, data, media, images !== undefined);
+            await queueAdVideo(tx, row, data, media, picked.video !== undefined, now());
           }
           return true;
         });
@@ -1285,6 +1379,21 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
           tx,
         );
       });
+    },
+
+    async videoThumbnails(draftId) {
+      const row = await findDraft(draftId);
+      const mediaId = stepsOf(row).ad?.data.video?.mediaId;
+      const data = mediaId === undefined ? null : await thumbnailsOf(row, mediaId);
+      if (data === null) {
+        throw conflict(
+          'video_not_ready',
+          mediaId === undefined
+            ? 'Choose a video first.'
+            : 'Facebook is still preparing the video. Its pictures are here as soon as it is ready.',
+        );
+      }
+      return { data, nextCursor: null };
     },
 
     async searchLocations(draftId, query) {

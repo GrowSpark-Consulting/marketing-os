@@ -13,6 +13,8 @@ import {
   type AdPolicyCheckResult,
   type AdPolicyFlag,
   type AdStepData,
+  type AdVideoStatus,
+  type AdVideoThumbnail,
   type CallToAction,
   type CampaignGoal,
   type CampaignStepIssue,
@@ -22,9 +24,11 @@ import {
 import { callToActionsFor } from '@marketing-os/connector-meta';
 import { result, type StepCheck } from './campaign-rules.js';
 
-/** Step 3 as stored: where each image is on its way to Meta is worked out when it is shown. */
-export type StoredAdData = Omit<AdStepData, 'cards'> & {
+/** Step 3 as stored: where each image and the video is on its way to Meta is worked out when it is shown. */
+export type StoredAdData = Omit<AdStepData, 'cards' | 'video'> & {
   cards: { mediaId: string; headline: string | null; description: string | null }[];
+  /** Day 22. Used with the format `single_video` only; the cards then stay as they are, unused. */
+  video: { mediaId: string; thumbnail: AdVideoThumbnail | null } | null;
 };
 
 /** Step 4 as stored: the form by its ID. */
@@ -37,6 +41,7 @@ export interface StoredLeadCollectionData {
 export const EMPTY_AD_STEP: Readonly<StoredAdData> = Object.freeze<StoredAdData>({
   format: null,
   cards: [],
+  video: null,
   primaryText: null,
   headline: null,
   description: null,
@@ -61,11 +66,22 @@ export interface AdMedia {
 
 export type AdImageStatus = AdStepData['cards'][number]['imageStatus'];
 
+/** Where a video is on its way to the draft's ad account. */
+export interface AdVideoFacts {
+  status: AdVideoStatus;
+  reason: string | null;
+  durationMs: number | null;
+  width: number | null;
+  height: number | null;
+}
+
 export interface AdFacts {
   /** By asset ID; an item that is not there was deleted. */
   media: ReadonlyMap<string, AdMedia>;
   /** By asset ID, for the draft's ad account; not there: nothing sent yet. */
   images: ReadonlyMap<string, AdImageStatus>;
+  /** The chosen video; null: none, or nothing sent yet. */
+  video: AdVideoFacts | null;
 }
 
 const RULES = AD_STEP_LIMITS.image;
@@ -76,7 +92,10 @@ const SQUARE_TOLERANCE = 0.03;
 
 type ImageProblem = Pick<CampaignStepIssue, 'code' | 'message'>;
 
-/** What stops Facebook from taking this image for this format; null: nothing we know of. */
+/**
+ * What stops Facebook from taking this image for this format; null: nothing we know of. For `single_video` it is
+ * the still picture, which has the shape of the video.
+ */
 export function imageProblem(
   media: AdMedia | undefined,
   format: AdStepData['format'],
@@ -125,6 +144,7 @@ export function imageProblem(
   const ratio = width / height;
   if (
     format !== 'carousel' &&
+    format !== 'single_video' &&
     (ratio < RULES.singleRatioMin * (1 - RATIO_TOLERANCE) ||
       ratio > RULES.singleRatioMax * (1 + RATIO_TOLERANCE))
   ) {
@@ -142,11 +162,89 @@ export function imageProblem(
 const isSquare = ({ width, height }: AdMedia) =>
   width !== null && height !== null && Math.abs(width / height - 1) <= SQUARE_TOLERANCE;
 
-/** The images of the step that may go to Meta: each once, nothing wrong with them. */
+/** The images the ad is made of, each once: the cards, or the video's own still picture. */
+export function imageIdsOf(data: StoredAdData): string[] {
+  if (data.format !== 'single_video') return [...new Set(data.cards.map((card) => card.mediaId))];
+  const thumbnail = data.video?.thumbnail;
+  return thumbnail?.source === 'media' ? [thumbnail.mediaId] : [];
+}
+
+/** The images of the step that may go to Meta: nothing wrong with them. */
 export function sendableImages(data: StoredAdData, media: AdFacts['media']): string[] {
   if (data.format === null) return [];
-  const ids = new Set(data.cards.map((card) => card.mediaId));
-  return [...ids].filter((id) => imageProblem(media.get(id), data.format) === null);
+  return imageIdsOf(data).filter((id) => imageProblem(media.get(id), data.format) === null);
+}
+
+// ---- The video (day 22, D32) ---------------------------------------------------------------------------
+
+/**
+ * What stops the file from being sent to Facebook; null: nothing we know of. Its length and shape are read when
+ * it is sent (ad-videos.ts).
+ */
+export function videoProblem(media: AdMedia | undefined): ImageProblem | null {
+  const { contentTypes, maxBytes } = AD_STEP_LIMITS.video;
+  if (media === undefined || media.status === 'failed') {
+    return {
+      code: 'video_missing',
+      message:
+        media === undefined
+          ? 'This video was deleted from your media library. Choose another one.'
+          : 'This file could not be prepared. Choose another video.',
+    };
+  }
+  if (!(contentTypes as readonly string[]).includes(media.contentType)) {
+    return { code: 'video_type', message: 'Facebook ads need an MP4 video. Choose another one.' };
+  }
+  if (media.status !== 'ready') {
+    return {
+      code: 'video_not_ready',
+      message: 'This video is still being prepared. Try again in a moment.',
+    };
+  }
+  return media.sizeBytes > maxBytes
+    ? {
+        code: 'video_too_large',
+        message: `This file is too big. Facebook takes videos up to ${String(maxBytes / 1024 ** 3)} GB.`,
+      }
+    : null;
+}
+
+function videoIssues(data: StoredAdData, facts: AdFacts): CampaignStepIssue[] {
+  const { video } = data;
+  if (video === null) {
+    return [{ path: 'video.mediaId', code: 'required', message: 'Choose a video.' }];
+  }
+  const issues: CampaignStepIssue[] = [];
+  const problem = videoProblem(facts.media.get(video.mediaId));
+  if (problem !== null) issues.push({ path: 'video.mediaId', ...problem });
+  else if (facts.video?.status === 'failed') {
+    issues.push({
+      path: 'video.mediaId',
+      code: 'video_failed',
+      message: facts.video.reason ?? 'Facebook could not use this video. Choose another one.',
+    });
+  }
+  const path = 'video.thumbnail';
+  const { thumbnail } = video;
+  if (thumbnail === null) {
+    issues.push({
+      path,
+      code: 'required',
+      message: 'Choose the picture shown before the video plays.',
+    });
+  } else if (thumbnail.source === 'media') {
+    const wrong = imageProblem(facts.media.get(thumbnail.mediaId), data.format);
+    if (wrong !== null) issues.push({ path, ...wrong });
+    else if (facts.images.get(thumbnail.mediaId) === 'refused') {
+      issues.push({
+        path,
+        code: 'image_refused',
+        message:
+          'Facebook did not accept this picture. Choose another one, or pick it again to try once more.',
+      });
+    }
+  }
+  return issues;
 }
 
 // ---- Step 3 --------------------------------------------------------------------------------------------
@@ -165,9 +263,12 @@ export function checkAdStep(
   const add = (path: string, code: CampaignStepIssue['code'], message: string) =>
     issues.push({ path, code, message });
   const carousel = data.format === 'carousel';
+  const withVideo = data.format === 'single_video';
+  const cards = withVideo ? [] : data.cards;
 
-  if (data.format === null) add('format', 'required', 'Choose one image or a carousel.');
-  if (data.cards.length === 0) {
+  if (data.format === null) add('format', 'required', 'Choose one image, a carousel or a video.');
+  if (withVideo) issues.push(...videoIssues(data, facts));
+  else if (data.cards.length === 0) {
     add('cards', 'required', carousel ? 'Choose at least 2 images.' : 'Choose an image.');
   } else if (carousel && data.cards.length < AD_STEP_LIMITS.carouselCardsMin) {
     add('cards', 'required', 'A carousel needs at least 2 images. Add another one.');
@@ -186,7 +287,7 @@ export function checkAdStep(
     }
   };
 
-  data.cards.forEach((card, i) => {
+  cards.forEach((card, i) => {
     const path = `cards.${String(i)}`;
     const media = facts.media.get(card.mediaId);
     const problem = imageProblem(media, data.format);
@@ -322,7 +423,7 @@ export interface AdTexts {
 }
 
 export function adTextsOf(
-  data: Pick<StoredAdData, 'primaryText' | 'headline' | 'description'> & {
+  data: Pick<StoredAdData, 'format' | 'primaryText' | 'headline' | 'description'> & {
     cards: readonly Pick<StoredAdData['cards'][number], 'headline' | 'description'>[];
   },
 ): AdTexts {
@@ -330,7 +431,8 @@ export function adTextsOf(
     primaryText: data.primaryText,
     headline: data.headline,
     description: data.description,
-    cards: data.cards.flatMap((card) =>
+    // A video ad does not show the cards.
+    cards: (data.format === 'single_video' ? [] : data.cards).flatMap((card) =>
       [card.headline, card.description].filter((text) => text !== null),
     ),
   };

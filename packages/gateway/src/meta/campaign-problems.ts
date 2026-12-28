@@ -56,12 +56,30 @@ export const PROBLEMS = {
     message: 'One of the images could not be sent to Facebook.',
     nextStep: 'Retry. If it happens again, choose another image in step 3.',
   },
+  videoMissing: {
+    code: 'video_failed',
+    message: 'The video could not be sent to Facebook.',
+    nextStep: 'Retry. If it happens again, choose another video in step 3.',
+  },
+  thumbnailGone: {
+    code: 'image_missing',
+    message: 'Facebook no longer offers the thumbnail chosen for the video.',
+    nextStep: 'Delete what was created, choose another thumbnail in step 3, and submit it again.',
+  },
   internal: {
     code: 'internal',
     message: `Something went wrong on our side. ${PAUSED}`,
     nextStep: 'Retry in a few minutes. If it happens again, contact support.',
   },
 } as const satisfies Record<string, Problem>;
+
+/** `reason`: our words for why Facebook cannot use it (ad-videos.ts). */
+export const videoFailedProblem = (reason: string | null): Problem => ({
+  code: 'video_failed',
+  message: reason ?? 'Facebook could not use the video.',
+  nextStep:
+    'Delete what was created, choose the video again or another one in step 3, and submit it again.',
+});
 
 export const checklistProblem = (items: readonly ChecklistItem[]): Problem => ({
   code: 'checklist_not_ready',

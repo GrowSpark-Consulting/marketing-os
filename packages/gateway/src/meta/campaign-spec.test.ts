@@ -66,6 +66,7 @@ const input = (more: Partial<SpecInput> = {}): SpecInput => ({
     ['a', 'hash-a'],
     ['b', 'hash-b'],
   ]),
+  video: null,
   savedAudienceTargeting: null,
   now: NOW,
   ...more,
@@ -173,6 +174,31 @@ describe('creative and ad', () => {
         ],
       },
     });
+  });
+
+  it('a video with its thumbnail; the link is part of the button (day 22, D32)', () => {
+    const ad: StoredAdData = {
+      ...AD,
+      format: 'single_video',
+      video: { mediaId: 'v', thumbnail: { source: 'suggested', id: '600' } },
+      description: 'Only this week',
+    };
+    const video = { metaVideoId: '500', thumbnailHash: 'hash-t' };
+    expect(fieldsFor('creative', input({ ad, video })).object_story_spec).toEqual({
+      page_id: '900',
+      video_data: {
+        video_id: '500',
+        image_hash: 'hash-t',
+        message: 'Book now.',
+        title: 'Free check-up',
+        link_description: 'Only this week',
+        call_to_action: {
+          type: 'SIGN_UP',
+          value: { lead_gen_form_id: '700', link: 'https://fb.me/' },
+        },
+      },
+    });
+    expect(() => fieldsFor('creative', input({ ad }))).toThrow('video at Meta');
   });
 
   it('refuses to guess what is missing', () => {

@@ -165,6 +165,7 @@ import {
   saveAdStepRequestSchema,
   saveCampaignStepRequestSchema,
   saveLeadCollectionStepRequestSchema,
+  adVideoThumbnailListSchema,
   savedAudienceListSchema,
   searchInterestsQuerySchema,
   searchLocationsQuerySchema,
@@ -883,6 +884,12 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
       'Check the pre-launch checklist again: opens the landing page once more and returns the draft (Owner, Admin, Editor)',
     status: 200,
     response: campaignDraftSchema,
+  },
+  listAdVideoThumbnails: {
+    summary:
+      'The still pictures Facebook suggests for the video of step 3 (Owner, Admin, Editor); 409 video_not_ready until the video is ready. The addresses expire',
+    status: 200,
+    response: adVideoThumbnailListSchema,
   },
   writeAdCopy: {
     summary:

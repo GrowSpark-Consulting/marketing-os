@@ -88,10 +88,12 @@ const inOrder = (value: unknown): unknown =>
 export function planHashOf(plan: LaunchPlan): string {
   const { steps, adSet } = plan;
   const leads = steps.lead_collection?.data;
+  const { video = null, ...ad } = steps.ad?.data ?? {};
   const parts = {
     campaign: steps.campaign?.data ?? null,
     adSet,
-    ad: steps.ad?.data ?? null,
+    // Without a video as before day 22: approvals asked for then stay as they are.
+    ad: steps.ad === undefined ? null : video === null ? ad : { ...ad, video },
     leads: leads ?? null,
     page: plan.pageExternalId,
     form: plan.leadFormExternalId,
@@ -247,6 +249,7 @@ async function createCampaign(
       businessId,
       campaignId,
       name,
+      format: steps.ad?.data.format ?? null,
       destinationUrl:
         method === 'landing_page' && leads.landingPageUrl !== null
           ? withUtmTags(leads.landingPageUrl, { campaignId, adId })

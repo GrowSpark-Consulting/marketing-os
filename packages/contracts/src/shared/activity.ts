@@ -256,6 +256,12 @@ export const ACTIVITY_ACTIONS = [
    */
   'ads.image_uploaded',
   'ads.image_refused',
+  /**
+   * System (day 22): a video chosen in a campaign draft was sent to the ad account, or cannot be used in an ad.
+   * entity media_asset; metadata { adAccountExternalId, sizeBytes? }
+   */
+  'ads.video_uploaded',
+  'ads.video_failed',
   // ---- Scheduled-task registry (day 15, V1 plan 3.7). entity scheduled_task. metadata { kind, from }
   // plus: rescheduled { runAt, previousRunAt, pattern?, approvalId?, selfApproved }; run_now and
   // retried { approvalId?, selfApproved? }.

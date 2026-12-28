@@ -7,6 +7,7 @@ import {
   adPolicyFlagSchema,
   adSetStepDataSchema,
   adStepDataSchema,
+  adVideoSchema,
   campaignStepDataSchema,
   CAMPAIGN_STEP_ISSUE_CODES,
   CAMPAIGN_STEP_STATUSES,
@@ -22,9 +23,11 @@ import { landingPageCheckSchema } from './landing-page.js';
 const isoDate = z.iso.datetime({ offset: false });
 
 export const storedAdSetSchema = adSetStepDataSchema.omit({ startsAtUtc: true, endsAtUtc: true });
-/** Step 3: where an image is on its way to Meta is not the draft's (meta_ad_images). */
+/** Step 3: where an image or video is on its way to Meta is not the draft's (meta_ad_images, meta_ad_videos). */
 export const storedAdSchema = adStepDataSchema.extend({
   cards: z.array(adCardSchema.omit({ imageStatus: true })),
+  // Not in a draft saved before day 22.
+  video: adVideoSchema.pick({ mediaId: true, thumbnail: true }).nullable().default(null),
 });
 /** Step 4: the form by our ID. */
 export const storedLeadCollectionSchema = z.strictObject({

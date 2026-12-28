@@ -75,6 +75,8 @@ export interface SpecInput {
   leadFormExternalId: string | null;
   /** Meta's hash of each image, by asset ID. */
   imageHashes: ReadonlyMap<string, string>;
+  /** Day 22: the video at Meta and the hash of its still picture; null for an ad with images. */
+  video: { metaVideoId: string; thumbnailHash: string } | null;
   /** The targeting of the chosen saved audience, read from Meta. */
   savedAudienceTargeting: Record<string, unknown> | null;
   now: Date;
@@ -180,6 +182,24 @@ function creativeFields(input: SpecInput) {
   };
   const hash = (mediaId: string) => need(input.imageHashes.get(mediaId), 'image at Meta');
   const text = (key: string, value: string | null) => (value === null ? {} : { [key]: value });
+  if (ad.format === 'single_video') {
+    const video = need(input.video, 'video at Meta');
+    return {
+      name: nameAtMeta(creative),
+      object_story_spec: {
+        page_id: need(input.pageExternalId, 'Page'),
+        video_data: {
+          video_id: video.metaVideoId,
+          image_hash: video.thumbnailHash,
+          message: need(ad.primaryText, 'text'),
+          ...text('title', ad.headline),
+          ...text('link_description', ad.description),
+          // The link is part of the button: `video_data` has none of its own.
+          call_to_action: { ...button, value: { ...button.value, link } },
+        },
+      },
+    };
+  }
   const [first] = ad.cards;
   const linkData =
     ad.format === 'carousel'

@@ -6,7 +6,7 @@
 // - campaign_drafts → businesses CASCADE: unfinished work with no history value of its own (the
 //   activity log keeps who created and saved it).
 // - meta_metric_explanations → businesses CASCADE: copies of AI answers, kept 24 hours (day 21).
-// - meta_ad_images → businesses CASCADE: a note of what Meta already has, worthless without the business.
+// - meta_ad_images, meta_ad_videos (day 22) → businesses CASCADE: a note of what Meta already has, worthless without the business.
 // - campaigns → businesses RESTRICT: what was sent to Meta and spends money, with who approved it, is
 //   history; only the hard-delete job removes it. → campaign_drafts, approvals, scheduled_tasks RESTRICT:
 //   a campaign never loses the draft and the approval it came from (drafts are soft-deleted). A hard
@@ -102,6 +102,60 @@ model MetaAdImage {
   @@unique([businessId, id])
   @@unique([businessId, adAccountExternalId, mediaAssetId])
   @@map("meta_ad_images")
+}
+
+/// Where a video is on its way to the ad account (day 22, D32).
+enum MetaAdVideoStatus {
+  waiting
+  /// One worker is sending it (`claimed_at`); taken over when that worker disappeared.
+  uploading
+  /// Meta has it and prepares it.
+  processing
+  ready
+  /// It cannot be used (`failure_reason`), or Meta could not be reached for a day.
+  failed
+
+  @@map("meta_ad_video_status")
+}
+
+/// The videos of the media library that Meta has, per ad account (day 22, D32), as meta_ad_images: a file is
+/// never sent twice. A hidden scheduled task (`meta.ad_video`) takes each one from `waiting` to `ready`.
+model MetaAdVideo {
+  id                  String            @id @default(uuid(7)) @db.Uuid
+  businessId          String            @map("business_id") @db.Uuid
+  adAccountExternalId String            @map("ad_account_external_id") @db.VarChar(32)
+  /// The media library's asset. Not a foreign key, as in meta_ad_images.
+  mediaAssetId        String            @map("media_asset_id") @db.Uuid
+  status              MetaAdVideoStatus @default(waiting)
+  /// Saved before the first byte is sent, so an upload that stopped goes on where it was.
+  metaVideoId         String?           @map("meta_video_id") @db.VarChar(32)
+  /// Where Meta wants the bytes. Of no use without the token.
+  uploadUrl           String?           @map("upload_url") @db.VarChar(2000)
+  /// Our words, shown to the person.
+  failureReason       String?           @map("failure_reason") @db.VarChar(500)
+  /// Read from the file before it is sent; null: could not be read.
+  durationMs          Int?              @map("duration_ms")
+  width               Int?
+  height              Int?
+  /// Meta's suggested pictures that were used, already in the image library: their ID → `image_hash`.
+  thumbnailHashes     Json              @default("{}") @map("thumbnail_hashes")
+  claimedBy           String?           @map("claimed_by") @db.VarChar(100)
+  claimedAt           DateTime?         @map("claimed_at") @db.Timestamptz(3)
+  /// Tries in a row that Meta or the storage did not answer.
+  troubles            Int               @default(0)
+  /// Since when it is on its way: after a day it is given up.
+  startedAt           DateTime          @default(now()) @map("started_at") @db.Timestamptz(3)
+  uploadedAt          DateTime?         @map("uploaded_at") @db.Timestamptz(3)
+  readyAt             DateTime?         @map("ready_at") @db.Timestamptz(3)
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): see the file comment.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([businessId, id])
+  @@unique([businessId, adAccountExternalId, mediaAssetId])
+  @@map("meta_ad_videos")
 }
 
 /// contracts CAMPAIGN_STATUSES.
@@ -366,6 +420,8 @@ model AdCreative {
   metaCreativeId  String?         @map("meta_creative_id") @db.VarChar(32)
   metaState       MetaObjectState @default(not_created) @map("meta_state")
   createStartedAt DateTime?       @map("create_started_at") @db.Timestamptz(3)
+  /// contracts AD_FORMATS (day 22); null: made before.
+  format          String?         @db.VarChar(20)
   /// A landing page with our UTM tags; null for an instant form.
   destinationUrl  String?         @map("destination_url") @db.VarChar(4096)
   createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
