@@ -4,8 +4,9 @@
  * campaign-ad-steps.ts. Works on the business of the current request; the API routes check the role first
  * (route registry).
  *
- * - Drafts only: every Meta call here is a read. No campaign is created on Meta before day 19; the images
- *   of step 3 go to the ad account's image library in a job (ad-images.ts).
+ * - Drafts only: every Meta call here is a read. A submitted draft is published by campaign-publish.ts
+ *   (day 19), which asks for `launchPlan`; the images of step 3 go to the ad account's image library in a
+ *   job (ad-images.ts).
  * - A save merges the fields sent into the step, checks every step again (campaign-rules.ts, ad-rules.ts)
  *   and stores data and problems together. Rules broken are saved and listed; what does not exist (a
  *   location, interest or audience at Meta, an image or lead form here) is refused.
@@ -25,6 +26,7 @@ import {
   type CampaignStep,
   type CampaignStepData,
   type CreateCampaignDraftRequest,
+  type LaunchChecklist,
   type DraftLocation,
   type InterestSearchResult,
   type LocationSearchResult,
@@ -52,6 +54,7 @@ import {
   ConflictError,
   getContext,
   isTimeZone,
+  localDateTime,
   NotFoundError,
   readStoredBrainFields,
   recordActivity,
@@ -95,6 +98,7 @@ import {
 } from './campaign-rules.js';
 import type { MetaConnections } from './connections.js';
 import { openLandingPage, type LandingPageCheck } from './landing-page.js';
+import { liveCampaignOf } from './campaign-store.js';
 import { launchChecklist } from './launch-checklist.js';
 import { readAdMedia } from './media-read.js';
 import {
@@ -146,7 +150,29 @@ const OPEN_STEPS: readonly CampaignStep[] = ['campaign', 'ad_set', 'ad', 'lead_c
 /** Everything the checks of a draft need to know besides its own data. */
 interface Facts extends DraftFacts {
   ad: AdFacts;
-  leadForm: (LeadFormFacts & { madeHere: boolean }) | null;
+  leadForm: (LeadFormFacts & { madeHere: boolean; metaFormId: string }) | null;
+}
+
+/** A draft as it would be published now (day 19). */
+export interface LaunchPlan {
+  draft: CampaignDraft;
+  steps: StoredSteps;
+  /** Step 2 with the business's address as it is now. */
+  adSet: StoredAdSetData;
+  checklist: LaunchChecklist;
+  /** The Page the ad is shown as. */
+  pageExternalId: string | null;
+  /** The Pixel that counts the leads of a landing page. */
+  pixelExternalId: string | null;
+  /** The chosen instant form at Meta. */
+  leadFormExternalId: string | null;
+}
+
+export interface LaunchPlanOptions {
+  /** Opens the landing page again; otherwise the last look counts. Nothing is written to the draft. */
+  openPage: boolean;
+  /** The campaign's own start, which may have been moved after the submit. */
+  startsAt?: Date | null;
 }
 
 export interface CampaignDrafts {
@@ -167,6 +193,8 @@ export interface CampaignDrafts {
   ): Promise<void>;
   /** Opens the landing page again and answers with the draft and its checklist. */
   recheck(draftId: string): Promise<CampaignDraftView>;
+  /** Day 19: what would be published now, with the checklist worked out again. 404 when there is none. */
+  launchPlan(draftId: string, options: LaunchPlanOptions): Promise<LaunchPlan>;
   remove(draftId: string): Promise<void>;
   searchLocations(draftId: string, query: SearchLocationsQuery): Promise<LocationSearchResult>;
   searchInterests(draftId: string, q: string): Promise<InterestSearchResult>;
@@ -288,6 +316,7 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
         origin: true,
         pageExternalId: true,
         privacyPolicy: true,
+        metaFormId: true,
       },
     });
     if (form === null) return null;
@@ -304,6 +333,7 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
       privacyPolicyUrl: policy.success ? policy.data.url : null,
       pageUsable: page !== null && usable(page),
       madeHere: form.origin === 'marketing_os',
+      metaFormId: form.metaFormId,
     };
   }
 
@@ -312,6 +342,7 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
     steps: StoredSteps,
     minimum: StoredMinimum | null,
     goals?: DraftFacts['goals'],
+    at: Date = now(),
   ): Promise<Facts> {
     const imageIds = steps.ad?.data.cards.map((card) => card.mediaId) ?? [];
     const [enabled, cap, otherBudgets, address, media, images, leadForm] = await Promise.all([
@@ -324,7 +355,7 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
       leadFormFacts(steps.lead_collection?.data.leadFormId ?? null),
     ]);
     return {
-      now: now(),
+      now: at,
       timezone: row.adAccountTimezone,
       currency: row.adAccountCurrency,
       goals: enabled,
@@ -405,7 +436,10 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
               hasPaymentMethod: details.hasPaymentMethod,
             },
       pageNames: new Map(pages.map((p) => [p.externalId, p.name])),
-      defaultPage: page === undefined ? null : { name: page.name, usable: usable(page) },
+      defaultPage:
+        page === undefined
+          ? null
+          : { name: page.name, usable: usable(page), externalId: page.externalId },
       pixels: assets
         .filter(
           (a) =>
@@ -415,30 +449,42 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
               .parse(a.details)
               .adAccountExternalIds.includes(row.adAccountExternalId),
         )
-        .map((a) => ({ receivesEvents: !a.warnings.includes('pixel_not_receiving_events') })),
+        .map((a) => ({
+          externalId: a.externalId,
+          receivesEvents: !a.warnings.includes('pixel_not_receiving_events'),
+        })),
     };
   }
 
-  async function toView(row: CampaignDraft): Promise<CampaignDraftView> {
+  /** Everything worked out from the draft and the facts of the moment, the checklist included. */
+  async function evaluate(
+    row: CampaignDraft,
+    /** Another start than the draft's, the moment to check for, and a look at the page just now. */
+    other: { startsAt?: Date | null; at?: Date; landingPage?: LandingPageCheck } = {},
+  ) {
     const steps = stepsOf(row);
     const stored = validationOf(row);
-    const [facts, connection, business, names] = await Promise.all([
-      factsFor(row, steps, stored.minimumBudget ?? null),
+    if (steps.ad_set !== undefined && other.startsAt !== undefined && other.startsAt !== null) {
+      steps.ad_set.data.startsAt = localDateTime(other.startsAt, row.adAccountTimezone).replace(
+        ' ',
+        'T',
+      );
+    }
+    const [facts, connection] = await Promise.all([
+      factsFor(row, steps, stored.minimumBudget ?? null, undefined, other.at),
       connectionFacts(row),
-      db().business.findFirst({ select: { currency: true, timezone: true } }),
-      userNames(row.createdByUserId === null ? [] : [row.createdByUserId]),
     ]);
     const campaign = steps.campaign?.data ?? EMPTY_CAMPAIGN_STEP;
     const adSet = withCurrentAddress(
       steps.ad_set?.data ?? EMPTY_AD_SET_STEP,
       facts.businessAddress,
     );
-    const { start, end } = scheduleOf(adSet, row.adAccountTimezone);
     const checks = checkSteps(steps, facts);
     const ad = steps.ad?.data ?? EMPTY_AD_STEP;
     const leads = steps.lead_collection?.data ?? EMPTY_LEAD_COLLECTION_STEP;
     const policyCheck = currentPolicyCheck(stored.policyCheck, ad);
     const { leadForm } = facts;
+    const lastLook = other.landingPage ?? stored.landingPage ?? null;
     const checklist = launchChecklist({
       steps: checks,
       campaign,
@@ -457,10 +503,23 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
       pixels: connection.pixels,
       spendLimit: facts.monthlyCap,
       currency: row.adAccountCurrency,
-      landingPage:
-        stored.landingPage?.url === leads.landingPageUrl ? (stored.landingPage ?? null) : null,
+      landingPage: lastLook?.url === leads.landingPageUrl ? lastLook : null,
       policyFlags: policyCheck?.flags.length ?? null,
     });
+    return { steps, facts, connection, campaign, adSet, checks, ad, leads, policyCheck, checklist };
+  }
+
+  async function toView(row: CampaignDraft): Promise<CampaignDraftView> {
+    const [evaluated, business, names, submitted] = await Promise.all([
+      evaluate(row),
+      db().business.findFirst({ select: { currency: true, timezone: true } }),
+      userNames(row.createdByUserId === null ? [] : [row.createdByUserId]),
+      row.status === 'submitted' ? liveCampaignOf(row.id) : null,
+    ]);
+    const { steps, facts, connection, campaign, adSet, checks, ad, leads, policyCheck, checklist } =
+      evaluated;
+    const { leadForm } = facts;
+    const { start, end } = scheduleOf(adSet, row.adAccountTimezone);
     const later = { ...NOT_STARTED, savedAt: null, available: false, data: null };
     const warnings: CampaignDraftView['adAccount']['warnings'] = [];
     if (business !== null && business.currency !== row.adAccountCurrency) {
@@ -531,6 +590,7 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
         review: later,
       },
       checklist,
+      campaignId: submitted?.id ?? null,
       createdBy: {
         type: row.createdByType,
         userId: row.createdByUserId,
@@ -1163,6 +1223,32 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
         metadata: { landingPage: landingPage?.result ?? null },
       });
       return toView(await findDraft(draftId));
+    },
+
+    async launchPlan(draftId, { openPage: open, startsAt }) {
+      const row = await findDraft(draftId);
+      const url = open ? landingPageOf(stepsOf(row)) : undefined;
+      const landingPage = url === undefined ? undefined : await openPage(url);
+      // A start that came while the campaign was being made is not "in the past".
+      const at = now();
+      const checkAt = startsAt !== undefined && startsAt !== null && startsAt < at ? startsAt : at;
+      const { steps, adSet, connection, facts, leads, checklist } = await evaluate(row, {
+        at: checkAt,
+        ...(startsAt === undefined ? {} : { startsAt }),
+        ...(landingPage === undefined ? {} : { landingPage }),
+      });
+      const instantForm = leads.method === 'instant_form' ? facts.leadForm : null;
+      return {
+        draft: row,
+        steps,
+        adSet,
+        checklist,
+        pageExternalId: instantForm?.pageExternalId ?? connection.defaultPage?.externalId ?? null,
+        pixelExternalId:
+          (connection.pixels.find((p) => p.receivesEvents) ?? connection.pixels[0])?.externalId ??
+          null,
+        leadFormExternalId: instantForm?.metaFormId ?? null,
+      };
     },
 
     async remove(draftId) {

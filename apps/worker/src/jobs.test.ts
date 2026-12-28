@@ -22,6 +22,7 @@ describe('worker job definitions', () => {
     metaConnections: {} as MetaConnections,
     metaCallbacks: {} as MetaCallbackStore,
     metaLeads: {} as MetaLeads,
+    metaPublishEnabled: false,
   });
 
   it('registers every job once, on a known queue', () => {
@@ -56,6 +57,10 @@ describe('worker job definitions', () => {
       'lead.received',
       // Day 18: a draft's images to the ad account's image library.
       'meta.ad_images_send',
+      // Day 19: publish a campaign, its scheduled start, and delete what an unfinished publish made.
+      'meta.campaign_publish',
+      'meta.campaign_start',
+      'meta.campaign_delete',
       // Day 15: applies an approved change to a scheduled task (reschedule, run now, retry).
       'scheduled_task.change',
     ]);

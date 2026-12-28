@@ -5,7 +5,7 @@
  * goals), the `destination_type` values there, and the guides for lead ads and click-to-WhatsApp ads.
  *
  * Only `leads` is switched on; the others wait behind a feature flag each (gateway
- * campaign-goals.ts). Nothing here is sent to Meta yet: publishing arrives on day 19.
+ * campaign-goals.ts). The gateway's campaign-spec.ts builds the campaign and ad set from it (day 19).
  *
  * | Goal           | Meta's table row (objective / conversion location) | Optimisation goals Meta lists |
  * | -------------- | -------------------------------------------------- | ----------------------------- |

@@ -1,16 +1,18 @@
 /**
  * The API's action registry (CLAUDE.md rule 21): the gateway's test actions (day 6) and the actions
  * of the modules built so far (day 9: Write with AI; day 11: contacts.erase; day 15: the registry's
- * reschedule / run now of a task that needs approval). server.ts and the test harness use the same list.
+ * reschedule / run now of a task that needs approval; day 19: publish, retry and delete a campaign). server.ts and the test harness use the same list.
  */
 import type { Ai } from '@marketing-os/ai';
 import {
+  campaignActions,
   contactEraseAction,
   createActionRegistry,
   scheduledTaskChangeAction,
   testAiGenerationAction,
   testBroadcastAction,
   type ActionRegistry,
+  type CampaignDrafts,
 } from '@marketing-os/gateway';
 import type { Queues } from '@marketing-os/queue';
 import { brainWriteFieldAction } from './brain-write.js';
@@ -18,6 +20,8 @@ import { brainWriteFieldAction } from './brain-write.js';
 export function apiActionRegistry(deps: {
   ai: Pick<Ai, 'admit'>;
   queues: Queues;
+  /** For the checklist of a campaign that is submitted or approved (day 19). */
+  campaignDrafts: Pick<CampaignDrafts, 'launchPlan'>;
   now: () => Date;
 }): ActionRegistry {
   return createActionRegistry([
@@ -26,5 +30,6 @@ export function apiActionRegistry(deps: {
     brainWriteFieldAction(deps),
     contactEraseAction,
     scheduledTaskChangeAction(deps.now),
+    ...campaignActions({ drafts: deps.campaignDrafts, now: deps.now }),
   ]);
 }

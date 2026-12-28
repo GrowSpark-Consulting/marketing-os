@@ -89,7 +89,7 @@ export async function route(
   input: unknown,
   ad?: AdAction,
 ): Promise<Route> {
-  const withinLimits = () => withinAutopilotLimits(action.limits(input));
+  const withinLimits = () => withinAutopilotLimits(action.limits(input, ad));
   const guarded = ad !== undefined && (await adActionNeedsApproval(ad, withinLimits));
   const ctx = getContext();
   if (!action.needsApproval && !guarded) {

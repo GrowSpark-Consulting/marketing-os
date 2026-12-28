@@ -1,0 +1,7 @@
+{
+  "status": 200,
+  "body": {
+    "id": "23850000000010001",
+    "targeting": { "age_min": 25, "age_max": 45, "geo_locations": { "countries": ["IN"] } }
+  }
+}

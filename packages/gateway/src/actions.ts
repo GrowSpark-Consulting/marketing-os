@@ -21,7 +21,9 @@
  *   approve, e.g. the AI allowance.
  * - `inTransaction`: runs in the transaction that queues the job, right after it is queued (day 9):
  *   rows that must exist exactly when the job does, e.g. the Write with AI lock. Throwing (e.g. a
- *   409) rolls the job back too.
+ *   409) rolls the job back too. Day 19: it is told how the action was allowed (`Allowed`).
+ * - `onApprovalRequested` (day 19): the same for an action that has to wait: runs in the transaction that
+ *   creates the approval, e.g. to mark the campaign that waits for it.
  * - `expiresInHours`: how long an approval waits (default 72; business setting
  *   `approvals.expiry_hours` overrides).
  * - `authorizeOnly` (day 15): requested only through `gateway.authorize` by the module that owns it
@@ -71,6 +73,13 @@ export interface ActionJobBase extends JobPayloadBase {
   approvalId?: string;
 }
 
+/** How an action came to run (day 19), for `inTransaction`. */
+export type Allowed =
+  /** Approved in the inbox; the member of the current context decided. */
+  | { approvalId: string }
+  /** Run at once, and why it was asked for. */
+  | { approvalId: null; selfApproved: boolean; autopilot: boolean; reason: string | null };
+
 export interface ActionSpec<I, S extends JobPayloadSchema> {
   type: string;
   permission: Permission;
@@ -78,11 +87,18 @@ export interface ActionSpec<I, S extends JobPayloadSchema> {
   input: z.ZodType<I>;
   job: JobType<S>;
   toJobPayload(input: I, base: ActionJobBase): z.input<S>;
-  describe(input: I): ApprovalDescription;
-  limits?(input: I): ActionLimits;
-  adAction?(input: I): Promise<AdAction>;
+  describe(input: I): ApprovalDescription | Promise<ApprovalDescription>;
+  /** `ad`: what `adAction` answered, for an action on ads. */
+  limits?(input: I, ad: AdAction | undefined): ActionLimits;
+  /** Undefined: this request does nothing to ads (only for an action that is not `meta.*`). */
+  adAction?(input: I): Promise<AdAction | undefined>;
   check?(input: I): Promise<void>;
-  inTransaction?(tx: TenantTransaction, input: I, jobId: string): Promise<void>;
+  inTransaction?(tx: TenantTransaction, input: I, jobId: string, allowed: Allowed): Promise<void>;
+  onApprovalRequested?(
+    tx: TenantTransaction,
+    input: I,
+    approval: { approvalId: string; reason: string | null },
+  ): Promise<void>;
   expiresInHours?: number;
   recipients?: RecipientSpec<I>;
   authorizeOnly?: boolean;
@@ -97,11 +113,21 @@ export interface ActionDefinition {
   readonly job: JobType;
   readonly expiresInHours: number;
   toJobPayload(input: unknown, base: ActionJobBase): JobPayloadBase;
-  describe(input: unknown): ApprovalDescription;
-  limits(input: unknown): ActionLimits | undefined;
+  describe(input: unknown): Promise<ApprovalDescription>;
+  limits(input: unknown, ad?: AdAction): ActionLimits | undefined;
   adAction(input: unknown): Promise<AdAction | undefined>;
   check(input: unknown): Promise<void>;
-  inTransaction(tx: TenantTransaction, input: unknown, jobId: string): Promise<void>;
+  inTransaction(
+    tx: TenantTransaction,
+    input: unknown,
+    jobId: string,
+    allowed: Allowed,
+  ): Promise<void>;
+  onApprovalRequested(
+    tx: TenantTransaction,
+    input: unknown,
+    approval: { approvalId: string; reason: string | null },
+  ): Promise<void>;
   readonly recipients: RecipientSpec<unknown> | undefined;
   readonly authorizeOnly: boolean;
 }
@@ -136,14 +162,26 @@ export function defineAction<I, S extends JobPayloadSchema>(
     authorizeOnly: spec.authorizeOnly ?? false,
     toJobPayload: (input: unknown, base: ActionJobBase) =>
       spec.toJobPayload(input as I, base) as JobPayloadBase,
-    describe: (input: unknown) => spec.describe(input as I),
-    limits: (input: unknown) => spec.limits?.(input as I),
+    describe: async (input: unknown) => spec.describe(input as I),
+    limits: (input: unknown, ad?: AdAction) => spec.limits?.(input as I, ad),
     adAction: async (input: unknown) => spec.adAction?.(input as I),
     check: async (input: unknown) => {
       await spec.check?.(input as I);
     },
-    inTransaction: async (tx: TenantTransaction, input: unknown, jobId: string) => {
-      await spec.inTransaction?.(tx, input as I, jobId);
+    inTransaction: async (
+      tx: TenantTransaction,
+      input: unknown,
+      jobId: string,
+      allowed: Allowed,
+    ) => {
+      await spec.inTransaction?.(tx, input as I, jobId, allowed);
+    },
+    onApprovalRequested: async (
+      tx: TenantTransaction,
+      input: unknown,
+      approval: { approvalId: string; reason: string | null },
+    ) => {
+      await spec.onApprovalRequested?.(tx, input as I, approval);
     },
     recipients:
       recipients === undefined

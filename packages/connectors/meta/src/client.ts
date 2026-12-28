@@ -135,14 +135,19 @@ export interface MetaClient {
   /**
    * Day 16: POST with a token; `params` go in a form-encoded body. Not retried unless `retry` is true
    * (a timed-out create may have worked: retrying could make a second form). Idempotent writes
-   * (e.g. subscribing a Page) pass `retry: true`.
+   * (e.g. subscribing a Page) pass `retry: true`. Day 19: `adAccountId`, as for `get`.
    */
   post(
     token: string,
     path: string,
     params: GraphParams,
-    options?: { retry?: boolean },
+    options?: { retry?: boolean; adAccountId?: string },
   ): Promise<unknown>;
+  /**
+   * Day 19: DELETE an object with a token, in its ad account's line. Deleting twice changes nothing, so it is
+   * retried like a read.
+   */
+  delete(token: string, path: string, options: { adAccountId: string }): Promise<unknown>;
   /**
    * Day 18: POST with a token as multipart form data, for a file (an ad image). Longer time-out than the
    * other calls; the ad account's line stays closed as long. Never retried here: the caller decides.
@@ -347,15 +352,14 @@ export function createMetaClient(options: MetaClientOptions): MetaClient {
     return url.toString();
   }
 
+  /** A path outside `act_{id}/` waits in that ad account's line when the caller names it. */
+  const lineOf = (path: string, adAccountId: string | undefined) =>
+    adAccountId === undefined ? path : `act_${adAccountId}/${path}`;
+
   const client: MetaClient = {
     config,
     get: (token, path, params = {}, getOptions = {}) =>
-      call(
-        path,
-        urlFor(path, params, token),
-        undefined,
-        getOptions.adAccountId === undefined ? path : `act_${getOptions.adAccountId}/${path}`,
-      ),
+      call(path, urlFor(path, params, token), undefined, lineOf(path, getOptions.adAccountId)),
     getAsApp: (path, params = {}) =>
       call(path, urlFor(path, params, `${config.appId}|${config.appSecret}`)),
     getWithoutToken: (path, params) => call(path, urlFor(path, params, null)),
@@ -364,12 +368,20 @@ export function createMetaClient(options: MetaClientOptions): MetaClient {
       for (const [key, value] of Object.entries(params)) {
         if (value !== undefined) form.set(key, String(value));
       }
-      return call(path, urlFor(path, {}, token), {
-        method: 'POST',
-        form,
-        retry: postOptions.retry === true,
-      });
+      return call(
+        path,
+        urlFor(path, {}, token),
+        { method: 'POST', form, retry: postOptions.retry === true },
+        lineOf(path, postOptions.adAccountId),
+      );
     },
+    delete: (token, path, { adAccountId }) =>
+      call(
+        path,
+        urlFor(path, {}, token),
+        { method: 'DELETE', retry: true },
+        lineOf(path, adAccountId),
+      ),
     postForm: (token, path, fields, formOptions = {}) => {
       const form = new FormData();
       for (const [key, value] of Object.entries(fields)) form.set(key, value);

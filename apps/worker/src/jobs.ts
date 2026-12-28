@@ -6,10 +6,16 @@ import type { Ai } from '@marketing-os/ai';
 import {
   approvalExpireHandler,
   createAdImages,
+  createCampaignDrafts,
+  createCampaignPublisher,
+  createPublishSwitch,
   emailAlertHandler,
   leadReceivedHandler,
   metaAdImagesSendHandler,
   metaAssetsSyncHandler,
+  metaCampaignDeleteHandler,
+  metaCampaignPublishHandler,
+  metaCampaignStartHandler,
   metaDataDeletionHandler,
   metaLeadProcessHandler,
   metaLeadsCleanupHandler,
@@ -62,9 +68,25 @@ export interface WorkerDependencies extends InvitationEmailDependencies {
   metaCallbacks: Pick<MetaCallbackStore, 'markBusinessDone'>;
   /** Leads from Meta instant forms (day 16): the lead job, the safety net and the clean-up. */
   metaLeads: MetaLeads;
+  /** META_PUBLISH_ENABLED (day 19, D29): one of the two switches of publishing campaigns. */
+  metaPublishEnabled: boolean;
 }
 
 export function jobDefinitions(deps: WorkerDependencies) {
+  // Day 18: images of campaign drafts, read from this business's part of the media storage only.
+  const adImages = createAdImages({
+    connections: deps.metaConnections,
+    readFile: (key) =>
+      deps.storage.read(assertKeyInBusiness(key, getContext().requireBusinessId())),
+  });
+  // Day 19: publishing campaigns. The only place that creates or switches on anything on Meta.
+  const campaignPublisher = createCampaignPublisher({
+    connections: deps.metaConnections,
+    drafts: createCampaignDrafts({ connections: deps.metaConnections, pages: deps.fetcher }),
+    images: adImages,
+    switchedOn: createPublishSwitch({ platformEnabled: deps.metaPublishEnabled }),
+    aiPaused: () => deps.ai.isPaused(),
+  });
   return [
     invitationEmailHandler({ email: deps.email, webAppUrl: deps.webAppUrl }),
     aiTestHandler(deps.ai),
@@ -92,14 +114,10 @@ export function jobDefinitions(deps: WorkerDependencies) {
     metaLeadsSafetyNetHandler(deps.metaLeads),
     metaLeadsCleanupHandler(deps.metaLeads),
     leadReceivedHandler(),
-    // Day 18: images of campaign drafts, read from this business's part of the media storage only.
-    metaAdImagesSendHandler(
-      createAdImages({
-        connections: deps.metaConnections,
-        readFile: (key) =>
-          deps.storage.read(assertKeyInBusiness(key, getContext().requireBusinessId())),
-      }),
-    ),
+    metaAdImagesSendHandler(adImages),
+    metaCampaignPublishHandler(campaignPublisher),
+    metaCampaignStartHandler(campaignPublisher),
+    metaCampaignDeleteHandler(campaignPublisher),
     scheduledTaskChangeHandler(),
   ];
 }

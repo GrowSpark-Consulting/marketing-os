@@ -173,6 +173,8 @@ export async function runChecks(
     await action.check(checked.input);
     ad = await action.adAction(checked.input);
   } catch (error) {
+    // A check that ran a guardrail itself (day 19) keeps that guardrail's refusal.
+    if (error instanceof GatewayRefusal) throw error;
     throw refusal('check_failed', error instanceof Error ? error : new Error(String(error)));
   }
   if (ad === undefined) return checked;
@@ -242,7 +244,12 @@ export function createGateway(options: GatewayOptions): Gateway {
           ...(ctx.userId === undefined ? {} : { userId: ctx.userId }),
         }),
       );
-      await action.inTransaction(tx, input, jobId);
+      await action.inTransaction(tx, input, jobId, {
+        approvalId: null,
+        selfApproved,
+        autopilot,
+        reason,
+      });
       await recordActivity(
         'action.queued',
         { type: 'job', id: jobId },
@@ -277,7 +284,7 @@ export function createGateway(options: GatewayOptions): Gateway {
       (await readSetting(APPROVAL_EXPIRY_SETTING, approvalExpiryHoursSchema)) ??
       action.expiresInHours;
     const expiresAt = new Date(now().getTime() + hours * 60 * 60 * 1000);
-    const description = withRecipientDetail(action.describe(input), recipients);
+    const description = withRecipientDetail(await action.describe(input), recipients);
     // Stored as plain JSON: exactly what approve validates again and queues.
     const payload = JSON.parse(JSON.stringify(input)) as unknown;
     if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
@@ -300,6 +307,7 @@ export function createGateway(options: GatewayOptions): Gateway {
         },
         select: { id: true },
       });
+      await action.onApprovalRequested(tx, input, { approvalId: approval.id, reason });
       await onApprovalRequested?.(tx, approval.id);
       await recordActivity(
         'approval.requested',

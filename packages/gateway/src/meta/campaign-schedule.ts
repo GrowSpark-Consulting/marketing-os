@@ -1,0 +1,47 @@
+/**
+ * A campaign's start as a scheduled task (day 19, D29; V1 plan 9.7: "rescheduling a start date runs the
+ * guardrails and approval rules again"). The registry (scheduled-tasks/change.ts) asks here what moving the
+ * start means for the ad spend, and moves the campaign's own start with the task's.
+ */
+import { ConflictError, NotFoundError, getContext } from '@marketing-os/core';
+import type { TenantTransaction } from '@marketing-os/db';
+import type { AdAction } from '../ad-guardrails.js';
+import { campaignAdAction } from './campaign-store.js';
+
+const DAY_MS = 86_400_000;
+
+/** What the campaign spends when it starts at `runAt` (null: now). 409 when it would start too late. */
+export async function adActionOfStart(
+  taskId: string,
+  runAt: Date | null,
+  now: Date,
+): Promise<AdAction> {
+  const campaign = await getContext().db.campaign.findFirst({ where: { scheduledTaskId: taskId } });
+  if (campaign === null) throw new NotFoundError();
+  const start = runAt ?? now;
+  if (campaign.endsAt !== null) {
+    const runs = campaign.endsAt.getTime() - start.getTime();
+    // Meta: with a daily budget a campaign runs for more than a day.
+    if (runs <= (campaign.budgetType === 'daily' ? DAY_MS : 0)) {
+      throw new ConflictError(
+        runs <= 0
+          ? 'The campaign ends before this time. Choose an earlier start.'
+          : 'With a daily budget the campaign must run for more than 24 hours. Choose an earlier start.',
+        { details: { reason: 'start_after_end' } },
+      );
+    }
+  }
+  return campaignAdAction(campaign, now, start);
+}
+
+/** In the transaction that moves the task. */
+export async function moveCampaignStart(
+  tx: Pick<TenantTransaction, 'campaign'>,
+  taskId: string,
+  startsAt: Date,
+): Promise<void> {
+  await tx.campaign.updateMany({
+    where: { scheduledTaskId: taskId, activatedAt: null },
+    data: { startsAt },
+  });
+}

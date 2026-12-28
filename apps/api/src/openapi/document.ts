@@ -149,9 +149,13 @@ import {
   audienceSuggestionsSchema,
   campaignDraftListSchema,
   campaignDraftSchema,
+  campaignListSchema,
+  campaignSchema,
   createCampaignDraftRequestSchema,
   interestSearchResultSchema,
   listCampaignDraftsQuerySchema,
+  listCampaignsQuerySchema,
+  submitCampaignDraftRequestSchema,
   locationSearchResultSchema,
   saveAdSetStepRequestSchema,
   saveAdStepRequestSchema,
@@ -891,6 +895,43 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
     status: 200,
     response: adPolicyCheckSchema,
   },
+  submitCampaignDraft: {
+    summary:
+      'Submit a campaign draft for publishing (Owner, Admin: starts at once; Editor: waits for approval). Submitting twice gives the same campaign. 409 checklist_not_ready (`details.items`), monthly_spend_limit_exceeded, monthly_spend_limit_not_set, currency_not_supported, draft_submitted',
+    body: submitCampaignDraftRequestSchema,
+    status: 202,
+    response: campaignSchema,
+  },
+  listCampaigns: {
+    summary: 'Submitted campaigns, newest first',
+    query: listCampaignsQuerySchema,
+    status: 200,
+    response: campaignListSchema,
+  },
+  getCampaign: {
+    summary:
+      'One campaign with its publish status; read it every few seconds while `inProgress` is true',
+    status: 200,
+    response: campaignSchema,
+  },
+  retryCampaign: {
+    summary:
+      'Go on publishing from the step that failed (Owner, Admin, Editor); never makes anything twice. 409 campaign_state, monthly_spend_limit_exceeded',
+    status: 202,
+    response: campaignSchema,
+  },
+  deleteCreatedCampaign: {
+    summary:
+      'Delete on Facebook what was made of a campaign that never ran, and open its draft again (Owner, Admin, Editor). 409 campaign_state',
+    status: 202,
+    response: campaignSchema,
+  },
+  recheckCampaignPayment: {
+    summary:
+      'Look again for a payment method after Meta’s payment window; found: the publish goes on by itself. 409 campaign_state',
+    status: 200,
+    response: campaignSchema,
+  },
   listScheduledTasks: {
     summary:
       'Scheduled tasks (Module 6), soonest next run first; system tasks only with includeSystem=true',
@@ -1062,6 +1103,7 @@ function tagOf(route: BusinessRouteSpec): string {
     case 'leads':
       return 'Leads';
     case 'campaign-drafts':
+    case 'campaigns':
       return 'Campaigns';
     default:
       return 'Other';

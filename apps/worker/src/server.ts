@@ -149,6 +149,7 @@ const definitions = jobDefinitions({
   metaConnections,
   metaCallbacks: createMetaCallbackStore(database),
   metaLeads,
+  metaPublishEnabled: config.metaPublishEnabled,
 });
 const workers = startWorkers({ redisUrl: config.redisUrl, definitions, runtime });
 const relay = createOutboxRelay({

@@ -94,12 +94,6 @@ const ai = createAi({
   events: aiEventRecorder(database),
 });
 
-// The action gateway (day 6): every important action, then the Approvals inbox and notifications.
-const actions = apiActionRegistry({ ai, queues, now: () => new Date() });
-const gateway = createGateway({ actions });
-const approvals = createApprovals({ database, actions });
-const notifications = createNotifications();
-
 // The vault (D13). Day 6: every change is logged and Owners get an email alert (gateway events).
 const vault = createVault({
   keyring: config.vaultKeyring,
@@ -138,6 +132,13 @@ const metaLeads = createMetaLeads({ vault, meta: metaClient });
 // Day 18: the checklist opens the landing page a person typed, only through the safe fetcher (day 9).
 const fetcher = createSafeFetcher();
 const campaignDrafts = createCampaignDrafts({ connections: metaConnections, pages: fetcher });
+
+// The action gateway (day 6): every important action, then the Approvals inbox and notifications.
+const actions = apiActionRegistry({ ai, queues, campaignDrafts, now: () => new Date() });
+const gateway = createGateway({ actions });
+const approvals = createApprovals({ database, actions });
+const notifications = createNotifications();
+
 function readVerifyToken(): string | null {
   try {
     return readMetaWebhookVerifyToken(process.env);

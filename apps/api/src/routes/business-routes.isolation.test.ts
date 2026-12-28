@@ -15,7 +15,7 @@
  * - an unknown and a malformed business ID → 404;
  * - for routes with an ID below the business (member, invitation, job, approval, notification, Brain
  *   service, offer, audience, brochure, contact, tag, custom field, duplicate flag, scheduled task,
- *   Facebook Page, ad account, lead form, lead, campaign draft): the ID of another business's row → 404, and that
+ *   Facebook Page, ad account, lead form, lead, campaign draft, campaign): the ID of another business's row → 404, and that
  *   row is unchanged. (`:task` names an AI task, `:fieldKey` a Brain field, `:questionId` an
  *   onboarding question and `:step` a step of the campaign wizard, not rows.)
  */
@@ -263,6 +263,37 @@ beforeAll(async () => {
     },
   });
   rowsOfB.draftId = draftB.id;
+  // Day 19: a campaign in B, with its ad set, creative and ad.
+  const campaignB = await dbB.campaign.create({
+    data: {
+      businessId: businessB,
+      draftId: draftB.id,
+      status: 'failed',
+      name: 'B campaign',
+      goal: 'leads',
+      leadMethod: 'instant_form',
+      adAccountExternalId: '660001',
+      adAccountName: 'B ads',
+      currency: 'INR',
+      timezone: 'Asia/Kolkata',
+      budgetMinor: 50_000n,
+      budgetType: 'daily',
+      budgetLevel: 'campaign',
+      requestedByType: 'system',
+    },
+  });
+  const part = { businessId: businessB, campaignId: campaignB.id, name: 'B campaign' };
+  const adSetB = await dbB.adSet.create({ data: part });
+  const creativeB = await dbB.adCreative.create({ data: part });
+  await dbB.ad.create({
+    data: {
+      businessId: businessB,
+      adSetId: adSetB.id,
+      creativeId: creativeB.id,
+      name: 'B campaign',
+    },
+  });
+  rowsOfB.campaignId = campaignB.id;
   rowsOfB.step = 'campaign';
 });
 

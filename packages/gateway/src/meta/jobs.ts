@@ -95,3 +95,39 @@ export const metaAdImagesSendJob = jobType({
   actor: 'system',
   schema: jobPayloadBaseSchema.extend({ draftId: z.uuid() }),
 });
+
+// ---- Day 19: publishing campaigns -----------------------------------------------------------------------
+
+/**
+ * What a publish and a delete job carry. The campaign is the one whose `job_id` is this job, so an older job
+ * can never work on it. `forJobId`: a second look for that job, after another run of it still held the
+ * campaign.
+ */
+const campaignJobSchema = jobPayloadBaseSchema.extend({
+  approvalId: z.uuid().optional(),
+  forJobId: z.string().max(200).optional(),
+});
+
+/** `meta.campaign_publish`: makes the campaign on Meta, paused, then switches it on (campaign-publish.ts). */
+export const metaCampaignPublishJob = jobType({
+  name: 'meta.campaign_publish',
+  queue: 'default',
+  actor: 'system',
+  schema: campaignJobSchema,
+});
+
+/** `meta.campaign_delete`: deletes on Meta what an unfinished publish made. */
+export const metaCampaignDeleteJob = jobType({
+  name: 'meta.campaign_delete',
+  queue: 'default',
+  actor: 'system',
+  schema: campaignJobSchema,
+});
+
+/** `meta.campaign_start`: the scheduled start (Module 6): the last checks again, then switched on. */
+export const metaCampaignStartJob = jobType({
+  name: 'meta.campaign_start',
+  queue: 'default',
+  actor: 'system',
+  schema: jobPayloadBaseSchema.extend({ campaignId: z.uuid() }),
+});
