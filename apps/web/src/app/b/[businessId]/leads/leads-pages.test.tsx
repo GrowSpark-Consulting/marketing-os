@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BusinessNav } from '@/components/business/business-nav';
 import { PageLeadsCard } from '@/components/meta';
 import { createLeadFormsEndpoints } from '@/lib/api/endpoints-lead-forms';
 import { brainHandlers } from '@/mocks/brain';
@@ -20,6 +21,7 @@ vi.setConfig({ testTimeout: 15_000 });
 const router = { push: vi.fn() };
 const toast = { show: vi.fn() };
 vi.mock('next/navigation', () => ({ useRouter: () => router, usePathname: () => '/b/x/leads' }));
+vi.mock('@/components/shell/sidebar', () => ({ useSidebar: () => ({ collapsed: false }) }));
 vi.mock('@/components/ui/toast', () => ({ useToast: () => toast }));
 const mockGetToken = () => Promise.resolve('mock-token');
 vi.mock('@clerk/nextjs', () => ({
@@ -94,6 +96,12 @@ describe('leads inbox', () => {
     const dialog = await screen.findByRole('dialog');
     expect((await within(dialog).findByRole('alert')).textContent).not.toBe('');
   });
+});
+
+it('marks Meta Ads as the current menu item on the leads page', () => {
+  render(<BusinessNav businessId="x" />);
+  const current = screen.getAllByRole('link').filter((link) => link.hasAttribute('aria-current'));
+  expect(current.map((link) => link.textContent)).toEqual(['Meta Ads']);
 });
 
 describe('lead forms', () => {
