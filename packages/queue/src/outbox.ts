@@ -32,33 +32,56 @@ export interface EnqueueOptions {
   runAt?: Date;
 }
 
+/** One row of the outbox, checked against its job type. */
+export interface OutboxRow {
+  businessId: string;
+  queue: string;
+  jobName: string;
+  jobId: string;
+  payload: JsonObject;
+  correlationId: string;
+  runAt?: Date;
+}
+type JsonValue = string | number | boolean | null | JsonValue[] | JsonObject;
+interface JsonObject {
+  [key: string]: JsonValue;
+}
+
+/**
+ * The row `enqueueInTransaction` writes, without writing it: for a store of packages/db that has to write the
+ * change and the jobs of several businesses in one transaction (Meta's removal requests, D23).
+ */
+export function outboxRow<S extends JobPayloadSchema>(
+  type: JobType<S>,
+  input: z.input<S>,
+  options: EnqueueOptions = {},
+): OutboxRow {
+  const payload = type.schema.parse(input);
+  if (options.jobId !== undefined && !isValidJobId(options.jobId)) {
+    throw new Error(`Job ${type.name}: invalid job ID.`);
+  }
+  return {
+    businessId: payload.businessId.toLowerCase(),
+    queue: type.queue,
+    jobName: type.name,
+    jobId: options.jobId ?? jobIdFor(type, payload),
+    payload: payload as unknown as JsonObject,
+    correlationId: payload.correlationId,
+    ...(options.runAt === undefined ? {} : { runAt: options.runAt }),
+  };
+}
+
 export async function enqueueInTransaction<S extends JobPayloadSchema>(
   tx: OutboxWriter,
   type: JobType<S>,
   input: z.input<S>,
   options: EnqueueOptions = {},
 ): Promise<{ outboxEventId: string; jobId: string }> {
-  const payload = type.schema.parse(input);
-  const ctx = getContext();
+  const data = outboxRow(type, input, options);
   // The tenant client enforces it too; this names the mistake clearly.
-  if (payload.businessId.toLowerCase() !== ctx.requireBusinessId()) {
+  if (data.businessId !== getContext().requireBusinessId()) {
     throw new ContextError('A job payload must name the business of the current context.');
   }
-  if (options.jobId !== undefined && !isValidJobId(options.jobId)) {
-    throw new Error(`Job ${type.name}: invalid job ID.`);
-  }
-  const jobId = options.jobId ?? jobIdFor(type, payload);
-  const row = await tx.outboxEvent.create({
-    data: {
-      businessId: ctx.requireBusinessId(),
-      queue: type.queue,
-      jobName: type.name,
-      jobId,
-      payload,
-      correlationId: payload.correlationId,
-      ...(options.runAt === undefined ? {} : { runAt: options.runAt }),
-    },
-    select: { id: true },
-  });
-  return { outboxEventId: row.id, jobId };
+  const row = await tx.outboxEvent.create({ data, select: { id: true } });
+  return { outboxEventId: row.id, jobId: data.jobId };
 }

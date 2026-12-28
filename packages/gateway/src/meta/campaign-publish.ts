@@ -704,6 +704,7 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
           status: 'active',
           publishStep: 'activate',
           activatedAt: at,
+          runningSince: at,
           ...NO_CHANGE,
           ...NO_HOLD,
           ...(status === null

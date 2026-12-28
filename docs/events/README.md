@@ -62,35 +62,37 @@ the contact, the consent record or the form through the tenant client of `busine
   "version": 1,             // a breaking change to `data` makes version 2
   "businessId": "0194…",
   "occurredAt": "2026-12-26T10:00:03.120Z",
-  "source": "meta_lead_ad", // or "website_form" (Developer B, Week 4)
-  "entityId": "0195…",      // the lead (meta_leads.id)
+  "source": "meta_lead_ad", // or "website_form" (day 23, D33)
+  "entityId": "0195…",      // the lead (meta_leads.id or website_leads.id)
   "data": { … }
 }
 ```
 
 ### `lead.received` (version 1)
 
-Written **once per new lead** that created or matched a contact: by the Meta lead job (webhook) or the
+Written **once per new lead** that created or matched a contact: by `contacts.fromWebsiteForm` for a website form (day 23), and
+by the Meta lead job (webhook) or the
 15-minute safety net, whichever stores the lead first (the unique Meta lead ID per business makes it
 once). Not written for a lead with no usable phone or email (`no_contact`), for a repeat of a lead, or
 for imported contacts (D24). Job name `lead.received`, queue `default`; today a no-op consumer logs it
 by ID. The WhatsApp instant reply (Developer B) replaces that consumer.
 
-| `data` field                                               | Type                                    | Meaning                                                                                                                      |
-| ---------------------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `leadId`                                                   | UUID                                    | Our lead (same as `entityId`).                                                                                               |
-| `contactId`                                                | UUID                                    | The contact it created or matched (one person per business).                                                                 |
-| `contactOutcome`                                           | `created` \| `matched`                  | A new contact, or an existing one with the same phone or email.                                                              |
-| `hasPhone`                                                 | boolean                                 | The contact now has a phone (E.164).                                                                                         |
-| `hasEmail`                                                 | boolean                                 | The contact now has an email.                                                                                                |
-| `consentGiven`                                             | `{ whatsapp: boolean, email: boolean }` | Consent this lead gave by ticking the form's box for the channel. False means none from this lead; check the consent record. |
-| `meta`                                                     | object \| null                          | Meta's IDs for `meta_lead_ad`; null for other sources.                                                                       |
-| `meta.formId`                                              | UUID \| null                            | Our lead form, when Marketing OS knows it.                                                                                   |
-| `meta.metaFormId`                                          | digits                                  | Meta's form ID.                                                                                                              |
-| `meta.metaPageId`                                          | digits                                  | The Facebook Page.                                                                                                           |
-| `meta.metaAdId`, `meta.metaAdsetId`, `meta.metaCampaignId` | digits \| null                          | The ad that brought the lead; null for an organic lead or when Meta did not say.                                             |
-| `meta.isOrganic`                                           | boolean                                 | The form was filled in without an ad.                                                                                        |
-| `meta.via`                                                 | `webhook` \| `safety_net`               | How the lead reached us.                                                                                                     |
+| `data` field                                               | Type                                    | Meaning                                                                                                                              |
+| ---------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `leadId`                                                   | UUID                                    | Our lead (same as `entityId`).                                                                                                       |
+| `contactId`                                                | UUID                                    | The contact it created or matched (one person per business).                                                                         |
+| `contactOutcome`                                           | `created` \| `matched`                  | A new contact, or an existing one with the same phone or email.                                                                      |
+| `hasPhone`                                                 | boolean                                 | The contact now has a phone (E.164).                                                                                                 |
+| `hasEmail`                                                 | boolean                                 | The contact now has an email.                                                                                                        |
+| `consentGiven`                                             | `{ whatsapp: boolean, email: boolean }` | Consent this lead gave by ticking the form's box for the channel. False means none from this lead; check the consent record.         |
+| `meta`                                                     | object \| null                          | Meta's IDs for `meta_lead_ad`; null for other sources.                                                                               |
+| `meta.formId`                                              | UUID \| null                            | Our lead form, when Marketing OS knows it.                                                                                           |
+| `meta.metaFormId`                                          | digits                                  | Meta's form ID.                                                                                                                      |
+| `meta.metaPageId`                                          | digits                                  | The Facebook Page.                                                                                                                   |
+| `meta.metaAdId`, `meta.metaAdsetId`, `meta.metaCampaignId` | digits \| null                          | The ad that brought the lead; null for an organic lead or when Meta did not say.                                                     |
+| `meta.isOrganic`                                           | boolean                                 | The form was filled in without an ad.                                                                                                |
+| `meta.via`                                                 | `webhook` \| `safety_net`               | How the lead reached us.                                                                                                             |
+| `website`                                                  | object, left out                        | Only for `website_form`: `{ siteId, formId, submissionId, campaignId, adId }`; the campaign and ad are this business's own, or null. |
 
 **Rules for consumers (the instant reply):**
 
@@ -101,12 +103,14 @@ by ID. The WhatsApp instant reply (Developer B) replaces that consumer.
 
 ### Lead timeline and activity
 
-| Record                                 | Data                                                                                                                                                                            |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Timeline `ad_lead.received`            | `{ leadId, metaLeadId, formId, metaFormId, formName, metaCampaignId, metaAdsetId, metaAdId, isOrganic, via, outcome, answers: [{ question, answer }], consentGiven, invalid? }` |
-| Timeline `consent.recorded`            | per channel ticked, with the exact wording (source `ad_lead`)                                                                                                                   |
-| Activity `meta.lead_received`          | `{ metaLeadId, metaFormId, leadFormId, via, contactOutcome, contactId?, consentWhatsapp, consentEmail }`: IDs and flags only                                                    |
-| Activity `meta.lead_form_created`      | `{ metaFormId, pageExternalId, questionTypes, consentChannels }`                                                                                                                |
-| Activity `meta.lead_forms_refreshed`   | `{ pageExternalId, found, added }`                                                                                                                                              |
-| Activity `meta.lead_webhook_changed`   | `{ pageExternalId, status, failure?, cause }`                                                                                                                                   |
-| Notification `lead.new` (Owner, Admin) | Title "New lead from Facebook", the form's name only; link to the contact (or the lead when it has no contact)                                                                  |
+| Record                                    | Data                                                                                                                                                                            |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Timeline `ad_lead.received`               | `{ leadId, metaLeadId, formId, metaFormId, formName, metaCampaignId, metaAdsetId, metaAdId, isOrganic, via, outcome, answers: [{ question, answer }], consentGiven, invalid? }` |
+| Timeline `consent.recorded`               | per channel ticked, with the exact wording (source `ad_lead`)                                                                                                                   |
+| Timeline `form.submitted` (day 23)        | `{ leadId, submissionId, siteId, formId, formName, pagePath, outcome, answers, consentGiven, campaignId, adId, utm, invalid?, previousLeadStatus? }`                            |
+| Activity `website.lead_received` (day 23) | `{ submissionId, siteId, formId, contactId, contactOutcome, campaignId, adId, consentWhatsapp, consentEmail }`: IDs and flags only                                              |
+| Activity `meta.lead_received`             | `{ metaLeadId, metaFormId, leadFormId, via, contactOutcome, contactId?, consentWhatsapp, consentEmail }`: IDs and flags only                                                    |
+| Activity `meta.lead_form_created`         | `{ metaFormId, pageExternalId, questionTypes, consentChannels }`                                                                                                                |
+| Activity `meta.lead_forms_refreshed`      | `{ pageExternalId, found, added }`                                                                                                                                              |
+| Activity `meta.lead_webhook_changed`      | `{ pageExternalId, status, failure?, cause }`                                                                                                                                   |
+| Notification `lead.new` (Owner, Admin)    | Title "New lead from Facebook", the form's name only; link to the contact (or the lead when it has no contact)                                                                  |

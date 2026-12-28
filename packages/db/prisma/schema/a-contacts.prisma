@@ -116,6 +116,7 @@ model Contact {
   duplicatesA  ContactDuplicate[] @relation("ContactDuplicateA")
   duplicatesB  ContactDuplicate[] @relation("ContactDuplicateB")
   metaLeads    MetaLead[]
+  websiteLeads WebsiteLead[]
 
   @@unique([businessId, id])
   // The list: newest first (UUID v7 follows creation time), cursor on id.
@@ -211,6 +212,9 @@ model ContactConsent {
   source           ConsentSource
   wording          String?        @db.VarChar(1000)
   ipAddress        String?        @map("ip_address") @db.VarChar(45)
+  /// Day 23, a website form only: where the box was ticked, and with which browser.
+  pagePath         String?        @map("page_path") @db.VarChar(2000)
+  userAgent        String?        @map("user_agent") @db.VarChar(500)
   recordedAt       DateTime       @default(now()) @map("recorded_at") @db.Timestamptz(3)
   recordedByType   ActorType      @map("recorded_by_type")
   /// Not a foreign key (D11).

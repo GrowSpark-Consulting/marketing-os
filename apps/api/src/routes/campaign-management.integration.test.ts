@@ -19,6 +19,7 @@ import {
   ensureCampaignSync,
   META_PUBLISH_FLAG,
   monthlySpendLimitSetting,
+  NO_LEADS_ALERT_SETTING,
 } from '@marketing-os/gateway';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { expectError, type TestUser } from '../test/accounts-harness.js';
@@ -253,6 +254,7 @@ const KIND = {
   status: 'meta.campaign_status_sync',
   insights: 'meta.insights_sync',
   resync: 'meta.insights_resync',
+  noLeads: 'meta.no_leads_check',
 };
 /** Runs one hidden sync task when it is due. Answers with the task afterwards. */
 async function sync(which: keyof typeof KIND) {
@@ -504,6 +506,9 @@ describe('resume', () => {
     const asked = await ok(act(c, 'resume'));
     expect(asked).toMatchObject({ status: 'paused', change: { kind: 'resume' } });
     await h.deliverEmails();
+    // The time without leads is counted from here (day 23).
+    const row = await db().campaign.findFirst({ where: { id: c.id } });
+    expect(row?.runningSince).toEqual(h.clock.now);
     expect(posts()).toEqual([
       [c.adSet, 'status=ACTIVE'],
       [c.meta, 'status=ACTIVE'],
@@ -1308,6 +1313,99 @@ describe('changes made in Ads Manager', () => {
     answer({ [`act_${ACCOUNT}/campaigns`]: down });
     expect((await sync('status'))?.status).toBe('scheduled');
     expect((await get(c)).status).toBe('active');
+  });
+});
+
+describe('no leads (day 23)', () => {
+  const HOUR = 3_600_000;
+  const before = (hours: number) => new Date(NOW.getTime() - hours * HOUR);
+  const TYPE = 'leads.none_received';
+  // Its own Page ID: one business in the database receives a Page's leads.
+  const pageId = `29${String(randomInt(1e10, 9e10))}`;
+  const pageState = (data: object) =>
+    db().connectedAsset.updateMany({ where: { kind: 'page', externalId: pageId }, data });
+  const lead = (at: Date | null) =>
+    db().leadForm.updateMany({ where: { id: formId }, data: { lastLeadAt: at } });
+  const titles = async (as?: TestUser) => (await told(TYPE, as)).map((n) => n.title);
+
+  beforeAll(async () => {
+    await db().connectedAsset.updateMany({
+      where: { kind: 'page', externalId: '2001001001' },
+      data: { externalId: pageId, name: 'Sunrise Dental' },
+    });
+    await db().leadForm.updateMany({ where: { id: formId }, data: { pageExternalId: pageId } });
+  });
+  beforeEach(async () => {
+    await db().notification.deleteMany({ where: { type: TYPE } });
+    await db().businessSetting.deleteMany({ where: { key: NO_LEADS_ALERT_SETTING } });
+    await pageState({ leadWebhookStatus: 'subscribed', leadWebhookChangedAt: before(500) });
+    await lead(null);
+  });
+  afterAll(async () => {
+    await pageState({ externalId: '2001001001', leadWebhookStatus: 'not_subscribed' });
+    await db().leadForm.updateMany({
+      where: { id: formId },
+      data: { pageExternalId: '2001001001', lastLeadAt: null },
+    });
+  });
+
+  it('tells Owners and Admins once after 24 hours, and again only after another lead', async () => {
+    const admin = h.user(`no-leads-admin-${String(randomInt(1e9))}`);
+    await h.addMember(b.id, b.owner, admin, 'admin');
+    await live({ runningSince: before(22) }, { full: true });
+    // Each run is an hour later: 23 hours, then 24.
+    expect((await sync('noLeads'))?.status).toBe('scheduled');
+    expect(await titles()).toEqual([]);
+    await sync('noLeads');
+    const title = 'No leads from Sunrise Dental in 24 hours — check the form and the connection';
+    for (const as of [b.owner, admin]) expect(await titles(as)).toEqual([title]);
+    expect(await titles(b.editor)).toEqual([]);
+    h.clock.now = new Date(NOW.getTime() + 60 * HOUR);
+    await sync('noLeads');
+    expect(await titles()).toHaveLength(1);
+    // A lead: quiet for a day, then told once more.
+    await lead(h.clock.now);
+    await sync('noLeads');
+    expect(await titles()).toHaveLength(1);
+    h.clock.now = new Date(h.clock.now.getTime() + 24 * HOUR);
+    await sync('noLeads');
+    await sync('noLeads');
+    expect(await titles()).toHaveLength(2);
+    // It never asks Meta.
+    expect(meta.requests().filter((r) => r.url.pathname.includes('lead'))).toEqual([]);
+  });
+
+  it('counts from when leads were turned on and the campaign started; the hours are a setting', async () => {
+    const c = await live({ runningSince: before(300) }, { full: true });
+    const quiet = async () => {
+      h.clock.now = NOW;
+      await sync('noLeads');
+      expect(await titles()).toEqual([]);
+    };
+    await pageState({ leadWebhookStatus: 'not_subscribed' });
+    await quiet();
+    await pageState({ leadWebhookStatus: 'subscribed', leadWebhookChangedAt: before(10) });
+    await quiet();
+    await pageState({ leadWebhookChangedAt: before(500) });
+    const change = (data: object) => db().campaign.update({ where: { id: c.id }, data });
+    await change({ status: 'paused' });
+    await quiet();
+    // Resumed ten hours ago; a week ago it was first switched on.
+    await change({ status: 'active', runningSince: before(10) });
+    await quiet();
+    await change({ runningSince: before(300), startsAt: before(5) });
+    await quiet();
+    await change({ startsAt: null, leadMethod: 'website_form' });
+    await quiet();
+    await change({ leadMethod: 'instant_form', runningSince: before(40) });
+    const key = NO_LEADS_ALERT_SETTING;
+    await db().businessSetting.create({ data: { businessId: b.id, key, value: { hours: 48 } } });
+    await quiet();
+    // Unreadable: 24 hours.
+    await db().businessSetting.updateMany({ where: { key }, data: { value: { hours: 'soon' } } });
+    h.clock.now = NOW;
+    await sync('noLeads');
+    expect(await titles()).toHaveLength(1);
   });
 });
 

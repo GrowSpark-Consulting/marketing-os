@@ -67,7 +67,13 @@ export {
   type InvitationEmailDependencies,
   type InvitationEmailResult,
 } from './jobs/invitation-email.js';
-export { enqueueInTransaction, type EnqueueOptions, type OutboxWriter } from './outbox.js';
+export {
+  enqueueInTransaction,
+  outboxRow,
+  type EnqueueOptions,
+  type OutboxRow,
+  type OutboxWriter,
+} from './outbox.js';
 export {
   queueTaskRun,
   scheduleTask,

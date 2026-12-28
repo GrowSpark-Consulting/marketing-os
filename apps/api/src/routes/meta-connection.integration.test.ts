@@ -24,7 +24,7 @@ import {
   type Recorded,
 } from '@marketing-os/connector-meta/testing';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createHarness, expectError, type TestUser } from '../test/accounts-harness.js';
 
 // This file starts and completes far more connects than the per-user limit (RATE_LIMITS.metaConnect)
@@ -580,6 +580,53 @@ describe("Meta's callbacks", () => {
       disconnectedBy: { type: 'system' },
     });
   });
+
+  it.each([
+    ['deauthorize', 1_766_400_300],
+    ['data-deletion', 1_766_400_400],
+  ])(
+    '%s: not stored is a 5xx with nothing left behind, and Meta’s next try works',
+    async (path, at) => {
+      await connect();
+      await h.deliverEmails();
+      const jobs = () =>
+        h.database.forBusiness(businessId).outboxEvent.count({
+          where: { jobName: 'meta.data_deletion', sentAt: null },
+        });
+      expect(await jobs()).toBe(0);
+      const store = h.accounts.metaCallbacks?.store;
+      if (store === undefined) throw new Error('no callback store');
+      const real = store.recordRequest.bind(store);
+      // The database refuses the job (its ID is too long), after the request itself was written.
+      const broken = vi.spyOn(store, 'recordRequest').mockImplementation((input) =>
+        real({
+          ...input,
+          jobFor: (id, connection) => ({
+            ...input.jobFor(id, connection),
+            jobId: 'x'.repeat(201),
+          }),
+        }),
+      );
+      try {
+        for (let i = 0; i < 2; i += 1) {
+          expect((await post(path, signed(at))).status).toBeGreaterThanOrEqual(500);
+        }
+      } finally {
+        broken.mockRestore();
+      }
+      expect(await jobs()).toBe(0);
+      expect((await post(path, signed(at))).status).toBe(200);
+      expect(await jobs()).toBe(1);
+      // Once more: answered, and not queued twice.
+      expect((await post(path, signed(at))).status).toBe(200);
+      expect(await jobs()).toBe(1);
+      await h.deliverEmails();
+      const now = metaConnectionSchema.parse(
+        (await request(h.app).get(base()).set(auth(owner))).body,
+      );
+      expect(now.status).toBe(path === 'deauthorize' ? 'needs_reconnect' : 'disconnected');
+    },
+  );
 
   it('an unknown or malformed code is 404', async () => {
     expectError(

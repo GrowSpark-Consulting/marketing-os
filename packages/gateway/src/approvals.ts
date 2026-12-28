@@ -19,6 +19,7 @@
  */
 import {
   hasPermission,
+  SITE_PUBLISH_ACTION,
   type Approval as ApprovalView,
   type ApprovalConflictReason,
   type ApprovalStatus,
@@ -142,6 +143,10 @@ function conflict(reason: ApprovalConflictReason, status: ApprovalStatus, messag
   return new ConflictError(message, { details: { reason, status } });
 }
 
+/** What a draft that changed is a draft of. */
+const what = (row: Pick<Approval, 'actionType'>) =>
+  row.actionType === SITE_PUBLISH_ACTION ? 'website' : 'campaign';
+
 function notPending(status: ApprovalStatus) {
   return conflict('approval_not_pending', status, `This approval is already ${status}.`);
 }
@@ -254,7 +259,7 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
       await tellRequester(
         row,
         'Please review and submit again',
-        `"${row.title}" changed since you sent it for approval, so the request was closed. Check the campaign and submit it again.`,
+        `"${row.title}" changed since you sent it for approval, so the request was closed. Check the ${what(row)} and submit it again.`,
         tx,
       );
     });
@@ -335,7 +340,9 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
         if (isDraftChanged(error.error)) {
           await closeStale(row, at);
           throw new ConflictError(
-            'This campaign changed since it was sent for approval, so the request was closed. Its draft is open again: review it and submit it again.',
+            what(row) === 'website'
+              ? 'This website changed since it was sent for approval, so the request was closed. Review it and publish it again.'
+              : 'This campaign changed since it was sent for approval, so the request was closed. Its draft is open again: review it and submit it again.',
             { details: { reason: 'draft_changed', status: 'cancelled' } },
           );
         }

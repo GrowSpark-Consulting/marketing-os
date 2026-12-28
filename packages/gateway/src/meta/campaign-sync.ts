@@ -57,6 +57,7 @@ import {
 } from './campaign-sync-tasks.js';
 import type { MetaConnections } from './connections.js';
 import { enforceMonthlyLimit } from './monthly-limit.js';
+import { checkNoLeads } from './no-leads.js';
 
 /** IDs in one filter of Meta: a longer list is asked for in parts. */
 const IDS_PER_CALL = 50;
@@ -86,6 +87,8 @@ export interface CampaignSync {
   insights(
     run: SyncRun & { lastDays: boolean },
   ): Promise<{ accounts: number; rows: number; repeating: boolean }>;
+  /** Whether a Page stopped bringing leads (day 23, no-leads.ts); asks our database only. */
+  noLeads(run: SyncRun): Promise<{ pages: number; alerted: number; repeating: boolean }>;
 }
 
 type Account = AdAccountRef & { name: string; campaigns: CampaignRow[] };
@@ -301,7 +304,12 @@ export function createCampaignSync(options: CampaignSyncOptions): CampaignSync {
           deliveryCheckedAt: at,
           ...(over ? { endedAt: at } : {}),
           ...(status === 'active'
-            ? { pausedAt: null, pausedReason: null, activatedAt: row.activatedAt ?? at }
+            ? {
+                pausedAt: null,
+                pausedReason: null,
+                activatedAt: row.activatedAt ?? at,
+                ...(row.status === 'active' ? {} : { runningSince: at }),
+              }
             : row.status === 'paused'
               ? {}
               : { pausedAt: at, pausedReason: 'outside' as const }),
@@ -533,6 +541,16 @@ export function createCampaignSync(options: CampaignSyncOptions): CampaignSync {
         rows: saved,
         repeating: await again(lastDays ? 'resync' : 'insights', taskId),
       };
+    },
+
+    async noLeads({ taskId }) {
+      const alive = await db().campaign.count({
+        where: { metaCampaignId: { not: null }, status: { in: ['active', 'paused'] } },
+      });
+      // None: started again with the next campaign that is switched on.
+      if (alive === 0) return { pages: 0, alerted: 0, repeating: false };
+      const result = await checkNoLeads(now());
+      return { ...result, repeating: await again('no_leads', taskId) };
     },
   };
 }

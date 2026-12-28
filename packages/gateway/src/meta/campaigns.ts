@@ -68,10 +68,10 @@ export interface CampaignListQuery extends ResultDays {
 }
 
 export interface Campaigns {
-  /** `version`: the draft's as it was shown; left out, the draft as it is now. */
+  /** `version`: the draft's as it was shown; another one is 409 `draft_changed`. */
   submit(
     draftId: string,
-    input: { reason?: string | undefined; version?: number | undefined },
+    input: { reason?: string | undefined; version: number },
   ): Promise<CampaignView>;
   /** 404 before the body is read (rule 4). */
   assertDraftExists(draftId: string): Promise<void>;
@@ -474,7 +474,7 @@ export function createCampaigns(options: CampaignsOptions): Campaigns {
 
     async submit(draftId, { reason, version }) {
       const draft = await findDraft(draftId);
-      if (version !== undefined && version !== draft.contentVersion) {
+      if (version !== draft.contentVersion) {
         throw draftChangedConflict(
           'This campaign was changed since you opened it. Load it again, check it, then submit it.',
         );

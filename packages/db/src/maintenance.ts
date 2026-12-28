@@ -26,6 +26,8 @@ export interface ContactErasureCounts {
   timelineEvents: number;
   /** Day 16: leads from Meta instant forms (their raw payloads go with them). */
   metaLeads: number;
+  /** Day 23: leads from website forms. The website module's own submissions are not here. */
+  websiteLeads: number;
   idempotencyRecords: number;
 }
 
@@ -66,7 +68,7 @@ export function createMaintenanceStore(database: Database): MaintenanceStore {
         const owned = { businessId, contactId };
 
         // IDs that responses about this contact carry, collected before the rows go.
-        const [consentIds, eventIds, duplicateIds, leadIds] = await Promise.all([
+        const [consentIds, eventIds, duplicateIds, leadIds, websiteLeadIds] = await Promise.all([
           tx.contactConsent.findMany({ where: owned, select: { id: true } }),
           tx.contactEvent.findMany({ where: owned, select: { id: true } }),
           tx.contactDuplicate.findMany({
@@ -74,6 +76,7 @@ export function createMaintenanceStore(database: Database): MaintenanceStore {
             select: { id: true },
           }),
           tx.metaLead.findMany({ where: owned, select: { id: true } }),
+          tx.websiteLead.findMany({ where: owned, select: { id: true } }),
         ]);
 
         const tagLinks = await tx.contactTagLink.deleteMany({ where: owned });
@@ -84,6 +87,7 @@ export function createMaintenanceStore(database: Database): MaintenanceStore {
         const events = await tx.contactEvent.deleteMany({ where: owned });
         // The lead's raw payload goes with it (ON DELETE CASCADE from its lead).
         const leads = await tx.metaLead.deleteMany({ where: owned });
+        const websiteLeads = await tx.websiteLead.deleteMany({ where: owned });
 
         // A replayable response (D15, up to 24 hours) may hold the contact's details: remove every
         // stored response of this business that mentions one of its IDs.
@@ -93,6 +97,7 @@ export function createMaintenanceStore(database: Database): MaintenanceStore {
           ...eventIds.map((row) => row.id),
           ...duplicateIds.map((row) => row.id),
           ...leadIds.map((row) => row.id),
+          ...websiteLeadIds.map((row) => row.id),
         ]);
         const idempotencyRecords = await tx.$executeRaw`
           DELETE FROM "idempotency_keys"
@@ -107,6 +112,7 @@ export function createMaintenanceStore(database: Database): MaintenanceStore {
           consents: consents.count,
           timelineEvents: events.count,
           metaLeads: leads.count,
+          websiteLeads: websiteLeads.count,
           idempotencyRecords,
         };
       });

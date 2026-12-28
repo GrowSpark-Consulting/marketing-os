@@ -321,6 +321,8 @@ model Campaign {
   /// The start in the scheduled-task registry.
   scheduledTaskId String?   @map("scheduled_task_id") @db.Uuid
   activatedAt     DateTime? @map("activated_at") @db.Timestamptz(3)
+  /// Since when it runs without a break: a resume starts it again (day 23, the no-leads alert).
+  runningSince    DateTime? @map("running_since") @db.Timestamptz(3)
 
   // Day 20: after it is switched on.
   pausedAt                DateTime?             @map("paused_at") @db.Timestamptz(3)
@@ -372,6 +374,8 @@ model Campaign {
   adSets          AdSet[]
   adCreatives     AdCreative[]
   metrics         AdMetricsDaily[]
+
+  websiteLeads WebsiteLead[]
 
   @@unique([businessId, id])
   /// A sync updates the same row, never a copy.
@@ -455,6 +459,8 @@ model Ad {
   business Business   @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   adSet    AdSet      @relation(fields: [businessId, adSetId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
   creative AdCreative @relation(fields: [businessId, creativeId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  websiteLeads WebsiteLead[]
 
   @@unique([businessId, id])
   @@unique([businessId, metaAdId])

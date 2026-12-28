@@ -6,6 +6,7 @@
  *   are only paused ones (somebody may switch one on in Ads Manager).
  * - `meta.insights_sync`: every hour, today's numbers.
  * - `meta.insights_resync`: every night at 03:00 of the business, the last 7 days, which Meta still corrects.
+ * - `meta.no_leads_check` (day 23): every hour, whether a Page stopped bringing leads (no-leads.ts).
  *
  * Started when a campaign is switched on. Each run also starts the others again if their chain was broken.
  */
@@ -13,7 +14,12 @@ import { getContext, zonedInstant } from '@marketing-os/core';
 import type { TenantTransaction } from '@marketing-os/db';
 import { queueTaskRun, scheduleTask, taskRunJobId, type JobPayloadBase } from '@marketing-os/queue';
 import { dayIn, daysBefore } from './ad-metrics.js';
-import { metaCampaignStatusSyncJob, metaInsightsResyncJob, metaInsightsSyncJob } from './jobs.js';
+import {
+  metaCampaignStatusSyncJob,
+  metaInsightsResyncJob,
+  metaInsightsSyncJob,
+  metaNoLeadsCheckJob,
+} from './jobs.js';
 import { hasOtherWaiting, repeatTask } from './lead-tasks.js';
 
 const MINUTE = 60_000;
@@ -35,6 +41,11 @@ const TASKS = {
     job: metaInsightsResyncJob,
     title: 'Read the last 7 days of campaign numbers again',
     pattern: '0 3 * * *',
+  },
+  no_leads: {
+    job: metaNoLeadsCheckJob,
+    title: 'Check that your lead campaigns still bring leads',
+    pattern: '0 * * * *',
   },
 } as const;
 export type SyncTask = keyof typeof TASKS;

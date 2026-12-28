@@ -45,6 +45,7 @@ there is nothing left to watch.
 | `meta.campaign_status_sync` | every 15 minutes; hourly while everything is paused   | 4: ad account, campaigns, ad sets, ads                  |
 | `meta.insights_sync`        | hourly, today                                         | 4: whole ad account this month, campaigns, ad sets, ads |
 | `meta.insights_resync`      | 03:00 of the business: today and the 7 days before it | 4                                                       |
+| `meta.no_leads_check`       | hourly (day 23)                                       | none: it reads our own database                         |
 
 - **About 485 calls a day per ad account, however many campaigns it has** (up to 50; then the lists are read in
   parts). One running campaign therefore costs about 485, ten together the same. Extra: one call for each
@@ -53,6 +54,16 @@ there is nothing left to watch.
   account is cheaper. Everything goes through the limiter (D23).
 - **Numbers are read for** campaigns that run, or were paused or ended in the last 7 days. Older ones keep what they
   have.
+
+## No leads (day 23)
+
+A Page with leads turned on **and** at least one running lead campaign (instant form) that got no lead for 24 hours: Owners
+and Admins get one notification, "No leads from <Page> in 24 hours — check the form and the connection".
+
+- **The time runs from** the latest of the Page's last lead (from any of its forms), when its leads were turned on, and
+  when its longest-running campaign was switched on or resumed (`campaigns.running_since`) or was due to start.
+- **Once:** the notification's key names the last lead, so the next one can only come after another lead.
+- **The hours are data:** business setting `ads.no_leads_alert` = `{ "hours": 24 }`, 1 to 720; unreadable means 24.
 
 ## `ad_metrics_daily`
 

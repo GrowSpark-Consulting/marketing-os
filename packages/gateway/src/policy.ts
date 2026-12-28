@@ -6,6 +6,7 @@
  *    actions: connected accounts, deleting the business; CLAUDE.md rule 12); the system has no role
  *    and may only request approval-class actions, never run them directly.
  * 2. Autonomy (approval-class actions only):
+ *    - an action that always asks (`alwaysAsk`, day 23, D33) waits in the inbox, whoever requested it;
  *    - a member who may approve (Owner, Admin) runs their own action directly: self-approved;
  *    - an Editor's action, and every system action, needs approval;
  *    - the AI: Manual and Assist → approval; Autopilot → runs only within the business's limits
@@ -99,6 +100,7 @@ export async function route(
       autopilot: ad !== undefined && ctx.actorType === 'ai',
     };
   }
+  if (await action.alwaysAsk(input)) return { kind: 'approval' };
   if (ctx.actorType === 'user') {
     const role = await roleOf(ctx.userId);
     return role !== undefined && hasPermission(role, 'approvals.decide')

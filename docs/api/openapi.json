@@ -75197,6 +75197,9 @@
                     "maximum": 9007199254740991
                   }
                 },
+                "required": [
+                  "version"
+                ],
                 "additionalProperties": false
               }
             }

@@ -334,13 +334,14 @@ export function matchedOn(flag: {
  * - An open flag of the pair is updated to what matches now (and removed if nothing matches).
  * - A dismissed flag of the pair covers the values it matched; a match on another value opens a new
  *   flag.
- * Each new flag adds `duplicate.flagged` to both contacts' timelines.
+ * Each new flag adds `duplicate.flagged` to both contacts' timelines. Returns how many were new.
  */
 export async function flagDuplicates(
   tx: TenantTransaction,
   contact: Pick<Contact, 'id' | 'phone' | 'email'>,
-): Promise<void> {
+): Promise<number> {
   const businessId = getContext().requireBusinessId();
+  let raised = 0;
   const pairs = await tx.contactDuplicate.findMany({
     where: {
       status: 'open',
@@ -367,7 +368,7 @@ export async function flagDuplicates(
     ...(contact.phone === null ? [] : [{ phone: contact.phone }]),
     ...(contact.email === null ? [] : [{ email: contact.email }]),
   ];
-  if (or.length === 0) return;
+  if (or.length === 0) return raised;
   const others = await tx.contact.findMany({
     where: { ...ACTIVE, id: { not: contact.id }, OR: or },
     select: { id: true, phone: true, email: true },
@@ -413,7 +414,9 @@ export async function flagDuplicates(
       otherContactId: contact.id,
       matchedOn: on,
     });
+    raised += 1;
   }
+  return raised;
 }
 
 // ---- Filters -------------------------------------------------------------------------------------------

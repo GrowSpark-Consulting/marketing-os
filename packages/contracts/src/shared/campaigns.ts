@@ -389,8 +389,15 @@ export type Campaign = z.infer<typeof campaignSchema>;
 /** `reason`: an optional note for the approver. */
 export const submitCampaignDraftRequestSchema = z.strictObject({
   reason: z.string().trim().min(1).max(1000).optional(),
-  /** `version` of the draft as it was shown. Optional since day 21 until every screen sends it. */
+  /**
+   * `version` of the draft as it was shown; 409 `draft_changed` if it is another. **The server refuses a request without
+   * it (400) since day 23.** Optional only in this type, until the web app's own type and tests require it.
+   */
   version: draftVersion.optional(),
+});
+/** What the server accepts: `version` is required. */
+export const submitCampaignDraftServerSchema = submitCampaignDraftRequestSchema.required({
+  version: true,
 });
 export type SubmitCampaignDraftRequest = z.infer<typeof submitCampaignDraftRequestSchema>;
 
