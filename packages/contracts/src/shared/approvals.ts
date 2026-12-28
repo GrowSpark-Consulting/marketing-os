@@ -15,6 +15,9 @@
  *   stored action. Only a pending approval can change, so a double click runs the action once: the
  *   second click gets 409 `approval_not_pending`. Approve, reject and cancel accept `Idempotency-Key`
  *   (shared/idempotency.ts): a network retry with the same key gets the first answer again.
+ * - A campaign that changed since it was sent for approval cannot be approved (day 21): 409 with
+ *   `details.reason` `draft_changed` (campaigns.ts). The approval is then `cancelled` with `stale: true`,
+ *   the draft is open again, and the person who asked reviews it and submits it again.
  * - Pending approvals expire after 72 hours by default (per action type; business setting
  *   `approvals.expiry_hours`); a job marks them `expired`.
  *
@@ -100,6 +103,11 @@ export const approvalSchema = z.strictObject({
   decidedBy: approvalDeciderSchema.nullable(),
   decidedAt: isoDate.nullable(),
   decisionNote: z.string().nullable(),
+  /**
+   * Closed because what it was asked for changed (its status is `cancelled`). Optional since day 21: always
+   * sent.
+   */
+  stale: z.boolean().optional(),
   /** The job queued on approve (GET …/jobs/{jobId}); null otherwise. */
   jobId: z.string().nullable(),
 });

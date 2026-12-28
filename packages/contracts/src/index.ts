@@ -21,6 +21,7 @@ export * from './shared/events.js';
 export * from './shared/health.js';
 export * from './shared/idempotency.js';
 export * from './shared/lead-forms.js';
+export * from './shared/meta-dashboard.js';
 export * from './shared/money.js';
 export * from './shared/notifications.js';
 export * from './shared/onboarding.js';

@@ -522,6 +522,11 @@ export const campaignDraftSchema = z.strictObject({
   id: uuid,
   status: campaignDraftStatusSchema,
   schemaVersion: z.int().positive(),
+  /**
+   * Goes up with every saved change, not with a new check. Send it with …/submit (campaigns.ts). Optional
+   * since day 21: always sent.
+   */
+  version: z.int().positive().optional(),
   adAccount: draftAdAccountSchema,
   /** Every goal, and whether it can be chosen for this business now. */
   goals: z.array(z.strictObject({ goal: campaignGoalSchema, available: z.boolean() })),
