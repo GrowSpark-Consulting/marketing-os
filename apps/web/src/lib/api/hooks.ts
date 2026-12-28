@@ -193,7 +193,9 @@ const SIGNED_OUT = new ApiRequestError({
   requestId: null,
 });
 
-export type PagedList<T> = {
+export type PagedList<T, E = unknown> = {
+  /** The first page as it came, with what else the list says; undefined until it is there. */
+  first: (ApiList<T> & E) | undefined;
   state: DataState<T[]>;
   /** True when the API returned a nextCursor. */
   hasMore: boolean;
@@ -207,10 +209,10 @@ export type PagedList<T> = {
  * A cursor-paginated list ({ data, nextCursor }): the first page loads with the key, "Show more"
  * appends the next ones. A reload starts again from the first page.
  */
-export function usePagedList<T>(
+export function usePagedList<T, E = unknown>(
   key: string | null,
-  loadPage: (cursor: string | undefined, signal?: AbortSignal) => Promise<ApiList<T>>,
-): PagedList<T> {
+  loadPage: (cursor: string | undefined, signal?: AbortSignal) => Promise<ApiList<T> & E>,
+): PagedList<T, E> {
   const first = useApiData(key, (signal) => loadPage(undefined, signal));
   const firstPage = first.state.status === 'success' ? first.state.data : undefined;
   // Pages loaded after `base`; ignored once the first page is loaded again.
@@ -239,5 +241,12 @@ export function usePagedList<T>(
       ? { status: 'success', data: [...first.state.data.data, ...(extra?.items ?? [])] }
       : first.state;
 
-  return { state, hasMore: nextCursor !== null, loadingMore, loadMore, reload: first.reload };
+  return {
+    first: firstPage,
+    state,
+    hasMore: nextCursor !== null,
+    loadingMore,
+    loadMore,
+    reload: first.reload,
+  };
 }

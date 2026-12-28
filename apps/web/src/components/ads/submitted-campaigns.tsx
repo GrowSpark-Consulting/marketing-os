@@ -1,8 +1,9 @@
 'use client';
 
+import { hasPermission, type CampaignSummary } from '@marketing-os/contracts';
 import type { Route } from 'next';
 import Link from 'next/link';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { usePendingAction } from '@/components/brain/use-pending-action';
 import { useBusiness } from '@/components/business/business-context';
 import { PageError, PageLoading } from '@/components/business/page-states';
@@ -24,29 +25,51 @@ import { createCampaignsEndpoints } from '@/lib/api/endpoints-campaigns';
 import { describeError } from '@/lib/api/errors';
 import { useEndpoints, usePagedList } from '@/lib/api/hooks';
 import { formatDateTime } from '@/lib/format';
+import { ResultCells, ResultHeads, hasNumbers } from './campaign-results';
 import {
   CAMPAIGN_BADGES,
+  CHANGE_FAILED,
+  CHANGING,
   STATUS_OPTIONS,
   budgetText,
   toCampaignStatus,
 } from './campaign-status-model';
+import { CampaignWarnings } from './campaign-warnings';
+import { PauseAll } from './pause-all';
+import { ResultDaysFields, useResultDays } from './result-days';
+import { CAMPAIGN_POLL_MS } from './use-campaign';
 
-/** Every submitted campaign, newest first, each leading to its status. */
+/** Every submitted campaign with its numbers, newest first, each leading to its status. */
 export function SubmittedCampaigns({ businessId }: { businessId: string }) {
   const { business } = useBusiness();
   const api = useEndpoints(createCampaignsEndpoints);
   const [filter, setFilter] = useState('');
   const status = toCampaignStatus(filter);
+  const days = useResultDays();
+  const { from, to } = days.days;
+  const listKey = `campaigns:${businessId}:${filter}:${from ?? ''}:${to ?? ''}`;
   const campaigns = usePagedList(
-    `campaigns:${businessId}:${filter}`,
+    listKey,
     useCallback(
       (cursor: string | undefined, signal?: AbortSignal) =>
-        api.listCampaigns(businessId, { cursor, status }, signal),
-      [api, businessId, status],
+        api.listCampaigns(businessId, { cursor, status, from, to }, signal),
+      [api, businessId, status, from, to],
     ),
   );
   const more = usePendingAction();
-  const { state } = campaigns;
+  const { state, first, reload } = campaigns;
+  const nothingYet = status === undefined && first?.data.length === 0;
+  /** The list with more pages on screen; reading it again would close them. */
+  const [longList, setLongList] = useState<string | null>(null);
+  const moving = first?.data.some(({ inProgress }) => inProgress) === true && longList !== listKey;
+  useEffect(() => {
+    if (!moving) return;
+    const timer = window.setTimeout(reload, CAMPAIGN_POLL_MS);
+    return () => {
+      window.clearTimeout(timer);
+    };
+    // `first` is new after every read: that plans the next one.
+  }, [moving, first, reload]);
 
   return (
     <section aria-labelledby="submitted-campaigns" className="flex flex-col gap-3">
@@ -54,6 +77,19 @@ export function SubmittedCampaigns({ businessId }: { businessId: string }) {
         <h2 id="submitted-campaigns" className="text-subtitle font-semibold text-fg">
           Submitted
         </h2>
+        {/* Also while the list cannot be read: this is the brake. */}
+        {hasPermission(business.role, 'approvals.decide') && !nothingYet && (
+          <PauseAll
+            businessId={businessId}
+            onDone={() => {
+              setLongList(null);
+              reload();
+            }}
+          />
+        )}
+      </div>
+      <CampaignWarnings businessId={businessId} warnings={first?.warnings} />
+      <div className="flex flex-wrap items-start gap-3">
         <Select
           label="Status"
           className="w-full sm:w-56"
@@ -69,6 +105,7 @@ export function SubmittedCampaigns({ businessId }: { businessId: string }) {
             </option>
           ))}
         </Select>
+        <ResultDaysFields days={days} />
       </div>
       {state.status === 'loading' && <PageLoading label="Loading the submitted campaigns…" />}
       {state.status === 'error' && (
@@ -93,6 +130,7 @@ export function SubmittedCampaigns({ businessId }: { businessId: string }) {
             <TableRow>
               <TableHead>Campaign</TableHead>
               <TableHead>Status</TableHead>
+              <ResultHeads />
               <TableHead>Budget</TableHead>
               <TableHead>Start</TableHead>
               <TableHead>Submitted</TableHead>
@@ -119,7 +157,9 @@ export function SubmittedCampaigns({ businessId }: { businessId: string }) {
                   <span className="mt-0.5 block text-caption text-fg-subtle">
                     {campaign.statusText}
                   </span>
+                  <RowNotes campaign={campaign} />
                 </TableCell>
+                <ResultCells results={campaign.results} />
                 <TableCell>{budgetText(campaign, business.locale)}</TableCell>
                 <TableCell>
                   {campaign.startsAt === null
@@ -136,7 +176,10 @@ export function SubmittedCampaigns({ businessId }: { businessId: string }) {
         <Button
           className="self-start"
           disabled={more.pending}
-          onClick={() => void more.run(campaigns.loadMore)}
+          onClick={() => {
+            setLongList(listKey);
+            void more.run(campaigns.loadMore);
+          }}
         >
           {more.pending ? 'Loading…' : 'Show more submitted campaigns'}
         </Button>
@@ -147,5 +190,33 @@ export function SubmittedCampaigns({ businessId }: { businessId: string }) {
         </p>
       )}
     </section>
+  );
+}
+
+/** What else to know about a campaign in the list; its page has the details. */
+function RowNotes({ campaign }: { campaign: CampaignSummary }) {
+  const { business } = useBusiness();
+  const { status, change, pendingApproval = null, outsideChange = null, results } = campaign;
+  const ran = status === 'active' || status === 'paused' || status === 'ended';
+  return (
+    <span className="mt-1 flex flex-col items-start gap-1 text-caption">
+      {change?.status === 'in_progress' && <Badge tone="brand">{CHANGING[change.kind]}</Badge>}
+      {change?.status === 'failed' && (
+        <span
+          className={change.kind === 'pause' ? 'font-semibold text-danger-fg' : 'text-warning-fg'}
+        >
+          {CHANGE_FAILED[change.kind]}
+        </span>
+      )}
+      {pendingApproval !== null && <Badge tone="warning">A change waits for approval</Badge>}
+      {outsideChange !== null && <Badge>Changed outside Marketing OS</Badge>}
+      {ran && (
+        <span className="text-fg-subtle">
+          {hasNumbers(results) && results.syncedAt !== null
+            ? `Numbers from ${formatDateTime(results.syncedAt, business)}`
+            : 'No numbers yet'}
+        </span>
+      )}
+    </span>
   );
 }
