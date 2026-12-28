@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  dayStartUtc,
   formatCalendarDay,
   formatCredits,
   formatDateRange,
@@ -8,6 +9,7 @@ import {
   formatMoney,
   formatPercent,
   moneyToInputText,
+  nextDay,
   NO_VALUE,
   parseMoneyInput,
 } from './format';
@@ -180,5 +182,28 @@ describe('formatDateTime', () => {
     expect(formatDateTime('not a date', { locale: 'en-IN', timezone: 'Asia/Kolkata' })).toBe(
       NO_VALUE,
     );
+  });
+});
+
+describe('days as the API’s from and to', () => {
+  it('gives the UTC moment a day starts in the business timezone', () => {
+    expect(dayStartUtc('2026-12-28', 'Asia/Kolkata')).toBe('2026-12-27T18:30:00.000Z');
+    expect(dayStartUtc('2026-12-28', 'America/New_York')).toBe('2026-12-28T05:00:00.000Z');
+    // The day the clocks change: midnight is still on winter time.
+    expect(dayStartUtc('2026-03-29', 'Europe/London')).toBe('2026-03-29T00:00:00.000Z');
+    expect(dayStartUtc('2026-03-30', 'Europe/London')).toBe('2026-03-29T23:00:00.000Z');
+  });
+
+  it('gives null for a day or timezone that does not exist', () => {
+    expect(dayStartUtc('', 'Asia/Kolkata')).toBeNull();
+    expect(dayStartUtc('2026-02-31', 'Asia/Kolkata')).toBeNull();
+    expect(dayStartUtc('2026-12-28', 'Mars/Base')).toBeNull();
+    // A date field lets people type a year of more than four digits.
+    expect(nextDay('20266-01-01')).toBeNull();
+  });
+
+  it('knows the next day', () => {
+    expect(nextDay('2026-12-31')).toBe('2027-01-01');
+    expect(nextDay('2028-02-28')).toBe('2028-02-29');
   });
 });

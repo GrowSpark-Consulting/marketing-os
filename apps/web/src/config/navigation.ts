@@ -31,6 +31,7 @@ export type NavItem = {
     | ''
     | '/approvals'
     | '/activity'
+    | '/ads/lead-forms'
     | '/brain'
     | '/contacts'
     | '/media'
@@ -56,7 +57,7 @@ export const NAVIGATION: readonly NavGroup[] = [
   {
     label: 'Marketing',
     items: [
-      { label: 'Meta Ads', icon: 'megaphone' },
+      { label: 'Meta Ads', icon: 'megaphone', path: '/ads/lead-forms' },
       { label: 'Contacts & Leads', icon: 'contacts', path: '/contacts' },
       { label: 'Website', icon: 'globe' },
       { label: 'Blog & SEO', icon: 'document' },

@@ -15,6 +15,7 @@ import {
   MetaAssetPicker,
   MetaConnectionCard,
   MetaDefaultsCard,
+  PageLeadsCard,
   adAccountHealth,
   isUsable,
   toMetaAssetView,
@@ -204,6 +205,17 @@ export function ConnectionsPage() {
     setDefaultsState({ status: 'ready', defaults: saved });
   };
 
+  const handleLeadWebhook = async (pageId: string, on: boolean) => {
+    const page = await api.setLeadWebhook(businessId, pageId, on);
+    setRawAssets(
+      (current) =>
+        current && {
+          ...current,
+          assets: current.assets.map((asset) => (asset.id === page.id ? page : asset)),
+        },
+    );
+  };
+
   // The API answers with the job that is already running, if there is one, so pressing Refresh again
   // follows the same job.
   const handleRefresh = async () => {
@@ -307,6 +319,12 @@ export function ConnectionsPage() {
               setDefaultsState({ status: 'loading' });
               void loadDefaults();
             }}
+          />
+          <PageLeadsCard
+            assets={rawAssets?.assets ?? []}
+            canEdit={canManageSettings}
+            connectionUsable={isUsable(connState.connection.status)}
+            onChange={handleLeadWebhook}
           />
           <MetaAssetPicker
             state={assetsState}

@@ -147,6 +147,45 @@ export function formatDateTime(
   return format ? format.format(date) : date.toISOString();
 }
 
+/**
+ * The UTC moment a calendar day starts in `timezone` ("2026-12-28", Asia/Kolkata →
+ * "2026-12-27T18:30:00.000Z"), for the API's `from` / `to` filters. Null for a day or timezone that
+ * does not exist. Asked twice, because the offset can change between the guess and the answer (DST).
+ */
+export function dayStartUtc(day: string, timezone: string): string | null {
+  if (formatCalendarDay(day, 'en') === null) return null;
+  const wall = Date.parse(`${day}T00:00:00Z`);
+  let moment = wall;
+  try {
+    const clock = new Intl.DateTimeFormat('en-CA', {
+      timeZone: timezone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    for (let i = 0; i < 2; i += 1) {
+      const part = Object.fromEntries(clock.formatToParts(moment).map((p) => [p.type, p.value]));
+      const shown = Date.parse(
+        `${part.year ?? ''}-${part.month ?? ''}-${part.day ?? ''}T${part.hour ?? ''}:${part.minute ?? ''}:${part.second ?? ''}Z`,
+      );
+      moment += wall - shown;
+    }
+  } catch {
+    return null;
+  }
+  return new Date(moment).toISOString();
+}
+
+/** The calendar day after `day` ("2026-12-31" → "2027-01-01"); null for a day that does not exist. */
+export function nextDay(day: string): string | null {
+  if (formatCalendarDay(day, 'en') === null) return null;
+  return new Date(Date.parse(`${day}T00:00:00Z`) + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
 /** Money as the API sends it: integer minor units plus an ISO 4217 code (CLAUDE.md rule 16). */
 export type Money = { amountMinor: number; currency: string };
 

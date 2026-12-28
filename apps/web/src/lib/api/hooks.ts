@@ -3,6 +3,7 @@
 import { useAuth, useReverification } from '@clerk/nextjs';
 import { reauthRequiredDetailsSchema, type ApiList } from '@marketing-os/contracts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { GetToken } from './client';
 import { createEndpoints, type Endpoints } from './endpoints';
 import { ApiRequestError, forbiddenReason } from './errors';
 
@@ -14,9 +15,30 @@ export function useApi(): Endpoints {
   return useMemo(() => createEndpoints(() => getToken()), [getToken]);
 }
 
+/** One module's endpoints, signed the same way. Pass the module's `create…Endpoints` function. */
+export function useEndpoints<T>(create: (getToken: GetToken) => T): T {
+  const { getToken } = useAuth();
+  return useMemo(() => create(() => getToken()), [create, getToken]);
+}
+
 /** A new key for one create or send action; reuse it if the same action is retried. */
 export function newIdempotencyKey(): string {
   return crypto.randomUUID();
+}
+
+/**
+ * Keys for a form that may be sent again after a failure: the same content keeps its key, so a
+ * request whose answer was lost never creates a second record; changed content gets a new key.
+ */
+export function useContentKey(): (content: unknown) => string {
+  const last = useRef<{ content: string; key: string } | null>(null);
+  return useCallback((content: unknown) => {
+    const text = JSON.stringify(content);
+    if (last.current?.content !== text) {
+      last.current = { content: text, key: newIdempotencyKey() };
+    }
+    return last.current.key;
+  }, []);
 }
 
 // ---- Step-up re-login (D1, CLAUDE.md rule 12) ------------------------------------------------------

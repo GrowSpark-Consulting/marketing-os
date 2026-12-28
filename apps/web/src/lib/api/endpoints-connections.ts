@@ -7,6 +7,7 @@ import {
   metaConnectionSchema,
   metaDataDeletionStatusSchema,
   metaDefaultsSchema,
+  pageAssetSchema,
   refreshConnectedAssetsResponseSchema,
   REQUEST_ID_HEADER,
   startMetaConnectionResponseSchema,
@@ -120,6 +121,14 @@ export function createConnectionsEndpoints(getToken: GetToken) {
         schema: metaDefaultsSchema,
         ...withSignal(signal),
       }),
+
+    /** Turns a selected Page's leads on or off (day 16; Owner, Admin). Answers with the Page. */
+    setLeadWebhook: (businessId: string, pageId: string, on: boolean) => {
+      const path = `${metaBase(businessId)}/pages/${encodeURIComponent(pageId)}/lead-webhook`;
+      return on
+        ? apiRequest(getToken, { method: 'POST', path, body: {}, schema: pageAssetSchema })
+        : apiRequest(getToken, { method: 'DELETE', path, schema: pageAssetSchema });
+    },
   };
 }
 

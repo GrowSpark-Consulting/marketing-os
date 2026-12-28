@@ -2,6 +2,14 @@ export { Badge, type BadgeProps, type BadgeTone } from './badge';
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from './button';
 export { Card, CardHeader, type CardHeaderProps, type CardProps } from './card';
 export { Chip, ChipGroup, type ChipGroupProps, type ChipProps } from './chip';
+export {
+  Checkbox,
+  ChoiceFieldset,
+  RadioGroup,
+  type CheckboxProps,
+  type RadioGroupProps,
+  type RadioOption,
+} from './choice';
 export { EmptyState, type EmptyStateProps } from './empty-state';
 export {
   ActivityIcon,
