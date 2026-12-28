@@ -15,7 +15,7 @@
  *   Neither: the last 30 days, today included. At most 366 days. `previousPeriod` is as long, right before.
  * - **Nothing is ever converted.** `currencies` has one part per currency, the most used first; show them
  *   under each other. Usually there is one. None: no campaign has numbers or runs (`currencies` empty).
- * - `dailyReach` and `dailyFrequency` are averages of one day. Facebook counts people per day, and the same
+ * - `dailyReach` and `dailyFrequency` are averages of one day on which the ads were shown. Facebook counts people per day, and the same
  *   person can come back tomorrow, so days cannot be added up: do not call it "people reached this month".
  * - `change` is the difference with the previous period in percent; null when that was zero or unknown.
  *
@@ -196,7 +196,10 @@ export const metaDashboardCurrencySchema = z.strictObject({
   campaigns: z.array(metaDashboardCampaignSchema),
   /** How many more there are; they do count in the totals. */
   moreCampaigns: count,
-  /** By cost per lead, the lowest and the highest, among campaigns with at least 5 leads. */
+  /**
+   * By cost per lead, the lowest and the highest, among campaigns with at least 5 leads. With one such
+   * campaign it is `best`, and `worst` is null.
+   */
   best: rankedCampaign.nullable(),
   worst: rankedCampaign.nullable(),
   /** Plain words when `best` or `worst` is null: why. */

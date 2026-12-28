@@ -7,7 +7,7 @@ import { createPrismaClient } from './client.js';
 import { isTransactionConflict } from './errors.js';
 import { BUSINESS_A, seedTestBusinesses } from './seed-businesses.js';
 import { forBusiness } from './tenant.js';
-import { runSerializable } from './transactions.js';
+import { runSerializable, SERIALIZABLE_ATTEMPTS } from './transactions.js';
 
 const url = process.env.DATABASE_URL ?? '';
 const prisma = createPrismaClient({ connectionString: url });
@@ -68,7 +68,12 @@ describe('runSerializable', () => {
   });
 
   it('with retries, both finish and the invariant holds', async () => {
-    const results = await Promise.all([enableIfNoneEnabled('a', 3), enableIfNoneEnabled('b', 3)]);
+    // As many attempts as the product makes: with only 3, two transactions of 50 ms sometimes met again
+    // each time on a busy machine.
+    const results = await Promise.all([
+      enableIfNoneEnabled('a', SERIALIZABLE_ATTEMPTS),
+      enableIfNoneEnabled('b', SERIALIZABLE_ATTEMPTS),
+    ]);
     expect(results.filter(Boolean)).toHaveLength(1);
     expect(
       await prisma.featureFlag.count({ where: { key: { startsWith: prefix }, enabled: true } }),
