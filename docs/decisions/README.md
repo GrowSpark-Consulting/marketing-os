@@ -34,6 +34,7 @@ when a decision changes, update the file (with the date) and note it in the week
 | [D27](D27-ad-spend-guardrails.md)           | Ad spend guardrails as business settings: monthly cap before the first publish, 20 % a day, AI changes need approval in Assist (Week 3 plan "D15")                                                   | Decided (numbers: Raja)              | 27 Dec 2026 |
 | [D28](D28-creatives-and-checklist.md)       | Wizard steps 3 and 4: image rules, images sent once in the background, AI ad copy, audience and policy help, pre-launch checklist, landing page check (Week 3 plan "D19")                            | Decided, built day 18                | 27 Dec 2026 |
 | [D29](D29-publishing-campaigns.md)          | Publishing campaigns: two switches (off), everything made paused, saved steps, unknown results looked up, last checks before switching on (Week 3 plan "D17")                                        | Decided, built day 19 (switched off) | 28 Dec 2026 |
+| [D30](D30-running-campaigns.md)             | Campaigns that run: a pause always works, resume checks again, changes made in Ads Manager are taken over, hidden syncs (about 485 Meta calls a day per ad account), monthly limit 80/90/100 %       | Built day 20 (numbers: Raja)         | 28 Dec 2026 |
 
 The Week 2 Backend Plan numbers its own decisions D8–D13; the repo had already used D8–D16. Mapping:
 plan D8 → D17, plan D9 → D18, plan D10 → D21, plan D13 → D19; plan D11 and D12 (Meta) → D23.

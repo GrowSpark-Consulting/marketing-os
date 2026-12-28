@@ -83,6 +83,8 @@ function newIds(): void {
   META = {
     ...TARGETING,
     [`act_${ACCOUNT}`]: fixture('ad-account-active'),
+    // Day 20: the last checks ask what the ad account spent this month.
+    [`act_${ACCOUNT}/insights`]: fixture('list-empty'),
     [`POST act_${ACCOUNT}/adimages`]: fixture('ad-image-uploaded'),
     ...Object.fromEntries(MADE.map((step) => [`POST ${EDGE[step]}`, created(step)])),
     ...Object.fromEntries(MADE.map((step) => [`POST ${IDS[step]}`, fixture('object-changed')])),
@@ -428,7 +430,11 @@ describe('submitting', () => {
       (await b.call('get', '/campaigns?status=waiting_for_approval', undefined, b.viewer)).body,
     );
     expect(list.data.map((c) => c.id)).toContain(campaign.id);
-    expect((await other.call('get', '/campaigns')).body).toEqual({ data: [], nextCursor: null });
+    expect((await other.call('get', '/campaigns')).body).toEqual({
+      data: [],
+      nextCursor: null,
+      warnings: [],
+    });
     expectError(await b.call('get', '/campaigns?status=nope'), 400, 'VALIDATION_ERROR');
   });
 });
