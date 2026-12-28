@@ -19,6 +19,7 @@ import { getContext, NotFoundError, recordActivity, ValidationError } from '@mar
 import { queueTaskRun, taskRunJobId } from '@marketing-os/queue';
 import { userNames } from '../approvals.js';
 import type { Gateway } from '../gateway.js';
+import { assertStartNotHeld } from '../meta/campaign-schedule.js';
 import {
   applyChange,
   assertChangeAllowed,
@@ -199,6 +200,7 @@ export function createScheduledTasks(options: ScheduledTasksOptions): ScheduledT
   ): Promise<TaskActionResult> {
     const at = now();
     assertChangeAllowed(row, kind, runAt, pattern, at);
+    await assertStartNotHeld(row.id, kind);
     let meta = {};
     if (needsApprovalRules(row)) {
       const decided = await options.gateway.authorize(
@@ -297,6 +299,7 @@ export function createScheduledTasks(options: ScheduledTasksOptions): ScheduledT
     async resume(taskId) {
       const row = await load(taskId);
       assertStatus(row, 'resume');
+      await assertStartNotHeld(row.id, 'resume');
       const at = now();
       const due = row.nextRunAt === null || row.nextRunAt.getTime() <= at.getTime();
       // The approved time passed while paused: running it now is a new time, so the approval

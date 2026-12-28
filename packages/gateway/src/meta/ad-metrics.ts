@@ -25,7 +25,7 @@ export function dayIn(at: Date, timezone: string): string {
 }
 /** A day as the database holds it (a date has no time). */
 export const dateOf = (day: string): Date => new Date(`${day}T00:00:00.000Z`);
-const textOf = (date: Date): string => date.toISOString().slice(0, 10);
+export const textOf = (date: Date): string => date.toISOString().slice(0, 10);
 export const daysBefore = (day: string, days: number): string =>
   textOf(new Date(dateOf(day).getTime() - days * DAY_MS));
 const monthStart = (day: string): string => `${day.slice(0, 7)}-01`;
@@ -138,6 +138,46 @@ export async function refreshAccountSpend(
     })),
     skipDuplicates: true,
   });
+}
+
+/**
+ * How often one person saw each campaign in the 7 full days before `today`: one call for all of them. Only
+ * Meta can say it, because people cannot be added up from the days. A campaign Meta leaves out was not shown.
+ */
+export async function saveFrequency(
+  withMeta: MetaConnections['withMeta'],
+  account: AdAccountRef,
+  ours: ReadonlyMap<string, string>,
+  today: string,
+): Promise<void> {
+  const until = daysBefore(today, 1);
+  const rows = await withMeta((token, client) =>
+    readInsights(client, token, account.adAccountExternalId, {
+      level: 'campaign',
+      since: daysBefore(today, 7),
+      until,
+      currency: account.currency,
+      campaignIds: [...ours.keys()],
+      wholePeriod: true,
+    }),
+  );
+  const found = new Map(rows.map((row) => [row.objectId, row.frequency]));
+  for (const [metaId, id] of ours) {
+    // `updatedAt` stays: this is no change of the campaign, and the status sync compares with it.
+    const row = await getContext().db.campaign.findFirst({
+      where: { id },
+      select: { updatedAt: true },
+    });
+    if (row === null) continue;
+    await getContext().db.campaign.updateMany({
+      where: { id, updatedAt: row.updatedAt },
+      data: {
+        frequencyLast7Days: found.get(metaId) ?? 0,
+        frequencyUntil: dateOf(until),
+        updatedAt: row.updatedAt,
+      },
+    });
+  }
 }
 
 // ---- Results for the campaign list ----------------------------------------------------------------------

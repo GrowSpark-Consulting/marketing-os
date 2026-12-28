@@ -7,7 +7,8 @@
  * - Told once, when it happens: the ad is rejected, the ad account can no longer run ads, a total budget is
  *   nearly spent.
  * Numbers, per ad account, four calls: campaigns, ad sets, ads, and the whole ad account since the first of
- * the month (for the monthly limit).
+ * the month (for the monthly limit). The nightly run asks one more: how often one person saw each campaign in
+ * the last 7 full days (day 21, for the dashboard's warning).
  *
  * One ad account that cannot be read never stops the others; the next run tries again.
  */
@@ -33,6 +34,7 @@ import {
   daysBefore,
   readResults,
   refreshAccountSpend,
+  saveFrequency,
   saveInsights,
   type AdAccountRef,
 } from './ad-metrics.js';
@@ -420,6 +422,11 @@ export function createCampaignSync(options: CampaignSyncOptions): CampaignSync {
       }
     }
     await tellNearlySpent(account);
+    if (lastDays) {
+      for (const ids of chunks([...ours])) {
+        await saveFrequency(withMeta, account, new Map(ids), until);
+      }
+    }
     return rows;
   }
 

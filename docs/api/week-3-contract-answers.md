@@ -586,3 +586,87 @@ new values: the badge only explains why they changed. It stays, so show it with 
 `campaign.pause_failed`, `campaign.change_failed`, `campaign.ad_rejected`, `campaign.budget_nearly_spent` with path
 `/ads/campaigns/{campaignId}`; `ads.monthly_limit_near` and `ads.monthly_limit_reached` with path `/ads/campaigns`.
 The campaign page exists since your day 19.
+
+## Day 21: Meta dashboard, Explain, campaigns on hold, draft version
+
+28 Dec 2026, branch `day-21-meta-dashboard`. Contracts (source of truth):
+`packages/contracts/src/shared/meta-dashboard.ts` (new), `campaigns.ts`, `campaign-drafts.ts`, `approvals.ts`.
+Decision: D31. The contract is pushed first; the server follows on the same branch.
+
+### 1. New enum values, before anything else
+
+| List                        | New value          | Does it break a screen that lists every value?                                  |
+| --------------------------- | ------------------ | ------------------------------------------------------------------------------- |
+| `CAMPAIGN_CONFLICT_REASONS` | `campaign_on_hold` | No list of all values in the web app today: the server's `message` is shown     |
+| `CAMPAIGN_CONFLICT_REASONS` | `draft_changed`    | No. The same word exists in `CAMPAIGN_DRAFT_CONFLICT_REASONS`; show the message |
+
+**No status, problem code, pause reason or approval status is added.** New lists of their own: `CAMPAIGN_HOLD_KINDS`
+(`pause_all`, `monthly_limit`), `META_DASHBOARD_METRICS`, `META_PACES` (`slow`, `on_track`, `fast`),
+`META_DASHBOARD_CONFLICT_REASONS` (`no_numbers`), `EXPLAIN_REFUSED_CODES` (`currency_required`).
+
+New fields on answers you already read are optional in the schema only so that your test data still parses; the
+server always sends them.
+
+### 2. Campaigns on hold
+
+"Pause all" and the monthly limit put every campaign they stop on hold, so that nobody starts it again by accident.
+
+- `hold: { kind, at, by, reason }` on every campaign in the list and on the campaign page; null: not on hold.
+  `reason` is plain English: show it as it comes, with the date and `by.name`.
+- `actions.retry` is false while it is on hold. `actions.resume` is true, **also when the status is not `paused`**: a
+  campaign stopped while it was being published, or a start still to come, is taken off hold with the same button.
+- **Only an Owner or Admin may resume it.** Hide the button for Editors while `hold` is set and say "An Owner or Admin
+  has to resume this campaign." An Editor who asks anyway gets 409 `campaign_on_hold`.
+- `monthly_limit`: resuming works only after the limit is raised or the new month began. Before that: 409
+  `campaign_on_hold` with what to do. Link to the limit.
+- The hold goes away when the campaign really runs again (or is planned again), not at the click. All checks run first;
+  one that fails leaves it on hold, with the reason in `change` or `problem`.
+- **`active` and on hold at the same time is possible:** the pause did not reach Facebook, or someone switched it on in Ads
+  Manager. Both `actions.pause` and `actions.resume` are then true.
+- Scheduled Tasks: "Resume", "Run now" and "Retry" of a held start answer 409 `campaign_on_hold`: show the message and link to
+  the campaign, where it is resumed. Moving the start stays possible; it stays on hold.
+- `recheck-payment` answers the same 409 while it is on hold.
+
+### 3. Draft version
+
+- `GET /campaign-drafts/{draftId}` and every save answer `version`. It goes up with every saved change.
+- **Please send it with submit:** `{ "version": 7, "reason": "…" }`, the version of the draft on the review screen. It
+  is optional until your screen sends it; then we make it required.
+- 409 `draft_changed` on submit: someone changed the draft meanwhile. Load it again and show it.
+- 409 `draft_changed` on **approve**: the draft, or something it would publish (Page, lead form, business address), changed
+  since it was sent. The approval is closed (`status: cancelled`, new field `stale: true`) and the draft is open again.
+  Show the message, refresh the inbox, and show stale approvals as "Changed since it was sent" instead of "Cancelled".
+
+### 4. The dashboard
+
+`GET /meta/dashboard?from=2027-01-01&to=2027-01-14`, any member. Without days: the last 30 days, today included.
+
+- **One part per currency** in `currencies`, never converted. Usually one. Empty: no numbers yet.
+- `totals`, `previous` and `change` (percent) have the same nine numbers: `spent`, `impressions`, `dailyReach`,
+  `dailyFrequency`, `clicks`, `ctr`, `cpm`, `leads`, `costPerLead`. Null: nothing to divide by; show a dash. A higher
+  `costPerLead` or `cpm` is bad news: do not colour every rise green.
+- **`dailyReach` is people on an average day.** Facebook counts people per day and the same person comes back, so days
+  cannot be added up. The average is over the days on which ads were shown. Call it "Reach (daily average)", never "people reached this month".
+- `byDay` has every day of the period, zeros included: ready for a chart.
+- `campaigns`: the most spent first, at most 100; `moreCampaigns` counts the rest.
+  - `pacing`: spend against the budget since it started; `pace` `slow`, `on_track` or `fast`. Null: not running, or too
+    early to say.
+  - `fatigue`: people see the ad too often and click less. Show `message` and `nextStep`.
+- `best` and `worst`: by cost per lead, among campaigns with at least 5 leads. When there is only one, it is `best` and
+  `worst` is null. Whenever one of them is null, show `bestWorstNote`.
+- `adAccounts[].month`: this month against the monthly limit, whatever days are shown. `warningLevel` is 80, 90 or 100;
+  `projected` is where the month ends if it goes on like this. **It counts the whole ad account**, campaigns made in Ads
+  Manager included, so it can be more than `totals.spent`.
+- `latestLeads`: the newest 10, without phone and email. Link each to the lead.
+- `syncedAt`: show "Updated …". Numbers are read once an hour.
+
+### 5. The Explain button
+
+`POST /meta/dashboard/explain` with `{ "metric": "costPerLead", "from": "…", "to": "…" }`, and `currency` when the
+dashboard shows more than one. Owner, Admin and Editor; hide it from Viewers.
+
+- Only on a click, never when the page opens: it uses credits (a medium task, no cost notice). Takes up to about 20 seconds.
+- Answer: `explanation`, `nextSteps` (none to three; only text, nothing happens by itself), `explainedAt`, `cached`,
+  `credits`. The same question within 24 hours is answered from memory and is free (`cached: true`).
+- Use the days of the dashboard's `period`, so the explanation and the screen show the same numbers.
+- 409 `no_numbers`: nothing to explain. 503: AI cannot help now. Show `message` in both; the dashboard stays as it is.

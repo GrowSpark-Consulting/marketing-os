@@ -7,6 +7,7 @@ import { ConflictError, NotFoundError, getContext } from '@marketing-os/core';
 import type { TenantTransaction } from '@marketing-os/db';
 import type { AdAction } from '../ad-guardrails.js';
 import { campaignAdAction } from './campaign-store.js';
+import { assertNotHeldFromAi, assertNotOnHold } from './pause-hold.js';
 
 const DAY_MS = 86_400_000;
 
@@ -32,6 +33,20 @@ export async function adActionOfStart(
     }
   }
   return campaignAdAction(campaign, now, start);
+}
+
+/**
+ * Day 21 (D31): the start of a campaign on hold can be moved, by a member, and stays on hold. It starts only
+ * after an Owner or Admin resumed the campaign itself. Nothing for other tasks.
+ */
+export async function assertStartNotHeld(
+  taskId: string,
+  change: 'reschedule' | 'resume' | 'run_now' | 'retry',
+): Promise<void> {
+  const campaign = await getContext().db.campaign.findFirst({ where: { scheduledTaskId: taskId } });
+  if (campaign === null) return;
+  if (change === 'reschedule') assertNotHeldFromAi(campaign);
+  else assertNotOnHold(campaign);
 }
 
 /** In the transaction that moves the task. */

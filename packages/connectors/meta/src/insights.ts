@@ -115,7 +115,10 @@ const NUMBERS = 'spend,impressions,reach,clicks,ctr,cpm,frequency,actions';
 const inIds = (field: string, ids: readonly string[]) =>
   JSON.stringify([{ field, operator: 'IN', value: ids }]);
 
-/** One row per object and day with delivery. `campaignIds`: only these; not for `account`. */
+/**
+ * One row per object and day with delivery; `wholePeriod`: one row per object for all days together (reach
+ * and frequency cannot be added up from days). `campaignIds`: only these; not for `account`.
+ */
 export async function readInsights(
   client: Pick<MetaClient, 'getAll'>,
   token: string,
@@ -126,6 +129,7 @@ export async function readInsights(
     until: string;
     currency: string;
     campaignIds?: readonly string[];
+    wholePeriod?: boolean;
   },
 ): Promise<InsightsRow[]> {
   const { level, since, until, currency } = query;
@@ -137,7 +141,7 @@ export async function readInsights(
     level,
     fields: `${ids},${NUMBERS}`,
     time_range: JSON.stringify({ since, until }),
-    time_increment: 1,
+    ...(query.wholePeriod === true ? {} : { time_increment: 1 }),
     ...(level === 'account' || query.campaignIds === undefined
       ? {}
       : { filtering: inIds('campaign.id', query.campaignIds) }),

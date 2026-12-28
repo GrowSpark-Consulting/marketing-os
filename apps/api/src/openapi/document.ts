@@ -168,6 +168,10 @@ import {
   savedAudienceListSchema,
   searchInterestsQuerySchema,
   searchLocationsQuerySchema,
+  explainMetaMetricRequestSchema,
+  metaDashboardQuerySchema,
+  metaDashboardSchema,
+  metaMetricExplanationSchema,
   writeAdCopyRequestSchema,
   createLeadFormRequestSchema,
   leadFormListSchema,
@@ -964,6 +968,20 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
     status: 202,
     response: pauseAllCampaignsResponseSchema,
   },
+  getMetaDashboard: {
+    summary:
+      'The Meta Ads dashboard, from our own tables (never a live call): numbers per currency with the period before, by day and by campaign, best and worst, warnings, the month against its limit, the newest leads. Without days: the last 30',
+    query: metaDashboardQuerySchema,
+    status: 200,
+    response: metaDashboardSchema,
+  },
+  explainMetaMetric: {
+    summary:
+      'AI explains a number of the dashboard in plain words, with up to 3 suggestions (Owner, Admin, Editor); the same question is free for 24 hours. 400 currency_required; 409 no_numbers; 503 ai_paused, ai_unavailable, ai_answer_unusable',
+    body: explainMetaMetricRequestSchema,
+    status: 200,
+    response: metaMetricExplanationSchema,
+  },
   listScheduledTasks: {
     summary:
       'Scheduled tasks (Module 6), soonest next run first; system tasks only with includeSystem=true',
@@ -1136,6 +1154,7 @@ function tagOf(route: BusinessRouteSpec): string {
       return 'Leads';
     case 'campaign-drafts':
     case 'campaigns':
+    case 'meta':
       return 'Campaigns';
     default:
       return 'Other';

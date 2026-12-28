@@ -61,14 +61,14 @@ export interface CampaignAi {
 const unavailable = (reason: string, message: string, cause?: unknown) =>
   new ServiceUnavailableError(message, { details: { reason }, cause });
 
-const unusable = (byHand: string) =>
+export const unusable = (byHand: string) =>
   unavailable(
     'ai_answer_unusable',
     `The AI gave no usable answer this time. Try again, or ${byHand}`,
   );
 
 /** AI errors with a reason, and what the person can do instead. Rate limit and allowance pass as they are. */
-async function asked<T>(byHand: string, call: () => Promise<T>): Promise<T> {
+export async function asked<T>(byHand: string, call: () => Promise<T>): Promise<T> {
   try {
     return await call();
   } catch (error) {

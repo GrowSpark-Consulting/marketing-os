@@ -26,7 +26,7 @@ import {
   updateCampaignBudgetRequestSchema,
 } from '@marketing-os/contracts';
 import { isUuid, NotFoundError } from '@marketing-os/core';
-import { createCampaigns } from '@marketing-os/gateway';
+import { createCampaignDrafts, createCampaigns } from '@marketing-os/gateway';
 import type { RequestHandler } from 'express';
 import { parseInput, sendJson } from '../http.js';
 import type { RouteDependencies } from './deps.js';
@@ -55,6 +55,7 @@ function idOf(value: string): string {
 export function campaignHandlers(deps: RouteDependencies): CampaignHandlers {
   const service = createCampaigns({
     gateway: deps.gateway,
+    drafts: deps.campaignDrafts ?? createCampaignDrafts({ connections: null, now: deps.now }),
     connections: deps.metaConnections ?? null,
     now: deps.now,
   });

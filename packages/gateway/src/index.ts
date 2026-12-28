@@ -83,6 +83,7 @@ export {
   AUTOPILOT_LIMITS_SETTING,
   autopilotLimitsSchema,
   MONTHLY_LIMIT_ALERTS_SETTING,
+  FATIGUE_WARNING_SETTING,
   monthlySpendLimitSetting,
   type AutopilotLimits,
 } from './settings.js';
@@ -188,6 +189,8 @@ export {
   META_PUBLISH_FLAG,
   type PublishSwitch,
 } from './meta/publish-switch.js';
+export { readMetaDashboard } from './meta/meta-dashboard.js';
+export { createMetaExplain } from './meta/meta-explain.js';
 export { CAMPAIGN_GOAL_FLAGS } from './meta/campaign-goals.js';
 export { getAdSpendLimit, setAdSpendLimit } from './meta/spend-limits.js';
 export {

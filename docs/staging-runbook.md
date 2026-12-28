@@ -321,21 +321,36 @@ later imports, exports and media) answer 503, everything else works.
 6. Check: upload a brochure in the web app; the brochure reaches `ready`. Start a contact export; its
    download link works. Then run `docs/developer-b/media-storage-verification.md` section 2 (Dev B).
 
-## 11. Publishing campaigns to Meta: the controlled test (day 19, D29)
+## 11. Publishing campaigns to Meta: the controlled test (day 19, D29; checklist of day 21)
 
-**This can spend real money.** Publishing needs two switches, and both are off by default. Switch them on only for
-GrowSpark's own business, for the test, with somebody watching Ads Manager.
+**This can spend real money. It is not possible yet:** there is no Meta app, and staging has no API or worker. Publishing
+needs two switches, and both are off by default. Switch them on only for GrowSpark's own business, for the test, with
+somebody watching Ads Manager.
 
-Before:
+Two rounds. Round 2 starts only when round 1 is complete.
 
-1. Use a **sandbox ad account** first. A sandbox account never shows ads and never charges. The real ad account
-   only after everything in D29 "To confirm live" that a sandbox can show is right.
-2. For the real ad account: set a small **account spending limit in Meta** (Ads Manager, Billing), and a small
-   monthly spend limit in Marketing OS (Connected Accounts).
-3. Use a small daily budget, and a start date a day ahead: the campaign is then made paused and waits in
-   Scheduled Tasks, so you can look at it in Ads Manager before anything runs.
+| Round | Ad account                 | Shows ads | Can charge | What it proves                                                  |
+| ----- | -------------------------- | --------- | ---------- | --------------------------------------------------------------- |
+| 1     | A Meta **sandbox** account | no        | no         | Everything is made, paused, changed and deleted as we recorded  |
+| 2     | GrowSpark's real account   | yes       | **yes**    | A real lead reaches contacts, and our numbers equal Ads Manager |
 
-Switch on:
+### People
+
+- **Operator** (Developer A): works in Marketing OS and on Render.
+- **Watcher** (a second person, with GrowSpark's Ads Manager open the whole time): says what Meta shows, and **may stop the
+  test at any moment** by switching the campaign off in Ads Manager, without asking.
+- **Approver** (Raja): agrees to the budget, the offer, the image and the dates in writing before round 2.
+
+### Before round 1
+
+- [ ] The Meta app exists with the values of D23 on the API and the worker; GrowSpark is connected (Connected accounts).
+- [ ] `https://<api host>/ready` answers OK, and the worker runs: it is what talks to Meta.
+- [ ] The Page receives leads, and Meta's handshake with the webhook succeeded (D23, day 16 list).
+- [ ] Both switches are off: `META_PUBLISH_ENABLED` on the worker, and the business (`meta:publish` without `--on` shows it).
+- [ ] The sandbox ad account is made in the Meta app (Marketing API → Tools) and chosen in Connected accounts.
+- [ ] A sheet to write in is open: time, step, what we saw, what Ads Manager showed, screenshot, `X-Request-Id`.
+
+### How to switch publishing on
 
 1. **Platform:** Render → worker → Environment: `META_PUBLISH_ENABLED` = `true`, save, let it redeploy. The API does
    not need it.
@@ -346,14 +361,72 @@ npx --yes pnpm@11.10.0 meta:publish --business <business ID>          # shows th
 npx --yes pnpm@11.10.0 meta:publish --business <business ID> --on
 ```
 
-3. A campaign that already stopped as "Publishing is switched off for this workspace" goes on with **Retry**.
+A campaign that already stopped as "Publishing is switched off for this workspace" goes on with **Retry**.
 
-Switch off again after the test: the same command with `--off`, and `META_PUBLISH_ENABLED` = `false`. The command
-works at once, also on a publish that is under way. **It does not pause campaigns that already run:** pause those in
-Marketing OS ("Pause all campaigns", Owner or Admin; works with both switches off, D30) and check in Ads Manager that
-they are off. The worker must be running: it is what talks to Meta.
+### How to switch it off
 
-After the campaign ran for a day, go through D30 "To confirm live" as well.
+1. `npx --yes pnpm@11.10.0 meta:publish --business <business ID> --off`. Works at once, also on a publish under way.
+2. Render → worker → `META_PUBLISH_ENABLED` = `false`, save, let it redeploy.
+
+**Switching off does not pause campaigns that already run.** Pause those first.
+
+### How to stop everything
+
+1. Marketing OS → Meta Ads → **Pause all campaigns** (Owner or Admin). It works with both switches off (D30).
+2. The watcher checks in Ads Manager that each campaign is off, and switches off by hand any that is not.
+3. The campaigns are now **on hold** (D31): only an Owner or Admin can resume them.
+
+### Round 1: the sandbox
+
+- [ ] Set a small monthly spend limit for the sandbox account in Marketing OS.
+- [ ] Switch publishing on (platform and business).
+- [ ] Submit a campaign with an instant form, a small daily budget and **a start date tomorrow**. In Ads Manager: campaign, ad set
+      and ad exist **once**, all paused; name, budget, places, ages, form and Page are the ones we show.
+- [ ] As an Editor, submit a second one and approve it as Owner. Then change a draft that waits for approval, and approve
+      it: refused with "changed since it was sent".
+- [ ] Scheduled Tasks → Run now: the first campaign is switched on, in Ads Manager too.
+- [ ] Pause, resume, change the budget by 10 %. Ads Manager shows each within a minute.
+- [ ] Rename it and change its budget **in Ads Manager**: Marketing OS takes both over within the hour.
+- [ ] Pause all: every campaign off, all on hold, an Editor cannot resume, the Owner can.
+- [ ] Stop the worker while a campaign is being made, start it again: it goes on, and nothing exists twice.
+- [ ] Delete what was created for one campaign: it is gone in Ads Manager.
+- [ ] Go through "To confirm live" of D26, D28, D29 and D30 as far as a sandbox can show it. One list with all points:
+      `docs/week-3-summary.md`, section 7.
+- [ ] Switch publishing off (both).
+
+**Stop and do not start round 2 if** anything exists twice, runs when it should be paused, has another budget than we
+show, or does not stop when paused.
+
+### Round 2: GrowSpark's real ad account
+
+- [ ] Raja's written yes: total amount, offer, image, places, first and last day.
+- [ ] **First, in Meta:** Ads Manager → Billing → **account spending limit**, a little above the test budget. This is the one limit
+      that holds even if everything of ours fails. The watcher confirms it with a screenshot.
+- [ ] In Marketing OS: choose the real ad account, and set the monthly spend limit to the test budget.
+- [ ] The Privacy Policy linked in the lead form is GrowSpark's own and is live.
+- [ ] Switch publishing on (platform and business).
+- [ ] Submit with the smallest daily budget Meta allows for the goal, a start tomorrow morning and an **end date**. The watcher
+      checks everything in Ads Manager while it is still paused.
+- [ ] It starts. Write down when Meta finished its review, and what the ad looks like on a phone.
+- [ ] Send one lead with Meta's Lead Ads Testing Tool, then one by hand from the real ad. Each appears in Leads within a
+      minute, makes one contact with the right consent, and alerts the team.
+- [ ] After a few hours and after one day: spend, impressions, reach, clicks and leads on our dashboard and in Ads Manager, side
+      by side for the same day. Try Explain on one number.
+- [ ] Pause it. The watcher confirms it is off and that spending stopped.
+- [ ] Switch publishing off (both). Leave the account spending limit in Meta where it is.
+- [ ] A week later: compare the days once more. Meta corrects numbers afterwards, and we read the last 7 days every night.
+
+### What to record
+
+Put it into `docs/week-3-summary.md`, section 7, and the matching decision (D23, D26, D28 to D31):
+
+- For every "to confirm live" point: right, or what Meta really does.
+- The IDs of what was made, the times of submit, approve, made, switched on, reviewed, first lead, paused.
+- How long a lead took from the form to the contact.
+- The money: what Ads Manager says was spent and what we say.
+- Meta's usage headers (`X-Ad-Account-Usage`, `X-Business-Use-Case-Usage`, `X-App-Usage`) at the end of the day, and any call that
+  was refused, with its code and `fbtrace_id`.
+- Screenshots without names, phone numbers or email addresses of people. Never a token.
 
 Locally: `META_PUBLISH_ENABLED=true` in `.env`, restart the worker, and `pnpm meta:publish --business <business ID> --on`.
 

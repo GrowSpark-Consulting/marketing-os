@@ -26,6 +26,9 @@
  * - The draft is `submitted` from then on and cannot be changed. It opens again when the approval is
  *   rejected, cancelled or expires, and when what was created is deleted. A new submit makes a new campaign.
  * - Submitting twice gives the same campaign back; it is published once.
+ * - Send `version` of the draft that was on the screen (day 21). It was changed since: 409 `draft_changed`;
+ *   load it again and show it. The same reason on approve: what would be published is no longer what was
+ *   asked for (approvals.ts, `stale`).
  *
  * After that
  * - Work goes on in the background: read the campaign every few seconds while `inProgress` is true.
@@ -55,6 +58,20 @@
  * - `results` counts whole days in the ad account's timezone, `from` and `to` included; without them,
  *   everything so far. They change the numbers, never which campaigns are listed.
  *
+ * On hold (day 21, D31)
+ * - "Pause all" and the monthly limit put every campaign they stop on hold: `hold` says what did it, who,
+ *   when and why. A pause of one campaign does not.
+ * - While `hold` is set, Retry, a resume by an Editor and everything the AI asks for answer 409
+ *   `campaign_on_hold`, and approvals asked for before it can no longer resume it.
+ * - Only an Owner or Admin lifts it, with …/resume (`actions.resume`), whatever the status is: a paused
+ *   campaign runs again, one stopped while it was being made goes on, a start still to come is planned
+ *   again. All checks run first; the hold goes when they passed. Not in Scheduled Tasks: resume, run now and
+ *   retry of a held start answer 409 `campaign_on_hold` there; it can be moved.
+ * - `active` and on hold: the pause did not reach Facebook, or it was switched on in Ads Manager.
+ * - `monthly_limit`: only once the limit is raised or the new month began; before that 409
+ *   `campaign_on_hold` too.
+ * - Pausing, deleting what was made and changing the budget stay possible for members.
+ *
  * Idempotency-Key (D15) on submit, retry, delete-created, pause, resume, budget and pause-all.
  * Errors: 400, 401, 403 FORBIDDEN (Viewer), 404 (another business, rule 4), 409 CONFLICT
  * (`details.reason`: CAMPAIGN_CONFLICT_REASONS, AD_SPEND_CONFLICT_REASONS, META_CONFLICT_REASONS), 429, 503.
@@ -70,6 +87,8 @@ import { moneySchema } from './money.js';
 const uuid = z.uuid();
 const isoDate = z.iso.datetime({ offset: false });
 const metaId = z.string().regex(/^\d{1,32}$/);
+/** `campaignDraftSchema.version`. */
+const draftVersion = z.int().positive();
 
 export const CAMPAIGN_STATUSES = [
   /** An Owner or Admin has to approve it (Approvals inbox). Nothing is on Facebook yet. */
@@ -224,6 +243,26 @@ export const campaignWarningSchema = z.strictObject({
 });
 export type CampaignWarning = z.infer<typeof campaignWarningSchema>;
 
+/** Day 21 (D31). What put a campaign on hold. */
+export const CAMPAIGN_HOLD_KINDS = [
+  /** "Pause all campaigns". */
+  'pause_all',
+  /** The ad account reached its monthly spend limit. */
+  'monthly_limit',
+] as const;
+export const campaignHoldKindSchema = z.enum(CAMPAIGN_HOLD_KINDS);
+export type CampaignHoldKind = z.infer<typeof campaignHoldKindSchema>;
+
+export const campaignHoldSchema = z.strictObject({
+  kind: campaignHoldKindSchema,
+  at: isoDate,
+  /** `system` for the monthly limit. */
+  by: activityActorSchema,
+  /** Plain English: why, and what lifts it. */
+  reason: z.string(),
+});
+export type CampaignHold = z.infer<typeof campaignHoldSchema>;
+
 export const campaignSummarySchema = z.strictObject({
   id: uuid,
   draftId: uuid,
@@ -263,6 +302,8 @@ export const campaignSummarySchema = z.strictObject({
     .strictObject({ at: isoDate, fields: z.array(campaignOutsideFieldSchema) })
     .nullable()
     .optional(),
+  /** Day 21: only an Owner or Admin can start it again; null: not on hold. Optional: always sent. */
+  hold: campaignHoldSchema.nullable().optional(),
   createdAt: isoDate,
   updatedAt: isoDate,
 });
@@ -345,6 +386,8 @@ export type Campaign = z.infer<typeof campaignSchema>;
 /** `reason`: an optional note for the approver. */
 export const submitCampaignDraftRequestSchema = z.strictObject({
   reason: z.string().trim().min(1).max(1000).optional(),
+  /** `version` of the draft as it was shown. Optional since day 21 until every screen sends it. */
+  version: draftVersion.optional(),
 });
 export type SubmitCampaignDraftRequest = z.infer<typeof submitCampaignDraftRequestSchema>;
 
@@ -395,6 +438,10 @@ export const CAMPAIGN_CONFLICT_REASONS = [
   'budget_changed',
   /** A scheduled start cannot be moved to or after the end of the campaign. */
   'start_after_end',
+  /** Day 21. On hold (`hold`): an Owner or Admin has to resume it. */
+  'campaign_on_hold',
+  /** Day 21. The draft, or what it would publish, changed since it was shown or sent for approval. */
+  'draft_changed',
 ] as const;
 export const campaignConflictReasonSchema = z.enum(CAMPAIGN_CONFLICT_REASONS);
 

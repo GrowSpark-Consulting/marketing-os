@@ -115,6 +115,22 @@ export const NO_CHANGE = {
   changeRequestedByUserId: null,
 } as const;
 
+/** Day 21 (D31): it will not run again, so a hold means nothing any more. */
+const OVER: readonly CampaignStatus[] = ['ended', 'deleting', 'deleted', 'not_approved'];
+
+/** Not on hold (pause-hold.ts). */
+export const NO_HOLD = {
+  holdKind: null,
+  heldAt: null,
+  heldByType: null,
+  heldByUserId: null,
+  holdReason: null,
+} as const;
+
+/** On hold: only an Owner or Admin starts it again. */
+export const onHold = (row: Pick<Campaign, 'holdKind' | 'status'>): boolean =>
+  row.holdKind !== null && !OVER.includes(row.status);
+
 /**
  * It runs, or may: switched on, being switched on again, or stopped without knowing that the pause arrived.
  * This is what a pause is for.
@@ -178,14 +194,20 @@ export function actionsFor(row: CampaignRow, now: Date): CampaignActionFlags {
   const free = !busy && !changeWaits(row);
   const over = row.endsAt !== null && row.endsAt <= now;
   const ran = row.activatedAt !== null || [row, adSet, ad].some((o) => o.metaState === 'active');
+  const retry =
+    !busy && !partlyDeleted && (stopped || startGone || (stuck && row.status !== 'deleting'));
+  const held = onHold(row);
+  // Its start was paused with everything else: resuming plans it again.
+  const startPaused = row.status === 'scheduled' && row.scheduledTask?.status === 'paused';
+  const ranBefore = row.status === 'paused' || (held && row.status === 'active');
   return {
-    retry:
-      !busy && !partlyDeleted && (stopped || startGone || (stuck && row.status !== 'deleting')),
+    retry: retry && !held,
     deleteCreated: !busy && !ran && (stopped || row.status === 'scheduled' || stuck),
-    recheckPayment: !busy && row.status === 'needs_payment_method',
+    recheckPayment: !busy && !held && row.status === 'needs_payment_method',
     // Not twice at once; anything else under way is overridden.
     pause: mayRun(row) && !(busy && row.changeKind === 'pause'),
-    resume: row.status === 'paused' && free && !over,
+    // On hold it is the one way back, from wherever the campaign was stopped.
+    resume: free && ((ranBefore && !over) || (held && (retry || startPaused))),
     editBudget: (row.status === 'active' || row.status === 'paused') && free && !over,
   };
 }
@@ -255,9 +277,22 @@ export function checklistConflict(items: ChecklistItem[]): ConflictError {
   });
 }
 
-export const isChecklistConflict = (error: Error): boolean =>
+const hasReason = (error: Error, reason: string): boolean =>
   error instanceof ConflictError &&
-  (error.details as { reason?: unknown } | undefined)?.reason === CHECKLIST_NOT_READY;
+  (error.details as { reason?: unknown } | undefined)?.reason === reason;
+export const isChecklistConflict = (error: Error): boolean => hasReason(error, CHECKLIST_NOT_READY);
+
+const DRAFT_CHANGED = 'draft_changed';
+
+/** Day 21 (D31): not what was shown on the screen, or what the approval was asked for. */
+export const draftChangedConflict = (message: string) =>
+  new ConflictError(message, { details: { reason: DRAFT_CHANGED } });
+export const isDraftChanged = (error: Error): boolean => hasReason(error, DRAFT_CHANGED);
+
+const ON_HOLD = 'campaign_on_hold';
+export const onHoldError = (message: string) =>
+  new ConflictError(message, { details: { reason: ON_HOLD } });
+export const isOnHoldConflict = (error: Error): boolean => hasReason(error, ON_HOLD);
 
 // ---- Opening the draft again ---------------------------------------------------------------------------
 
@@ -267,7 +302,7 @@ export async function reopenDraft(
 ): Promise<void> {
   await tx.campaignDraft.updateMany({
     where: { id: draftId, status: 'submitted' },
-    data: { status: 'draft', version: { increment: 1 } },
+    data: { status: 'draft', version: { increment: 1 }, contentVersion: { increment: 1 } },
   });
 }
 
@@ -278,7 +313,7 @@ export async function reopenDraft(
 export async function releaseCampaign(
   tx: TenantTransaction,
   approval: { id: string; actionType: string },
-  outcome: 'rejected' | 'cancelled' | 'expired',
+  outcome: 'rejected' | 'cancelled' | 'expired' | 'stale',
 ): Promise<void> {
   if (approval.actionType !== CAMPAIGN_PUBLISH_ACTION) return;
   const campaign = await tx.campaign.findFirst({

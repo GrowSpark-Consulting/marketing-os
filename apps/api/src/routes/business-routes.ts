@@ -136,6 +136,7 @@ import { getJobHandler } from './jobs.js';
 import { getAdSpendLimitHandler, setAdSpendLimitHandler } from './ad-spend.js';
 import { campaignDraftHandlers } from './campaign-drafts.js';
 import { campaignHandlers } from './campaigns.js';
+import { metaDashboardHandlers } from './meta-dashboard.js';
 import { leadFormHandlers } from './lead-forms.js';
 import { scheduledTaskHandlers } from './scheduled-tasks.js';
 import { listMembersHandler, removeMemberHandler, updateMemberHandler } from './members.js';
@@ -1144,6 +1145,21 @@ export const BUSINESS_ROUTES = [
     idempotent: true,
     sampleBody: {},
   },
+  // Day 21: the Meta Ads dashboard, from our own tables, and its AI explanations (D31).
+  {
+    operation: 'getMetaDashboard',
+    method: 'GET',
+    path: '/meta/dashboard',
+    permission: 'business.read',
+  },
+  {
+    operation: 'explainMetaMetric',
+    method: 'POST',
+    path: '/meta/dashboard/explain',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { metric: 'costPerLead', from: '2026-12-01', to: '2026-12-28' },
+  },
   // Scheduled-task registry (day 15; V1 plan 3.7, Module 6): everyone sees it; Owner, Admin and
   // Editor change it. A task that needs approval keeps its approval rules (V1 plan 9.7).
   {
@@ -1232,6 +1248,7 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
   const metaLeadFormsLimit = rateLimit(deps.rateLimits, RATE_LIMITS.metaLeadForms);
   const drafts = campaignDraftHandlers(deps);
   const campaigns = campaignHandlers(deps);
+  const metaDashboard = metaDashboardHandlers(deps);
   const publishLimit = rateLimit(deps.rateLimits, RATE_LIMITS.campaignPublish);
   // Its own: many retries must never use up the pauses.
   const pauseLimit = rateLimit(deps.rateLimits, RATE_LIMITS.campaignPause);
@@ -1404,6 +1421,8 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     resumeCampaign: [publishLimit, campaigns.resume],
     updateCampaignBudget: [publishLimit, campaigns.setBudget],
     pauseAllCampaigns: [pauseLimit, campaigns.pauseAll],
+    getMetaDashboard: [metaDashboard.read],
+    explainMetaMetric: [metaDashboard.explain],
     listScheduledTasks: [tasks.list],
     getScheduledTask: [tasks.get],
     pauseScheduledTask: [tasks.pause],

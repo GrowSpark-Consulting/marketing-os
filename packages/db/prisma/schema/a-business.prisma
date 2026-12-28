@@ -88,6 +88,7 @@ model Business {
   campaigns            Campaign[]
   adSets               AdSet[]
   adMetricsDaily       AdMetricsDaily[]
+  metricExplanations   MetaMetricExplanation[]
   adCreatives          AdCreative[]
   ads                  Ad[]
 

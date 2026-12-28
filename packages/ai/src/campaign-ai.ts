@@ -48,10 +48,10 @@ const RETRY_NOTE =
   'Your previous answer broke one of the rules (wrong shape, too long, a number, link, word or place ' +
   'that is not allowed). Answer again, following every rule exactly.';
 
-type JsonAi = Pick<Ai, 'generateJson'>;
+export type JsonAi = Pick<Ai, 'generateJson'>;
 
 /** Asks, checks, asks once more. Null when neither answer could be used. */
-async function askTwice<T>(
+export async function askTwice<T>(
   ai: JsonAi,
   task: string,
   question: { rules: string; input: string; schema: JsonOutputSchema; maxOutputTokens: number },
@@ -76,11 +76,11 @@ const factsBlock = (facts: readonly string[]) =>
   quoted('BUSINESS FACTS', facts.join('\n').slice(0, CAMPAIGN_AI_CONTEXT_MAX_CHARS));
 
 /** One line, no odd spaces. */
-const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+export const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 // ---- What may not be in a text ---------------------------------------------------------------------------
 
-const LINK =
+export const LINK =
   /https?:\/\/|\bwww\.|\S@\S+\.\S|\b[\w-]+\.(?:com|in|co|net|org|io|shop|store|online)\b/i;
 const SCALE: Readonly<Record<string, number>> = {
   k: 1e3,

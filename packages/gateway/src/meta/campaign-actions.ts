@@ -8,8 +8,11 @@
  * - Approving moves that campaign on in the approval's own transaction: a second approve finds nothing.
  * - Retry and delete need no second approval: the campaign was approved, nothing new is spent, and deleting
  *   only takes away. The spend limit is still checked again on a retry.
+ * - Day 21 (D31): an approval is for one version of the draft and what it would publish (`planHash`). Either
+ *   changed: 409 `draft_changed`, and the approval is closed (approvals.ts). A retry also takes a campaign off
+ *   hold (`liftHold`), for an Owner or Admin.
  */
-import { randomUUIDv7 } from 'node:crypto';
+import { createHash, randomUUIDv7 } from 'node:crypto';
 import type { CampaignStatus } from '@marketing-os/contracts';
 import {
   ConflictError,
@@ -20,10 +23,15 @@ import {
 } from '@marketing-os/core';
 import type { TenantTransaction } from '@marketing-os/db';
 import { z } from 'zod';
-import { defineAction, type ActionDefinition, type ApprovalDescription } from '../actions.js';
+import {
+  defineAction,
+  type ActionDefinition,
+  type Allowed,
+  type ApprovalDescription,
+} from '../actions.js';
 import { adSpendOf, assertWithinMonthlyLimit, type AdAction } from '../ad-guardrails.js';
 import { moneyText } from '../ad-spend.js';
-import type { CampaignDrafts } from './campaign-drafts.js';
+import type { CampaignDrafts, LaunchPlan } from './campaign-drafts.js';
 import { EMPTY_AD_SET_STEP, scheduleOf } from './campaign-rules.js';
 import { campaignChangeActions } from './campaign-changes.js';
 import { currencySupported, withUtmTags } from './campaign-spec.js';
@@ -35,21 +43,70 @@ import {
   CAMPAIGN_PUBLISH_ACTION,
   CAMPAIGN_RETRY_ACTION,
   checklistConflict,
+  draftChangedConflict,
   loadCampaign,
   NO_CHANGE,
+  onHold,
   type CampaignRow,
 } from './campaign-store.js';
 import { budgetOf, storedStepsSchema } from './draft-store.js';
 import { metaCampaignDeleteJob, metaCampaignPublishJob } from './jobs.js';
 import { blockingItems } from './launch-checklist.js';
+import { assertMayLift, assertNotHeldFromAi, assertNotOnHold } from './pause-hold.js';
 
 const publishInput = z.strictObject({
   draftId: z.uuid(),
   /** The draft as it was checked and shown to the approver: another version is not published. */
   version: z.int().positive(),
+  /** What it would publish (planHashOf). Missing: asked for before day 21. */
+  planHash: z.string().optional(),
 });
 type PublishInput = z.infer<typeof publishInput>;
 const campaignInput = z.strictObject({ campaignId: z.uuid() });
+const retryInput = z.strictObject({
+  campaignId: z.uuid(),
+  /** Day 21: an Owner or Admin resumes a campaign that was stopped before it ran. */
+  liftHold: z.boolean().optional(),
+});
+
+/** JSON with its keys in order: the database does not keep theirs. */
+const inOrder = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(inOrder)
+    : typeof value === 'object' && value !== null
+      ? Object.fromEntries(
+          Object.entries(value)
+            .sort(([a], [b]) => (a < b ? -1 : 1))
+            .map(([key, item]) => [key, inOrder(item)]),
+        )
+      : value;
+
+/**
+ * What a campaign would be made of: its texts, images, audience and budget, and what they lead to outside
+ * the draft (the business's address, the Page, the form, the Pixel). Not when it was saved.
+ */
+export function planHashOf(plan: LaunchPlan): string {
+  const { steps, adSet } = plan;
+  const leads = steps.lead_collection?.data;
+  const parts = {
+    campaign: steps.campaign?.data ?? null,
+    adSet,
+    ad: steps.ad?.data ?? null,
+    leads: leads ?? null,
+    page: plan.pageExternalId,
+    form: plan.leadFormExternalId,
+    // Only a landing page is measured with it.
+    pixel: leads?.method === 'landing_page' ? plan.pixelExternalId : null,
+  };
+  return createHash('sha256')
+    .update(JSON.stringify(inOrder(parts)))
+    .digest('hex');
+}
+
+const draftChanged = () =>
+  draftChangedConflict(
+    'This campaign changed since it was sent. Look at it again, then submit it again.',
+  );
 
 const draftTaken = () =>
   new ConflictError(
@@ -137,7 +194,7 @@ async function createCampaign(
   const businessId = ctx.requireBusinessId();
   const { draft, steps, adSet, budget } = plan;
   const claimed = await tx.campaignDraft.updateMany({
-    where: { id: draft.id, version: input.version, status: 'draft', deletedAt: null },
+    where: { id: draft.id, contentVersion: input.version, status: 'draft', deletedAt: null },
     data: { status: 'submitted' },
   });
   if (claimed.count !== 1) throw draftTaken();
@@ -225,12 +282,14 @@ export function campaignActions({ drafts, now }: CampaignActionsOptions): Action
   async function takeOver(
     tx: TenantTransaction,
     campaignId: string,
-    action: 'retry' | 'deleteCreated',
+    action: 'retry' | 'deleteCreated' | 'resume',
     status: Extract<CampaignStatus, 'publishing' | 'deleting'>,
     jobId: string,
+    allowed: Allowed,
   ): Promise<CampaignRow> {
     const row = await loadCampaign(campaignId, tx);
     if (row === null) throw new NotFoundError();
+    if (allowed.approvalId !== null) assertNotOnHold(row);
     const taken =
       actionsFor(row, now())[action] &&
       (
@@ -251,6 +310,24 @@ export function campaignActions({ drafts, now }: CampaignActionsOptions): Action
       ).count === 1;
     if (!taken) throw campaignConflict(row.status, 'That is not possible for this campaign now.');
     return row;
+  }
+
+  /** Its start must not wait in Scheduled Tasks any more. */
+  async function dropStart(tx: TenantTransaction, row: CampaignRow): Promise<void> {
+    if (row.scheduledTaskId === null) return;
+    const stopped = await tx.scheduledTask.updateMany({
+      where: { id: row.scheduledTaskId, status: { in: ['scheduled', 'paused', 'failed'] } },
+      data: { status: 'cancelled', queueJobId: null, nextRunAt: null },
+    });
+    if (stopped.count === 1) {
+      await recordActivity(
+        'scheduled_task.cancelled',
+        { type: 'scheduled_task', id: row.scheduledTaskId },
+        null,
+        { kind: 'meta.campaign_start', from: row.scheduledTask?.status ?? 'scheduled' },
+        tx,
+      );
+    }
   }
 
   const publish = defineAction({
@@ -277,9 +354,8 @@ export function campaignActions({ drafts, now }: CampaignActionsOptions): Action
         (await getContext().db.campaign.count({
           where: { draftId: draft.id, status: 'waiting_for_approval' },
         })) === 1;
-      if (draft.version !== input.version || (draft.status !== 'draft' && !waits)) {
-        throw draftTaken();
-      }
+      if (draft.status !== 'draft' && !waits) throw draftTaken();
+      if (draft.contentVersion !== input.version) throw draftChanged();
       if (!currencySupported(draft.adAccountCurrency)) {
         throw new ConflictError(
           `We cannot publish campaigns in ${draft.adAccountCurrency} yet. Use an ad account in another currency.`,
@@ -289,9 +365,12 @@ export function campaignActions({ drafts, now }: CampaignActionsOptions): Action
       // First, so the answer names the month and the amounts instead of a checklist item.
       const ad = adActionOf(plan);
       if (ad !== null) await assertWithinMonthlyLimit(ad, now());
-      const { checklist } = await drafts.launchPlan(draft.id, { openPage: true });
-      const failing = blockingItems(checklist.items);
+      const launch = await drafts.launchPlan(draft.id, { openPage: true });
+      const failing = blockingItems(launch.checklist.items);
       if (failing.length > 0) throw checklistConflict(failing);
+      if (input.planHash !== undefined && planHashOf(launch) !== input.planHash) {
+        throw draftChanged();
+      }
     },
     async onApprovalRequested(tx, input, { approvalId, reason }) {
       await createCampaign(tx, input, await planOf(input, tx), {
@@ -349,7 +428,7 @@ export function campaignActions({ drafts, now }: CampaignActionsOptions): Action
     type: CAMPAIGN_RETRY_ACTION,
     permission: 'drafts.write',
     needsApproval: false,
-    input: campaignInput,
+    input: retryInput,
     job: metaCampaignPublishJob,
     toJobPayload: (_input, base) => base,
     describe: async ({ campaignId }) => {
@@ -362,19 +441,34 @@ export function campaignActions({ drafts, now }: CampaignActionsOptions): Action
     },
     limits: (_input, ad) => ({ ...adSpendOf(ad), changesLive: true }),
     adAction: async ({ campaignId }) => campaignAdAction(await found(campaignId), now()),
-    async check({ campaignId }) {
+    async check({ campaignId, liftHold = false }) {
       const row = await found(campaignId);
-      if (!actionsFor(row, now()).retry) {
+      if (liftHold) await assertMayLift(row, now());
+      else assertNotOnHold(row);
+      if (!actionsFor(row, now())[liftHold ? 'resume' : 'retry']) {
         throw campaignConflict(row.status, 'There is nothing to try again for this campaign now.');
       }
     },
-    async inTransaction(tx, { campaignId }, jobId) {
-      const row = await takeOver(tx, campaignId, 'retry', 'publishing', jobId);
+    async inTransaction(tx, { campaignId, liftHold = false }, jobId, allowed) {
+      const row = await takeOver(
+        tx,
+        campaignId,
+        liftHold ? 'resume' : 'retry',
+        'publishing',
+        jobId,
+        allowed,
+      );
+      // It is planned again after the checks, as a new task.
+      if (row.status === 'scheduled') await dropStart(tx, row);
       await recordActivity(
         'campaign.retry_requested',
         { type: 'campaign', id: row.id },
         null,
-        { from: row.status, step: row.failedStep },
+        {
+          from: row.status,
+          step: row.failedStep,
+          ...(onHold(row) ? { hold: row.holdKind } : {}),
+        },
         tx,
       );
     },
@@ -402,28 +496,14 @@ export function campaignActions({ drafts, now }: CampaignActionsOptions): Action
     }),
     async check({ campaignId }) {
       const row = await found(campaignId);
+      assertNotHeldFromAi(row);
       if (!actionsFor(row, now()).deleteCreated) {
         throw campaignConflict(row.status, 'This campaign cannot be deleted here now.');
       }
     },
-    async inTransaction(tx, { campaignId }, jobId) {
-      const row = await takeOver(tx, campaignId, 'deleteCreated', 'deleting', jobId);
-      if (row.scheduledTaskId !== null) {
-        // Its start must not wait in Scheduled Tasks any more.
-        const stopped = await tx.scheduledTask.updateMany({
-          where: { id: row.scheduledTaskId, status: { in: ['scheduled', 'paused', 'failed'] } },
-          data: { status: 'cancelled', queueJobId: null, nextRunAt: null },
-        });
-        if (stopped.count === 1) {
-          await recordActivity(
-            'scheduled_task.cancelled',
-            { type: 'scheduled_task', id: row.scheduledTaskId },
-            null,
-            { kind: 'meta.campaign_start', from: row.scheduledTask?.status ?? 'scheduled' },
-            tx,
-          );
-        }
-      }
+    async inTransaction(tx, { campaignId }, jobId, allowed) {
+      const row = await takeOver(tx, campaignId, 'deleteCreated', 'deleting', jobId, allowed);
+      await dropStart(tx, row);
       await recordActivity(
         'campaign.delete_requested',
         { type: 'campaign', id: row.id },
