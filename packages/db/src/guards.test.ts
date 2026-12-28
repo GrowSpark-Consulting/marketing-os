@@ -35,6 +35,7 @@ interface GuardLists {
   MAINTENANCE_MODULE: string;
   META_CALLBACKS_MODULE: string;
   META_WEBHOOKS_MODULE: string;
+  META_FORWARDER_MODULE: string;
   ALLOWED_SUBPATH_IMPORTERS: Record<string, string[]>;
   FORBIDDEN_MODULES: string[];
   RAW_SQL_METHODS: string[];
@@ -69,6 +70,9 @@ describe('schema guard', () => {
         'ai_feature_tiers',
         'user_idempotency_keys',
         'meta_data_deletions',
+        'forwarder_pages',
+        'forwarder_deliveries',
+        'forwarder_nonces',
       ]),
     );
   });
@@ -257,6 +261,7 @@ describe('import guard', async () => {
     ['the maintenance store (day 11)', 'MAINTENANCE_MODULE', ['apps/worker/']],
     ['the Meta callback store (day 13)', 'META_CALLBACKS_MODULE', ['apps/api/', 'apps/worker/']],
     ['the Meta lead-webhook store (day 16)', 'META_WEBHOOKS_MODULE', ['apps/api/', 'apps/worker/']],
+    ['the forwarder store (day 22)', 'META_FORWARDER_MODULE', ['apps/api/', 'apps/worker/']],
   ] as const)('only the allowed folders may import %s', (_what, key, folders) => {
     const module = guard[key];
     expect(guard.ALLOWED_SUBPATH_IMPORTERS[module]).toEqual(folders);

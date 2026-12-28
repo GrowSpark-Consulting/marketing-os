@@ -235,6 +235,27 @@ export {
   WEBHOOK_EVENTS_KEPT_MS,
 } from './meta/lead-support.js';
 export { SAFETY_NET_INTERVAL_MS, SAFETY_NET_PATTERN } from './meta/lead-tasks.js';
+export { pageLinkedElsewhere } from './meta/errors.js';
+export {
+  claimPageSchema,
+  createForwarderHub,
+  createForwarderPageSync,
+  createForwarderRelay,
+  FORWARDER_PATH,
+  FORWARDER_ROUTES,
+  forwardedEventSchema,
+  forwardedResultSchema,
+  LEAD_GIVE_UP_MS,
+  nextAttemptMs,
+  pageListSchema,
+  REMOVAL_GIVE_UP_MS,
+  syncResultSchema,
+  type ForwardedEvent,
+  type ForwarderDeliveries,
+  type ForwarderFetch,
+  type ForwarderHub,
+  type ForwarderTimer,
+} from './meta/forwarder.js';
 export {
   createScheduledTasks,
   toTaskViews,

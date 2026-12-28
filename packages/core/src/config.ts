@@ -6,6 +6,7 @@
  * accounts live in the database.
  */
 import { z } from 'zod';
+import { parseForwarder, type ForwarderConfig } from './forwarder.js';
 import { parseVaultKeys, type VaultKeyring } from './vault-keys.js';
 
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
@@ -185,6 +186,8 @@ export type Config = Readonly<{
   resend: Readonly<{ apiKey: string; from: string }> | undefined;
   /** META_PUBLISH_ENABLED: campaigns may go to Meta (with the business's flag as well). */
   metaPublishEnabled: boolean;
+  /** FORWARDER_* (day 22, D23): whether this deployment shares its Meta app with others. Default off. */
+  forwarder: ForwarderConfig;
   /** OPENAI_API_KEY is set (the value itself is read only inside packages/ai). */
   openAiKeyConfigured: boolean;
   clerk: Readonly<{
@@ -210,6 +213,7 @@ export class ConfigError extends Error {
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
   const result = envSchema.safeParse(env);
   const vault = parseVaultKeys(env.VAULT_MASTER_KEYS, env.VAULT_ACTIVE_KEY_VERSION);
+  const forwarder = parseForwarder(env);
   // Issue messages never include the input value, so secrets in URLs and keys cannot leak here.
   const problems = [
     ...(result.success
@@ -217,9 +221,11 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       : result.error.issues.map(
           (issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`,
         )),
-    ...(vault.ok ? [] : vault.problems.map((p) => `${p.variable}: ${p.message}`)),
+    ...[vault, forwarder].flatMap((parsed) =>
+      parsed.ok ? [] : parsed.problems.map((p) => `${p.variable}: ${p.message}`),
+    ),
   ];
-  if (!result.success || !vault.ok) throw new ConfigError(problems);
+  if (!result.success || !vault.ok || !forwarder.ok) throw new ConfigError(problems);
   const e = result.data;
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
@@ -238,6 +244,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
         ? Object.freeze({ apiKey: e.RESEND_API_KEY, from: e.EMAIL_FROM })
         : undefined,
     metaPublishEnabled: e.META_PUBLISH_ENABLED,
+    forwarder: forwarder.forwarder,
     openAiKeyConfigured: e.OPENAI_API_KEY !== undefined,
     clerk: Object.freeze({
       secretKey: e.CLERK_SECRET_KEY,

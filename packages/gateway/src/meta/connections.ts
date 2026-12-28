@@ -58,6 +58,7 @@ import { notifyRoles } from '../notifications.js';
 import { asSystem } from '../system-context.js';
 import { codeExchangeError, connectionNotActive, metaNotConfigured, metaOutage } from './errors.js';
 import { metaAssetsSyncJob } from './jobs.js';
+import type { ForwarderHub } from './forwarder.js';
 import { releaseLeadPagesOnMeta } from './lead-support.js';
 import { scheduleTokenHealth } from './token-health.js';
 import { toAssetsView, toConnectionView, toDefaultsView } from './views.js';
@@ -91,6 +92,8 @@ export interface MetaConnectionsOptions {
   meta: MetaClient | null;
   /** For the system context in which "Facebook no longer accepts this access" is recorded. */
   database: TenantDatabase;
+  /** Day 22: on a spoke of a shared Meta app, the hub that hears when a Page is let go. */
+  hub?: Pick<ForwarderHub, 'releasePages'>;
   now?: () => Date;
 }
 
@@ -238,6 +241,7 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
       await releaseLeadPagesOnMeta(
         meta,
         subscribed.map((page) => page.externalId),
+        options.hub,
       );
     }
   }

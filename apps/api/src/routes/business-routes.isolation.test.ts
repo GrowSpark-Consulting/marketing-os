@@ -338,6 +338,11 @@ describe('business route registry', () => {
         // Meta's lead webhook (day 16): the handshake and the signed notification, no sign-in.
         'GET /api/v1/webhooks/meta',
         'POST /api/v1/webhooks/meta',
+        // The forwarder of a shared Meta app (day 22): signed by our other deployment; 404 while it is off.
+        'POST /api/v1/forwarder/pages/claim',
+        'POST /api/v1/forwarder/pages/release',
+        'POST /api/v1/forwarder/pages/sync',
+        'POST /api/v1/forwarder/events',
       ].sort(),
     );
   });

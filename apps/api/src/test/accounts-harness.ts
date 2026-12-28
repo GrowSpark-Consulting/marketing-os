@@ -11,7 +11,7 @@
  * database (the API cannot use the raw client to clean up, CLAUDE.md rule 3); `pnpm db:reset`
  * clears them, and CI starts from an empty database.
  */
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, type KeyObject } from 'node:crypto';
 import { Writable } from 'node:stream';
 import type { BusinessResponse, Member, Role } from '@marketing-os/contracts';
 import {
@@ -27,6 +27,7 @@ import {
 import type { SafeFetcher } from '@marketing-os/core/fetch';
 import { createDatabase, type Database } from '@marketing-os/db';
 import { createMetaCallbackStore, type MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
+import { createMetaForwarderStore } from '@marketing-os/db/meta-forwarder';
 import { createMetaWebhookStore, type MetaWebhookStore } from '@marketing-os/db/meta-webhooks';
 import { createMetaClient, type UploadTransport } from '@marketing-os/connector-meta';
 import {
@@ -75,6 +76,7 @@ import {
   testBroadcastHandler,
   vaultChangeRecorder,
   type CampaignDrafts,
+  type ForwarderHub,
   type LeadForms,
   type MetaConnections,
   type MetaLeads,
@@ -214,6 +216,12 @@ export interface HarnessOptions {
   storage?: Storage & RangeStorage;
   /** What downloads Meta's suggested pictures (day 22). Default: nothing does. */
   files?: Pick<SafeFetcher, 'fetch'>;
+  /** Day 22: this deployment shares its Meta app. Default: off. `hub`: what a spoke asks. */
+  forwarder?: {
+    mode: 'hub' | 'spoke';
+    keys: ReadonlyMap<string, KeyObject>;
+    hub?: ForwarderHub;
+  };
 }
 
 /** The test storage: the local MinIO when configured (CI configures it). */
@@ -287,14 +295,18 @@ export function createHarness(options: HarnessOptions = {}): Harness {
       sleep: () => Promise.resolve(),
       maxWaitMs: 0,
     });
+    const hub = options.forwarder?.hub === undefined ? {} : { hub: options.forwarder.hub };
     const connections = createMetaConnections({
       vault,
       meta: client,
       database,
+      ...hub,
       now: () => clock.now,
     });
     const store = createMetaCallbackStore(database);
-    const webhookStore = createMetaWebhookStore(database);
+    const webhookStore = createMetaWebhookStore(database, {
+      forwarderHub: options.forwarder?.mode === 'hub',
+    });
     meta = {
       vault,
       connections,
@@ -303,6 +315,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
         vault,
         meta: client,
         claims: webhookStore,
+        ...hub,
         now: () => clock.now,
       }),
       leads: createMetaLeads({ vault, meta: client, now: () => clock.now }),
@@ -465,6 +478,15 @@ export function createHarness(options: HarnessOptions = {}): Harness {
             store: meta.webhookStore,
             appSecret: TEST_CONFIG.appSecret,
             verifyToken: TEST_WEBHOOK_VERIFY_TOKEN,
+          },
+        }),
+    ...(options.forwarder === undefined
+      ? {}
+      : {
+          forwarder: {
+            mode: options.forwarder.mode,
+            keys: options.forwarder.keys,
+            store: createMetaForwarderStore(database),
           },
         }),
     now: () => clock.now,

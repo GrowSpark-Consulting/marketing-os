@@ -21,6 +21,7 @@ import {
 import { createSafeFetcher } from '@marketing-os/core/fetch';
 import { createDatabase, createDatabaseProbe } from '@marketing-os/db';
 import { createMetaCallbackStore } from '@marketing-os/db/meta-callbacks';
+import { createMetaForwarderStore } from '@marketing-os/db/meta-forwarder';
 import { createMetaWebhookStore } from '@marketing-os/db/meta-webhooks';
 import { SUPPORT_EMAIL_SETTING } from '@marketing-os/contracts';
 import {
@@ -29,6 +30,7 @@ import {
   createGateway,
   createCampaignDrafts,
   createLeadForms,
+  createForwarderHub,
   createMetaConnections,
   createMetaLeads,
   createNotifications,
@@ -122,11 +124,22 @@ function readMetaClient(): MetaClient | null {
   }
 }
 const metaClient = readMetaClient();
-const metaConnections = createMetaConnections({ vault, meta: metaClient, database });
+// One Meta app for several deployments (day 22, D23): off, the hub, or a spoke that asks the hub.
+const forwarderStore = createMetaForwarderStore(database);
+const { forwarder } = config;
+const hub = forwarder.mode === 'spoke' ? { hub: createForwarderHub(forwarder) } : {};
+const metaConnections = createMetaConnections({ vault, meta: metaClient, database, ...hub });
 // Lead forms, leads and Meta's lead webhook (day 16). The Page → business read and the one-business-
 // per-Page claim are the narrow store `@marketing-os/db/meta-webhooks` (approved exception, D23).
-const metaWebhookStore = createMetaWebhookStore(database);
-const metaLeadForms = createLeadForms({ vault, meta: metaClient, claims: metaWebhookStore });
+const metaWebhookStore = createMetaWebhookStore(database, {
+  forwarderHub: forwarder.mode === 'hub',
+});
+const metaLeadForms = createLeadForms({
+  vault,
+  meta: metaClient,
+  claims: metaWebhookStore,
+  ...hub,
+});
 const metaLeads = createMetaLeads({ vault, meta: metaClient });
 // The campaign wizard's drafts and targeting search (day 17, D26): reads on Meta only.
 // Day 18: the checklist opens the landing page a person typed, only through the safe fetcher (day 9).
@@ -210,6 +223,19 @@ const app = createApp({
     metaLeads,
     campaignDrafts,
     ...(metaWebhook === undefined ? {} : { metaWebhook }),
+    ...(forwarder.mode === 'off'
+      ? {}
+      : {
+          forwarder: {
+            mode: forwarder.mode,
+            store: forwarderStore,
+            keys: new Map(
+              forwarder.mode === 'hub'
+                ? forwarder.spokes.map((spoke) => [spoke.name, spoke.key])
+                : [[forwarder.name, forwarder.key]],
+            ),
+          },
+        }),
     // Object storage (D20; day 9): 503 for file routes when STORAGE_ENDPOINT is not set.
     storage: createStorageFromEnv(logger),
   },

@@ -195,5 +195,77 @@ model MetaDataDeletion {
   createdAt          DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  /// Day 22, on a forwarder hub: the same request at the other deployments.
+  forwards ForwarderDelivery[]
+
   @@map("meta_data_deletions")
+}
+
+// ---- Day 22: the forwarder of the shared Meta app (D23). Three GLOBAL tables (docs/global-tables.md), used only
+// ---- with FORWARDER_MODE=hub (the nonces: also spoke). IDs and delivery status, never personal data.
+
+/// Which other deployment (spoke) receives a Page's leads. Pages of the hub's own businesses are not here:
+/// connected_assets says that.
+model ForwarderPage {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  /// The Page's Meta ID: one Page, one deployment.
+  pageId    String   @unique @map("page_id") @db.VarChar(32)
+  spoke     String   @db.VarChar(40)
+  claimedAt DateTime @map("claimed_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([spoke])
+  @@map("forwarder_pages")
+}
+
+enum ForwarderDeliveryStatus {
+  pending
+  done
+  /// Given up; kept for inspection (`pnpm forwarder:failed`).
+  failed
+
+  @@map("forwarder_delivery_status")
+}
+
+/// One of Meta's events on its way to one spoke: a lead (its IDs), or a removal (`deletion`).
+model ForwarderDelivery {
+  id              String                  @id @default(uuid(7)) @db.Uuid
+  spoke           String                  @db.VarChar(40)
+  metaLeadId      String?                 @map("meta_lead_id") @db.VarChar(32)
+  metaPageId      String?                 @map("meta_page_id") @db.VarChar(32)
+  metaFormId      String?                 @map("meta_form_id") @db.VarChar(32)
+  metaAdId        String?                 @map("meta_ad_id") @db.VarChar(32)
+  /// When Meta made the lead, in seconds.
+  leadCreatedTime Int?                    @map("lead_created_time")
+  deletionId      String?                 @map("deletion_id") @db.Uuid
+  status          ForwarderDeliveryStatus @default(pending)
+  attempts        Int                     @default(0)
+  nextAttemptAt   DateTime                @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  /// A short code, never an answer of the spoke.
+  lastError       String?                 @map("last_error") @db.VarChar(100)
+  doneAt          DateTime?               @map("done_at") @db.Timestamptz(3)
+  createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime                @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  deletion MetaDataDeletion? @relation(fields: [deletionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  /// Meta's repeats are ignored.
+  @@unique([spoke, metaLeadId])
+  @@unique([spoke, deletionId])
+  @@index([spoke, status, nextAttemptAt])
+  @@index([status, createdAt])
+  @@map("forwarder_deliveries")
+}
+
+/// A used signature between hub and spoke: it is good once.
+model ForwarderNonce {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  nonce     String   @unique @db.VarChar(36)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([expiresAt])
+  @@map("forwarder_nonces")
 }

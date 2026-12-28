@@ -14,6 +14,8 @@
  *   token is deleted from the vault and the defaults cleared; a deauthorise leaves the connection
  *   `needs_reconnect` (access_removed), a data deletion also removes the assets and marks it
  *   `disconnected` (by the system). Logged; Owners get the vault's email alert.
+ * - On a forwarder hub (day 22, D23) every other deployment hears of the request too, with Meta's user ID as a
+ *   hash, and the status is "completed" only when all of them are done.
  * - The status page shows only status and dates, plus the support address (platform setting).
  */
 import { randomBytes } from 'node:crypto';
@@ -24,7 +26,9 @@ import {
   NotFoundError,
   ServiceUnavailableError,
   ValidationError,
+  type Logger,
 } from '@marketing-os/core';
+import type { HashedRequest, RecordedDeletion } from '@marketing-os/db/meta-callbacks';
 import { asSystemIn, metaDataDeletionJob } from '@marketing-os/gateway';
 import { enqueueInTransaction } from '@marketing-os/queue';
 import express, { Router, type Request } from 'express';
@@ -63,12 +67,23 @@ async function handleRequest(
   req: Request,
   kind: 'deauthorize' | 'data_deletion',
 ): Promise<string> {
-  const meta = callbacks(deps);
-  const signed = verified(req, meta.appSecret);
-  const recorded = await meta.store.recordRequest({
+  const signed = verified(req, callbacks(deps).appSecret);
+  const who = { externalUserId: signed.userId, issuedAt: signed.issuedAt };
+  return (await takeRemoval(deps, kind, who, req.log)).confirmationCode;
+}
+
+/** A request whose sender is checked: Meta, or the hub of a shared Meta app (forwarder.ts). */
+export async function takeRemoval(
+  deps: RouteDependencies,
+  kind: 'deauthorize' | 'data_deletion',
+  who: HashedRequest | { externalUserId: string; issuedAt: number },
+  log: Logger,
+): Promise<RecordedDeletion> {
+  const { forwarder } = deps;
+  const recorded = await callbacks(deps).store.recordRequest({
     kind,
-    externalUserId: signed.userId,
-    issuedAt: signed.issuedAt,
+    ...who,
+    ...(forwarder?.mode === 'hub' ? { spokes: [...forwarder.keys.keys()] } : {}),
     newConfirmationCode: randomBytes(16).toString('base64url'),
   });
   const requestId = getContext().requestId;
@@ -85,11 +100,11 @@ async function handleRequest(
       ),
     );
   }
-  req.log.info(
+  log.info(
     { kind, created: recorded.created, businesses: recorded.affected.length },
     'meta callback recorded',
   );
-  return recorded.confirmationCode;
+  return recorded;
 }
 
 /** Router for /api/v1/connections/meta (public). */
