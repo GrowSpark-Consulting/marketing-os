@@ -1,6 +1,6 @@
 /**
- * MSW handlers for submitted campaigns (contracts shared/campaigns.ts; D29), part of the `campaigns`
- * group. Texts and rules follow packages/gateway/src/meta/campaigns.ts and campaign-problems.ts.
+ * MSW handlers for submitted campaigns (contracts shared/campaigns.ts; D29, D30), part of the `campaigns`
+ * group, with the scheduled task that starts one. Texts and rules follow packages/gateway/src/meta/campaigns.ts and campaign-problems.ts.
  *
  * Publishing is switched off, as it is everywhere for now: a submitted campaign ends as
  * `publishing_off`, and nothing is made on Facebook. NEXT_PUBLIC_MOCK_PUBLISHING=1 (or
@@ -11,16 +11,23 @@ import {
   CAMPAIGN_PUBLISH_STEPS,
   campaignListSchema,
   campaignSchema,
+  getCampaignQuerySchema,
   listCampaignsQuerySchema,
+  pauseAllCampaignsRequestSchema,
+  pauseAllCampaignsResponseSchema,
+  scheduledTaskSchema,
+  updateCampaignBudgetRequestSchema,
   type AdSpendConflictDetails,
   type Campaign,
   type CampaignDraft,
   type CampaignStatus,
+  type CampaignChangeKind,
   type CampaignSummary,
+  type CampaignWarning,
   type Money,
+  type ScheduledTask,
 } from '@marketing-os/contracts';
 import { delay, http } from 'msw';
-import type { ShownCampaignStatus } from '@/components/ads/campaign-status-model';
 import { API_BASE_URL } from '@/lib/api/client';
 import { formatMoney } from '@/lib/format';
 import {
@@ -32,14 +39,17 @@ import {
 } from './accounts';
 import { getMockApprovals } from './approvals';
 import { actorFor } from './brain-state';
+import { resultsOf, spentThisMonth, type MockResultDay } from './campaign-results';
 import type { MockCampaignDraft } from './campaigns';
 import { getMockMetaAssets } from './connections';
 import { pageOf } from './contacts-state';
 import { getMockDb, saveMockDb, uuidv7, type MockBusiness, type MockDb } from './db';
 import { getMockNotifications } from './notifications';
-import { MockApiError, handle, notFound, ok, parseInput } from './respond';
+import { MockApiError, handle, notFound, ok, parseInput, readBody } from './respond';
+import { getMockSpendLimit } from './spend-limits';
 
 const CAMPAIGNS = `${API_BASE_URL}/api/v1/businesses/:businessId/campaigns`;
+const TASK = `${API_BASE_URL}/api/v1/businesses/:businessId/scheduled-tasks/:taskId`;
 /** How long one step takes. */
 export const MOCK_STEP_MS = 1_500;
 
@@ -75,7 +85,19 @@ export type MockCampaign = Pick<
   done: number;
   /** While work goes on: when it began, and how far it was then. */
   working: { since: number; from: number } | null;
-};
+} & Partial<
+    Pick<CampaignSummary, 'pausedReason' | 'change' | 'pendingApproval' | 'outsideChange'>
+  > & {
+    /** When the change under way was sent; without it, Facebook does not answer. */
+    changeSince?: number | null;
+    /** The budget that waits for approval. */
+    pendingBudget?: Money | null;
+    /** The start in Scheduled Tasks is paused. */
+    startPaused?: boolean;
+    resultDays?: MockResultDay[];
+    /** When Facebook's numbers were read. */
+    syncedAt?: string | null;
+  };
 type MockDbWithCampaigns = MockDb & {
   campaigns?: MockCampaign[];
   campaignDrafts?: MockCampaignDraft[];
@@ -101,11 +123,23 @@ const STOPPED: readonly CampaignStatus[] = [
 /** Switched on last: until then everything is paused. */
 const LAST_CHECKS = CAMPAIGN_PUBLISH_STEPS.length - 1;
 
-function statusTextOf({
-  status,
-  done,
-  delivery,
-}: Pick<MockCampaign, 'done' | 'delivery'> & { status: ShownCampaignStatus }): string {
+const isChanging = ({ change }: MockCampaign) => change?.status === 'in_progress';
+const CHANGE_TEXT: Readonly<Record<CampaignChangeKind, string>> = {
+  pause: 'Being paused on Facebook.',
+  resume: 'Checked again, then switched on.',
+  budget: 'The new budget is on its way to Facebook.',
+};
+const PAUSED_TEXT: Readonly<Record<NonNullable<CampaignSummary['pausedReason']>, string>> = {
+  person: 'Paused.',
+  ai: 'Paused: the AI asked for it, and it was approved.',
+  monthly_limit:
+    'Paused: the ad account reached its monthly spend limit. Raise the limit or wait for next month, then resume it.',
+  outside: 'Paused in Meta Ads Manager.',
+};
+
+function statusTextOf(row: MockCampaign): string {
+  const { status, done, delivery, change } = row;
+  if (change?.status === 'in_progress') return CHANGE_TEXT[change.kind];
   switch (status) {
     case 'waiting_for_approval':
       return 'Waiting for an Owner or Admin to approve it.';
@@ -124,7 +158,9 @@ function statusTextOf({
     case 'blocked':
       return 'Ready and paused: a last check stopped it.';
     case 'scheduled':
-      return 'Ready. It starts by itself on its start date.';
+      return row.startPaused === true
+        ? 'Ready. Its start is paused in Scheduled Tasks.'
+        : 'Ready. It starts by itself on its start date.';
     case 'active':
       return delivery?.status === 'running'
         ? 'Running.'
@@ -132,7 +168,7 @@ function statusTextOf({
           ? 'Facebook rejected the ad.'
           : 'Switched on. Facebook reviews the ad first, usually within a day.';
     case 'paused':
-      return 'Paused.';
+      return PAUSED_TEXT[row.pausedReason ?? 'person'];
     case 'ended':
       return 'Ended.';
     case 'deleting':
@@ -144,30 +180,103 @@ function statusTextOf({
   }
 }
 
-const actionsOf = ({ status, activatedAt }: MockCampaign): Campaign['actions'] => ({
-  retry: STOPPED.includes(status),
-  deleteCreated: activatedAt === null && (STOPPED.includes(status) || status === 'scheduled'),
-  recheckPayment: status === 'needs_payment_method',
-});
+const isOver = ({ endsAt }: MockCampaign) => endsAt !== null && endsAt <= new Date().toISOString();
 
-function toSummary(row: MockCampaign): CampaignSummary {
+function actionsOf(row: MockCampaign): Campaign['actions'] {
+  const { status, activatedAt } = row;
+  const free = !isChanging(row) && !row.pendingApproval && !isOver(row);
+  return {
+    retry: STOPPED.includes(status),
+    deleteCreated: activatedAt === null && (STOPPED.includes(status) || status === 'scheduled'),
+    recheckPayment: status === 'needs_payment_method',
+    // A pause overrides a resume or a new budget that is under way.
+    pause:
+      (status === 'active' && !(isChanging(row) && row.change?.kind === 'pause')) ||
+      (status === 'paused' && isChanging(row) && row.change?.kind === 'resume'),
+    resume: status === 'paused' && free,
+    editBudget: (status === 'active' || status === 'paused') && free,
+  };
+}
+
+type Days = Parameters<typeof resultsOf>[1];
+
+function toSummary(row: MockCampaign, days: Days): CampaignSummary {
   const { id, draftId, name, status, goal, adAccount, budget, budgetType } = row;
   const { startsAt, endsAt, delivery, createdAt, updatedAt } = row;
   return {
     ...{ id, draftId, name, status, goal, adAccount, budget, budgetType },
     ...{ startsAt, endsAt, delivery, createdAt, updatedAt },
     statusText: statusTextOf(row),
-    inProgress: IN_PROGRESS.includes(status),
+    inProgress: IN_PROGRESS.includes(status) || isChanging(row),
+    results: resultsOf(row, days),
+    pausedReason: status === 'paused' ? (row.pausedReason ?? 'person') : null,
+    change: row.change ?? null,
+    pendingApproval: row.pendingApproval ?? null,
+    outsideChange: row.outsideChange ?? null,
   };
 }
 
-export function toMockCampaign(db: MockDb, row: MockCampaign): Campaign {
+const text = (money: Money) => formatMoney(money, 'en-IN');
+
+/** Per ad account of these campaigns. */
+function warningsOf(db: MockDb, businessId: string, rows: readonly MockCampaign[]) {
+  const accounts = new Map(rows.map(({ adAccount }) => [adAccount.externalId, adAccount]));
+  const warnings: CampaignWarning[] = [];
+  for (const { externalId, name, currency } of accounts.values()) {
+    const adAccount = { externalId, name };
+    const limit = getMockSpendLimit(db, businessId, externalId);
+    const month = spentThisMonth(db, businessId, { externalId, currency }, limit);
+    if (limit !== null && month !== null && month.percent !== null && month.percent >= 80) {
+      const amounts = `${name} has spent ${text(month.spent)} of its ${text(limit)} monthly limit.`;
+      warnings.push(
+        month.percent >= 100
+          ? {
+              code: 'monthly_limit_reached',
+              adAccount,
+              message: `${amounts} Its campaigns are paused.`,
+              nextStep:
+                'An Owner or Admin can raise the limit. Then resume the campaigns, or wait for next month.',
+            }
+          : {
+              code: 'monthly_limit_near',
+              adAccount,
+              message: amounts,
+              nextStep:
+                'When it is reached, its campaigns are paused. An Owner or Admin can raise the limit.',
+            },
+      );
+    }
+    const asset = getMockMetaAssets(businessId).assets.find((a) => a.externalId === externalId);
+    if (asset?.kind === 'ad_account' && asset.spendCap === null) {
+      warnings.push({
+        code: 'no_account_spending_limit',
+        adAccount,
+        message: 'This ad account has no spending limit in Meta itself.',
+        nextStep: 'Set an account spending limit in Meta as a backstop (Ads Manager → Billing).',
+      });
+    }
+  }
+  return warnings;
+}
+
+const OVER: readonly CampaignStatus[] = ['ended', 'deleting', 'deleted', 'not_approved'];
+
+export function toMockCampaign(db: MockDb, row: MockCampaign, days: Days = {}): Campaign {
   const failedStep = STOPPED.includes(row.status) ? (row.problem?.step ?? null) : null;
   const approval = getMockApprovals(db).find(({ id }) => id === row.approvalId);
   // An ID of its own for each step that made something.
   const made = (step: number) => (row.done > step ? `1202100000000000${String(step)}` : null);
+  const results = resultsOf(row, days);
+  const delivery = row.delivery?.status ?? null;
   return {
-    ...toSummary(row),
+    ...toSummary(row, days),
+    adSets: [
+      {
+        ...{ id: row.id, name: `${row.name}: ad set`, metaId: made(2), delivery, results },
+        ads: [{ id: row.draftId, name: `${row.name}: ad`, metaId: made(4), delivery, results }],
+      },
+    ],
+    warnings: OVER.includes(row.status) ? [] : warningsOf(db, row.businessId, [row]),
     budgetLevel: row.budgetLevel,
     progress: CAMPAIGN_PUBLISH_STEPS.map((step, index) => ({
       step,
@@ -260,8 +369,39 @@ function switchOn(db: MockDb, row: MockCampaign, now: string): void {
   tell(db, row, 'campaign.live', 'Your campaign is switched on', body);
 }
 
+function startChange(row: MockCampaign, kind: CampaignChangeKind, budget: Money | null = null) {
+  Object.assign(row, {
+    change: { kind, status: 'in_progress', budget, message: null, nextStep: null },
+    changeSince: Date.now(),
+    pendingApproval: null,
+    pendingBudget: null,
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+/** The approval of a change was decided, or Facebook answered. */
+function settleChange(db: MockDb, row: MockCampaign): boolean {
+  if (row.pendingApproval) {
+    const { id, change } = row.pendingApproval;
+    const status = getMockApprovals(db).find((approval) => approval.id === id)?.status;
+    if (status === undefined || status === 'pending') return false;
+    if (status === 'approved') startChange(row, change, row.pendingBudget ?? null);
+    else row.pendingApproval = null;
+    return true;
+  }
+  const { change, changeSince = null } = row;
+  if (change?.status !== 'in_progress' || changeSince === null) return false;
+  if (Date.now() - changeSince < MOCK_STEP_MS) return false;
+  row.change = null;
+  if (change.kind === 'pause') Object.assign(row, { status: 'paused', pausedReason: 'person' });
+  else if (change.kind === 'resume') Object.assign(row, { status: 'active', pausedReason: null });
+  else if (change.budget !== null) row.budget = change.budget;
+  return true;
+}
+
 /** Moves one campaign on to where it is by now; true when something changed. */
 function settle(db: MockDb, row: MockCampaign): boolean {
+  if (settleChange(db, row)) return true;
   const now = new Date().toISOString();
   if (row.status === 'waiting_for_approval') {
     const approval = getMockApprovals(db).find(({ id }) => id === row.approvalId);
@@ -275,7 +415,8 @@ function settle(db: MockDb, row: MockCampaign): boolean {
     }
     return true;
   }
-  if (row.status === 'scheduled' && row.startsAt !== null && row.startsAt <= now) {
+  const mayStart = row.status === 'scheduled' && row.startPaused !== true;
+  if (mayStart && row.startsAt !== null && row.startsAt <= now) {
     switchOn(db, row, now);
     return true;
   }
@@ -318,8 +459,6 @@ export function settleCampaigns(db: MockDb, businessId: string): void {
 }
 
 // ---- Submitting --------------------------------------------------------------------------------------------
-
-const text = (money: Money) => formatMoney(money, 'en-IN');
 
 function assertWithinLimit(budget: Money, daily: boolean, externalId: string, limit: Money | null) {
   const refuse = (
@@ -459,28 +598,180 @@ export function submitMockDraft(
 
 type CampaignParams = { businessId: string; campaignId: string };
 
-function withCampaign(access: 'read' | 'write', run: (row: MockCampaign, db: MockDb) => number) {
-  return ({ request, params }: { request: Request; params: CampaignParams }) =>
+type Run = (row: MockCampaign, db: MockDb, who: { auth: Auth; decides: boolean }) => number;
+
+function withCampaign(
+  access: 'read' | 'write',
+  run: (request: Request) => Run | Promise<Run>,
+): (call: { request: Request; params: CampaignParams }) => Promise<Response> {
+  return ({ request, params }) =>
     handle(async () => {
       await delay();
       const db = getMockDb();
       const auth = authenticate(request, db);
       const { business, role } = requireBusiness(db, auth, params.businessId);
       if (access === 'write') requirePermission(role, 'drafts.write');
+      const days =
+        access === 'write'
+          ? {}
+          : parseInput(
+              getCampaignQuerySchema,
+              Object.fromEntries(new URL(request.url).searchParams),
+            );
+      const act = await run(request);
       settleCampaigns(db, business.id);
       const row = getMockCampaigns(db).find(
         ({ id, businessId }) => id === params.campaignId && businessId === business.id,
       );
       if (row === undefined) throw notFound();
       return idempotent(request, auth, db, () => {
-        const status = run(row, db);
+        const status = act(row, db, { auth, decides: role === 'owner' || role === 'admin' });
         if (access === 'write') saveMockDb();
-        return ok(campaignSchema, toMockCampaign(db, row), status);
+        return ok(campaignSchema, toMockCampaign(db, row, days), status);
       });
     });
 }
 const stateConflict = (row: MockCampaign, message: string) =>
   new MockApiError(409, 'CONFLICT', message, { reason: 'campaign_state', status: row.status });
+
+/** Resume and budget wait for each other; a pause does not wait. */
+function assertFree(row: MockCampaign): void {
+  if (isChanging(row)) {
+    const message = 'Another change of this campaign is under way. Wait a moment.';
+    throw new MockApiError(409, 'CONFLICT', message, { reason: 'change_in_progress' });
+  }
+  if (row.pendingApproval) {
+    const message =
+      'Another change of this campaign waits for approval. Decide on it, or cancel it, first.';
+    throw new MockApiError(409, 'CONFLICT', message, { reason: 'change_pending' });
+  }
+}
+
+const pause: Run = (row) => {
+  if (actionsOf(row).pause === true) startChange(row, 'pause');
+  else if (row.status !== 'paused' && !isChanging(row)) {
+    throw stateConflict(row, 'This campaign is not running.');
+  }
+  return 202;
+};
+
+const assertBudgetFits = (db: MockDb, row: MockCampaign, budget: Money) => {
+  const { externalId } = row.adAccount;
+  const limit = getMockSpendLimit(db, row.businessId, externalId);
+  assertWithinLimit(budget, row.budgetType === 'daily', externalId, limit);
+};
+
+const resume: Run = (row, db) => {
+  if (row.status === 'active' || (isChanging(row) && row.change?.kind === 'resume')) return 202;
+  assertFree(row);
+  if (actionsOf(row).resume !== true) {
+    throw stateConflict(row, 'Only a paused campaign that has not ended can be resumed.');
+  }
+  assertBudgetFits(db, row, row.budget);
+  startChange(row, 'resume');
+  return 202;
+};
+
+const setBudget =
+  (budget: Money): Run =>
+  (row, db, { auth, decides }) => {
+    assertFree(row);
+    if (actionsOf(row).editBudget !== true) {
+      throw stateConflict(row, 'Only the budget of a running or paused campaign can be changed.');
+    }
+    assertBudgetFits(db, row, budget);
+    const change = Math.abs(budget.amountMinor - row.budget.amountMinor);
+    // More than 20 % (D27). The API counts from the start of the day; here, from the budget now.
+    if (decides || change * 5 <= row.budget.amountMinor) {
+      startChange(row, 'budget', budget);
+      return 202;
+    }
+    const id = uuidv7();
+    getMockApprovals(db).push({
+      id,
+      businessId: row.businessId,
+      actionType: 'meta.campaign.budget',
+      status: 'pending',
+      title: `Change budget: ${row.name}`,
+      summary: `Change the budget of this campaign from ${text(row.budget)} to ${text(budget)}.`,
+      details: [
+        { label: 'Campaign', value: row.name },
+        { label: 'Ad account', value: row.adAccount.name },
+      ],
+      requestedBy: actorFor(db, auth.userId),
+      reason: null,
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString(),
+      decidedBy: null,
+      decidedAt: null,
+      decisionNote: null,
+      jobId: null,
+    });
+    Object.assign(row, { pendingApproval: { id, change: 'budget' }, pendingBudget: budget });
+    return 202;
+  };
+
+/** What "Pause all" does with one campaign; false when it was not running. */
+function brake(db: MockDb, row: MockCampaign): boolean {
+  if (actionsOf(row).pause === true) startChange(row, 'pause');
+  else if (row.status === 'scheduled' && row.startPaused !== true) {
+    Object.assign(row, { startPaused: true, updatedAt: new Date().toISOString() });
+  } else if (row.status === 'publishing' || row.status === 'waiting_for_images') {
+    stop(db, row, 'blocked', {
+      step: CAMPAIGN_PUBLISH_STEPS[row.done] ?? 'activate',
+      code: 'stopped_by_pause',
+      message: 'It was stopped by "Pause all campaigns" before it was switched on.',
+      nextStep: 'Retry when it may run, or delete what was created.',
+    });
+  } else return false;
+  return true;
+}
+
+type TaskParams = { businessId: string; taskId: string };
+
+function withStart(write: boolean) {
+  return ({ request, params }: { request: Request; params: TaskParams }) =>
+    handle(async () => {
+      await delay();
+      const db = getMockDb();
+      const auth = authenticate(request, db);
+      const { business, role } = requireBusiness(db, auth, params.businessId);
+      if (write) requirePermission(role, 'drafts.write');
+      const row = getMockCampaigns(db).find(
+        ({ scheduledTaskId, businessId }) =>
+          scheduledTaskId === params.taskId && businessId === business.id,
+      );
+      if (!row?.startsAt) throw notFound();
+      const { startsAt } = row;
+      return idempotent(request, auth, db, () => {
+        if (write) {
+          Object.assign(row, { startPaused: false, updatedAt: new Date().toISOString() });
+          saveMockDb();
+        }
+        const task: ScheduledTask = {
+          id: params.taskId,
+          module: 'meta_ads',
+          kind: 'meta.campaign-start',
+          title: `Start campaign: ${row.name}`,
+          status: row.startPaused === true ? 'paused' : 'scheduled',
+          runAt: startsAt,
+          repeat: null,
+          timezone: row.adAccount.timezone,
+          nextRunAt: startsAt,
+          lastRunAt: null,
+          lastResult: null,
+          failureReason: null,
+          createdBy: row.requestedBy,
+          approval: null,
+          createdAt: row.createdAt,
+          updatedAt: row.updatedAt,
+          system: false,
+          pendingChange: null,
+        };
+        return ok(scheduledTaskSchema, task, write ? 202 : 200);
+      });
+    });
+}
 
 export const campaignPublishingHandlers = [
   http.get<{ businessId: string }>(CAMPAIGNS, ({ request, params }) =>
@@ -500,18 +791,75 @@ export const campaignPublishingHandlers = [
         )
         .reverse();
       const { page, nextCursor } = pageOf(rows, query.cursor, query.limit);
-      return ok(campaignListSchema, { data: page.map(toSummary), nextCursor });
+      return ok(campaignListSchema, {
+        data: page.map((row) => toSummary(row, query)),
+        nextCursor,
+        warnings: warningsOf(
+          db,
+          business.id,
+          getMockCampaigns(db).filter(
+            (row) => row.businessId === business.id && !OVER.includes(row.status),
+          ),
+        ),
+      });
     }),
   ),
 
   http.get<CampaignParams>(
     `${CAMPAIGNS}/:campaignId`,
-    withCampaign('read', () => 200),
+    withCampaign('read', () => () => 200),
+  ),
+
+  http.post<{ businessId: string }>(`${CAMPAIGNS}/pause-all`, ({ request, params }) =>
+    handle(async () => {
+      await delay();
+      const db = getMockDb();
+      const auth = authenticate(request, db);
+      const { business, role } = requireBusiness(db, auth, params.businessId);
+      requirePermission(role, 'approvals.decide');
+      const { adAccountExternalId } = parseInput(
+        pauseAllCampaignsRequestSchema,
+        await readBody(request),
+      );
+      settleCampaigns(db, business.id);
+      return idempotent(request, auth, db, () => {
+        const campaignIds = getMockCampaigns(db)
+          .filter(
+            ({ businessId, adAccount }) =>
+              businessId === business.id &&
+              (adAccountExternalId ?? adAccount.externalId) === adAccount.externalId,
+          )
+          .filter((row) => brake(db, row))
+          .map(({ id }) => id);
+        saveMockDb();
+        return ok(pauseAllCampaignsResponseSchema, { campaignIds }, 202);
+      });
+    }),
   ),
 
   http.post<CampaignParams>(
+    `${CAMPAIGNS}/:campaignId/pause`,
+    withCampaign('write', () => pause),
+  ),
+
+  http.post<CampaignParams>(
+    `${CAMPAIGNS}/:campaignId/resume`,
+    withCampaign('write', () => resume),
+  ),
+
+  http.put<CampaignParams>(
+    `${CAMPAIGNS}/:campaignId/budget`,
+    withCampaign('write', async (request) =>
+      setBudget(parseInput(updateCampaignBudgetRequestSchema, await readBody(request)).budget),
+    ),
+  ),
+
+  http.get<TaskParams>(TASK, withStart(false)),
+  http.post<TaskParams>(`${TASK}/resume`, withStart(true)),
+
+  http.post<CampaignParams>(
     `${CAMPAIGNS}/:campaignId/retry`,
-    withCampaign('write', (row) => {
+    withCampaign('write', () => (row) => {
       if (actionsOf(row).retry) start(row, 'publishing');
       else if (row.status !== 'publishing' && row.status !== 'waiting_for_images') {
         throw stateConflict(row, 'There is nothing to try again for this campaign now.');
@@ -522,7 +870,7 @@ export const campaignPublishingHandlers = [
 
   http.post<CampaignParams>(
     `${CAMPAIGNS}/:campaignId/delete-created`,
-    withCampaign('write', (row) => {
+    withCampaign('write', () => (row) => {
       if (actionsOf(row).deleteCreated) start(row, 'deleting');
       else if (row.status !== 'deleting' && row.status !== 'deleted') {
         throw stateConflict(row, 'This campaign cannot be deleted here now.');
@@ -533,7 +881,7 @@ export const campaignPublishingHandlers = [
 
   http.post<CampaignParams>(
     `${CAMPAIGNS}/:campaignId/recheck-payment`,
-    withCampaign('write', (row) => {
+    withCampaign('write', () => (row) => {
       if (row.status === 'publishing') return 200;
       if (row.status !== 'needs_payment_method') {
         throw stateConflict(row, 'This campaign does not wait for a payment method.');

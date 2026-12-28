@@ -154,7 +154,11 @@ import {
   createCampaignDraftRequestSchema,
   interestSearchResultSchema,
   listCampaignDraftsQuerySchema,
+  getCampaignQuerySchema,
   listCampaignsQuerySchema,
+  pauseAllCampaignsRequestSchema,
+  pauseAllCampaignsResponseSchema,
+  updateCampaignBudgetRequestSchema,
   submitCampaignDraftRequestSchema,
   locationSearchResultSchema,
   saveAdSetStepRequestSchema,
@@ -903,14 +907,16 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
     response: campaignSchema,
   },
   listCampaigns: {
-    summary: 'Submitted campaigns, newest first',
+    summary:
+      'Submitted campaigns, newest first, with spend and leads (`from`, `to`: days of the ad account; they change the numbers, not the list) and warnings per ad account',
     query: listCampaignsQuerySchema,
     status: 200,
     response: campaignListSchema,
   },
   getCampaign: {
     summary:
-      'One campaign with its publish status; read it every few seconds while `inProgress` is true',
+      'One campaign with its publish status, ad sets, ads and their numbers; read it every few seconds while `inProgress` is true',
+    query: getCampaignQuerySchema,
     status: 200,
     response: campaignSchema,
   },
@@ -931,6 +937,32 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
       'Look again for a payment method after Meta’s payment window; found: the publish goes on by itself. 409 campaign_state',
     status: 200,
     response: campaignSchema,
+  },
+  pauseCampaign: {
+    summary:
+      'Pause a running campaign at once (Owner, Admin, Editor), also when publishing is switched off. Done when `change` is null and the status is `paused`. 409 campaign_state',
+    status: 202,
+    response: campaignSchema,
+  },
+  resumeCampaign: {
+    summary:
+      'Switch a paused campaign on again (Owner, Admin, Editor), after the monthly limit, payment and checklist are checked again. 409 campaign_state, change_in_progress, change_pending, monthly_spend_limit_exceeded, monthly_spend_limit_not_set',
+    status: 202,
+    response: campaignSchema,
+  },
+  updateCampaignBudget: {
+    summary:
+      'Change the budget of a running or paused campaign (Owner, Admin, Editor). More than the daily change limit (20 %) by an Editor waits for approval: `pendingApproval`. 409 campaign_state, change_in_progress, change_pending, budget_changed, monthly_spend_limit_exceeded',
+    body: updateCampaignBudgetRequestSchema,
+    status: 202,
+    response: campaignSchema,
+  },
+  pauseAllCampaigns: {
+    summary:
+      'Emergency stop (Owner, Admin): pause every campaign of the business, or of one ad account, also when publishing is switched off. 404 for an ad account the business does not have',
+    body: pauseAllCampaignsRequestSchema,
+    status: 202,
+    response: pauseAllCampaignsResponseSchema,
   },
   listScheduledTasks: {
     summary:

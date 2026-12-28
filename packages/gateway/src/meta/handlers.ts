@@ -6,15 +6,22 @@ import { getContext, recordActivity } from '@marketing-os/core';
 import { defineJob } from '@marketing-os/queue';
 import { notifyRoles } from '../notifications.js';
 import type { AdImages } from './ad-images.js';
+import type { CampaignControl } from './campaign-control.js';
 import type { CampaignPublisher } from './campaign-publish.js';
+import type { CampaignSync } from './campaign-sync.js';
 import type { MetaConnections } from './connections.js';
 import {
   metaAdImagesSendJob,
   metaAssetsSyncJob,
+  metaCampaignChangeJob,
   metaCampaignDeleteJob,
+  metaCampaignPauseJob,
   metaCampaignPublishJob,
   metaCampaignStartJob,
+  metaCampaignStatusSyncJob,
   metaDataDeletionJob,
+  metaInsightsResyncJob,
+  metaInsightsSyncJob,
   metaTokenHealthJob,
 } from './jobs.js';
 import { scheduleTokenHealth } from './token-health.js';
@@ -153,3 +160,35 @@ export const metaCampaignStartHandler = (publisher: CampaignPublisher) =>
     if (scheduledTaskId === undefined) return { outcome: 'not_current' as const };
     return publisher.start({ campaignId, scheduledTaskId, jobId, willRetry, logger });
   });
+
+// ---- Day 20: after it is switched on (D30) ----------------------------------------------------------------
+
+/** Pauses one campaign or many; works with both publish switches off. */
+export const metaCampaignPauseHandler = (control: CampaignControl) =>
+  defineJob(metaCampaignPauseJob, ({ payload, jobId, willRetry, logger }) =>
+    control.pause({
+      jobId: payload.forJobId ?? jobId,
+      again: payload.forJobId !== undefined,
+      willRetry,
+      logger,
+    }),
+  );
+
+/** Resumes a campaign, or changes its budget. */
+export const metaCampaignChangeHandler = (control: CampaignControl) =>
+  defineJob(metaCampaignChangeJob, ({ payload, jobId, willRetry, logger }) =>
+    control.change({ jobId: payload.forJobId ?? jobId, willRetry, logger }),
+  );
+
+/** The three hidden tasks that read Meta (campaign-sync-tasks.ts). */
+export const metaCampaignSyncHandlers = (sync: CampaignSync) => [
+  defineJob(metaCampaignStatusSyncJob, ({ payload, logger }) =>
+    sync.status({ taskId: payload.scheduledTaskId, logger }),
+  ),
+  defineJob(metaInsightsSyncJob, ({ payload, logger }) =>
+    sync.insights({ taskId: payload.scheduledTaskId, logger, lastDays: false }),
+  ),
+  defineJob(metaInsightsResyncJob, ({ payload, logger }) =>
+    sync.insights({ taskId: payload.scheduledTaskId, logger, lastDays: true }),
+  ),
+];

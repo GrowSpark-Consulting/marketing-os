@@ -2,6 +2,7 @@
 import { actorFor } from '@/mocks/brain-state';
 import { getMockCampaigns, type MockCampaign } from '@/mocks/campaign-publishing';
 import { uuidv7, type MockDb } from '@/mocks/db';
+import { setMockSpendLimit } from '@/mocks/spend-limits';
 
 export function addMockCampaign(
   db: MockDb,
@@ -47,3 +48,8 @@ export function addMockCampaign(
   getMockCampaigns(db).push(row);
   return row;
 }
+
+/** The monthly limit of the ad account that `addMockCampaign` uses, in paise. */
+export const setMockLimit = (db: MockDb, businessId: string, amountMinor: number): void => {
+  setMockSpendLimit(db, businessId, '1234567890', { amountMinor, currency: 'INR' });
+};

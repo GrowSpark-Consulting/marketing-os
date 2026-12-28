@@ -61,6 +61,12 @@ describe('worker job definitions', () => {
       'meta.campaign_publish',
       'meta.campaign_start',
       'meta.campaign_delete',
+      // Day 20: pause, resume and budget; the hidden status and insights syncs.
+      'meta.campaign_pause',
+      'meta.campaign_change',
+      'meta.campaign_status_sync',
+      'meta.insights_sync',
+      'meta.insights_resync',
       // Day 15: applies an approved change to a scheduled task (reschedule, run now, retry).
       'scheduled_task.change',
     ]);

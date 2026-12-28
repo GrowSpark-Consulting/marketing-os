@@ -29,6 +29,7 @@ const FACTS: DraftFacts = {
   minimum: { impressionsMinor: 9_000, highFrequencyMinor: 45_000 },
   monthlyCap: { amountMinor: 5_000_000, currency: 'INR' },
   otherBudgets: [],
+  spend: { at: NOW, actual: null },
   businessAddress: '12 Beach Road, Chennai',
 };
 const CAMPAIGN: CampaignStepData = {

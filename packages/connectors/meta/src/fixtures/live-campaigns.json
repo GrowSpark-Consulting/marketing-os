@@ -1,0 +1,20 @@
+{
+  "status": 200,
+  "body": {
+    "data": [
+      {
+        "id": "120210000000010001",
+        "name": "Free dental check-up [MOS-a1b2c3d4e5f6]",
+        "status": "ACTIVE",
+        "effective_status": "ACTIVE",
+        "daily_budget": "50000"
+      }
+    ],
+    "paging": {
+      "cursors": {
+        "before": "MAZDZD",
+        "after": "MAZDZD"
+      }
+    }
+  }
+}

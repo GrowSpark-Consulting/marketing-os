@@ -62,6 +62,19 @@ export const NOTIFICATION_TYPES = [
   'campaign.needs_attention',
   /** Day 19. To the member who submitted a campaign: it is switched on. entity campaign */
   'campaign.live',
+  // Day 20 (D30).
+  /** To Owners, Admins and whoever asked: a pause did not reach Facebook; pause it in Ads Manager. entity campaign */
+  'campaign.pause_failed',
+  /** To whoever asked: a resume or budget change did not go through. entity campaign */
+  'campaign.change_failed',
+  /** To Owners and Admins: Facebook rejected the ad. entity campaign */
+  'campaign.ad_rejected',
+  /** To Owners and Admins: 90 % of a total budget is spent. entity campaign */
+  'campaign.budget_nearly_spent',
+  /** To Owners: the ad account spent 80 % or 90 % of its monthly limit; once per level and month. */
+  'ads.monthly_limit_near',
+  /** To Owners: the limit is reached; its running campaigns are paused. */
+  'ads.monthly_limit_reached',
 ] as const;
 
 export const notificationEntitySchema = z.strictObject({

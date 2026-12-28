@@ -350,7 +350,10 @@ npx --yes pnpm@11.10.0 meta:publish --business <business ID> --on
 
 Switch off again after the test: the same command with `--off`, and `META_PUBLISH_ENABLED` = `false`. The command
 works at once, also on a publish that is under way. **It does not pause campaigns that already run:** pause those in
-Ads Manager.
+Marketing OS ("Pause all campaigns", Owner or Admin; works with both switches off, D30) and check in Ads Manager that
+they are off. The worker must be running: it is what talks to Meta.
+
+After the campaign ran for a day, go through D30 "To confirm live" as well.
 
 Locally: `META_PUBLISH_ENABLED=true` in `.env`, restart the worker, and `pnpm meta:publish --business <business ID> --on`.
 

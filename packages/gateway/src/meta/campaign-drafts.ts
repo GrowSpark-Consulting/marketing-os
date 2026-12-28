@@ -96,6 +96,7 @@ import {
   type StepCheck,
   type StoredAdSetData,
 } from './campaign-rules.js';
+import { readMonthSpend } from './ad-metrics.js';
 import type { MetaConnections } from './connections.js';
 import { openLandingPage, type LandingPageCheck } from './landing-page.js';
 import { liveCampaignOf } from './campaign-store.js';
@@ -166,6 +167,8 @@ export interface LaunchPlan {
   pixelExternalId: string | null;
   /** The chosen instant form at Meta. */
   leadFormExternalId: string | null;
+  /** What is wrong with step 4 now, e.g. the form was archived (day 20: asked before a resume). */
+  leadIssues: readonly { message: string }[];
 }
 
 export interface LaunchPlanOptions {
@@ -345,15 +348,18 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
     at: Date = now(),
   ): Promise<Facts> {
     const imageIds = steps.ad?.data.cards.map((card) => card.mediaId) ?? [];
-    const [enabled, cap, otherBudgets, address, media, images, leadForm] = await Promise.all([
-      goals ?? enabledCampaignGoals(),
-      readMonthlyLimit(row.adAccountExternalId),
-      submittedBudgets(db(), row.adAccountExternalId, row.id),
-      businessAddress(),
-      readAdMedia(imageIds),
-      readAdImageStatuses(row.adAccountExternalId, imageIds),
-      leadFormFacts(steps.lead_collection?.data.leadFormId ?? null),
-    ]);
+    const real = now();
+    const [enabled, cap, otherBudgets, actual, address, media, images, leadForm] =
+      await Promise.all([
+        goals ?? enabledCampaignGoals(),
+        readMonthlyLimit(row.adAccountExternalId),
+        submittedBudgets(db(), row.adAccountExternalId, row.id),
+        readMonthSpend(db(), row.adAccountExternalId, row.adAccountTimezone, real),
+        businessAddress(),
+        readAdMedia(imageIds),
+        readAdImageStatuses(row.adAccountExternalId, imageIds),
+        leadFormFacts(steps.lead_collection?.data.leadFormId ?? null),
+      ]);
     return {
       now: at,
       timezone: row.adAccountTimezone,
@@ -362,6 +368,7 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
       minimum,
       monthlyCap: cap === null ? null : { amountMinor: cap.amountMinor, currency: cap.currency },
       otherBudgets,
+      spend: { at: real, actual },
       businessAddress: address,
       ad: { media, images },
       leadForm,
@@ -434,6 +441,13 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
               reasonText: details.metaReasonText,
               nextStep: details.nextStep,
               hasPaymentMethod: details.hasPaymentMethod,
+              spendCap:
+                account.spendCapMinor === null
+                  ? null
+                  : {
+                      amountMinor: Number(account.spendCapMinor),
+                      currency: account.currency ?? row.adAccountCurrency,
+                    },
             },
       pageNames: new Map(pages.map((p) => [p.externalId, p.name])),
       defaultPage:
@@ -1232,7 +1246,7 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
       // A start that came while the campaign was being made is not "in the past".
       const at = now();
       const checkAt = startsAt !== undefined && startsAt !== null && startsAt < at ? startsAt : at;
-      const { steps, adSet, connection, facts, leads, checklist } = await evaluate(row, {
+      const { steps, adSet, connection, facts, leads, checks, checklist } = await evaluate(row, {
         at: checkAt,
         ...(startsAt === undefined ? {} : { startsAt }),
         ...(landingPage === undefined ? {} : { landingPage }),
@@ -1248,6 +1262,7 @@ export function createCampaignDrafts(options: CampaignDraftsOptions): CampaignDr
           (connection.pixels.find((p) => p.receivesEvents) ?? connection.pixels[0])?.externalId ??
           null,
         leadFormExternalId: instantForm?.metaFormId ?? null,
+        leadIssues: checks.leadCollection.issues,
       };
     },
 

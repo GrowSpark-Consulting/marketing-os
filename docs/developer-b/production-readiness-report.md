@@ -1,43 +1,44 @@
 # Production readiness, 28 Dec 2026
 
-**Decision: NO-GO for production.** The code up to day 19 is ready for review. It has not been proven on a
+**Decision: NO-GO for production.** The code up to day 19 is on `main`, and day 20 is ready for review. It has not been proven on a
 deployed API, with real Meta accounts or on Cloudflare R2, the public legal text is not approved, and
 publishing is switched off: a submitted campaign ends as `publishing_off`, with nothing on Facebook.
 
-**Decision needed from the team:** review #70 to #74, then clear blockers 8, 6 and 1 in that order
+**Decision needed from the team:** merge #75 and the day 20 screens, then clear blockers 8, 6 and 1 in that order
 ([external-blockers.md](external-blockers.md)); they unlock every check still open.
 
 **The statuses.** _Mock verified:_ component and browser tests against the mock API. _Locally verified:_ also
 tested with a real PostgreSQL. Nothing is staging verified or verified with a real integration.
 
-| Area                  | Status                   | Evidence                                                                           | Remaining work                                 |
-| --------------------- | ------------------------ | ---------------------------------------------------------------------------------- | ---------------------------------------------- |
-| Campaign Step 3       | Mock verified            | #66: component tests; browser at four widths                                       | Review; real image upload to Meta (1, 2, 8)    |
-| Campaign Step 4       | Mock verified            | #66, as above                                                                      | Review; a real form and a real page (1, 2, 8)  |
-| AI ad copy            | Mock verified            | #66, as above                                                                      | Review; quality of real answers (8)            |
-| AI audiences          | Mock verified            | #66, as above                                                                      | Same (1, 8)                                    |
-| AI policy check       | Mock verified            | #66, as above                                                                      | Same (8)                                       |
-| Campaign checklist    | Mock verified            | #66, as above                                                                      | Review; staging (8)                            |
-| Spend limit           | Mock verified            | #66: wizard and Connected accounts                                                 | Review; Raja confirms the numbers (9)          |
-| Campaign submission   | Mock verified            | #74: refusals, double click, lost answer, roles; browser at four widths            | Review; staging (8)                            |
-| Campaign status page  | Mock verified            | #71: all 12 statuses, polling, retry, delete; browser at four widths               | Review; a real campaign (11)                   |
-| Payment method        | Mock verified            | #71: the window is a stand-in in the tests                                         | Try with real Meta (12)                        |
-| Campaign from a visit | Locally verified         | #73: `utm_campaign` and `utm_content` back to our IDs, with PostgreSQL 18          | Review; used by the Week 4 forms               |
-| Media Library         | Locally verified         | On `main`; API and worker tests with PostgreSQL, Redis and MinIO in CI             | R2 (6), staging (8)                            |
-| Media module boundary | Locally verified         | On `main`; #72 adds the file size: ten tests with PostgreSQL 18                    | Review; Developer A switches the gateway to it |
-| Meta Connect          | Mock verified            | On `main`; component tests; browser                                                | Meta app (1), real account (2), staging (8)    |
-| Contacts              | Mock verified            | On `main`; component tests; Developer A's API tests in CI                          | Staging (8)                                    |
-| Import/Export         | Mock verified            | As above                                                                           | Wording (4), R2 (6), staging (8)               |
-| Contacts Erase        | Mock verified            | As above                                                                           | Staging (8)                                    |
-| Onboarding            | Mock verified            | On `main`; component tests; browser                                                | Wording (4), staging (8)                       |
-| Business Brain        | Mock verified            | As above                                                                           | Staging (8)                                    |
-| Dashboard             | Mock verified            | As above; link to Campaigns added in #68                                           | Review; staging (8)                            |
-| Privacy               | Waiting for Raja         | The page is public on staging; its text is a placeholder                           | Approved text (3)                              |
-| Data deletion         | Mock verified            | Component tests; the page loads on staging, its API does not exist there           | Meta app (1), support email (5), staging (8)   |
-| Security              | Locally verified         | [security-findings.md](security-findings.md): nothing critical found               | Script policy, which needs staging (8)         |
-| Responsive UI         | Mock verified            | 24 pages at 1440, 1024, 768 and 375 px, as Owner and as Viewer: no sideways scroll | Real devices                                   |
-| CI                    | Passes, with flaky tests | Main job green on #64, #65 and #66                                                 | Two database tests failed once each (below)    |
-| Staging               | Externally blocked       | Web app answers 200, the API 404 (28 Dec)                                          | Render (8)                                     |
+| Area                  | Status                   | Evidence                                                                                   | Remaining work                               |
+| --------------------- | ------------------------ | ------------------------------------------------------------------------------------------ | -------------------------------------------- |
+| Campaign Step 3       | Mock verified            | #66: component tests; browser at four widths                                               | real image upload to Meta (1, 2, 8)          |
+| Campaign Step 4       | Mock verified            | #66, as above                                                                              | a real form and a real page (1, 2, 8)        |
+| AI ad copy            | Mock verified            | #66, as above                                                                              | quality of real answers (8)                  |
+| AI audiences          | Mock verified            | #66, as above                                                                              | Same (1, 8)                                  |
+| AI policy check       | Mock verified            | #66, as above                                                                              | Same (8)                                     |
+| Campaign checklist    | Mock verified            | #66, as above                                                                              | staging (8)                                  |
+| Spend limit           | Mock verified            | #66: wizard and Connected accounts                                                         | Raja confirms the numbers (9)                |
+| Campaign submission   | Mock verified            | #74: refusals, double click, lost answer, roles; browser at four widths                    | staging (8)                                  |
+| Campaign status page  | Mock verified            | #71: all 12 statuses, polling, retry, delete; browser at four widths                       | a real campaign (11)                         |
+| Running campaigns     | Mock verified            | Day 20: pause, resume, budget, pause all, numbers, warnings, roles; browser at four widths | Merge #75; a real campaign (11), staging (8) |
+| Payment method        | Mock verified            | #71: the window is a stand-in in the tests                                                 | Try with real Meta (12)                      |
+| Campaign from a visit | Locally verified         | #73: `utm_campaign` and `utm_content` back to our IDs, with PostgreSQL 18                  | used by the Week 4 forms                     |
+| Media Library         | Locally verified         | On `main`; API and worker tests with PostgreSQL, Redis and MinIO in CI                     | R2 (6), staging (8)                          |
+| Media module boundary | Locally verified         | On `main`; #72 adds the file size: ten tests with PostgreSQL 18                            | Developer A switches the gateway to it       |
+| Meta Connect          | Mock verified            | On `main`; component tests; browser                                                        | Meta app (1), real account (2), staging (8)  |
+| Contacts              | Mock verified            | On `main`; component tests; Developer A's API tests in CI                                  | Staging (8)                                  |
+| Import/Export         | Mock verified            | As above                                                                                   | Wording (4), R2 (6), staging (8)             |
+| Contacts Erase        | Mock verified            | As above                                                                                   | Staging (8)                                  |
+| Onboarding            | Mock verified            | On `main`; component tests; browser                                                        | Wording (4), staging (8)                     |
+| Business Brain        | Mock verified            | As above                                                                                   | Staging (8)                                  |
+| Dashboard             | Mock verified            | As above; link to Campaigns added in #68                                                   | staging (8)                                  |
+| Privacy               | Waiting for Raja         | The page is public on staging; its text is a placeholder                                   | Approved text (3)                            |
+| Data deletion         | Mock verified            | Component tests; the page loads on staging, its API does not exist there                   | Meta app (1), support email (5), staging (8) |
+| Security              | Locally verified         | [security-findings.md](security-findings.md): nothing critical found                       | Script policy, which needs staging (8)       |
+| Responsive UI         | Mock verified            | 24 pages at 1440, 1024, 768 and 375 px, as Owner and as Viewer: no sideways scroll         | Real devices                                 |
+| CI                    | Passes, with flaky tests | Main job green on #64, #65 and #66                                                         | Two database tests failed once each (below)  |
+| Staging               | Externally blocked       | Web app answers 200, the API 404 (28 Dec)                                                  | Render (8)                                   |
 
 ## Test results
 

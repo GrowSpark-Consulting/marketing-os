@@ -218,6 +218,27 @@ export const ACTIVITY_ACTIONS = [
   'campaign.delete_requested',
   /** System: gone from Meta before it ever ran. metadata { draftId, deleted: how many objects } */
   'campaign.deleted',
+  // Day 20 (D30): after it is switched on. A system pause carries its reason (the monthly limit).
+  /** metadata { cause: CAMPAIGN_PAUSE_REASONS, from, approvalId? } */
+  'campaign.pause_requested',
+  /** metadata { approvalId?, selfApproved? } */
+  'campaign.resume_requested',
+  /** metadata { from, to, approvalId?, selfApproved? } (money) */
+  'campaign.budget_change_requested',
+  /** "Pause all campaigns". entity null; metadata { adAccountExternalId or null, campaigns: how many } */
+  'campaign.pause_all_requested',
+  /** System: done on Meta. metadata { cause } */
+  'campaign.paused',
+  /** System: metadata { delivery } */
+  'campaign.resumed',
+  /** System: metadata { from, to } (money) */
+  'campaign.budget_changed',
+  /** System: Meta or a check said no. metadata { change, problem } */
+  'campaign.change_failed',
+  /** System: the sync found a change made in Meta Ads Manager. metadata { fields, from, to } */
+  'campaign.changed_outside',
+  /** System: its end date passed, or it is gone from Meta. metadata { cause: end_date or deleted } */
+  'campaign.ended',
   /**
    * System: `pnpm meta:publish` switched a feature of the business on or off (day 19). metadata
    * { flag, enabled }

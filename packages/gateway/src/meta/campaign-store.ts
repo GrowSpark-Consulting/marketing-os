@@ -12,10 +12,16 @@ import { ConflictError, getContext, recordActivity } from '@marketing-os/core';
 import type { Ad, AdCreative, AdSet, Campaign, TenantTransaction } from '@marketing-os/db';
 import type { AdAction } from '../ad-guardrails.js';
 import type { PlannedBudget } from '../ad-spend.js';
+import { dateOf, dayIn } from './ad-metrics.js';
 
 export const CAMPAIGN_PUBLISH_ACTION = 'meta.campaign.publish';
 export const CAMPAIGN_RETRY_ACTION = 'meta.campaign.retry';
 export const CAMPAIGN_DELETE_ACTION = 'meta.campaign.delete_created';
+// Day 20 (D30).
+export const CAMPAIGN_PAUSE_ACTION = 'meta.campaign.pause';
+export const CAMPAIGN_RESUME_ACTION = 'meta.campaign.resume';
+export const CAMPAIGN_BUDGET_ACTION = 'meta.campaign.budget';
+export const CAMPAIGN_PAUSE_ALL_ACTION = 'meta.campaigns.pause_all';
 
 /** Its draft is open again: a new submit makes a new campaign. */
 const ENDED = ['deleted', 'not_approved'] as const satisfies readonly CampaignStatus[];
@@ -41,6 +47,7 @@ export type CampaignRow = Campaign & {
   adCreatives: AdCreative[];
   approval: { id: string; status: string } | null;
   scheduledTask: { id: string; status: string } | null;
+  pendingApproval: { id: string; status: string; actionType: string } | null;
 };
 
 export const CAMPAIGN_INCLUDE = {
@@ -48,6 +55,7 @@ export const CAMPAIGN_INCLUDE = {
   adCreatives: true,
   approval: { select: { id: true, status: true } },
   scheduledTask: { select: { id: true, status: true } },
+  pendingApproval: { select: { id: true, status: true, actionType: true } },
 } as const;
 
 type Reader = Pick<TenantTransaction, 'campaign'>;
@@ -82,11 +90,80 @@ export function partsOf(row: CampaignRow): { adSet: AdSet; creative: AdCreative;
   return { adSet, creative, ad };
 }
 
-/** What can be done with a campaign now. */
-export function actionsFor(
-  row: CampaignRow,
+/** A change of day 20 is under way; one that has said nothing for too long is not. */
+export const changing = (
+  row: Pick<Campaign, 'changeStatus' | 'changeRequestedAt'>,
   now: Date,
-): { retry: boolean; deleteCreated: boolean; recheckPayment: boolean } {
+): boolean =>
+  row.changeStatus === 'in_progress' &&
+  now.getTime() - (row.changeRequestedAt?.getTime() ?? 0) <= CAMPAIGN_STUCK_MS;
+
+/** A change waits in the Approvals inbox. */
+export const changeWaits = (row: Pick<CampaignRow, 'pendingApproval'>): boolean =>
+  row.pendingApproval?.status === 'pending';
+
+/** No change under way or failed. */
+export const NO_CHANGE = {
+  changeKind: null,
+  changeStatus: null,
+  changeBudgetMinor: null,
+  changePauseReason: null,
+  changeMessage: null,
+  changeNextStep: null,
+  changeRequestedAt: null,
+  changeRequestedByType: null,
+  changeRequestedByUserId: null,
+} as const;
+
+/**
+ * It runs, or may: switched on, being switched on again, or stopped without knowing that the pause arrived.
+ * This is what a pause is for.
+ */
+export function mayRun(row: CampaignRow): boolean {
+  switch (row.status) {
+    case 'active':
+      return true;
+    case 'paused':
+      return (
+        row.metaState === 'active' ||
+        (row.changeKind === 'resume' && row.changeStatus === 'in_progress')
+      );
+    case 'failed':
+    case 'publishing_off':
+    case 'blocked':
+    case 'needs_payment_method':
+      return row.metaState === 'active';
+    default:
+      return false;
+  }
+}
+
+/** The budget when the ad account's day began (D27: changes of one day add up). */
+export const budgetAtDayStart = (row: Campaign, now: Date): number =>
+  row.budgetDay !== null &&
+  row.budgetDayStartMinor !== null &&
+  row.budgetDay.getTime() === dateOf(dayIn(now, row.timezone)).getTime()
+    ? Number(row.budgetDayStartMinor)
+    : Number(row.budgetMinor);
+
+/** What a campaign keeps when its budget changes at `now`, by whomever. */
+export const budgetChanged = (row: Campaign, budgetMinor: number, now: Date) => ({
+  budgetMinor: BigInt(budgetMinor),
+  budgetDay: dateOf(dayIn(now, row.timezone)),
+  budgetDayStartMinor: BigInt(budgetAtDayStart(row, now)),
+});
+
+export interface CampaignActionFlags {
+  retry: boolean;
+  deleteCreated: boolean;
+  recheckPayment: boolean;
+  pause: boolean;
+  resume: boolean;
+  editBudget: boolean;
+}
+
+/** What can be done with a campaign now. */
+export function actionsFor(row: CampaignRow, now: Date): CampaignActionFlags {
   const { adSet, creative, ad } = partsOf(row);
   const stopped = (STOPPED as readonly CampaignStatus[]).includes(row.status);
   const stuck =
@@ -96,11 +173,20 @@ export function actionsFor(
     row.status === 'scheduled' &&
     !['scheduled', 'paused', 'running'].includes(row.scheduledTask?.status ?? '');
   const partlyDeleted = [row, adSet, creative, ad].some((o) => o.metaState === 'deleted');
-  const ran = row.activatedAt !== null || row.metaState === 'active';
+  // Ran, runs, or may be partly on: a deletion here is only for what never ran.
+  const busy = changing(row, now);
+  const free = !busy && !changeWaits(row);
+  const over = row.endsAt !== null && row.endsAt <= now;
+  const ran = row.activatedAt !== null || [row, adSet, ad].some((o) => o.metaState === 'active');
   return {
-    retry: !partlyDeleted && (stopped || startGone || (stuck && row.status !== 'deleting')),
-    deleteCreated: !ran && (stopped || row.status === 'scheduled' || stuck),
-    recheckPayment: row.status === 'needs_payment_method',
+    retry:
+      !busy && !partlyDeleted && (stopped || startGone || (stuck && row.status !== 'deleting')),
+    deleteCreated: !busy && !ran && (stopped || row.status === 'scheduled' || stuck),
+    recheckPayment: !busy && row.status === 'needs_payment_method',
+    // Not twice at once; anything else under way is overridden.
+    pause: mayRun(row) && !(busy && row.changeKind === 'pause'),
+    resume: row.status === 'paused' && free && !over,
+    editBudget: (row.status === 'active' || row.status === 'paused') && free && !over,
   };
 }
 

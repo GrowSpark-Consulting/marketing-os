@@ -1,4 +1,4 @@
-/** Where a notification about a campaign leads (Week 3 day 19). */
+/** Where a notification about a campaign leads (Week 3 days 19 and 20). */
 import { cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { setupServer } from 'msw/node';
@@ -35,36 +35,40 @@ beforeEach(() => {
   businessId = businessOf(db, 'Sunrise Dental').id;
 });
 
-it.each(['campaign.needs_attention', 'campaign.live'])(
-  '%s opens the status of its campaign',
-  async (type) => {
-    const user = userEvent.setup({ delay: null });
-    const campaignId = uuidv7();
-    const link = `/b/${businessId}/ads/campaigns/${campaignId}`;
-    getMockNotifications(db).push({
-      id: uuidv7(),
-      businessId,
-      userId: db.currentUserId,
-      type,
-      title: 'About your campaign: Implants',
-      body: 'Read more.',
-      link,
-      entity: { type: 'campaign', id: campaignId },
-      readAt: null,
-      createdAt: new Date().toISOString(),
-    });
-    renderInBusiness(
-      db,
-      'Sunrise Dental',
-      <ToastProvider>
-        <ShellNotifications businessId={businessId} />
-      </ToastProvider>,
-    );
-    await user.click(await screen.findByRole('button', { name: /^Notifications/ }));
-    await user.click(await screen.findByRole('button', { name: 'About your campaign: Implants' }));
-    expect(router.push).toHaveBeenCalledExactlyOnceWith(link);
-  },
-);
+it.each([
+  'campaign.needs_attention',
+  'campaign.live',
+  'campaign.pause_failed',
+  'campaign.change_failed',
+  'campaign.ad_rejected',
+  'campaign.budget_nearly_spent',
+])('%s opens the status of its campaign', async (type) => {
+  const user = userEvent.setup({ delay: null });
+  const campaignId = uuidv7();
+  const link = `/b/${businessId}/ads/campaigns/${campaignId}`;
+  getMockNotifications(db).push({
+    id: uuidv7(),
+    businessId,
+    userId: db.currentUserId,
+    type,
+    title: 'About your campaign: Implants',
+    body: 'Read more.',
+    link,
+    entity: { type: 'campaign', id: campaignId },
+    readAt: null,
+    createdAt: new Date().toISOString(),
+  });
+  renderInBusiness(
+    db,
+    'Sunrise Dental',
+    <ToastProvider>
+      <ShellNotifications businessId={businessId} />
+    </ToastProvider>,
+  );
+  await user.click(await screen.findByRole('button', { name: /^Notifications/ }));
+  await user.click(await screen.findByRole('button', { name: 'About your campaign: Implants' }));
+  expect(router.push).toHaveBeenCalledExactlyOnceWith(link);
+});
 
 describe('safeNotificationLink', () => {
   it.each([

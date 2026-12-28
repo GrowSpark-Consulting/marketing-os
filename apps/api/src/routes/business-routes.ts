@@ -1113,6 +1113,37 @@ export const BUSINESS_ROUTES = [
     path: '/campaigns/:campaignId/recheck-payment',
     permission: 'drafts.write',
   },
+  // Day 20: after it is switched on (D30). A pause runs at once and never depends on the publish switches.
+  {
+    operation: 'pauseCampaign',
+    method: 'POST',
+    path: '/campaigns/:campaignId/pause',
+    permission: 'drafts.write',
+    idempotent: true,
+  },
+  {
+    operation: 'resumeCampaign',
+    method: 'POST',
+    path: '/campaigns/:campaignId/resume',
+    permission: 'drafts.write',
+    idempotent: true,
+  },
+  {
+    operation: 'updateCampaignBudget',
+    method: 'PUT',
+    path: '/campaigns/:campaignId/budget',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { budget: { amountMinor: 60_000, currency: 'INR' } },
+  },
+  {
+    operation: 'pauseAllCampaigns',
+    method: 'POST',
+    path: '/campaigns/pause-all',
+    permission: 'approvals.decide',
+    idempotent: true,
+    sampleBody: {},
+  },
   // Scheduled-task registry (day 15; V1 plan 3.7, Module 6): everyone sees it; Owner, Admin and
   // Editor change it. A task that needs approval keeps its approval rules (V1 plan 9.7).
   {
@@ -1202,6 +1233,8 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
   const drafts = campaignDraftHandlers(deps);
   const campaigns = campaignHandlers(deps);
   const publishLimit = rateLimit(deps.rateLimits, RATE_LIMITS.campaignPublish);
+  // Its own: many retries must never use up the pauses.
+  const pauseLimit = rateLimit(deps.rateLimits, RATE_LIMITS.campaignPause);
   const targetingLimit = rateLimit(deps.rateLimits, RATE_LIMITS.metaTargeting);
   return {
     getBusiness: [getBusinessHandler],
@@ -1330,7 +1363,7 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     ],
     getMetaDefaults: [getMetaDefaultsHandler(deps)],
     updateMetaDefaults: [updateMetaDefaultsHandler(deps)],
-    getAdSpendLimit: [getAdSpendLimitHandler],
+    getAdSpendLimit: [getAdSpendLimitHandler(deps)],
     setAdSpendLimit: [setAdSpendLimitHandler(deps)],
     subscribeLeadWebhook: [metaLeadFormsLimit, leads.subscribePage],
     unsubscribeLeadWebhook: [leads.unsubscribePage],
@@ -1367,6 +1400,10 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     retryCampaign: [publishLimit, campaigns.retry],
     deleteCreatedCampaign: [publishLimit, campaigns.deleteCreated],
     recheckCampaignPayment: [publishLimit, campaigns.recheckPayment],
+    pauseCampaign: [pauseLimit, campaigns.pause],
+    resumeCampaign: [publishLimit, campaigns.resume],
+    updateCampaignBudget: [publishLimit, campaigns.setBudget],
+    pauseAllCampaigns: [pauseLimit, campaigns.pauseAll],
     listScheduledTasks: [tasks.list],
     getScheduledTask: [tasks.get],
     pauseScheduledTask: [tasks.pause],

@@ -136,12 +136,13 @@ describe('the checklist', () => {
     const ready = await save(b, draft, 'lead_collection', { method: 'instant_form', leadFormId });
     expect(failing(ready)).toEqual([]);
     expect(checklist(ready).ready).toBe(true);
-    // Only warnings are left: no Pixel, and nobody has let the AI look at the texts.
+    // Only warnings are left: no limit in Meta itself (day 20), no Pixel, and nobody has let the AI look at the texts.
     expect(
       checklist(ready)
         .items.filter((i) => i.status !== 'pass')
         .map((i) => [i.key, i.status]),
     ).toEqual([
+      ['account_spending_limit', 'warning'],
       ['pixel', 'warning'],
       ['ad_policy', 'warning'],
     ]);

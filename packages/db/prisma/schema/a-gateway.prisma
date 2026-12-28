@@ -49,7 +49,9 @@ model Approval {
   /// Day 15: tasks whose reschedule or run now waits for this approval.
   pendingTaskChanges ScheduledTask[] @relation("TaskPendingChange")
   /// Day 19: the campaign it approves.
-  campaigns Campaign[]
+  campaigns Campaign[] @relation("CampaignPublishApproval")
+  /// Day 20: the campaign whose change waits for it.
+  campaignChanges Campaign[] @relation("CampaignChangeApproval")
 
   // The inbox: pending first, newest first.
   @@index([businessId, status, id])

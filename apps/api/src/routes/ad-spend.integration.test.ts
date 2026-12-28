@@ -94,6 +94,7 @@ describe('the monthly spend limit', () => {
       setAt: null,
       setBy: null,
       suggestion: null,
+      spentThisMonth: null,
     });
   });
 

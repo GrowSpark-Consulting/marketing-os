@@ -1,6 +1,6 @@
 /** Planned ad spend per calendar month against the ad account's limit (day 18; D27). */
 import { describe, expect, it } from 'vitest';
-import { monthlyExcess, overLimitText, type PlannedBudget } from './ad-spend.js';
+import { limitUsedText, monthlyExcess, overLimitText, type PlannedBudget } from './ad-spend.js';
 
 const NOW = new Date('2026-12-27T10:00:00.000Z');
 const daily = (rupees: number, start = '2026-12-27T10:00:00Z', end: string | null = null) =>
@@ -63,6 +63,35 @@ describe('the monthly limit of an ad account', () => {
     expect(over(daily(500), [daily(1000, '2028-02-01T00:00:00Z')], 40_000)?.[1]).toBe(6500);
   });
 
+  it('counts what was spent for the days that are over, and the plan for the rest (day 20)', () => {
+    // 27 December: four more days after today.
+    const left = (beforeRupees: number, onDayRupees: number, limitRupees: number, day = 27) => {
+      const actual = {
+        day: `2026-12-${String(day)}`,
+        beforeMinor: beforeRupees * 100,
+        onDayMinor: onDayRupees * 100,
+      };
+      const last = daily(1000, '2026-12-01T00:00:00Z', '2026-12-31T18:00:00Z');
+      const excess = monthlyExcess(last, [], limitRupees * 100, NOW, actual);
+      return excess === null ? null : [excess.overMinor / 100, excess.spentMinor / 100];
+    };
+    // 20,000 spent, 1,000 today, 4,000 to come: not the 31,000 of a whole month.
+    expect(left(20_000, 0, 25_000)).toBeNull();
+    expect(left(20_000, 0, 24_999)).toEqual([1, 20_000]);
+    // Today counts once: the plan, or what was spent when that is more.
+    expect(left(20_000, 600, 25_000)).toBeNull();
+    expect(left(20_000, 1500, 25_000)).toEqual([500, 21_500]);
+    // Numbers of yesterday: today is still planned.
+    expect(left(19_000, 1000, 25_000, 26)).toBeNull();
+    expect(left(19_000, 1000, 24_999, 26)).toEqual([1, 20_000]);
+  });
+
+  it('what was spent this month says nothing about the months after it (day 20)', () => {
+    const actual = { day: '2026-12-27', beforeMinor: 90_000_00, onDayMinor: 0 };
+    const january = daily(1000, '2027-01-01T00:00:00Z');
+    expect(monthlyExcess(january, [], 31_000_00, NOW, actual)).toBeNull();
+  });
+
   it('says by how much, in plain words', () => {
     const limit = { amountMinor: 3_000_000, currency: 'INR' };
     const alone = monthlyExcess(daily(1000), [], limit.amountMinor, NOW);
@@ -73,6 +102,9 @@ describe('the monthly limit of an ad account', () => {
     );
     expect(overLimitText(both, limit)).toBe(
       'This would exceed your ₹30,000 monthly limit by ₹16,500: up to ₹46,500 in January 2027, together with your other campaigns.',
+    );
+    expect(limitUsedText({ amountMinor: 3_050_000, currency: 'INR' }, limit)).toBe(
+      'This ad account has spent ₹30,500 of its ₹30,000 monthly limit, so nothing more can run this month.',
     );
   });
 });

@@ -79,9 +79,12 @@ and any later module meet them.
 ## Open
 
 - **Raja:** confirm 20 %, "every AI change needs approval in Assist mode", and the suggested limits above.
-- **Day 20:** the budget edit gives the gateway the budget at the start of the day; paused and ended
-  campaigns count as such.
 
 **Day 19 (D29).** The publish passes the limit again when its job starts and right before the campaign is
 switched on, and when a scheduled start is moved. A published campaign counts from its own start. A rejected,
 expired or deleted one no longer counts.
+
+**Day 20 (D30).** In the month that runs, what the ad account really spent counts for the days that are over, and the
+plan only for the rest. Paused and ended campaigns plan nothing. When the limit is used up, nothing that spends this
+month is allowed. A budget change is compared with the budget at the start of the ad account's day. Owners are told at
+80 % and 90 %; at 100 % the ad account's campaigns are paused (`ads.monthly_limit_alerts`).

@@ -1,7 +1,7 @@
 'use client';
 
 import { hasPermission, type AdSpendLimit } from '@marketing-os/contracts';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useBusiness } from '@/components/business/business-context';
 import { usePendingAction } from '@/components/brain/use-pending-action';
 import { Badge } from '@/components/ui/badge';
@@ -12,7 +12,14 @@ import { TextField } from '@/components/ui/text-field';
 import { createConnectionsEndpoints } from '@/lib/api/endpoints-connections';
 import { describeError, issueTextAt } from '@/lib/api/errors';
 import { useApiData, useEndpoints } from '@/lib/api/hooks';
-import { formatDateTime, formatMoney, moneyToInputText, parseMoneyInput } from '@/lib/format';
+import { cx } from '@/lib/cx';
+import {
+  formatDateTime,
+  formatMoney,
+  formatPercent,
+  moneyToInputText,
+  parseMoneyInput,
+} from '@/lib/format';
 import { MONEY_PROBLEMS } from './campaign-model';
 
 export type SpendLimitCardProps = {
@@ -61,6 +68,7 @@ export function SpendLimitCard({
           ) : undefined
         }
       />
+      {current?.spentThisMonth && <SpentThisMonth spent={current.spentThisMonth} />}
       {current !== null ? (
         <LimitBody
           current={current}
@@ -89,6 +97,47 @@ export function SpendLimitCard({
         </SkeletonGroup>
       )}
     </Card>
+  );
+}
+
+/** What the whole ad account spent, from Facebook's numbers. The server warns and pauses, not this bar. */
+function SpentThisMonth({ spent }: { spent: NonNullable<AdSpendLimit['spentThisMonth']> }) {
+  const { business } = useBusiness();
+  const labelId = useId();
+  const { percent } = spent;
+  const amount = formatMoney(spent.spent, business.locale);
+  return (
+    <div className="text-body">
+      <p id={labelId} className="flex flex-wrap items-baseline justify-between gap-x-3 text-fg">
+        <span>
+          Spent this month: <span className="font-semibold tabular-nums">{amount}</span>
+        </span>
+        {percent !== null && (
+          <span className="tabular-nums">
+            {formatPercent(percent, business.locale)} of the limit
+          </span>
+        )}
+      </p>
+      {percent !== null && (
+        <div
+          role="meter"
+          aria-labelledby={labelId}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.min(percent, 100)}
+          aria-valuetext={`${formatPercent(percent, business.locale)} of the monthly limit`}
+          className="mt-1.5 h-2 overflow-hidden rounded-full bg-stroke"
+        >
+          <div
+            className={cx('h-full rounded-full', percent >= 100 ? 'bg-danger' : 'bg-brand')}
+            style={{ width: `${String(Math.min(percent, 100))}%` }}
+          />
+        </div>
+      )}
+      <p className="mt-1 text-caption text-fg-subtle">
+        Updated {formatDateTime(spent.syncedAt, business)}
+      </p>
+    </div>
   );
 }
 
