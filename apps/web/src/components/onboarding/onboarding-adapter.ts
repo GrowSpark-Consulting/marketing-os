@@ -172,13 +172,14 @@ export function requiredMissingMessage(error: unknown): string | undefined {
 
 // ---- Dashboard -------------------------------------------------------------------------------------
 
-/** Where a next step leads, below /b/{businessId}. Null: that screen is not built yet. */
-const TARGET_PATHS: Readonly<Record<ContractNextStep['target'], string | null>> = {
+/** Where a next step leads, below /b/{businessId}. */
+const TARGET_PATHS: Readonly<Record<ContractNextStep['target'], string>> = {
   onboarding: '/onboarding',
   brain: '/brain',
   connected_accounts: '/settings/connections',
   contacts_import: '/contacts/import',
-  meta_campaign_new: null,
+  // The list with "New campaign": opening a page must not create a draft by itself.
+  meta_campaign_new: '/ads',
 };
 
 const ACTION_LABELS: Readonly<Record<ContractNextStep['kind'], string>> = {
@@ -193,7 +194,7 @@ const ACTION_LABELS: Readonly<Record<ContractNextStep['kind'], string>> = {
 
 /**
  * The checklist's steps, in the server's order. A step links to its screen only when the member
- * has the step's permission and the screen exists; the API checks the permission again.
+ * has the step's permission; the API checks the permission again.
  */
 export function toNextSteps(summary: DashboardSummary, businessId: string, role: Role): NextStep[] {
   return summary.nextSteps.map((step) => {
@@ -204,10 +205,7 @@ export function toNextSteps(summary: DashboardSummary, businessId: string, role:
       label: step.label,
       description: step.description ?? undefined,
       done: step.done,
-      href:
-        path !== null && allowed && !step.done
-          ? `/b/${encodeURIComponent(businessId)}${path}`
-          : undefined,
+      href: allowed && !step.done ? `/b/${encodeURIComponent(businessId)}${path}` : undefined,
       actionLabel: ACTION_LABELS[step.kind],
     };
   });

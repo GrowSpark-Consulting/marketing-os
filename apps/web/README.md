@@ -82,6 +82,9 @@ comma-separated list of groups and restart `dev`:
   103% (reached, heavy tasks blocked), Metro Fitness at 0. The AI test job is queued for about 1.5
   seconds, runs for about 2.5 seconds, then completes and uses 1 credit. Set
   `NEXT_PUBLIC_MOCK_AI_PAUSED=1` to see the "AI is paused" state.
+- Campaigns: publishing is switched off, as in the real API for now, so a submitted campaign ends as
+  "Publishing is off". Set `NEXT_PUBLIC_MOCK_PUBLISHING=1` to see the whole publish. Nothing reaches
+  Facebook either way.
 - Data lives in the tab's sessionStorage (`mos.mock-db`); remove that key and reload to reset.
 - Every mock response is parsed with its contract schema before it is sent, and
   `src/mocks/accounts.test.ts` and `src/mocks/ai.test.ts` check each handler through the real API client.

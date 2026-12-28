@@ -73,9 +73,9 @@ export function MetaCallback({ params, onComplete, onBack, onStartAgain }: MetaC
 
   return (
     <Card className="flex flex-col gap-4" aria-labelledby="meta-callback-title">
-      <h2 id="meta-callback-title" className="text-subtitle font-semibold text-fg">
+      <h1 id="meta-callback-title" className="text-subtitle font-semibold text-fg">
         Connect with Facebook
-      </h2>
+      </h1>
       <CallbackBody params={params} phase={phase} />
       <div className="flex flex-wrap gap-2">
         {params.kind === 'complete' && phase.status === 'working' ? null : (

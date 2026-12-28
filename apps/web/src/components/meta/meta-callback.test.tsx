@@ -87,6 +87,8 @@ describe('MetaCallback', () => {
         onBack={onBack}
       />,
     );
+    // The page has nothing else on it, so this is its heading.
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Connect with Facebook');
     expect(screen.getByRole('status').textContent).toContain('nothing was connected');
     expect(onComplete).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Back to Connected accounts' }));

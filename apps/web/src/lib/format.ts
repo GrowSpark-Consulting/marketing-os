@@ -148,13 +148,13 @@ export function formatDateTime(
 }
 
 /**
- * The UTC moment a calendar day starts in `timezone` ("2026-12-28", Asia/Kolkata →
- * "2026-12-27T18:30:00.000Z"), for the API's `from` / `to` filters. Null for a day or timezone that
- * does not exist. Asked twice, because the offset can change between the guess and the answer (DST).
+ * The UTC moment of a wall-clock time in `timezone` ("2026-12-28T09:00", Asia/Kolkata →
+ * "2026-12-28T03:30:00.000Z"). Null for a time or timezone that does not exist. Asked twice, because
+ * the offset can change between the guess and the answer (DST).
  */
-export function dayStartUtc(day: string, timezone: string): string | null {
-  if (formatCalendarDay(day, 'en') === null) return null;
-  const wall = Date.parse(`${day}T00:00:00Z`);
+export function wallTimeToUtc(time: string, timezone: string): string | null {
+  const wall = Date.parse(`${time}:00Z`);
+  if (Number.isNaN(wall)) return null;
   let moment = wall;
   try {
     const clock = new Intl.DateTimeFormat('en-CA', {
@@ -178,6 +178,15 @@ export function dayStartUtc(day: string, timezone: string): string | null {
     return null;
   }
   return new Date(moment).toISOString();
+}
+
+/**
+ * The UTC moment a calendar day starts in `timezone` ("2026-12-28", Asia/Kolkata →
+ * "2026-12-27T18:30:00.000Z"), for the API's `from` / `to` filters. Null for a day or timezone that
+ * does not exist.
+ */
+export function dayStartUtc(day: string, timezone: string): string | null {
+  return formatCalendarDay(day, 'en') === null ? null : wallTimeToUtc(`${day}T00:00`, timezone);
 }
 
 /** The calendar day after `day` ("2026-12-31" → "2027-01-01"); null for a day that does not exist. */

@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { cx } from '@/lib/cx';
 
 const PAGES = [
+  { label: 'Campaigns', path: '/ads' },
   { label: 'Lead forms', path: '/ads/lead-forms' },
   { label: 'Leads', path: '/leads' },
 ] as const;
@@ -13,12 +14,17 @@ const PAGES = [
 /** The pages of the Meta Ads module. */
 export function AdsNav({ businessId }: { businessId: string }) {
   const pathname = usePathname();
+  // The longest match: a campaign (/ads/{id}) and the lead forms (/ads/lead-forms) share a start.
+  const current = PAGES.filter(({ path }) => {
+    const href = `/b/${businessId}${path}`;
+    return pathname === href || pathname.startsWith(`${href}/`);
+  }).sort((a, b) => b.path.length - a.path.length)[0];
   return (
     <nav aria-label="Meta Ads" className="mb-4 border-b border-stroke">
       <ul className="flex gap-4 overflow-x-auto">
         {PAGES.map(({ label, path }) => {
           const href = `/b/${businessId}${path}`;
-          const active = pathname === href || pathname.startsWith(`${href}/`);
+          const active = path === current?.path;
           return (
             <li key={path}>
               <Link

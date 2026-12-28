@@ -9,8 +9,16 @@ import {
   forbiddenReasonSchema,
   idempotencyConflictReasonSchema,
   metaUnavailableReasonSchema,
+  AD_SPEND_CONFLICT_REASONS,
+  CAMPAIGN_CONFLICT_REASONS,
+  checklistConflictDetailsSchema,
+  type AD_SPEND_LIMIT_REFUSED_CODES,
   type AiEstimate,
   type BRAIN_CONFLICT_REASONS,
+  type CAMPAIGN_AI_CONFLICT_REASONS,
+  type CAMPAIGN_AI_UNAVAILABLE_REASONS,
+  type CAMPAIGN_DRAFT_CONFLICT_REASONS,
+  type CAMPAIGN_DRAFT_REFUSED_CODES,
   type BROCHURE_CONFLICT_REASONS,
   type ASSET_SELECTION_ISSUE_CODES,
   type CONTACT_CONFLICT_REASONS,
@@ -22,6 +30,7 @@ import {
   type META_UNAVAILABLE_REASONS,
   type ONBOARDING_CONFLICT_REASONS,
   type ApprovalConflictReason,
+  type ChecklistItem,
   type ConflictReason,
   type ErrorCode,
   type ForbiddenReason,
@@ -188,7 +197,9 @@ type ModuleConflictReason =
   | (typeof CONTACT_CONFLICT_REASONS)[number]
   | (typeof CONTACT_IMPORT_CONFLICT_REASONS)[number]
   | (typeof META_CONFLICT_REASONS)[number]
-  | (typeof LEAD_FORM_CONFLICT_REASONS)[number];
+  | (typeof LEAD_FORM_CONFLICT_REASONS)[number]
+  | (typeof CAMPAIGN_DRAFT_CONFLICT_REASONS)[number]
+  | (typeof CAMPAIGN_AI_CONFLICT_REASONS)[number];
 
 const MODULE_CONFLICT_MESSAGES: Record<ModuleConflictReason, string> = {
   draft_superseded:
@@ -222,6 +233,15 @@ const MODULE_CONFLICT_MESSAGES: Record<ModuleConflictReason, string> = {
     'Marketing OS has no access to this Facebook Page yet. Refresh the accounts in Connected accounts, then try again.',
   page_already_linked:
     'This Facebook Page already sends its leads to another business in Marketing OS. Turn leads off for this Page there first.',
+  ad_account_not_selected:
+    'No working ad account is chosen. An Owner must choose one in Connected accounts first.',
+  draft_submitted: 'This campaign was already submitted, so it can no longer be changed.',
+  step_not_available: 'This step is not open yet.',
+  draft_changed:
+    'Someone else changed this campaign at the same moment. You now see the latest version: check it, then save again.',
+  brain_too_empty:
+    'The Business Brain says too little to write from. Add your services or a description there first.',
+  no_ad_text: 'Write and save the text of the ad first.',
 };
 
 const MODULE_CONFLICT_REASONS = new Set<string>(Object.keys(MODULE_CONFLICT_MESSAGES));
@@ -233,6 +253,36 @@ export function moduleConflictReason(error: unknown): ModuleConflictReason | und
   return typeof reason === 'string' && MODULE_CONFLICT_REASONS.has(reason)
     ? (reason as ModuleConflictReason)
     : undefined;
+}
+
+/**
+ * Conflicts of a submitted campaign (contracts shared/campaigns.ts, ad-spend.ts). The API writes their
+ * message for the user, with the month and the amounts, so it is shown as it comes. They also answer an
+ * approval, which runs the same checks. `draft_submitted` has a sentence of its own in the wizard.
+ */
+const SERVER_WORDED_REASONS: ReadonlySet<unknown> = new Set(
+  [...CAMPAIGN_CONFLICT_REASONS, ...AD_SPEND_CONFLICT_REASONS].filter(
+    (reason) => reason !== 'draft_submitted',
+  ),
+);
+
+type CampaignConflictReason =
+  (typeof CAMPAIGN_CONFLICT_REASONS)[number] | (typeof AD_SPEND_CONFLICT_REASONS)[number];
+
+/** `details.reason` of a 409 about a submitted campaign or the monthly spend limit. */
+export function campaignConflictReason(error: unknown): CampaignConflictReason | undefined {
+  if (!(error instanceof ApiRequestError) || error.code !== 'CONFLICT') return undefined;
+  const reason = reasonOf(error);
+  return SERVER_WORDED_REASONS.has(reason) || reason === 'draft_submitted'
+    ? (reason as CampaignConflictReason)
+    : undefined;
+}
+
+/** What still fails, from a 409 `checklist_not_ready`; empty for any other error. */
+export function failedChecklistItems(error: unknown): readonly ChecklistItem[] {
+  if (campaignConflictReason(error) !== 'checklist_not_ready') return [];
+  const details = checklistConflictDetailsSchema.safeParse((error as ApiRequestError).details);
+  return details.success ? details.data.items : [];
 }
 
 /** The 403 the upload helper raises when storage refuses the signed link (expired or changed). */
@@ -298,6 +348,26 @@ const LEAD_FORM_ISSUE_MESSAGES: Record<(typeof LEAD_FORM_ISSUE_CODES)[number], s
   meta_rejected_form: 'Facebook did not accept this form. Check the questions and links.',
 };
 
+/** Refused, nothing saved (contracts shared/campaign-drafts.ts). */
+const CAMPAIGN_ISSUE_MESSAGES: Record<
+  Exclude<(typeof CAMPAIGN_DRAFT_REFUSED_CODES)[number], 'unknown_asset'>,
+  string
+> = {
+  goal_not_available: 'This goal is not available yet. Choose another one.',
+  unknown_location: 'Facebook does not know this place. Pick it from the search.',
+  unknown_interest: 'Facebook does not know this interest any more. Pick it from the search.',
+  unknown_saved_audience: 'This audience is not in the ad account. Pick one from the list.',
+  unknown_media: 'This image is no longer in your Media Library. Choose another one.',
+  unknown_lead_form: 'This lead form is not available. Choose one from the list, or make one.',
+  method_not_available: 'This way of collecting leads is not available for this campaign.',
+};
+
+/** The monthly spend limit of an ad account (contracts shared/ad-spend.ts). */
+const SPEND_LIMIT_ISSUE_MESSAGES: Record<(typeof AD_SPEND_LIMIT_REFUSED_CODES)[number], string> = {
+  other_currency: 'Give the limit in the currency of the ad account. Reload the page to see it.',
+  must_be_above_zero: 'Set a limit above zero.',
+};
+
 /**
  * Messages for the reasons a contract's own checks put in `details.issues[].code` (the API sends the
  * reason instead of Zod's generic `custom`). Other codes fall back to the issue's message.
@@ -305,6 +375,8 @@ const LEAD_FORM_ISSUE_MESSAGES: Record<(typeof LEAD_FORM_ISSUE_CODES)[number], s
 const ISSUE_CODE_MESSAGES: Readonly<Record<string, string>> = {
   ...META_ISSUE_MESSAGES,
   ...LEAD_FORM_ISSUE_MESSAGES,
+  ...CAMPAIGN_ISSUE_MESSAGES,
+  ...SPEND_LIMIT_ISSUE_MESSAGES,
   field_read_only: 'This field comes from your website scan and cannot be edited here.',
   file_too_large: 'This file is too large.',
   file_type_not_allowed: 'This type of file cannot be uploaded here.',
@@ -337,6 +409,24 @@ function metaUnavailableText(error: unknown): string | undefined {
   if (reason.data !== 'meta_rate_limited') return text;
   const seconds = (error.details as { retryAfterSeconds?: unknown }).retryAfterSeconds;
   return `${text} Try again ${waitText(typeof seconds === 'number' ? seconds : null)}.`;
+}
+
+/** The wizard's AI help (contracts shared/campaign-ad-steps.ts); `ai_paused` has its own message. */
+const CAMPAIGN_AI_MESSAGES: Record<
+  Exclude<(typeof CAMPAIGN_AI_UNAVAILABLE_REASONS)[number], 'ai_paused'>,
+  string
+> = {
+  ai_unavailable: 'AI is not available right now. Try again, or fill this in yourself.',
+  ai_answer_unusable:
+    'The AI gave no usable answer this time. Try again, or fill this in yourself.',
+};
+
+function campaignAiText(error: unknown): string | undefined {
+  if (!(error instanceof ApiRequestError) || error.code !== 'SERVICE_UNAVAILABLE') return undefined;
+  const reason = reasonOf(error);
+  return reason === 'ai_unavailable' || reason === 'ai_answer_unusable'
+    ? CAMPAIGN_AI_MESSAGES[reason]
+    : undefined;
 }
 
 /** `details.limit` of a 409 `limit_reached`, when the API sent it. */
@@ -376,6 +466,12 @@ export function describeError(error: unknown): string {
   if (limit !== undefined) {
     return `You can have at most ${String(limit)} here. Remove one to add another.`;
   }
+  if (
+    error instanceof ApiRequestError &&
+    SERVER_WORDED_REASONS.has(campaignConflictReason(error))
+  ) {
+    return error.message;
+  }
   const moduleConflict = moduleConflictReason(error);
   if (moduleConflict) return MODULE_CONFLICT_MESSAGES[moduleConflict];
   const approval = approvalConflict(error);
@@ -392,6 +488,8 @@ export function describeError(error: unknown): string {
   const metaUnavailable = metaUnavailableText(error);
   if (metaUnavailable) return metaUnavailable;
   if (isAiPaused(error)) return 'AI is paused, our team has been notified.';
+  const campaignAi = campaignAiText(error);
+  if (campaignAi) return campaignAi;
   const aiRetryAfter = aiRateLimitRetryAfter(error);
   if (aiRetryAfter !== undefined) {
     return `You have started a lot of AI requests. Try again ${waitText(aiRetryAfter)}.`;
