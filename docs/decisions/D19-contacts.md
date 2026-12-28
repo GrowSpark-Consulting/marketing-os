@@ -136,3 +136,6 @@ apart. A test runs the same people through the import and through a lead and com
 **For the public form endpoint** (changed on day 23, D33): call `contacts.fromWebsiteForm(ctx, submission)` from
 `@marketing-os/gateway`. It runs `findOrCreateContact` and writes the timeline entry, `lead.received` and the campaign link in one
 transaction. Form code never calls `findOrCreateContact` itself and never queries contacts.
+
+**Week 5 (D34):** `findOrCreateContact` needs a touch, and WhatsApp, email and people added by a module come in through
+`contacts.fromChannel`. The first and last touch are on the contact.
