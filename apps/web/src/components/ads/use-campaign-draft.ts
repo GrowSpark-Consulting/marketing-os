@@ -47,12 +47,16 @@ export function useCampaignDraft(businessId: string, draftId: string) {
     setEdits((current) => ({ ...current, [step]: {} }));
   }, []);
 
-  /** Reads the draft again, for what changed outside this screen. */
-  const refresh = useCallback(async () => {
+  /** Reads the draft again and answers with it, for what changed outside this screen. */
+  const reread = useCallback(async (): Promise<CampaignDraft> => {
     const before = saves.current;
     const read = await api.getDraft(businessId, draftId);
     if (saves.current === before) setLatest(read);
+    return read;
   }, [api, businessId, draftId]);
+  const refresh = useCallback(async () => {
+    await reread();
+  }, [reread]);
 
   /** Runs one request at a time that answers with the draft; null when it failed (see `failure`). */
   const run = async (request: () => Promise<CampaignDraft>): Promise<CampaignDraft | null> => {
@@ -135,6 +139,7 @@ export function useCampaignDraft(businessId: string, draftId: string) {
     saveBody,
     recheck,
     refresh,
+    reread,
     saving,
     failure,
   };

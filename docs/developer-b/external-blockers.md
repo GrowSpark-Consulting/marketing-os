@@ -14,7 +14,9 @@ are met, with the date and the evidence. No dates are promised here unless their
 | 7   | Daily re-check of the connected accounts | Cleared on 26 Dec 2026      | Nothing                                    |
 | 8   | Staging API and worker; production       | Raja (payment), Developer A | All staging checks beyond sign-in          |
 | 9   | Ad spend numbers                         | Raja                        | Relying on the spend rules in production   |
-| 10  | Campaign submit API and contract         | Developer A                 | Day 19: submitting a campaign              |
+| 10  | Campaign submit API and contract         | Cleared on 28 Dec 2026      | Nothing                                    |
+| 11  | Publishing switched on                   | Developer A, Raja           | Real test of a submitted campaign          |
+| 12  | Meta's payment window                    | Raja                        | Real test of adding a payment method       |
 
 ## 1. Meta app set-up
 
@@ -92,11 +94,22 @@ are met, with the date and the evidence. No dates are promised here unless their
 
 ## 10. Campaign submit API and contract
 
-- **Needed from Developer A:** the contract and route to submit a draft: who may submit, the answer when it
-  needs approval, the campaign's states until it is live, what a partly failed publish looks like and how to
-  retry it, and the refusals (checklist not ready, spend limit, images still on their way).
-- **Why it blocks:** on `main` at 0a1d92a there is no submit route, and the contract for the draft marks the steps
-  `payment` and `review` as not available.
-- **Can continue:** the review step already shows the checklist and "Check again". Submit stays disabled.
-- **Done when:** the contract is in `packages/contracts/src/shared/` and the route answers. Developer B then
-  builds the submit button, the waiting and failed states, and their tests.
+**Cleared on 28 Dec 2026** by #69: `packages/contracts/src/shared/campaigns.ts` and its routes are on `main`. The
+screens are in #71 and the pull request after it.
+
+## 11. Publishing switched on
+
+- **Needed:** `campaignPublishing` for a test business, on a deployed API with a real ad account (1, 2, 8).
+- **Why it blocks:** publishing is off, so every submitted campaign ends as `publishing_off` and nothing is made on
+  Facebook. No screen after that status has been seen with a real campaign.
+- **Can continue:** all statuses with the mock API (`NEXT_PUBLIC_MOCK_PUBLISHING=1` plays a whole publish).
+- **Done when:** a paused campaign was made in a real ad account, and retry and delete were tried on it.
+
+## 12. Meta's payment window
+
+- **Needed from Raja:** the app's public ID as `NEXT_PUBLIC_META_APP_ID` on Vercel, and the web app's domain allowed
+  for the JavaScript SDK in the Meta app. Then a try with an ad account without a payment method.
+- **Why it blocks:** Meta's reference lists the window (`ads_payment`), but its detailed guide is gone. Whether it
+  still opens for our app is not known.
+- **Can continue:** without the ID, the button opens the billing page in Ads Manager.
+- **Done when:** a card was added in the window, or we decide to keep only the billing page.

@@ -583,15 +583,12 @@ describe('the checklist', () => {
     expect(await screen.findByLabelText(/Limit per month/)).toBeTruthy();
   });
 
-  it('is ready with a warning, and never pretends to publish', async () => {
+  it('can be submitted with a warning', async () => {
     const id = await fullDraft();
     open(id, 'review');
     expect(await screen.findByText('Nothing stops this campaign.')).toBeTruthy();
     expect(item('Facebook’s advertising rules').getByText('Worth a look')).toBeTruthy();
-    // No submit API yet (day 19).
-    const submit = screen.getByRole<HTMLButtonElement>('button', { name: 'Submit' });
-    expect(submit.disabled).toBe(true);
-    expect(screen.getByText(/Publishing from here is not available yet/)).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Submit' }).disabled).toBe(false);
   });
 
   it('checks again once per press and shows the new answer', async () => {
