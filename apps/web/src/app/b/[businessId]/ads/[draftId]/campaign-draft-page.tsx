@@ -22,6 +22,7 @@ export function CampaignDraftPage({
         draftId={draftId}
         initialStep={initialStep}
         canEdit={hasPermission(business.role, 'drafts.write')}
+        needsApproval={!hasPermission(business.role, 'approvals.decide')}
       />
     </>
   );

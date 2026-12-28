@@ -1,6 +1,8 @@
 'use client';
 
 import type { AdCopy, AudienceSuggestions, CampaignDraft } from '@marketing-os/contracts';
+import type { Route } from 'next';
+import Link from 'next/link';
 import { useRef, useState, type ReactNode } from 'react';
 import { PageError, PageLoading } from '@/components/business/page-states';
 import { Badge, type BadgeTone } from '@/components/ui/badge';
@@ -32,10 +34,18 @@ export type CampaignWizardProps = {
   initialStep: OpenStep;
   /** Owner, Admin and Editor (`drafts.write`). */
   canEdit: boolean;
+  /** An Editor's submit waits for an Owner or Admin. */
+  needsApproval: boolean;
 };
 
 /** The campaign wizard: one step at a time, each saved on its own (V1 plan 3.1). */
-export function CampaignWizard({ businessId, draftId, initialStep, canEdit }: CampaignWizardProps) {
+export function CampaignWizard({
+  businessId,
+  draftId,
+  initialStep,
+  canEdit,
+  needsApproval,
+}: CampaignWizardProps) {
   const wizard = useCampaignDraft(businessId, draftId);
   const { draft, edits, saving } = wizard;
   const [step, setStep] = useState<OpenStep>(initialStep);
@@ -101,7 +111,11 @@ export function CampaignWizard({ businessId, draftId, initialStep, canEdit }: Ca
     <div className="flex flex-col gap-4">
       <PageHeader
         title={draft.steps.campaign.data.name ?? 'New campaign'}
-        description="A draft: nothing is on Facebook, and nothing is spent, until it is published."
+        description={
+          draft.status === 'submitted'
+            ? 'This is what was submitted.'
+            : 'A draft: nothing is on Facebook, and nothing is spent, until it is published.'
+        }
       />
       <AdAccountLine adAccount={draft.adAccount} />
       {readOnly && (
@@ -109,6 +123,17 @@ export function CampaignWizard({ businessId, draftId, initialStep, canEdit }: Ca
           {draft.status === 'submitted'
             ? 'This campaign was submitted, so it can no longer be changed here.'
             : 'You can look at this campaign. Ask an Owner, Admin or Editor to change it.'}
+          {draft.status === 'submitted' && typeof draft.campaignId === 'string' && (
+            <>
+              {' '}
+              <Link
+                href={`/b/${businessId}/ads/campaigns/${draft.campaignId}` as Route}
+                className="font-semibold underline"
+              >
+                See how it is going
+              </Link>
+            </>
+          )}
         </p>
       )}
       <StepList draft={draft} step={step} onOpen={(target) => void goTo(target)} />
@@ -125,6 +150,8 @@ export function CampaignWizard({ businessId, draftId, initialStep, canEdit }: Ca
             businessId={businessId}
             draft={draft}
             canEdit={!readOnly}
+            needsApproval={needsApproval}
+            onReread={wizard.reread}
             checking={saving}
             error={wizard.failure?.message ?? null}
             onCheckAgain={() => void wizard.recheck()}
