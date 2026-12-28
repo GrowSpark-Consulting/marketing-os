@@ -20,6 +20,7 @@ import {
   type Money,
 } from '@marketing-os/contracts';
 import { delay, http } from 'msw';
+import type { ShownCampaignStatus } from '@/components/ads/campaign-status-model';
 import { API_BASE_URL } from '@/lib/api/client';
 import { formatMoney } from '@/lib/format';
 import {
@@ -100,7 +101,11 @@ const STOPPED: readonly CampaignStatus[] = [
 /** Switched on last: until then everything is paused. */
 const LAST_CHECKS = CAMPAIGN_PUBLISH_STEPS.length - 1;
 
-function statusTextOf({ status, done, delivery }: MockCampaign): string {
+function statusTextOf({
+  status,
+  done,
+  delivery,
+}: Pick<MockCampaign, 'done' | 'delivery'> & { status: ShownCampaignStatus }): string {
   switch (status) {
     case 'waiting_for_approval':
       return 'Waiting for an Owner or Admin to approve it.';
@@ -126,6 +131,10 @@ function statusTextOf({ status, done, delivery }: MockCampaign): string {
         : delivery?.status === 'rejected'
           ? 'Facebook rejected the ad.'
           : 'Switched on. Facebook reviews the ad first, usually within a day.';
+    case 'paused':
+      return 'Paused.';
+    case 'ended':
+      return 'Ended.';
     case 'deleting':
       return 'Being deleted on Facebook.';
     case 'deleted':
