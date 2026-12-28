@@ -8,6 +8,7 @@ import { connectionHandlers } from './connections';
 import { contactImportHandlers } from './contact-imports';
 import { contactHandlers } from './contacts';
 import { dashboardHandlers } from './dashboard';
+import { leadFormHandlers } from './lead-forms';
 import { mediaHandlers } from './media';
 import { notificationHandlers } from './notifications';
 import { onboardingHandlers } from './onboarding';
@@ -24,6 +25,7 @@ const GROUP_HANDLERS: Record<MockGroup, readonly RequestHandler[]> = {
   connections: connectionHandlers,
   'contact-imports': contactImportHandlers,
   contacts: contactHandlers,
+  'lead-forms': leadFormHandlers,
   media: mediaHandlers,
   onboarding: onboardingHandlers,
   dashboard: dashboardHandlers,

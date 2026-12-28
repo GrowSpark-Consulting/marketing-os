@@ -17,6 +17,7 @@ export {
   type MetaDefaultsCardProps,
   type MetaDefaultsState,
 } from './meta-defaults-card';
+export { PageLeadsCard, type PageLeadsCardProps } from './page-leads-card';
 export { MetaCallback, type MetaCallbackProps } from './meta-callback';
 export {
   MetaConnectionCard,

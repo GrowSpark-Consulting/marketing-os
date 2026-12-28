@@ -183,7 +183,7 @@ function getConnection(businessId: string): MetaConnection {
 }
 
 /** Our copy of the assets; `syncing` until the refresh job is done, then a new sync time. */
-function getAssets(businessId: string): ConnectedAssets {
+export function getMockMetaAssets(businessId: string): ConnectedAssets {
   const assets = assetsByBusiness.get(businessId) ?? INITIAL_ASSETS;
   const job = syncJobs.get(businessId);
   if (job === undefined) return assets;
@@ -329,7 +329,7 @@ export const connectionHandlers = [
         connectedAssetsSchema.parse({ syncedAt: null, syncing: false, assets: [] }),
       );
     }
-    return HttpResponse.json(connectedAssetsSchema.parse(getAssets(businessId)));
+    return HttpResponse.json(connectedAssetsSchema.parse(getMockMetaAssets(businessId)));
   }),
 
   http.put(`${BASE}/assets/selection`, async ({ params, request }) => {
@@ -352,7 +352,7 @@ export const connectionHandlers = [
       return err(400, 'VALIDATION_ERROR', 'Invalid asset selection.');
     }
 
-    const current = getAssets(businessId);
+    const current = getMockMetaAssets(businessId);
     const byId = new Map(current.assets.map((a) => [a.id, a]));
     const counts: Record<ConnectedAsset['kind'], number> = {
       ad_account: 0,
@@ -423,7 +423,7 @@ export const connectionHandlers = [
       return err(409, 'CONFLICT', 'Connect Facebook first.', { reason: 'connection_not_active' });
     }
     // A refresh already running returns its job.
-    let job = getAssets(businessId).syncing ? syncJobs.get(businessId) : undefined;
+    let job = getMockMetaAssets(businessId).syncing ? syncJobs.get(businessId) : undefined;
     if (job === undefined) {
       const db = getMockDb();
       job = addMockAiJob(db, {
@@ -468,7 +468,7 @@ export const connectionHandlers = [
     if (!parsed.success) {
       return err(400, 'VALIDATION_ERROR', 'Invalid defaults.');
     }
-    const current = getAssets(businessId);
+    const current = getMockMetaAssets(businessId);
     const byId = new Map(current.assets.map((a) => [a.id, a]));
     const checks: {
       path: 'adAccountId' | 'pageId';

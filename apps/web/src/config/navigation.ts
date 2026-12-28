@@ -31,6 +31,7 @@ export type NavItem = {
     | ''
     | '/approvals'
     | '/activity'
+    | '/ads/lead-forms'
     | '/brain'
     | '/contacts'
     | '/media'
@@ -39,6 +40,8 @@ export type NavItem = {
     | '/settings/team';
   /** Active only on this exact path (not on the pages below it). */
   exact?: boolean;
+  /** Pages of this item that live under another path. */
+  alsoActive?: readonly string[];
 };
 
 export type NavGroup = { label: string; items: readonly NavItem[] };
@@ -56,7 +59,13 @@ export const NAVIGATION: readonly NavGroup[] = [
   {
     label: 'Marketing',
     items: [
-      { label: 'Meta Ads', icon: 'megaphone' },
+      {
+        label: 'Meta Ads',
+        icon: 'megaphone',
+        path: '/ads/lead-forms',
+        // The "new lead" notification links to /leads.
+        alsoActive: ['/leads'],
+      },
       { label: 'Contacts & Leads', icon: 'contacts', path: '/contacts' },
       { label: 'Website', icon: 'globe' },
       { label: 'Blog & SEO', icon: 'document' },

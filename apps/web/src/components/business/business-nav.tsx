@@ -75,12 +75,21 @@ function ItemContent({ item, active }: { item: NavItem; active: boolean }) {
   );
 }
 
-function NavLink<T extends string>({ href, item }: { href: Route<T>; item: NavItem }) {
+function NavLink<T extends string>({
+  base,
+  href,
+  item,
+}: {
+  base: string;
+  href: Route<T>;
+  item: NavItem;
+}) {
   const pathname = usePathname();
   const { collapsed } = useSidebar();
+  const isAt = (path: string) => pathname === path || pathname.startsWith(`${path}/`);
   const active = item.exact
     ? pathname === href
-    : pathname === href || pathname.startsWith(`${href}/`);
+    : isAt(href) || (item.alsoActive ?? []).some((path) => isAt(`${base}${path}`));
   return (
     <Link
       href={href}
@@ -151,7 +160,7 @@ export function BusinessNav({ businessId }: { businessId: string }) {
                   {item.path === undefined ? (
                     <SoonItem item={item} />
                   ) : (
-                    <NavLink href={`${base}${item.path}`} item={item} />
+                    <NavLink base={base} href={`${base}${item.path}`} item={item} />
                   )}
                 </li>
               ))}

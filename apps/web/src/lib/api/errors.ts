@@ -16,6 +16,8 @@ import {
   type CONTACT_CONFLICT_REASONS,
   type CONTACT_IMPORT_CONFLICT_REASONS,
   type DEFAULTS_ISSUE_CODES,
+  type LEAD_FORM_CONFLICT_REASONS,
+  type LEAD_FORM_ISSUE_CODES,
   type META_CONFLICT_REASONS,
   type META_UNAVAILABLE_REASONS,
   type ONBOARDING_CONFLICT_REASONS,
@@ -185,7 +187,8 @@ type ModuleConflictReason =
   | (typeof ONBOARDING_CONFLICT_REASONS)[number]
   | (typeof CONTACT_CONFLICT_REASONS)[number]
   | (typeof CONTACT_IMPORT_CONFLICT_REASONS)[number]
-  | (typeof META_CONFLICT_REASONS)[number];
+  | (typeof META_CONFLICT_REASONS)[number]
+  | (typeof LEAD_FORM_CONFLICT_REASONS)[number];
 
 const MODULE_CONFLICT_MESSAGES: Record<ModuleConflictReason, string> = {
   draft_superseded:
@@ -213,6 +216,12 @@ const MODULE_CONFLICT_MESSAGES: Record<ModuleConflictReason, string> = {
   meta_reconnect_required: 'Facebook no longer accepts this connection. Reconnect it.',
   meta_permission_missing:
     'Facebook did not allow this. Reconnect and allow every permission Marketing OS asks for.',
+  page_not_selected:
+    'Marketing OS does not use this Facebook Page yet. An Owner must select it in Connected accounts first.',
+  page_token_missing:
+    'Marketing OS has no access to this Facebook Page yet. Refresh the accounts in Connected accounts, then try again.',
+  page_already_linked:
+    'This Facebook Page already sends its leads to another business in Marketing OS. Turn leads off for this Page there first.',
 };
 
 const MODULE_CONFLICT_REASONS = new Set<string>(Object.keys(MODULE_CONFLICT_MESSAGES));
@@ -281,12 +290,21 @@ const META_ISSUE_MESSAGES: Record<
   not_selected: 'Marketing OS does not use this account yet. An Owner must select it first.',
 };
 
+/** Lead forms (contracts shared/lead-forms.ts). */
+const LEAD_FORM_ISSUE_MESSAGES: Record<(typeof LEAD_FORM_ISSUE_CODES)[number], string> = {
+  unknown_custom_field: 'This contact field is no longer available. Choose another text field.',
+  privacy_policy_required:
+    'Facebook needs a link to your privacy policy. Add one here, or in the Business Brain.',
+  meta_rejected_form: 'Facebook did not accept this form. Check the questions and links.',
+};
+
 /**
  * Messages for the reasons a contract's own checks put in `details.issues[].code` (the API sends the
  * reason instead of Zod's generic `custom`). Other codes fall back to the issue's message.
  */
 const ISSUE_CODE_MESSAGES: Readonly<Record<string, string>> = {
   ...META_ISSUE_MESSAGES,
+  ...LEAD_FORM_ISSUE_MESSAGES,
   field_read_only: 'This field comes from your website scan and cannot be edited here.',
   file_too_large: 'This file is too large.',
   file_type_not_allowed: 'This type of file cannot be uploaded here.',
