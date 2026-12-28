@@ -21,7 +21,13 @@ import {
 } from '@marketing-os/contracts';
 import type { MinimumBudget } from '@marketing-os/connector-meta';
 import { zonedInstant } from '@marketing-os/core';
-import { moneyText, monthlyExcess, overLimitText, type PlannedBudget } from '../ad-spend.js';
+import {
+  moneyText,
+  monthlyExcess,
+  overLimitText,
+  type ActualSpend,
+  type PlannedBudget,
+} from '../ad-spend.js';
 
 /** Step 2 as stored: the UTC moments are worked out when it is shown. */
 export type StoredAdSetData = Omit<AdSetStepData, 'startsAtUtc' | 'endsAtUtc'>;
@@ -38,6 +44,8 @@ export interface DraftFacts {
   monthlyCap: Money | null;
   /** What the ad account's submitted campaigns plan to spend already. */
   otherBudgets: readonly PlannedBudget[];
+  /** What the ad account spent this month (day 20), and the real time, also when `now` is another. */
+  spend: { at: Date; actual: ActualSpend | null };
   /** The accepted address in the Business Brain; null: none. */
   businessAddress: string | null;
 }
@@ -428,7 +436,13 @@ function checkBudget(
       end,
       timezone: facts.timezone,
     };
-    const excess = monthlyExcess(planned, facts.otherBudgets, cap.amountMinor, facts.now);
+    const excess = monthlyExcess(
+      planned,
+      facts.otherBudgets,
+      cap.amountMinor,
+      facts.spend.at,
+      facts.spend.actual,
+    );
     if (excess !== null) {
       issues.push({
         path,

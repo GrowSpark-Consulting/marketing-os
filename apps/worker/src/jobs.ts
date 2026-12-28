@@ -5,17 +5,25 @@
 import type { Ai } from '@marketing-os/ai';
 import {
   approvalExpireHandler,
+  campaignChangeActions,
+  createActionRegistry,
   createAdImages,
+  createCampaignControl,
   createCampaignDrafts,
   createCampaignPublisher,
+  createCampaignSync,
+  createGateway,
   createPublishSwitch,
   emailAlertHandler,
   leadReceivedHandler,
   metaAdImagesSendHandler,
   metaAssetsSyncHandler,
+  metaCampaignChangeHandler,
   metaCampaignDeleteHandler,
+  metaCampaignPauseHandler,
   metaCampaignPublishHandler,
   metaCampaignStartHandler,
+  metaCampaignSyncHandlers,
   metaDataDeletionHandler,
   metaLeadProcessHandler,
   metaLeadsCleanupHandler,
@@ -80,12 +88,20 @@ export function jobDefinitions(deps: WorkerDependencies) {
       deps.storage.read(assertKeyInBusiness(key, getContext().requireBusinessId())),
   });
   // Day 19: publishing campaigns. The only place that creates or switches on anything on Meta.
-  const campaignPublisher = createCampaignPublisher({
+  const campaignChecks = {
     connections: deps.metaConnections,
     drafts: createCampaignDrafts({ connections: deps.metaConnections, pages: deps.fetcher }),
-    images: adImages,
     switchedOn: createPublishSwitch({ platformEnabled: deps.metaPublishEnabled }),
     aiPaused: () => deps.ai.isPaused(),
+  };
+  const campaignPublisher = createCampaignPublisher({ ...campaignChecks, images: adImages });
+  // Day 20 (D30): pause, resume and budget; the syncs, which pause at the monthly limit through the gateway.
+  const campaignControl = createCampaignControl(campaignChecks);
+  const campaignSync = createCampaignSync({
+    connections: deps.metaConnections,
+    gateway: createGateway({
+      actions: createActionRegistry(campaignChangeActions({ now: () => new Date() })),
+    }),
   });
   return [
     invitationEmailHandler({ email: deps.email, webAppUrl: deps.webAppUrl }),
@@ -118,6 +134,9 @@ export function jobDefinitions(deps: WorkerDependencies) {
     metaCampaignPublishHandler(campaignPublisher),
     metaCampaignStartHandler(campaignPublisher),
     metaCampaignDeleteHandler(campaignPublisher),
+    metaCampaignPauseHandler(campaignControl),
+    metaCampaignChangeHandler(campaignControl),
+    ...metaCampaignSyncHandlers(campaignSync),
     scheduledTaskChangeHandler(),
   ];
 }

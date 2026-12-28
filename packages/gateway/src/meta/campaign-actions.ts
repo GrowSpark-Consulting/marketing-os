@@ -25,6 +25,7 @@ import { adSpendOf, assertWithinMonthlyLimit, type AdAction } from '../ad-guardr
 import { moneyText } from '../ad-spend.js';
 import type { CampaignDrafts } from './campaign-drafts.js';
 import { EMPTY_AD_SET_STEP, scheduleOf } from './campaign-rules.js';
+import { campaignChangeActions } from './campaign-changes.js';
 import { currencySupported, withUtmTags } from './campaign-spec.js';
 import {
   actionsFor,
@@ -35,6 +36,7 @@ import {
   CAMPAIGN_RETRY_ACTION,
   checklistConflict,
   loadCampaign,
+  NO_CHANGE,
   type CampaignRow,
 } from './campaign-store.js';
 import { budgetOf, storedStepsSchema } from './draft-store.js';
@@ -243,6 +245,7 @@ export function campaignActions({ drafts, now }: CampaignActionsOptions): Action
             problemCode: null,
             problemMessage: null,
             problemNextStep: null,
+            ...NO_CHANGE,
           },
         })
       ).count === 1;
@@ -431,5 +434,5 @@ export function campaignActions({ drafts, now }: CampaignActionsOptions): Action
     },
   });
 
-  return [publish, retry, remove];
+  return [publish, retry, remove, ...campaignChangeActions({ now })];
 }

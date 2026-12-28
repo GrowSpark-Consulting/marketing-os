@@ -1,5 +1,9 @@
 /** Why a publish stopped, in plain words (day 19, D29). Meta's own text is never kept or shown. */
-import type { CampaignProblemCode, ChecklistItem } from '@marketing-os/contracts';
+import type {
+  CampaignChangeKind,
+  CampaignProblemCode,
+  ChecklistItem,
+} from '@marketing-os/contracts';
 import { explainPublishError, MetaApiError } from '@marketing-os/connector-meta';
 import { AppError, ServiceUnavailableError } from '@marketing-os/core';
 
@@ -26,6 +30,16 @@ export const PROBLEMS = {
     code: 'end_date_passed',
     message: 'The end date of this campaign has passed.',
     nextStep: 'Delete what was created, choose new dates in step 2, and submit it again.',
+  },
+  endPassedLater: {
+    code: 'end_date_passed',
+    message: 'The end date of this campaign has passed.',
+    nextStep: 'Make a new campaign with new dates.',
+  },
+  stoppedByPause: {
+    code: 'stopped_by_pause',
+    message: 'It was stopped by "Pause all campaigns" before it was switched on.',
+    nextStep: 'Retry when it may run, or delete what was created.',
   },
   aiPaused: {
     code: 'ai_paused',
@@ -54,6 +68,40 @@ export const checklistProblem = (items: readonly ChecklistItem[]): Problem => ({
   message: items.map((item) => item.reason).join(' '),
   nextStep: `${items[0]?.nextStep ?? 'Fix it'} Then retry, or delete what was created to change the campaign.`,
 });
+
+/** The checklist items that fail before a resume. */
+export const resumeProblem = (items: readonly ChecklistItem[]): Problem => ({
+  code: 'checklist_not_ready',
+  message: items.map((item) => item.reason).join(' '),
+  nextStep: `${items[0]?.nextStep ?? 'Fix it.'} Then resume.`,
+});
+
+/**
+ * Why a change of a campaign that ran did not work (day 20). The words for a publish speak of things that are
+ * "made so far", of deleting and submitting again; here the campaign stays as it is.
+ */
+export function changeProblem(kind: CampaignChangeKind, error: unknown): Problem {
+  const problem = problemOf(error);
+  const message = problem.message.replace(` ${PAUSED}`, '');
+  if (kind === 'pause') {
+    return {
+      ...problem,
+      message: `It may still be running. ${message}`,
+      nextStep: 'Pause it in Meta Ads Manager now, then check it here again.',
+    };
+  }
+  const again = kind === 'resume' ? 'Resume it again' : 'Change the budget again';
+  return {
+    ...problem,
+    message,
+    nextStep:
+      problem.code === 'meta_reconnect_required' || problem.code === 'meta_permission_missing'
+        ? 'Ask the Owner to reconnect Facebook in Connected Accounts, then try again.'
+        : problem.code === 'meta_budget_too_low'
+          ? 'Choose a higher budget.'
+          : `${again} in a few minutes. If it does not work, make the change in Meta Ads Manager: we take it over from there.`,
+  };
+}
 
 export const spendProblem = (message: string): Problem => ({
   code: 'spend_limit',

@@ -29,19 +29,21 @@ import {
   setObjectStatus,
   type AdObjectParent,
 } from '@marketing-os/connector-meta';
-import {
-  AppError,
-  ConflictError,
-  getContext,
-  recordActivity,
-  type Logger,
-} from '@marketing-os/core';
+import { AppError, ConflictError, getContext, recordActivity } from '@marketing-os/core';
 import type { TenantTransaction } from '@marketing-os/db';
-import { enqueueInTransaction, scheduleTask } from '@marketing-os/queue';
+import { scheduleTask } from '@marketing-os/queue';
 import { APPROVER_ROLES, notifyRoles, notifyUsers } from '../notifications.js';
 import type { AdImages } from './ad-images.js';
 import { EMPTY_AD_STEP, sendableImages } from './ad-rules.js';
 import type { CampaignDrafts, LaunchPlan } from './campaign-drafts.js';
+import {
+  CAMPAIGN_LEASE_MS,
+  createHolds,
+  letGo,
+  Superseded,
+  type CampaignRun,
+  type Hold as CampaignHold,
+} from './campaign-hold.js';
 import { checkSpend, publishChecks, Stop } from './campaign-last-checks.js';
 import {
   checklistProblem,
@@ -54,12 +56,13 @@ import {
 import { EDGE, fieldsFor, OBJECT_STEPS, referenceOf, type ObjectStep } from './campaign-spec.js';
 import {
   deliveryOf,
-  loadCampaign,
+  NO_CHANGE,
   partsOf,
   reopenDraft,
   STOPPED,
   type CampaignRow,
 } from './campaign-store.js';
+import { ensureCampaignSync } from './campaign-sync-tasks.js';
 import type { MetaConnections } from './connections.js';
 import { metaCallError } from './errors.js';
 import { metaCampaignDeleteJob, metaCampaignPublishJob, metaCampaignStartJob } from './jobs.js';
@@ -67,8 +70,6 @@ import { blockingItems } from './launch-checklist.js';
 import { readAdMedia } from './media-read.js';
 import type { PublishSwitch } from './publish-switch.js';
 
-/** How long a job holds the campaign without a sign of life. Longer than any one call to Meta. */
-export const CAMPAIGN_LEASE_MS = 2 * 60 * 1000;
 /** Sending the images is many calls. */
 const IMAGES_LEASE_MS = 10 * 60 * 1000;
 /** After an unknown result: this long until Meta's lists surely show what was made. */
@@ -88,17 +89,12 @@ export interface CampaignPublisherOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
-export interface CampaignRun {
-  /** The job the campaign names; for a second look, the job it is for. */
-  jobId: string;
-  willRetry: (error: unknown) => boolean;
-  logger: Logger;
-}
-
 /** The campaign's status after the run; `not_current`: another job has it, or nothing was left to do. */
 export interface CampaignRunResult {
   outcome: CampaignStatus | 'not_current' | 'held';
 }
+
+export type { CampaignRun };
 
 export interface CampaignPublisher {
   publish(run: CampaignRun): Promise<CampaignRunResult>;
@@ -109,19 +105,10 @@ export interface CampaignPublisher {
   remove(run: CampaignRun): Promise<CampaignRunResult>;
 }
 
-/** Another job took over: this one leaves everything as it is. */
-class Superseded extends Error {}
-
-/** The campaign as this run holds it. */
-interface Hold {
-  id: string;
-  jobId: string;
-  token: string;
+interface Hold extends CampaignHold {
   /** Where a stop is noted. */
   step: CampaignPublishStep;
 }
-
-type CampaignData = Parameters<TenantTransaction['campaign']['updateMany']>[0]['data'];
 
 /** Meta may or may not have done it. */
 const resultUnknown = (error: unknown) =>
@@ -135,68 +122,14 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
   const db = () => getContext().db;
   const lastChecks = { ...options, now };
   const from = (ms: number) => new Date(now().getTime() + ms);
+  const { keep, take, current } = createHolds(now);
 
   // ---- Holding the campaign ------------------------------------------------------------------------------
-
-  /** Renews the lease and writes `data`; throws when another job has the campaign now. */
-  async function keep(
-    hold: Hold,
-    data: CampaignData = {},
-    tx: Pick<TenantTransaction, 'campaign'> = db(),
-    leaseMs = CAMPAIGN_LEASE_MS,
-  ): Promise<void> {
-    const kept = await tx.campaign.updateMany({
-      where: { id: hold.id, jobId: hold.jobId, leaseToken: hold.token },
-      data: { leaseUntil: from(leaseMs), ...data },
-    });
-    if (kept.count !== 1) throw new Superseded();
-  }
-  const letGo = { leaseToken: null, leaseUntil: null };
 
   /** Before every step that makes or switches on something. */
   async function guard(hold: Hold): Promise<void> {
     await keep(hold);
     if (!(await options.switchedOn())) throw new Stop('publishing_off', PROBLEMS.switchedOff);
-  }
-
-  async function current(hold: Hold): Promise<CampaignRow> {
-    const row = await loadCampaign(hold.id);
-    if (row === null) throw new Superseded();
-    return row;
-  }
-
-  /** Takes the campaign that names this job. Held by another run of the same job: a second look later. */
-  async function take(
-    jobId: string,
-    statuses: readonly CampaignStatus[],
-    /** The publish or the delete job: both carry the same. */
-    again: typeof metaCampaignPublishJob,
-  ): Promise<Hold | CampaignRunResult> {
-    const ctx = getContext();
-    const row = await ctx.db.campaign.findFirst({
-      where: { jobId, status: { in: [...statuses] } },
-      select: { id: true, leaseUntil: true },
-    });
-    if (row === null) return { outcome: 'not_current' };
-    const token = randomUUID();
-    const at = now();
-    const taken = await ctx.db.campaign.updateMany({
-      where: { id: row.id, jobId, OR: [{ leaseUntil: null }, { leaseUntil: { lt: at } }] },
-      data: { leaseToken: token, leaseUntil: from(CAMPAIGN_LEASE_MS) },
-    });
-    if (taken.count === 1) return { id: row.id, jobId, token, step: 'images' };
-    await enqueueInTransaction(
-      ctx.db,
-      again,
-      {
-        businessId: ctx.requireBusinessId(),
-        correlationId: ctx.correlationId,
-        ...(ctx.userId === undefined ? {} : { userId: ctx.userId }),
-        forJobId: jobId,
-      },
-      { runAt: new Date((row.leaseUntil ?? at).getTime() + 5000) },
-    );
-    return { outcome: 'held' };
   }
 
   // ---- Stopping ------------------------------------------------------------------------------------------
@@ -669,6 +602,7 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
           status: 'active',
           publishStep: 'activate',
           activatedAt: at,
+          ...NO_CHANGE,
           ...(status === null
             ? {}
             : { deliveryStatus: status.slice(0, 40), deliveryCheckedAt: at }),
@@ -676,6 +610,7 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
         },
         tx,
       );
+      await ensureCampaignSync(tx, at);
       await recordActivity(
         'campaign.activated',
         { type: 'campaign', id: row.id },
@@ -702,12 +637,13 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
 
   return {
     async publish(run) {
-      const hold = await take(
+      const taken = await take(
         run.jobId,
-        ['publishing', 'waiting_for_images'],
+        { status: { in: ['publishing', 'waiting_for_images'] } },
         metaCampaignPublishJob,
       );
-      if ('outcome' in hold) return hold;
+      if ('outcome' in taken) return taken;
+      const hold: Hold = { ...taken, step: 'images' };
       return working(hold, run, async () => {
         await build(hold, run);
         return activate(hold, false);
@@ -736,7 +672,12 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
               OR: [
                 // Waiting for its start, or stopped at an earlier try of this same task.
                 { status: 'scheduled' },
-                { status: { in: [...STOPPED] }, publishStep: 'ad' },
+                {
+                  status: { in: [...STOPPED] },
+                  publishStep: 'ad',
+                  // Someone paused everything: only a retry goes on.
+                  NOT: { problemCode: PROBLEMS.stoppedByPause.code },
+                },
                 // This job again, after a pause or a crash.
                 { status: 'publishing', jobId: run.jobId },
               ],
@@ -767,8 +708,9 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
     },
 
     async remove(run) {
-      const hold = await take(run.jobId, ['deleting'], metaCampaignDeleteJob);
-      if ('outcome' in hold) return hold;
+      const taken = await take(run.jobId, { status: 'deleting' }, metaCampaignDeleteJob);
+      if ('outcome' in taken) return taken;
+      const hold: Hold = { ...taken, step: 'images' };
       const before = await current(hold);
       hold.step = before.publishStep ?? 'images';
       return working(

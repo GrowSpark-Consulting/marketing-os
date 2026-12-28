@@ -93,6 +93,13 @@ export const RATE_LIMITS = {
     maxPerUser: 20,
     maxPerIp: 60,
   },
+  /** Pause and pause all (day 20): generous, a pause stops spending. */
+  campaignPause: {
+    name: 'campaign-pause',
+    windowMs: 60 * 1000,
+    maxPerUser: 60,
+    maxPerIp: 180,
+  },
 } as const satisfies Record<string, RateLimitRule>;
 
 /** General limits on every API route except /health and /ready (requests per minute). */

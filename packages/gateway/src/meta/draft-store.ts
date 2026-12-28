@@ -103,6 +103,9 @@ export function budgetOf(
  * the submit on, also while the campaign waits for approval, so two campaigns waiting at once cannot
  * both be promised the same money. A start that was moved, or a campaign that was switched on later, is
  * the campaign's own (day 19); a draft that opened again (not approved, deleted) no longer counts.
+ * Day 20: the campaign's own budget and end count, as they are on Meta. A paused or ended one plans nothing
+ * (what it spent is in the actual spend), unless it is being resumed; a new budget counts from the moment it
+ * is asked for.
  */
 export async function submittedBudgets(
   db: Pick<TenantTransaction, 'campaignDraft'>,
@@ -122,7 +125,17 @@ export async function submittedBudgets(
       updatedAt: true,
       campaigns: {
         where: { status: { notIn: ['deleted', 'not_approved'] } },
-        select: { startsAt: true, activatedAt: true },
+        select: {
+          status: true,
+          budgetMinor: true,
+          budgetType: true,
+          startsAt: true,
+          endsAt: true,
+          activatedAt: true,
+          changeKind: true,
+          changeStatus: true,
+          changeBudgetMinor: true,
+        },
         orderBy: { id: 'desc' },
         take: 1,
       },
@@ -136,7 +149,21 @@ export async function submittedBudgets(
       row.updatedAt,
     );
     if (budget === null) return [];
-    const start = row.campaigns[0]?.startsAt ?? row.campaigns[0]?.activatedAt ?? null;
-    return [start === null ? budget : { ...budget, start }];
+    const campaign = row.campaigns[0];
+    if (campaign === undefined) return [budget];
+    const changing = campaign.changeStatus === 'in_progress' ? campaign.changeKind : null;
+    if (campaign.status === 'ended') return [];
+    if (campaign.status === 'paused' && changing !== 'resume') return [];
+    const own = Number(campaign.budgetMinor);
+    return [
+      {
+        amountMinor:
+          changing === 'budget' ? Math.max(own, Number(campaign.changeBudgetMinor ?? 0)) : own,
+        type: campaign.budgetType,
+        start: campaign.startsAt ?? campaign.activatedAt ?? budget.start,
+        end: campaign.endsAt,
+        timezone: row.adAccountTimezone,
+      },
+    ];
   });
 }

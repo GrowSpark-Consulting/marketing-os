@@ -4,17 +4,26 @@
  * these handlers validate input and shape output (rule 10). Nothing is created on Meta in a request.
  *
  *   POST …/campaign-drafts/{draftId}/submit         Owner, Admin, Editor (drafts.write) → 202
- *   GET  …/campaigns                                any member
+ *   GET  …/campaigns                                any member; day 20: with numbers, `from` and `to`
  *   GET  …/campaigns/{campaignId}                   any member
  *   POST …/campaigns/{campaignId}/retry             drafts.write → 202
  *   POST …/campaigns/{campaignId}/delete-created    drafts.write → 202
  *   POST …/campaigns/{campaignId}/recheck-payment   drafts.write
+ * Day 20 (D30), after it is switched on:
+ *   POST …/campaigns/{campaignId}/pause             drafts.write → 202
+ *   POST …/campaigns/{campaignId}/resume            drafts.write → 202
+ *   PUT  …/campaigns/{campaignId}/budget            drafts.write → 202
+ *   POST …/campaigns/pause-all                      Owner, Admin (approvals.decide) → 202
  */
 import {
   campaignListSchema,
   campaignSchema,
+  getCampaignQuerySchema,
   listCampaignsQuerySchema,
+  pauseAllCampaignsRequestSchema,
+  pauseAllCampaignsResponseSchema,
   submitCampaignDraftRequestSchema,
+  updateCampaignBudgetRequestSchema,
 } from '@marketing-os/contracts';
 import { isUuid, NotFoundError } from '@marketing-os/core';
 import { createCampaigns } from '@marketing-os/gateway';
@@ -31,6 +40,10 @@ export interface CampaignHandlers {
   retry: RequestHandler<CampaignParams>;
   deleteCreated: RequestHandler<CampaignParams>;
   recheckPayment: RequestHandler<CampaignParams>;
+  pause: RequestHandler<CampaignParams>;
+  resume: RequestHandler<CampaignParams>;
+  setBudget: RequestHandler<CampaignParams>;
+  pauseAll: RequestHandler;
 }
 
 /** Anything that is not an ID is simply not found. */
@@ -57,7 +70,10 @@ export function campaignHandlers(deps: RouteDependencies): CampaignHandlers {
       sendJson(res, campaignListSchema, await service.list(query));
     },
     get: async (req, res) => {
-      sendJson(res, campaignSchema, await service.get(idOf(req.params.campaignId)));
+      const campaignId = idOf(req.params.campaignId);
+      await service.assertExists(campaignId);
+      const days = parseInput(getCampaignQuerySchema, req.query);
+      sendJson(res, campaignSchema, await service.get(campaignId, days));
     },
     retry: async (req, res) => {
       sendJson(res, campaignSchema, await service.retry(idOf(req.params.campaignId)), 202);
@@ -67,6 +83,23 @@ export function campaignHandlers(deps: RouteDependencies): CampaignHandlers {
     },
     recheckPayment: async (req, res) => {
       sendJson(res, campaignSchema, await service.recheckPayment(idOf(req.params.campaignId)));
+    },
+    pause: async (req, res) => {
+      sendJson(res, campaignSchema, await service.pause(idOf(req.params.campaignId)), 202);
+    },
+    resume: async (req, res) => {
+      sendJson(res, campaignSchema, await service.resume(idOf(req.params.campaignId)), 202);
+    },
+    setBudget: async (req, res) => {
+      const campaignId = idOf(req.params.campaignId);
+      await service.assertExists(campaignId);
+      const input = parseInput(updateCampaignBudgetRequestSchema, req.body);
+      sendJson(res, campaignSchema, await service.setBudget(campaignId, input), 202);
+    },
+    pauseAll: async (req, res) => {
+      const input = parseInput(pauseAllCampaignsRequestSchema, req.body ?? {});
+      const result = await service.pauseAll(input.adAccountExternalId ?? null);
+      sendJson(res, pauseAllCampaignsResponseSchema, result, 202);
     },
   };
 }

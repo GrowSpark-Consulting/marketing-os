@@ -28,6 +28,8 @@ export const CHECKLIST_ITEMS = [
   'spend_limit_set',
   /** With the ad account's other campaigns, within that limit. */
   'budget_within_limit',
+  /** Day 20: a spending limit set in Meta itself, as a backstop. Only ever a warning. */
+  'account_spending_limit',
   'special_ad_category',
   /** The Page the ad is shown as: the form's, or the default Page. */
   'facebook_page',
