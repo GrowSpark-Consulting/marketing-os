@@ -104,6 +104,8 @@ export type MockCampaignDraft = {
   landingPage: { url: string; result: LandingPageResult } | null;
   policy: (AdPolicyCheckResult & { texts: string }) | null;
   createdBy: CampaignDraft['createdBy'];
+  /** Goes up with every saved change, and when the draft opens again. */
+  version: number;
   createdAt: string;
   updatedAt: string;
 };
@@ -336,6 +338,7 @@ function toDraft(db: MockDb, row: MockCampaignDraft, business: MockBusiness): Ca
       landingPage: row.landingPage?.url === lead.landingPageUrl ? row.landingPage.result : null,
       policyFlags: policy?.flags ?? null,
     }),
+    version: row.version,
     createdBy: row.createdBy,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -633,6 +636,7 @@ export const campaignHandlers = [
           landingPage: null,
           policy: null,
           createdBy: actorFor(db, auth.userId),
+          version: 1,
           createdAt: now,
           updatedAt: now,
         };
@@ -675,6 +679,7 @@ export const campaignHandlers = [
       else if (step === 'lead_collection') await saveLeadCollection(db, row, body, savedAt);
       else throw notFound();
       row.updatedAt = savedAt;
+      row.version += 1;
       saveMockDb();
       return answer(context);
     })(info),
@@ -693,10 +698,19 @@ export const campaignHandlers = [
     `${DRAFT}/submit`,
     withDraft('write', async (context, request) => {
       const { auth, business, db, row } = context;
-      const { reason } = parseInput(submitCampaignDraftRequestSchema, await readBody(request));
+      const { reason, version } = parseInput(
+        submitCampaignDraftRequestSchema,
+        await readBody(request),
+      );
       // As the API does: the landing page is opened once more.
       if (row.status === 'draft') await openPage(row);
       return idempotent(request, auth, db, () => {
+        if (version !== undefined && version !== row.version) {
+          throw conflict(
+            'draft_changed',
+            'This campaign was changed since you opened it. Load it again, check it, then submit it.',
+          );
+        }
         const campaign = submitMockDraft(db, auth, business, row, {
           draft: toDraft(db, row, business),
           limit: getMockSpendLimit(db, business.id, adAccountOf(row).externalId),

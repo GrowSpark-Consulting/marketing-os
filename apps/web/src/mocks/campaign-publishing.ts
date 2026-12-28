@@ -1,6 +1,7 @@
 /**
- * MSW handlers for submitted campaigns (contracts shared/campaigns.ts; D29, D30), part of the `campaigns`
- * group, with the scheduled task that starts one. Texts and rules follow packages/gateway/src/meta/campaigns.ts and campaign-problems.ts.
+ * MSW handlers for submitted campaigns (contracts shared/campaigns.ts; D29, D30, D31), part of the `campaigns`
+ * group, with the scheduled task that starts one. Texts and rules follow packages/gateway/src/meta/campaigns.ts,
+ * campaign-problems.ts and pause-hold.ts.
  *
  * Publishing is switched off, as it is everywhere for now: a submitted campaign ends as
  * `publishing_off`, and nothing is made on Facebook. NEXT_PUBLIC_MOCK_PUBLISHING=1 (or
@@ -20,10 +21,13 @@ import {
   type AdSpendConflictDetails,
   type Campaign,
   type CampaignDraft,
+  type CampaignHold,
+  type CampaignHoldKind,
   type CampaignStatus,
   type CampaignChangeKind,
   type CampaignSummary,
   type CampaignWarning,
+  type MetaDashboardCampaign,
   type Money,
   type ScheduledTask,
 } from '@marketing-os/contracts';
@@ -86,7 +90,7 @@ export type MockCampaign = Pick<
   /** While work goes on: when it began, and how far it was then. */
   working: { since: number; from: number } | null;
 } & Partial<
-    Pick<CampaignSummary, 'pausedReason' | 'change' | 'pendingApproval' | 'outsideChange'>
+    Pick<CampaignSummary, 'pausedReason' | 'change' | 'pendingApproval' | 'outsideChange' | 'hold'>
   > & {
     /** When the change under way was sent; without it, Facebook does not answer. */
     changeSince?: number | null;
@@ -97,6 +101,8 @@ export type MockCampaign = Pick<
     resultDays?: MockResultDay[];
     /** When Facebook's numbers were read. */
     syncedAt?: string | null;
+    /** What only the Meta dashboard says about it. */
+    onDashboard?: Partial<Pick<MetaDashboardCampaign, 'pacing' | 'fatigue' | 'frequencyLast7Days'>>;
   };
 type MockDbWithCampaigns = MockDb & {
   campaigns?: MockCampaign[];
@@ -122,6 +128,42 @@ const STOPPED: readonly CampaignStatus[] = [
 ];
 /** Switched on last: until then everything is paused. */
 const LAST_CHECKS = CAMPAIGN_PUBLISH_STEPS.length - 1;
+
+/** It will not run again, so a hold means nothing any more. */
+const OVER: readonly CampaignStatus[] = ['ended', 'deleting', 'deleted', 'not_approved'];
+
+const HOLD_WHY: Readonly<Record<CampaignHoldKind, string>> = {
+  pause_all: '"Pause all campaigns" stopped it.',
+  monthly_limit: 'The ad account reached its monthly spend limit.',
+};
+const HOLD_LIFT: Readonly<Record<CampaignHoldKind, string>> = {
+  pause_all: 'An Owner or Admin has to resume it.',
+  monthly_limit:
+    'Raise the limit or wait for the new month. Then an Owner or Admin has to resume it.',
+};
+/** A hold as the API sends it. */
+export const mockHold = (
+  kind: CampaignHoldKind,
+  by: CampaignHold['by'] = { type: 'system', userId: null, name: null },
+): CampaignHold => ({
+  kind,
+  at: new Date().toISOString(),
+  by,
+  reason: `${HOLD_WHY[kind]} ${HOLD_LIFT[kind]}`,
+});
+const holdOf = ({ hold, status }: MockCampaign): CampaignHold | null =>
+  OVER.includes(status) ? null : (hold ?? null);
+const onHoldConflict = ({ kind }: CampaignHold) =>
+  new MockApiError(
+    409,
+    'CONFLICT',
+    `This campaign is on hold. ${HOLD_WHY[kind]} ${HOLD_LIFT[kind]}`,
+    { reason: 'campaign_on_hold' },
+  );
+function assertNotOnHold(row: MockCampaign): void {
+  const hold = holdOf(row);
+  if (hold !== null) throw onHoldConflict(hold);
+}
 
 const isChanging = ({ change }: MockCampaign) => change?.status === 'in_progress';
 const CHANGE_TEXT: Readonly<Record<CampaignChangeKind, string>> = {
@@ -162,6 +204,9 @@ function statusTextOf(row: MockCampaign): string {
         ? 'Ready. Its start is paused in Scheduled Tasks.'
         : 'Ready. It starts by itself on its start date.';
     case 'active':
+      if (holdOf(row) !== null) {
+        return 'On hold here, but it may be running on Facebook. Pause it again.';
+      }
       return delivery?.status === 'running'
         ? 'Running.'
         : delivery?.status === 'rejected'
@@ -184,17 +229,23 @@ const isOver = ({ endsAt }: MockCampaign) => endsAt !== null && endsAt <= new Da
 
 function actionsOf(row: MockCampaign): Campaign['actions'] {
   const { status, activatedAt } = row;
-  const free = !isChanging(row) && !row.pendingApproval && !isOver(row);
+  const free = !isChanging(row) && !row.pendingApproval;
+  const over = isOver(row);
+  const held = holdOf(row) !== null;
+  const stopped = STOPPED.includes(status);
+  const ranBefore = status === 'paused' || (held && status === 'active');
+  const startPaused = status === 'scheduled' && row.startPaused === true;
   return {
-    retry: STOPPED.includes(status),
-    deleteCreated: activatedAt === null && (STOPPED.includes(status) || status === 'scheduled'),
-    recheckPayment: status === 'needs_payment_method',
+    retry: stopped && !held,
+    deleteCreated: activatedAt === null && (stopped || status === 'scheduled'),
+    recheckPayment: status === 'needs_payment_method' && !held,
     // A pause overrides a resume or a new budget that is under way.
     pause:
       (status === 'active' && !(isChanging(row) && row.change?.kind === 'pause')) ||
       (status === 'paused' && isChanging(row) && row.change?.kind === 'resume'),
-    resume: status === 'paused' && free,
-    editBudget: (status === 'active' || status === 'paused') && free,
+    // On hold it is the one way back, from wherever the campaign was stopped.
+    resume: free && ((ranBefore && !over) || (held && (stopped || startPaused))),
+    editBudget: (status === 'active' || status === 'paused') && free && !over,
   };
 }
 
@@ -213,6 +264,7 @@ function toSummary(row: MockCampaign, days: Days): CampaignSummary {
     change: row.change ?? null,
     pendingApproval: row.pendingApproval ?? null,
     outsideChange: row.outsideChange ?? null,
+    hold: holdOf(row),
   };
 }
 
@@ -258,8 +310,6 @@ function warningsOf(db: MockDb, businessId: string, rows: readonly MockCampaign[
   }
   return warnings;
 }
-
-const OVER: readonly CampaignStatus[] = ['ended', 'deleting', 'deleted', 'not_approved'];
 
 export function toMockCampaign(db: MockDb, row: MockCampaign, days: Days = {}): Campaign {
   const failedStep = STOPPED.includes(row.status) ? (row.problem?.step ?? null) : null;
@@ -329,7 +379,8 @@ function stop(
 
 function openDraftAgain(db: MockDb, row: MockCampaign): void {
   const draft = (db as MockDbWithCampaigns).campaignDrafts?.find(({ id }) => id === row.draftId);
-  if (draft !== undefined) Object.assign(draft, { status: 'draft', campaignId: null });
+  if (draft === undefined) return;
+  Object.assign(draft, { status: 'draft', campaignId: null, version: draft.version + 1 });
 }
 
 function start(row: MockCampaign, status: 'publishing' | 'deleting'): void {
@@ -350,7 +401,10 @@ function lastChecks(db: MockDb, row: MockCampaign, now: string): void {
       nextStep: 'Add a payment method on Facebook, then check again.',
     });
   } else if (row.startsAt !== null && row.startsAt > now) {
-    Object.assign(row, { status: 'scheduled', scheduledTaskId: uuidv7(), working: null });
+    Object.assign(row, {
+      ...{ status: 'scheduled', scheduledTaskId: uuidv7(), working: null },
+      ...{ hold: null, startPaused: false },
+    });
   } else {
     switchOn(db, row, now);
   }
@@ -362,6 +416,7 @@ function switchOn(db: MockDb, row: MockCampaign, now: string): void {
     done: CAMPAIGN_PUBLISH_STEPS.length,
     working: null,
     scheduledTaskId: null,
+    hold: null,
     activatedAt: now,
     delivery: { status: 'in_review', checkedAt: now },
   });
@@ -394,8 +449,9 @@ function settleChange(db: MockDb, row: MockCampaign): boolean {
   if (Date.now() - changeSince < MOCK_STEP_MS) return false;
   row.change = null;
   if (change.kind === 'pause') Object.assign(row, { status: 'paused', pausedReason: 'person' });
-  else if (change.kind === 'resume') Object.assign(row, { status: 'active', pausedReason: null });
-  else if (change.budget !== null) row.budget = change.budget;
+  else if (change.kind === 'resume') {
+    Object.assign(row, { status: 'active', pausedReason: null, hold: null });
+  } else if (change.budget !== null) row.budget = change.budget;
   return true;
 }
 
@@ -661,14 +717,32 @@ const assertBudgetFits = (db: MockDb, row: MockCampaign, budget: Money) => {
   assertWithinLimit(budget, row.budgetType === 'daily', externalId, limit);
 };
 
-const resume: Run = (row, db) => {
-  if (row.status === 'active' || (isChanging(row) && row.change?.kind === 'resume')) return 202;
+/** Who may lift a hold, and when: at the monthly limit only once the ad account is below it again. */
+function assertMayLift(db: MockDb, row: MockCampaign, hold: CampaignHold, decides: boolean): void {
+  if (!decides) throw onHoldConflict(hold);
+  if (hold.kind !== 'monthly_limit') return;
+  const { externalId, currency } = row.adAccount;
+  const limit = getMockSpendLimit(db, row.businessId, externalId);
+  const month = spentThisMonth(db, row.businessId, { externalId, currency }, limit);
+  if ((month?.percent ?? 0) >= 100) throw onHoldConflict(hold);
+}
+
+const resume: Run = (row, db, { decides }) => {
+  const hold = holdOf(row);
+  if (row.status === 'active' && hold === null) return 202;
+  if (isChanging(row) && row.change?.kind === 'resume') return 202;
+  if (hold !== null) {
+    assertMayLift(db, row, hold, decides);
+    if (row.status === 'publishing' || row.status === 'waiting_for_images') return 202;
+  }
   assertFree(row);
   if (actionsOf(row).resume !== true) {
     throw stateConflict(row, 'Only a paused campaign that has not ended can be resumed.');
   }
   assertBudgetFits(db, row, row.budget);
-  startChange(row, 'resume');
+  // One that never ran goes on where it was stopped. The hold goes when that worked, not now.
+  if (row.status === 'paused' || row.status === 'active') startChange(row, 'resume');
+  else start(row, 'publishing');
   return 202;
 };
 
@@ -712,7 +786,7 @@ const setBudget =
   };
 
 /** What "Pause all" does with one campaign; false when it was not running. */
-function brake(db: MockDb, row: MockCampaign): boolean {
+function brake(db: MockDb, row: MockCampaign, by: CampaignHold['by']): boolean {
   if (actionsOf(row).pause === true) startChange(row, 'pause');
   else if (row.status === 'scheduled' && row.startPaused !== true) {
     Object.assign(row, { startPaused: true, updatedAt: new Date().toISOString() });
@@ -721,9 +795,10 @@ function brake(db: MockDb, row: MockCampaign): boolean {
       step: CAMPAIGN_PUBLISH_STEPS[row.done] ?? 'activate',
       code: 'stopped_by_pause',
       message: 'It was stopped by "Pause all campaigns" before it was switched on.',
-      nextStep: 'Retry when it may run, or delete what was created.',
+      nextStep: 'An Owner or Admin can resume it when it may run. Or delete what was created.',
     });
   } else return false;
+  row.hold ??= mockHold('pause_all', by);
   return true;
 }
 
@@ -745,6 +820,7 @@ function withStart(write: boolean) {
       const { startsAt } = row;
       return idempotent(request, auth, db, () => {
         if (write) {
+          assertNotOnHold(row);
           Object.assign(row, { startPaused: false, updatedAt: new Date().toISOString() });
           saveMockDb();
         }
@@ -768,7 +844,7 @@ function withStart(write: boolean) {
           system: false,
           pendingChange: null,
         };
-        return ok(scheduledTaskSchema, task, write ? 202 : 200);
+        return ok(scheduledTaskSchema, task);
       });
     });
 }
@@ -829,7 +905,7 @@ export const campaignPublishingHandlers = [
               businessId === business.id &&
               (adAccountExternalId ?? adAccount.externalId) === adAccount.externalId,
           )
-          .filter((row) => brake(db, row))
+          .filter((row) => brake(db, row, actorFor(db, auth.userId)))
           .map(({ id }) => id);
         saveMockDb();
         return ok(pauseAllCampaignsResponseSchema, { campaignIds }, 202);
@@ -860,6 +936,7 @@ export const campaignPublishingHandlers = [
   http.post<CampaignParams>(
     `${CAMPAIGNS}/:campaignId/retry`,
     withCampaign('write', () => (row) => {
+      assertNotOnHold(row);
       if (actionsOf(row).retry) start(row, 'publishing');
       else if (row.status !== 'publishing' && row.status !== 'waiting_for_images') {
         throw stateConflict(row, 'There is nothing to try again for this campaign now.');
@@ -882,6 +959,7 @@ export const campaignPublishingHandlers = [
   http.post<CampaignParams>(
     `${CAMPAIGNS}/:campaignId/recheck-payment`,
     withCampaign('write', () => (row) => {
+      assertNotOnHold(row);
       if (row.status === 'publishing') return 200;
       if (row.status !== 'needs_payment_method') {
         throw stateConflict(row, 'This campaign does not wait for a payment method.');

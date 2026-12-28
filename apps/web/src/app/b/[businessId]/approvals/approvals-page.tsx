@@ -10,7 +10,7 @@ import {
 import { useBusiness } from '@/components/business/business-context';
 import type { BadgeTone } from '@/components/ui/badge';
 import { useToast } from '@/components/ui/toast';
-import { approvalConflict, describeError } from '@/lib/api/errors';
+import { approvalConflict, campaignConflictReason, describeError } from '@/lib/api/errors';
 import { useApi } from '@/lib/api/hooks';
 
 const STATUS_LABEL: Record<ApprovalStatus, string> = {
@@ -42,7 +42,9 @@ function toApprovalItem(approval: Approval, currentUserId: string, role: string)
     title: approval.title,
     summary: approval.summary,
     isPending: approval.status === 'pending',
-    statusLabel: STATUS_LABEL[approval.status],
+    // Closed by the server, not by a person.
+    statusLabel:
+      approval.stale === true ? 'Changed since it was sent' : STATUS_LABEL[approval.status],
     statusTone: STATUS_TONE[approval.status],
     metaLines: approval.details,
     reason: approval.reason,
@@ -183,7 +185,7 @@ export function ApprovalsPage({ approvalId = null }: { approvalId?: string | nul
       const message = describeError(error);
       setItemError({ id, message });
       showToast({ variant: 'danger', title: message });
-      if (approvalConflict(error)) {
+      if (approvalConflict(error) || campaignConflictReason(error) === 'draft_changed') {
         actionKeyRef.current = null;
         void refreshItem(id);
       }

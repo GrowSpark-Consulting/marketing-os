@@ -54,7 +54,7 @@ export function PauseAll({ businessId, onDone }: { businessId: string; onDone: (
         }}
         size="sm"
         title="Pause every running campaign on Facebook?"
-        description="Campaigns that are being published stop too, and those with a start date do not start. Each one has to be resumed by itself."
+        description="Campaigns that are being published stop too, and those with a start date do not start. An Owner or Admin has to resume each one by itself."
         footer={
           <>
             <Button

@@ -45,6 +45,9 @@ function toRefusal(error: unknown): Refusal {
   };
 }
 
+/** What says that a draft is another one now: the server's count of saved changes (day 21). */
+const versionOf = ({ version, updatedAt }: CampaignDraft) => version ?? updatedAt;
+
 export type SubmitCampaignProps = {
   businessId: string;
   draft: CampaignDraft;
@@ -94,7 +97,7 @@ export function SubmitCampaign({
       openCampaign(now.campaignId);
       return false;
     }
-    if (now.updatedAt === draft.updatedAt) return true;
+    if (versionOf(now) === versionOf(draft)) return true;
     setRefusal({
       message:
         'This campaign was changed a moment ago, and nothing was submitted. You see the new version now: check it, then submit again.',
@@ -115,13 +118,17 @@ export function SubmitCampaign({
       return;
     }
     const note = reason.trim();
-    const body = needsApproval && note !== '' ? { reason: note } : {};
+    const body = {
+      ...(needsApproval && note !== '' ? { reason: note } : {}),
+      // The one on this screen: the server refuses it when the draft was changed since.
+      ...(draft.version === undefined ? {} : { version: draft.version }),
+    };
     try {
       const campaign = await api.submitDraft(
         businessId,
         draft.id,
         body,
-        keyFor([draft.id, draft.updatedAt, body]),
+        keyFor([draft.id, versionOf(draft), body]),
       );
       // Stays "submitting" until the next page is there.
       openCampaign(campaign.id);
