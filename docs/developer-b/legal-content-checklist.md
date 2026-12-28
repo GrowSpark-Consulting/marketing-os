@@ -30,6 +30,16 @@ These sentences make a promise or state a fact, so each needs a yes, a correctio
 7. After deployment, open `/privacy` in a private window (no sign-in) on a computer and a phone.
 8. Put the final address in the Meta app settings (Privacy Policy URL).
 
+## Terms of Service (`/terms`)
+
+The page is built and **has no text**: it says "Waiting for approved content". The developers have not written
+any terms. Needed from Raja: the approved text, the approver's name and the date.
+
+To publish it, put the text in `apps/web/content/legal/terms.md` under its title, in the same format as the
+Privacy Policy (steps 1 to 5 above), with `Effective date: …` on a line of its own at the top. That line removes the
+notice and lets search engines find the page: do not add it to a draft. Then change the test
+`apps/web/src/app/terms/terms.test.tsx`, which checks that there is no text yet.
+
 ## Data deletion page (`/meta/data-deletion`)
 
 | Item            | Where it lives                                                        | Needed                                                                                 |
