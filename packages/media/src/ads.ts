@@ -11,6 +11,8 @@ export type MediaForAds = {
   /** Null while an item is being processed, or when its size could not be read. */
   width: number | null;
   height: number | null;
+  /** The original file's size, in bytes. */
+  sizeBytes: number;
   status: MediaStatus;
   /** Server only: for `packages/storage`. Never put it in an API answer, a log or a job payload. */
   storageKey: string;
@@ -33,6 +35,7 @@ export async function getMediaForAds(
       contentType: true,
       width: true,
       height: true,
+      sizeBytes: true,
       status: true,
       storageKey: true,
     },
