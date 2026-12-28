@@ -114,6 +114,18 @@ export const setAdSetStart = (
   start: Date,
 ) => change(client, token, adAccountId, adSetId, { start_time: metaTime(start) });
 
+/** A new budget for a campaign or ad set, in the currency's smallest unit. */
+export const setObjectBudget = (
+  client: Pick<MetaClient, 'post'>,
+  token: string,
+  adAccountId: string,
+  objectId: string,
+  budget: { type: 'daily' | 'lifetime'; amountMinor: number },
+) =>
+  change(client, token, adAccountId, objectId, {
+    [budget.type === 'daily' ? 'daily_budget' : 'lifetime_budget']: String(budget.amountMinor),
+  });
+
 export interface ObjectStatus {
   /** What was asked of it: ACTIVE, PAUSED, DELETED, ARCHIVED. */
   status: string;

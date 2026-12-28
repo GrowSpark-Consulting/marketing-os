@@ -1,0 +1,39 @@
+{
+  "status": 200,
+  "body": {
+    "data": [
+      {
+        "campaign_id": "120210000000010001",
+        "spend": "412.5",
+        "impressions": "10250",
+        "reach": "8200",
+        "clicks": "61",
+        "ctr": "0.595122",
+        "cpm": "40.243902",
+        "frequency": "1.25",
+        "actions": [
+          {
+            "action_type": "link_click",
+            "value": "40"
+          },
+          {
+            "action_type": "onsite_conversion.lead_grouped",
+            "value": "5"
+          },
+          {
+            "action_type": "lead",
+            "value": "5"
+          }
+        ],
+        "date_start": "2026-12-28",
+        "date_stop": "2026-12-28"
+      }
+    ],
+    "paging": {
+      "cursors": {
+        "before": "MAZDZD",
+        "after": "MAZDZD"
+      }
+    }
+  }
+}
