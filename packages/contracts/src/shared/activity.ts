@@ -218,6 +218,11 @@ export const ACTIVITY_ACTIONS = [
   'campaign.delete_requested',
   /** System: gone from Meta before it ever ran. metadata { draftId, deleted: how many objects } */
   'campaign.deleted',
+  /**
+   * System: `pnpm meta:publish` switched a feature of the business on or off (day 19). metadata
+   * { flag, enabled }
+   */
+  'feature_flag.changed',
   // ---- Ad spend guardrails (day 18, D27).
   /**
    * An Owner or Admin set an ad account's monthly spend limit. entity connected_asset; metadata
