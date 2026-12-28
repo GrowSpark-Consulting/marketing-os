@@ -124,6 +124,31 @@ export const metaCampaignDeleteJob = jobType({
   schema: campaignJobSchema,
 });
 
+// Day 20 (D30): after it is switched on.
+/**
+ * `meta.campaign_pause`: pauses every campaign that names this job, one or many. With `forJobId`: once more,
+ * after a call of an older job may have been on its way.
+ */
+export const metaCampaignPauseJob = jobType({
+  name: 'meta.campaign_pause',
+  queue: 'default',
+  actor: 'system',
+  schema: campaignJobSchema,
+});
+/** `meta.campaign_change`: a resume or a new budget, for the campaign that names this job. */
+export const metaCampaignChangeJob = jobType({
+  name: 'meta.campaign_change',
+  queue: 'default',
+  actor: 'system',
+  schema: campaignJobSchema,
+});
+/** The three hidden system tasks of campaign-sync-tasks.ts. */
+const syncJob = (name: string) =>
+  jobType({ name, queue: 'default', actor: 'system', schema: jobPayloadBaseSchema });
+export const metaCampaignStatusSyncJob = syncJob('meta.campaign_status_sync');
+export const metaInsightsSyncJob = syncJob('meta.insights_sync');
+export const metaInsightsResyncJob = syncJob('meta.insights_resync');
+
 /** `meta.campaign_start`: the scheduled start (Module 6): the last checks again, then switched on. */
 export const metaCampaignStartJob = jobType({
   name: 'meta.campaign_start',

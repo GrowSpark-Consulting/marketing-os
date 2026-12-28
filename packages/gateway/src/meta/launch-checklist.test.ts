@@ -39,6 +39,7 @@ const FORM: ChecklistFacts = {
     reasonText: null,
     nextStep: null,
     hasPaymentMethod: true,
+    spendCap: { amountMinor: 10_000_000, currency: 'INR' },
   },
   page: { name: 'Sunrise Dental', usable: true },
   pixels: [{ receivesEvents: true }],

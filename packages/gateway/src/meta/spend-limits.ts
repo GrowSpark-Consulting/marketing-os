@@ -21,6 +21,8 @@ import type { ConnectedAsset } from '@marketing-os/db';
 import { readMonthlyLimit, type StoredSpendLimit } from '../ad-guardrails.js';
 import { userNames } from '../approvals.js';
 import { monthlySpendLimitSetting } from '../settings.js';
+import { readMonthSpend, spentMinor } from './ad-metrics.js';
+import { adAccountDetailsSchema } from './views.js';
 
 /**
  * The onboarding answer → a limit to suggest: the top of the range the client named, so their own plan
@@ -68,12 +70,18 @@ async function adAccountOf(assetId: string): Promise<AdAccount> {
 const moneyOf = (stored: StoredSpendLimit | null): Money | null =>
   stored === null ? null : { amountMinor: stored.amountMinor, currency: stored.currency };
 
-async function toView(account: AdAccount): Promise<AdSpendLimit> {
+async function toView(account: AdAccount, now: Date): Promise<AdSpendLimit> {
   const stored = await readMonthlyLimit(account.externalId);
   // A limit in another currency cannot be used (nothing is converted): it has to be set again.
   const limit = stored?.currency === account.currency ? stored : null;
   const userId = limit?.setByUserId ?? null;
-  const [suggestion, names] = await Promise.all([
+  const [spend, suggestion, names] = await Promise.all([
+    readMonthSpend(
+      getContext().db,
+      account.externalId,
+      adAccountDetailsSchema.parse(account.details).timezone ?? 'UTC',
+      now,
+    ),
     suggestionFor(account.currency),
     userNames(userId === null ? [] : [userId]),
   ]);
@@ -88,11 +96,21 @@ async function toView(account: AdAccount): Promise<AdSpendLimit> {
     setAt: limit?.setAt ?? null,
     setBy: userId === null ? null : { type: 'user', userId, name: names.get(userId) ?? null },
     suggestion,
+    spentThisMonth:
+      spend === null
+        ? null
+        : {
+            month: spend.day.slice(0, 7),
+            spent: { amountMinor: spentMinor(spend), currency: account.currency },
+            percent:
+              limit === null ? null : Math.floor((spentMinor(spend) * 100) / limit.amountMinor),
+            syncedAt: spend.syncedAt.toISOString(),
+          },
   };
 }
 
-export async function getAdSpendLimit(assetId: string): Promise<AdSpendLimit> {
-  return toView(await adAccountOf(assetId));
+export async function getAdSpendLimit(assetId: string, now: Date): Promise<AdSpendLimit> {
+  return toView(await adAccountOf(assetId), now);
 }
 
 /** Owner or Admin (route registry). Never the AI or a job: they would be raising their own limit. */
@@ -144,5 +162,5 @@ export async function setAdSpendLimit(
       tx,
     );
   });
-  return toView(account);
+  return toView(account, now);
 }

@@ -59,6 +59,7 @@ export type {
   AiUsage,
   Ad,
   AdCreative,
+  AdMetricsDaily,
   AdSet,
   Approval,
   Business,
@@ -93,6 +94,7 @@ export type {
 } from './generated/prisma/client.js';
 export {
   ActorType,
+  AdMetricsLevel,
   AiCapability,
   AiTier,
   ApprovalStatus,

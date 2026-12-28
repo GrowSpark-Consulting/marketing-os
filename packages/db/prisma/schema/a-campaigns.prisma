@@ -112,6 +112,10 @@ enum CampaignStatus {
   blocked
   scheduled
   active
+  /// Day 20. It ran and is paused (campaigns.paused_reason says by whom).
+  paused
+  /// Day 20. Its end date passed, or it was deleted or archived in Ads Manager.
+  ended
   deleting
   deleted
   not_approved
@@ -143,6 +147,44 @@ enum CampaignBudgetLevel {
   ad_set
 
   @@map("campaign_budget_level")
+}
+
+/// Day 20: why a campaign is paused (contracts CAMPAIGN_PAUSE_REASONS).
+enum CampaignPauseReason {
+  person
+  ai
+  /// The ad account reached its monthly limit: the system paused it.
+  monthly_limit
+  /// In Meta Ads Manager.
+  outside
+
+  @@map("campaign_pause_reason")
+}
+
+/// Day 20: a change of a campaign that ran (contracts CAMPAIGN_CHANGES).
+enum CampaignChangeKind {
+  pause
+  resume
+  budget
+
+  @@map("campaign_change_kind")
+}
+
+enum CampaignChangeStatus {
+  in_progress
+  failed
+
+  @@map("campaign_change_status")
+}
+
+/// Day 20: what a row of ad_metrics_daily is about.
+enum AdMetricsLevel {
+  account
+  campaign
+  ad_set
+  ad
+
+  @@map("ad_metrics_level")
 }
 
 /// Our side of one object on Meta: what we last did to it.
@@ -214,16 +256,45 @@ model Campaign {
   /// The start in the scheduled-task registry.
   scheduledTaskId String?   @map("scheduled_task_id") @db.Uuid
   activatedAt     DateTime? @map("activated_at") @db.Timestamptz(3)
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // Day 20: after it is switched on.
+  pausedAt                DateTime?             @map("paused_at") @db.Timestamptz(3)
+  pausedReason            CampaignPauseReason?  @map("paused_reason")
+  endedAt                 DateTime?             @map("ended_at") @db.Timestamptz(3)
+  /// The budget when `budget_day` (a day of the ad account) began, so several changes in one day add up.
+  budgetDay               DateTime?             @map("budget_day") @db.Date
+  budgetDayStartMinor     BigInt?               @map("budget_day_start_minor")
+  /// The change under way, or the last one when it failed; null: none. `job_id` works on it.
+  changeKind              CampaignChangeKind?   @map("change_kind")
+  changeStatus            CampaignChangeStatus? @map("change_status")
+  /// For `budget`: the new budget.
+  changeBudgetMinor       BigInt?               @map("change_budget_minor")
+  changePauseReason       CampaignPauseReason?  @map("change_pause_reason")
+  /// Why it failed, in our words; never Meta's text.
+  changeMessage           String?               @map("change_message") @db.VarChar(1000)
+  changeNextStep          String?               @map("change_next_step") @db.VarChar(500)
+  changeRequestedAt       DateTime?             @map("change_requested_at") @db.Timestamptz(3)
+  /// Who asked for it (not a foreign key: history, D11).
+  changeRequestedByType   ActorType?            @map("change_requested_by_type")
+  changeRequestedByUserId String?               @map("change_requested_by_user_id") @db.Uuid
+  /// A change that waits, or waited, in the Approvals inbox (its status says which).
+  pendingApprovalId       String?               @map("pending_approval_id") @db.Uuid
+  /// The last time the sync found it changed in Meta Ads Manager, and what (contracts names).
+  changedOutsideAt        DateTime?             @map("changed_outside_at") @db.Timestamptz(3)
+  changedOutsideFields    String[]              @default([]) @map("changed_outside_fields")
+  createdAt               DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   // Delete rules (D11): see the file comment. Composite keys (D12).
-  business      Business       @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  draft         CampaignDraft  @relation(fields: [businessId, draftId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
-  approval      Approval?      @relation(fields: [businessId, approvalId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
-  scheduledTask ScheduledTask? @relation(fields: [businessId, scheduledTaskId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
-  adSets        AdSet[]
-  adCreatives   AdCreative[]
+  business        Business         @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  draft           CampaignDraft    @relation(fields: [businessId, draftId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  approval        Approval?        @relation("CampaignPublishApproval", fields: [businessId, approvalId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  scheduledTask   ScheduledTask?   @relation(fields: [businessId, scheduledTaskId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  /// RESTRICT (D11): history, like the approval of the publish.
+  pendingApproval Approval?        @relation("CampaignChangeApproval", fields: [businessId, pendingApprovalId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  adSets          AdSet[]
+  adCreatives     AdCreative[]
+  metrics         AdMetricsDaily[]
 
   @@unique([businessId, id])
   /// A sync updates the same row, never a copy.
@@ -233,6 +304,9 @@ model Campaign {
   @@index([businessId, id(sort: Desc)])
   @@index([businessId, draftId])
   @@index([businessId, scheduledTaskId])
+  @@index([businessId, pendingApprovalId])
+  // The syncs and the monthly limit: the running campaigns of an ad account.
+  @@index([businessId, adAccountExternalId, status])
   @@map("campaigns")
 }
 
@@ -246,6 +320,8 @@ model AdSet {
   createStartedAt DateTime?       @map("create_started_at") @db.Timestamptz(3)
   /// The start Meta has; a moved start is sent before the campaign is switched on. Null: none was sent.
   metaStartsAt    DateTime?       @map("meta_starts_at") @db.Timestamptz(3)
+  /// Day 20: Meta's `effective_status`, as it came.
+  deliveryStatus  String?         @map("delivery_status") @db.VarChar(40)
   createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -291,6 +367,8 @@ model Ad {
   name            String          @db.VarChar(255)
   metaAdId        String?         @map("meta_ad_id") @db.VarChar(32)
   metaState       MetaObjectState @default(not_created) @map("meta_state")
+  /// Day 20: Meta's `effective_status`, as it came.
+  deliveryStatus  String?         @map("delivery_status") @db.VarChar(40)
   createStartedAt DateTime?       @map("create_started_at") @db.Timestamptz(3)
   createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -304,4 +382,45 @@ model Ad {
   @@index([businessId, adSetId])
   @@index([businessId, creativeId])
   @@map("ads")
+}
+
+/// Day 20 (D30): Meta's numbers, one row per object and day of the ad account. A sync writes the same row
+/// again. `account` rows count the whole ad account, campaigns made in Ads Manager included: the monthly
+/// limit is measured with them. An object is named by Meta's ID, because an ad added in Ads Manager to one
+/// of our campaigns has numbers too and no row of ours.
+model AdMetricsDaily {
+  id                  String         @id @default(uuid(7)) @db.Uuid
+  businessId          String         @map("business_id") @db.Uuid
+  adAccountExternalId String         @map("ad_account_external_id") @db.VarChar(32)
+  level               AdMetricsLevel
+  metaObjectId        String         @map("meta_object_id") @db.VarChar(32)
+  /// Null for `account` only (CHECK).
+  campaignId          String?        @map("campaign_id") @db.Uuid
+  /// A day in the ad account's timezone.
+  date                DateTime       @db.Date
+  currency            String         @db.Char(3)
+  spendMinor          BigInt         @map("spend_minor")
+  impressions         BigInt
+  /// People: can never be added up over days or objects.
+  reach               BigInt
+  clicks              BigInt
+  leads               Int
+  /// Percent, as Meta gives it: 1.25 is 1.25 %.
+  ctr                 Decimal        @db.Decimal(9, 4)
+  cpmMinor            BigInt         @map("cpm_minor")
+  frequency           Decimal        @db.Decimal(9, 4)
+  syncedAt            DateTime       @map("synced_at") @db.Timestamptz(3)
+  createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // RESTRICT to the business (D11), as campaigns. CASCADE from the campaign, as its ad sets: Meta's numbers
+  // mean nothing without it. Composite key (D12).
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  campaign Campaign? @relation(fields: [businessId, campaignId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  /// A sync of the same day updates the row, never makes a second one.
+  @@unique([businessId, level, metaObjectId, date])
+  @@index([businessId, adAccountExternalId, level, date])
+  @@index([businessId, campaignId, level, date])
+  @@map("ad_metrics_daily")
 }

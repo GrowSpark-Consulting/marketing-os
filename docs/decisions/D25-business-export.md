@@ -72,6 +72,7 @@ Owner = whose schema file.
 | 44  | `ad_sets`               | A     | Day 19. → campaigns                                                                                                                                                                                                      |
 | 45  | `ad_creatives`          | A     | Day 19. → campaigns                                                                                                                                                                                                      |
 | 46  | `ads`                   | A     | Day 19. → ad_sets, ad_creatives. `id` is the `utm_content` of landing pages: kept                                                                                                                                        |
+| 47  | `ad_metrics_daily`      | A     | Day 20. → campaigns. Kept: Meta corrects only the last days, and the monthly limit is measured with it                                                                                                                   |
 
 ### Not exported
 

@@ -43,7 +43,11 @@ import {
   createAdImages,
   createApprovals,
   createCampaignDrafts,
+  campaignChangeActions,
+  createActionRegistry,
+  createCampaignControl,
   createCampaignPublisher,
+  createCampaignSync,
   createGateway,
   createLeadForms,
   createMetaConnections,
@@ -54,7 +58,10 @@ import {
   leadReceivedHandler,
   metaAdImagesSendHandler,
   metaAssetsSyncHandler,
+  metaCampaignChangeHandler,
   metaCampaignDeleteHandler,
+  metaCampaignPauseHandler,
+  metaCampaignSyncHandlers,
   metaCampaignPublishHandler,
   metaCampaignStartHandler,
   metaDataDeletionHandler,
@@ -310,13 +317,25 @@ export function createHarness(options: HarnessOptions = {}): Harness {
       readFile: (key) => storage.read(assertKeyInBusiness(key, getContext().requireBusinessId())),
       now: () => clock.now,
     });
-    const publisher = createCampaignPublisher({
+    const checks = {
       connections,
       drafts: campaignDrafts,
-      images,
       switchedOn: () => createPublishSwitch(publishing)(),
       aiPaused: async () => publishing.aiPaused || (await ai.isPaused()),
       now: () => clock.now,
+    };
+    const control = createCampaignControl(checks);
+    const sync = createCampaignSync({
+      connections,
+      gateway: createGateway({
+        actions: createActionRegistry(campaignChangeActions({ now: () => clock.now })),
+        now: () => clock.now,
+      }),
+      now: () => clock.now,
+    });
+    const publisher = createCampaignPublisher({
+      ...checks,
+      images,
       sleep: (ms) => {
         slept.push(ms);
         return Promise.resolve();
@@ -327,6 +346,9 @@ export function createHarness(options: HarnessOptions = {}): Harness {
       metaCampaignPublishHandler(publisher),
       metaCampaignStartHandler(publisher),
       metaCampaignDeleteHandler(publisher),
+      metaCampaignPauseHandler(control),
+      metaCampaignChangeHandler(control),
+      ...metaCampaignSyncHandlers(sync),
     ];
   };
   const metaJobs =

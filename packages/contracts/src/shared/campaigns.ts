@@ -1,15 +1,19 @@
 /**
  * Campaigns: a submitted draft on its way to Meta, and after (Week 3 plan day 19; V1 plan 3.1 steps 5 and
- * 6, 9.7; D29). Contract first, for Developer B's review and publish screens. Day 20 adds the campaign
- * list's numbers, pause, resume and budget changes.
+ * 6, 9.7; D29). Contract first, for Developer B's review and publish screens. Day 20 (D30) adds the
+ * numbers, pause, resume and budget changes.
  *
  * Base: /api/v1/businesses/{businessId}
  * POST …/campaign-drafts/{draftId}/submit            submitCampaignDraftRequestSchema → 202 campaignSchema (Owner, Admin, Editor: drafts.write)
- * GET  …/campaigns                                   ?cursor&limit&status → campaignListSchema (any member)
+ * GET  …/campaigns                                   ?cursor&limit&status&from&to → campaignListSchema (any member)
  * GET  …/campaigns/{campaignId}                      → campaignSchema   (any member): the publish status
  * POST …/campaigns/{campaignId}/retry                no body → 202 campaignSchema (drafts.write)
  * POST …/campaigns/{campaignId}/delete-created       no body → 202 campaignSchema (drafts.write)
  * POST …/campaigns/{campaignId}/recheck-payment      no body → 200 campaignSchema (drafts.write)
+ * POST …/campaigns/{campaignId}/pause                no body → 202 campaignSchema (drafts.write)
+ * POST …/campaigns/{campaignId}/resume               no body → 202 campaignSchema (drafts.write)
+ * PUT  …/campaigns/{campaignId}/budget               updateCampaignBudgetRequestSchema → 202 campaignSchema (drafts.write)
+ * POST …/campaigns/pause-all                         pauseAllCampaignsRequestSchema → 202 pauseAllCampaignsResponseSchema (Owner, Admin)
  *
  * Submitting
  * - The checklist runs again (the landing page is opened once more). Something fails: 409
@@ -34,7 +38,24 @@
  * - A start date in the future: `scheduled`, with its task in Scheduled Tasks (`scheduledTaskId`). Moving it
  *   there runs the spend limit and the approval rules again.
  *
- * Idempotency-Key (D15) on submit, retry and delete-created.
+ * While it runs (day 20)
+ * - Pause, resume and budget go to Facebook in the background: `change` says what is under way
+ *   (`in_progress`, with `inProgress` true) or did not work (`failed`, with `message` and `nextStep`). The
+ *   status and budget shown are always what is true on Facebook, so they change when it is done.
+ * - Pause: at once, for every member who may write drafts, also when publishing is switched off. A pause
+ *   overrides a resume or budget change under way. Only a pause the AI asked for waits for approval.
+ * - Resume: the monthly limit, payment and the checklist items that can have changed are checked again.
+ * - Budget: a change of more than 20 % since the day began (D27) needs an Owner or Admin; an Editor's then
+ *   waits: `pendingApproval` is set and the budget stays as it is until it is approved.
+ * - Pause all: every running campaign, those being published, and starts still to come; of one ad account
+ *   or of all. Nothing to pause is no error (`campaignIds` empty).
+ * - `pausedReason` `monthly_limit`: the system paused it. Raise the limit (or wait for the new month), then
+ *   resume: nothing is switched on by itself.
+ * - Changes made in Meta Ads Manager are taken over within 15 minutes (`outsideChange`: show a badge).
+ * - `results` counts whole days in the ad account's timezone, `from` and `to` included; without them,
+ *   everything so far. They change the numbers, never which campaigns are listed.
+ *
+ * Idempotency-Key (D15) on submit, retry, delete-created, pause, resume, budget and pause-all.
  * Errors: 400, 401, 403 FORBIDDEN (Viewer), 404 (another business, rule 4), 409 CONFLICT
  * (`details.reason`: CAMPAIGN_CONFLICT_REASONS, AD_SPEND_CONFLICT_REASONS, META_CONFLICT_REASONS), 429, 503.
  */
@@ -69,6 +90,10 @@ export const CAMPAIGN_STATUSES = [
   'scheduled',
   /** Switched on. What Facebook does with it: `delivery`. */
   'active',
+  /** Day 20. It ran and is paused: `pausedReason`. */
+  'paused',
+  /** Day 20. Its end date passed, or it was deleted or archived in Ads Manager. */
+  'ended',
   /** What was made is being deleted on Facebook. */
   'deleting',
   /** Deleted on Facebook before it ever ran. The draft is open again. */
@@ -114,6 +139,8 @@ export const CAMPAIGN_PROBLEM_CODES = [
   'end_date_passed',
   /** The AI asked for this campaign, and AI is paused for the moment. */
   'ai_paused',
+  /** Day 20. "Pause all campaigns" stopped it before it was switched on. */
+  'stopped_by_pause',
   'internal',
 ] as const;
 export const campaignProblemCodeSchema = z.enum(CAMPAIGN_PROBLEM_CODES);
@@ -139,6 +166,64 @@ export const campaignDeliverySchema = z.strictObject({
   checkedAt: isoDate,
 });
 
+// ---- Day 20: after it is switched on (D30) ---------------------------------------------------------------
+
+export const CAMPAIGN_PAUSE_REASONS = [
+  'person',
+  /** The AI asked, and it was approved. */
+  'ai',
+  /** The ad account reached its monthly spend limit: the system paused it. */
+  'monthly_limit',
+  /** In Meta Ads Manager. */
+  'outside',
+] as const;
+export const campaignPauseReasonSchema = z.enum(CAMPAIGN_PAUSE_REASONS);
+export type CampaignPauseReason = z.infer<typeof campaignPauseReasonSchema>;
+
+export const CAMPAIGN_CHANGES = ['pause', 'resume', 'budget'] as const;
+export const campaignChangeKindSchema = z.enum(CAMPAIGN_CHANGES);
+export type CampaignChangeKind = z.infer<typeof campaignChangeKindSchema>;
+
+/** What the sync can find changed in Ads Manager. */
+export const CAMPAIGN_OUTSIDE_FIELDS = ['name', 'status', 'budget', 'end_date'] as const;
+export const campaignOutsideFieldSchema = z.enum(CAMPAIGN_OUTSIDE_FIELDS);
+export type CampaignOutsideField = z.infer<typeof campaignOutsideFieldSchema>;
+
+export const campaignChangeSchema = z.strictObject({
+  kind: campaignChangeKindSchema,
+  status: z.enum(['in_progress', 'failed']),
+  /** For `budget`: the new budget. */
+  budget: moneySchema.nullable(),
+  /** Why it failed and what to do; null while it is under way. */
+  message: z.string().nullable(),
+  nextStep: z.string().nullable(),
+});
+
+export const campaignResultsSchema = z.strictObject({
+  spent: moneySchema,
+  leads: z.int().nonnegative(),
+  /** `spent` / `leads`, rounded to the smallest unit; null without leads. */
+  costPerLead: moneySchema.nullable(),
+  /** The last time Facebook's numbers were read; null: not yet. */
+  syncedAt: isoDate.nullable(),
+});
+export type CampaignResults = z.infer<typeof campaignResultsSchema>;
+
+export const CAMPAIGN_WARNING_CODES = [
+  /** No spending limit is set in Meta itself. */
+  'no_account_spending_limit',
+  'monthly_limit_near',
+  /** Reached: its running campaigns are paused. */
+  'monthly_limit_reached',
+] as const;
+export const campaignWarningSchema = z.strictObject({
+  code: z.enum(CAMPAIGN_WARNING_CODES),
+  adAccount: z.strictObject({ externalId: metaId, name: z.string() }),
+  message: z.string(),
+  nextStep: z.string(),
+});
+export type CampaignWarning = z.infer<typeof campaignWarningSchema>;
+
 export const campaignSummarySchema = z.strictObject({
   id: uuid,
   draftId: uuid,
@@ -162,12 +247,43 @@ export const campaignSummarySchema = z.strictObject({
   endsAt: isoDate.nullable(),
   /** Null until Facebook was asked. */
   delivery: campaignDeliverySchema.nullable(),
+  // Day 20. Optional since day 20: always sent.
+  results: campaignResultsSchema.optional(),
+  /** Set only while `paused`. */
+  pausedReason: campaignPauseReasonSchema.nullable().optional(),
+  /** The change under way, or the last one when it failed; null: none. */
+  change: campaignChangeSchema.nullable().optional(),
+  /** A change that waits for an Owner or Admin. */
+  pendingApproval: z
+    .strictObject({ id: uuid, change: campaignChangeKindSchema })
+    .nullable()
+    .optional(),
+  /** The last change found that was made in Ads Manager; null: never. */
+  outsideChange: z
+    .strictObject({ at: isoDate, fields: z.array(campaignOutsideFieldSchema) })
+    .nullable()
+    .optional(),
   createdAt: isoDate,
   updatedAt: isoDate,
 });
 export type CampaignSummary = z.infer<typeof campaignSummarySchema>;
-/** Newest first. Day 20 adds results and spend. */
-export const campaignListSchema = apiListSchema(campaignSummarySchema);
+/** Newest first. `warnings`: per ad account with campaigns; show them above the list. */
+export const campaignListSchema = apiListSchema(campaignSummarySchema).extend({
+  warnings: z.array(campaignWarningSchema).optional(),
+});
+
+const campaignPart = {
+  id: uuid,
+  name: z.string(),
+  /** Null: not made on Facebook yet. */
+  metaId: metaId.nullable(),
+  delivery: campaignDeliveryStatusSchema.nullable(),
+  results: campaignResultsSchema,
+};
+export const campaignAdSetSchema = z.strictObject({
+  ...campaignPart,
+  ads: z.array(z.strictObject(campaignPart)),
+});
 
 export const campaignSchema = campaignSummarySchema.extend({
   budgetLevel: z.enum(BUDGET_LEVELS),
@@ -193,7 +309,14 @@ export const campaignSchema = campaignSummarySchema.extend({
     retry: z.boolean(),
     deleteCreated: z.boolean(),
     recheckPayment: z.boolean(),
+    // Day 20.
+    pause: z.boolean().optional(),
+    resume: z.boolean().optional(),
+    editBudget: z.boolean().optional(),
   }),
+  /** Day 20: its ad sets and ads with their numbers. Optional since day 20: always sent. */
+  adSets: z.array(campaignAdSetSchema).optional(),
+  warnings: z.array(campaignWarningSchema).optional(),
   /** Facebook's IDs, as they are saved step by step; null: not made yet. */
   meta: z.strictObject({
     campaignId: metaId.nullable(),
@@ -225,10 +348,34 @@ export const submitCampaignDraftRequestSchema = z.strictObject({
 });
 export type SubmitCampaignDraftRequest = z.infer<typeof submitCampaignDraftRequestSchema>;
 
-export const listCampaignsQuerySchema = paginationQuerySchema.extend({
-  cursor: uuid.optional(),
-  status: campaignStatusSchema.optional(),
+const resultDays = {
+  /** Days in the ad account's timezone, both included: which days `results` counts. */
+  from: z.iso.date().optional(),
+  to: z.iso.date().optional(),
+};
+const inOrder = (q: { from?: string | undefined; to?: string | undefined }) =>
+  q.from === undefined || q.to === undefined || q.from <= q.to;
+const inOrderIssue = { path: ['to'], message: '`to` must not be before `from`.' };
+export const listCampaignsQuerySchema = paginationQuerySchema
+  .extend({ cursor: uuid.optional(), status: campaignStatusSchema.optional(), ...resultDays })
+  .refine(inOrder, inOrderIssue);
+export const getCampaignQuerySchema = z.object(resultDays).refine(inOrder, inOrderIssue);
+
+export const updateCampaignBudgetRequestSchema = z.strictObject({
+  /** The new budget, in the ad account's currency: a day, or in total, as the campaign's budget is. */
+  budget: moneySchema.refine((m) => m.amountMinor > 0, 'Set a budget above zero.'),
 });
+export type UpdateCampaignBudgetRequest = z.infer<typeof updateCampaignBudgetRequestSchema>;
+
+export const pauseAllCampaignsRequestSchema = z.strictObject({
+  /** Meta's ID, as in `adAccount.externalId`; left out: every ad account. */
+  adAccountExternalId: metaId.optional(),
+});
+export const pauseAllCampaignsResponseSchema = z.strictObject({
+  /** The campaigns that are being paused or stopped. */
+  campaignIds: z.array(uuid),
+});
+export type PauseAllCampaignsResponse = z.infer<typeof pauseAllCampaignsResponseSchema>;
 
 /** `details.reason` on a 409 (besides AD_SPEND_CONFLICT_REASONS and META_CONFLICT_REASONS). */
 export const CAMPAIGN_CONFLICT_REASONS = [
@@ -240,6 +387,12 @@ export const CAMPAIGN_CONFLICT_REASONS = [
   'draft_submitted',
   /** Not possible in the campaign's status (`details.status`). */
   'campaign_state',
+  /** Day 20. Another resume or budget change is under way. */
+  'change_in_progress',
+  /** Day 20. Another change waits in the Approvals inbox. */
+  'change_pending',
+  /** Day 20. The budget was changed meanwhile: reload. */
+  'budget_changed',
   /** A scheduled start cannot be moved to or after the end of the campaign. */
   'start_after_end',
 ] as const;

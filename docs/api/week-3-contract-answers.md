@@ -491,3 +491,93 @@ Show `statusText` as it comes. While `inProgress` is true, read the campaign aga
 - **`getMediaForAds(ctx, mediaIds)`** is not on `main` yet, so the ads code still reads your tables in one marked place
   (`packages/gateway/src/meta/media-read.ts`). Two requests: also return `sizeBytes` (Meta's 30 MB limit), and
   put it where `packages/gateway` can import it (a package, not `apps/`).
+
+## Day 20: numbers, pause, resume, budget and pause all
+
+28 Dec 2026, branch `day-20-campaign-management`. Contract (source of truth):
+`packages/contracts/src/shared/campaigns.ts`. Decision: D30. Everything is **additive**; new fields are optional in the
+schema only so that older test data still parses: the server always sends them.
+
+### 1. Routes
+
+| Route                                 | Who                  | Answer                                                          |
+| ------------------------------------- | -------------------- | --------------------------------------------------------------- |
+| `GET /campaigns?from&to&status`       | any member           | as before, each with `results`; plus `warnings`                 |
+| `GET /campaigns/{campaignId}?from&to` | any member           | plus `adSets` (each with `ads`), all with `results`; `warnings` |
+| `POST /campaigns/{campaignId}/pause`  | Owner, Admin, Editor | 202 the campaign. No body                                       |
+| `POST /campaigns/{campaignId}/resume` | Owner, Admin, Editor | 202 the campaign. No body                                       |
+| `PUT /campaigns/{campaignId}/budget`  | Owner, Admin, Editor | 202 the campaign. Body `{ budget: { amountMinor, currency } }`  |
+| `POST /campaigns/pause-all`           | Owner, Admin         | 202 `{ campaignIds }`. Body `{}` or `{ adAccountExternalId }`   |
+
+Send an `Idempotency-Key` with all four writes.
+
+### 2. The list and its numbers
+
+- `results`: `spent`, `leads`, `costPerLead` (null without leads: show a dash) and `syncedAt` (null: "No numbers
+  yet"). Show "Updated …" from `syncedAt`: numbers are read once an hour.
+- `from` and `to` are days (`2027-01-14`) in the ad account's timezone, both included. They change the numbers, never
+  which campaigns are listed. Without them: everything so far.
+- New statuses: **`paused`** (with `pausedReason`) and **`ended`**.
+
+| `pausedReason`  | Say                                                     |
+| --------------- | ------------------------------------------------------- |
+| `person`        | Paused                                                  |
+| `ai`            | Paused by the AI, after approval                        |
+| `monthly_limit` | Paused: the monthly limit is reached. Link to the limit |
+| `outside`       | Paused in Meta Ads Manager                              |
+
+### 3. Buttons and what happens after a click
+
+- Show buttons from `actions.pause`, `actions.resume` and `actions.editBudget`, and hide them from Viewers.
+- The answer is 202: Facebook is asked in the background. `change: { kind, status, budget, message, nextStep }`:
+  - `in_progress`: `inProgress` is true, so read again every 3 to 5 seconds as on day 19. **Status and budget stay the old
+    ones until Facebook has said yes.** Show "Pausing…", not "Paused".
+  - `failed`: show `message` and `nextStep`. It stays until the next change. For a failed pause make it loud: the
+    campaign may still be spending.
+- **Pause** never asks for approval from a person, and works when publishing is switched off. Keep it possible while a
+  resume or budget change is under way.
+- **Resume** can fail after the click with a reason (payment, limit, lead form, switched off): that is
+  `change.status: failed`, and the campaign stays paused.
+
+### 4. Budget and approval
+
+- The budget is per day or in total, as the campaign's budget is. The currency must be the ad account's.
+- Up to 20 % from the budget at the start of the day: goes through. More: an Owner's or Admin's goes through, an
+  **Editor's waits**: `pendingApproval: { id, change: 'budget' }`, and the budget stays as it is. Show "Waits for
+  approval" with a link to the inbox. New action types there: `meta.campaign.budget`, and from the AI
+  `meta.campaign.pause` and `meta.campaign.resume`.
+- 409 by `details.reason`: `monthly_spend_limit_exceeded`, `monthly_spend_limit_not_set`, `change_in_progress`,
+  `change_pending`, `budget_changed` (read the campaign again), `campaign_state`. Show `message`.
+
+### 5. Pause all
+
+- A red button on the campaign list for Owners and Admins. Ask first: "Pause every running campaign on Facebook?"
+- It also stops campaigns being published (they become `blocked` with the problem `stopped_by_pause`; Retry goes on) and
+  pauses starts still to come (resume those in Scheduled Tasks).
+- `campaignIds` empty: nothing was running. That is not an error.
+
+### 6. Warnings
+
+`warnings: { code, adAccount, message, nextStep }[]`, on the list and on one campaign. Show them above the list, as they
+come.
+
+| `code`                      | Meaning                                               | Suggested look |
+| --------------------------- | ----------------------------------------------------- | -------------- |
+| `no_account_spending_limit` | no spending limit is set in Meta itself (`spend_cap`) | information    |
+| `monthly_limit_near`        | 80 % or 90 % of the monthly limit is spent            | warning        |
+| `monthly_limit_reached`     | reached: the ad account's campaigns are paused        | error          |
+
+- The checklist has one more item, `account_spending_limit`. It is only ever a warning.
+- `GET …/ad-accounts/{id}/spend-limit` now has `spentThisMonth: { month, spent, percent, syncedAt }` (null until the
+  first sync): enough for a progress bar.
+
+### 7. Badge "Changed outside Marketing OS"
+
+`outsideChange: { at, fields }`, null when never. `fields`: `name`, `status`, `budget`, `end_date`. Our record already has the
+new values: the badge only explains why they changed. It stays, so show it with its date, or only for some days.
+
+### 8. Notifications
+
+`campaign.pause_failed`, `campaign.change_failed`, `campaign.ad_rejected`, `campaign.budget_nearly_spent` with path
+`/ads/campaigns/{campaignId}`; `ads.monthly_limit_near` and `ads.monthly_limit_reached` with path `/ads/campaigns`.
+**Neither page exists in the web app yet.**

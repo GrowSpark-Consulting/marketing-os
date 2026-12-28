@@ -50,6 +50,22 @@ export const adSpendLimitSchema = z.strictObject({
       basedOn: z.string(),
     })
     .nullable(),
+  /**
+   * Day 20: what the whole ad account spent this month, from Facebook's numbers; null until the first sync.
+   * Owners are told at 80 % and 90 %; at 100 % the ad account's campaigns are paused (D30).
+   * Optional since day 20: always sent.
+   */
+  spentThisMonth: z
+    .strictObject({
+      /** `2027-01`, in the ad account's timezone. */
+      month: z.string().regex(/^\d{4}-\d{2}$/),
+      spent: moneySchema,
+      /** Of the limit, rounded down; null while none is set. */
+      percent: z.int().nonnegative().nullable(),
+      syncedAt: isoDate,
+    })
+    .nullable()
+    .optional(),
 });
 export type AdSpendLimit = z.infer<typeof adSpendLimitSchema>;
 
@@ -70,7 +86,10 @@ export const AD_SPEND_LIMIT_REFUSED_CODES = [
 export const AD_SPEND_CONFLICT_REASONS = [
   /** No limit yet for this ad account: an Owner or Admin sets it first. */
   'monthly_spend_limit_not_set',
-  /** Planned spend of all campaigns of the ad account in one month would pass the limit. */
+  /**
+   * What the ad account spent this month (day 20), and what its campaigns plan to spend, would pass the
+   * limit; or the limit is used up already.
+   */
   'monthly_spend_limit_exceeded',
 ] as const;
 export type AdSpendConflictReason = (typeof AD_SPEND_CONFLICT_REASONS)[number];

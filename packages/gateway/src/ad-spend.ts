@@ -2,7 +2,8 @@
  * Planned ad spend per calendar month (D27), as pure functions: what one budget may spend in each month
  * of the ad account's timezone, and whether all campaigns of an ad account together stay within its
  * monthly limit. The wizard (campaign-rules.ts), the checklist and the gateway (ad-guardrails.ts) use
- * the same sums, so they never disagree.
+ * the same sums, so they never disagree. In the month that runs, what was spent (Meta's numbers, day 20,
+ * D30) takes the place of the plan for the days that are over.
  */
 import type { Money } from '@marketing-os/contracts';
 import { zonedParts } from '@marketing-os/core';
@@ -22,6 +23,16 @@ export interface PlannedBudget {
   end: Date | null;
   /** The ad account's: its months are the ones Meta bills. */
   timezone: string;
+}
+
+/** What the ad account spent in the running month, campaigns made in Ads Manager included. */
+export interface ActualSpend {
+  /** The last day Meta's numbers cover, `2027-01-14`, in the ad account's timezone. */
+  day: string;
+  /** From the first of the month up to the day before. */
+  beforeMinor: number;
+  /** On that day, which may not be over. */
+  onDayMinor: number;
 }
 
 /** A calendar month as one number, so months can be compared and counted. */
@@ -46,20 +57,21 @@ function dayOf(instant: Date, timezone: string): { day: number; month: Month } {
 
 /**
  * The most the budget may spend in `month`: a daily budget × its days in that month, a total budget
- * shared evenly over its days. The days at both ends count as whole days.
+ * shared evenly over its days. The days at both ends count as whole days. `from` and `to`: only these days.
  */
-function spendIn(budget: PlannedBudget, month: Month): number {
+function spendIn(budget: PlannedBudget, month: Month, from = -Infinity, to = Infinity): number {
   const first = dayOf(budget.start, budget.timezone);
   if (budget.end === null && budget.type === 'lifetime') {
     // Not allowed (it needs an end): counted whole where it starts.
-    return month === first.month ? budget.amountMinor : 0;
+    return month === first.month && first.day >= from && first.day <= to ? budget.amountMinor : 0;
   }
   const last =
     budget.end === null
       ? Infinity
       : // An end at midnight is still the day before.
         Math.max(first.day, dayOf(new Date(budget.end.getTime() - 1), budget.timezone).day);
-  const days = Math.min(last + 1, firstDay(month + 1)) - Math.max(first.day, firstDay(month));
+  const days =
+    Math.min(last + 1, firstDay(month + 1), to + 1) - Math.max(first.day, firstDay(month), from);
   if (days <= 0) return 0;
   return budget.type === 'daily'
     ? budget.amountMinor * days
@@ -78,7 +90,10 @@ export interface MonthlyExcess {
   /** `2027-01` */
   month: string;
   monthText: string;
+  /** Spent already, plus what is still planned. */
   plannedMinor: number;
+  /** Of it, spent already. */
+  spentMinor: number;
   overMinor: number;
   /** True when other campaigns are part of `plannedMinor`. */
   withOthers: boolean;
@@ -93,29 +108,48 @@ export function monthlyExcess(
   others: readonly PlannedBudget[],
   limitMinor: number,
   now: Date,
+  /** Null: no numbers for this month yet, so the plan counts from its first day. */
+  actual: ActualSpend | null = null,
 ): MonthlyExcess | null {
-  const from = Math.max(
-    dayOf(budget.start, budget.timezone).month,
-    dayOf(now, budget.timezone).month,
-  );
+  const thisMonth = dayOf(now, budget.timezone).month;
+  const from = Math.max(dayOf(budget.start, budget.timezone).month, thisMonth);
+  /** Spent and planned by these campaigns together. */
+  function total(month: Month): { all: number; spent: number } {
+    const planned = (first?: number, last?: number) =>
+      [budget, ...others].reduce((sum, b) => sum + spendIn(b, month, first, last), 0);
+    if (actual === null || month !== thisMonth) return { all: planned(), spent: 0 };
+    const today = Date.parse(actual.day) / DAY_MS;
+    return {
+      all:
+        actual.beforeMinor +
+        Math.max(actual.onDayMinor, planned(today, today)) +
+        planned(today + 1),
+      spent: actual.beforeMinor + actual.onDayMinor,
+    };
+  }
   let worst: MonthlyExcess | null = null;
   for (let month = from; month <= from + MONTHS_AHEAD; month += 1) {
     const own = spendIn(budget, month);
     if (own === 0) continue;
-    const rest = others.reduce((sum, other) => sum + spendIn(other, month), 0);
-    const overMinor = own + rest - limitMinor;
+    const { all, spent } = total(month);
+    const overMinor = all - limitMinor;
     if (overMinor > (worst?.overMinor ?? 0)) {
       worst = {
         month: monthKey(month),
         monthText: monthText(month),
-        plannedMinor: own + rest,
+        plannedMinor: all,
+        spentMinor: spent,
         overMinor,
-        withOthers: rest > 0,
+        withOthers: others.some((other) => spendIn(other, month) > 0),
       };
     }
   }
   return worst;
 }
+
+/** True when the budget may spend something in the month that runs. */
+export const spendsThisMonth = (budget: PlannedBudget, now: Date): boolean =>
+  spendIn(budget, dayOf(now, budget.timezone).month) > 0;
 
 /** `₹500` in plain text, for messages. */
 export function moneyText(money: Money): string {
@@ -130,8 +164,12 @@ export function moneyText(money: Money): string {
 export function overLimitText(excess: MonthlyExcess, limit: Money): string {
   const text = (amountMinor: number) => moneyText({ amountMinor, currency: limit.currency });
   const planned = `${text(excess.plannedMinor)} in ${excess.monthText}`;
-  return `This would exceed your ${text(limit.amountMinor)} monthly limit by ${text(excess.overMinor)}: up to ${planned}${excess.withOthers ? ', together with your other campaigns' : ''}.`;
+  const spent = excess.spentMinor > 0 ? ` (${text(excess.spentMinor)} is already spent)` : '';
+  return `This would exceed your ${text(limit.amountMinor)} monthly limit by ${text(excess.overMinor)}: up to ${planned}${spent}${excess.withOthers ? ', together with your other campaigns' : ''}.`;
 }
+
+export const limitUsedText = (spent: Money, limit: Money): string =>
+  `This ad account has spent ${moneyText(spent)} of its ${moneyText(limit)} monthly limit, so nothing more can run this month.`;
 
 export const LIMIT_NOT_SET_TEXT =
   'Set a monthly spend limit for this ad account first. An Owner or Admin can do this.';

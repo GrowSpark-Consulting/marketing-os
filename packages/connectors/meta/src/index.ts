@@ -122,11 +122,25 @@ export {
   readObjectStatus,
   readSavedAudienceTargeting,
   setAdSetStart,
+  setObjectBudget,
   setObjectStatus,
   type AdObjectEdge,
   type AdObjectParent,
   type ObjectStatus,
 } from './publish.js';
+export {
+  leadsOf,
+  minorFromDecimal,
+  readInsights,
+  readLiveCampaign,
+  readLiveCampaigns,
+  type InsightsLevel,
+  type InsightsRow,
+  type LiveAd,
+  type LiveAdSet,
+  type LiveCampaign,
+  type LiveCampaigns,
+} from './insights.js';
 export { explainPublishError, type PublishErrorText } from './publish-errors.js';
 export {
   readInterests,

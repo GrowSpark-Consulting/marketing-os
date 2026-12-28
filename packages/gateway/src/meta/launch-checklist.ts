@@ -35,6 +35,8 @@ export interface ChecklistFacts {
     reasonText: string | null;
     nextStep: string | null;
     hasPaymentMethod: boolean | null;
+    /** The spending limit set in Meta itself (day 20); null: none. */
+    spendCap: Money | null;
   } | null;
   /** The Page the ad is shown as; null: none chosen. */
   page: { name: string; usable: boolean } | null;
@@ -56,6 +58,7 @@ const LABELS: Readonly<Record<ChecklistItemKey, string>> = {
   payment_method: 'Payment method',
   spend_limit_set: 'Monthly spend limit',
   budget_within_limit: 'Budget',
+  account_spending_limit: 'Spending limit in Meta',
   special_ad_category: 'Special ad category',
   facebook_page: 'Facebook Page',
   pixel: 'Pixel',
@@ -174,6 +177,18 @@ function budgetWithinLimit(facts: ChecklistFacts): Outcome | null {
         'ad_set',
       )
     : fail('The budget is not right yet.', issue.message, 'ad_set');
+}
+
+/** The backstop outside our own limit (day 20, D30): advice only, and we never set it ourselves. */
+export const NO_SPENDING_LIMIT = {
+  message: 'This ad account has no spending limit in Meta itself.',
+  nextStep: 'Set an account spending limit in Meta as a backstop (Ads Manager → Billing).',
+} as const;
+function accountSpendingLimit({ adAccount: account }: ChecklistFacts): Outcome | null {
+  if (account === null) return null;
+  return account.spendCap === null
+    ? warning(NO_SPENDING_LIMIT.message, NO_SPENDING_LIMIT.nextStep, 'connected_accounts')
+    : pass(`Meta stops this ad account at ${moneyText(account.spendCap)}.`);
 }
 
 const specialAdCategory = ({ campaign }: ChecklistFacts): Outcome =>
@@ -323,6 +338,7 @@ export function launchChecklist(facts: ChecklistFacts): LaunchChecklist {
     payment_method: paymentMethod(facts),
     spend_limit_set: spendLimitSet(facts),
     budget_within_limit: budgetWithinLimit(facts),
+    account_spending_limit: accountSpendingLimit(facts),
     special_ad_category: specialAdCategory(facts),
     facebook_page: facebookPage(facts),
     pixel: pixel(facts),

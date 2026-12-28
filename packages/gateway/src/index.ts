@@ -69,7 +69,12 @@ export {
   type NotificationView,
 } from './notifications.js';
 export { readMonthlyLimit, type AdAction, type StoredSpendLimit } from './ad-guardrails.js';
-export { mostSpentInAMonth, monthlyExcess, type PlannedBudget } from './ad-spend.js';
+export {
+  mostSpentInAMonth,
+  monthlyExcess,
+  type ActualSpend,
+  type PlannedBudget,
+} from './ad-spend.js';
 export { type Refusal } from './refusal.js';
 export {
   AD_ASSIST_APPROVAL_SETTING,
@@ -77,6 +82,7 @@ export {
   APPROVAL_EXPIRY_SETTING,
   AUTOPILOT_LIMITS_SETTING,
   autopilotLimitsSchema,
+  MONTHLY_LIMIT_ALERTS_SETTING,
   monthlySpendLimitSetting,
   type AutopilotLimits,
 } from './settings.js';
@@ -98,6 +104,9 @@ export {
 } from './meta/connections.js';
 export {
   metaAdImagesSendHandler,
+  metaCampaignChangeHandler,
+  metaCampaignPauseHandler,
+  metaCampaignSyncHandlers,
   metaCampaignDeleteHandler,
   metaCampaignPublishHandler,
   metaCampaignStartHandler,
@@ -116,6 +125,11 @@ export {
 export { createCampaignAi, type CampaignAi, type CampaignAiOptions } from './meta/campaign-ai.js';
 export {
   metaAdImagesSendJob,
+  metaCampaignChangeJob,
+  metaCampaignPauseJob,
+  metaCampaignStatusSyncJob,
+  metaInsightsResyncJob,
+  metaInsightsSyncJob,
   metaCampaignDeleteJob,
   metaCampaignPublishJob,
   metaCampaignStartJob,
@@ -138,6 +152,23 @@ export {
   type CampaignStepSave,
 } from './meta/campaign-drafts.js';
 export { campaignActions, type CampaignActionsOptions } from './meta/campaign-actions.js';
+export { campaignChangeActions } from './meta/campaign-changes.js';
+export {
+  createCampaignControl,
+  type CampaignControl,
+  type CampaignControlOptions,
+} from './meta/campaign-control.js';
+export {
+  createCampaignSync,
+  INSIGHTS_DAYS,
+  type CampaignSync,
+  type CampaignSyncOptions,
+} from './meta/campaign-sync.js';
+export {
+  ensureCampaignSync,
+  INSIGHTS_SYNC_MS,
+  STATUS_SYNC_MS,
+} from './meta/campaign-sync-tasks.js';
 export {
   createCampaignPublisher,
   type CampaignPublisher,

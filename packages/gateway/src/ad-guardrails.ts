@@ -3,13 +3,16 @@
  * wizard: an action that touches ads declares what it does (`ActionSpec.adAction`), and the gateway
  * checks it whoever asks, on the request and again on approve.
  *
- * 1. Monthly limit: what all campaigns of the ad account plan to spend in a calendar month, this one
- *    included, stays within the ad account's limit. No limit set → nothing can be published. Refused
+ * 1. Monthly limit: what the ad account spent this month (day 20), and what all its campaigns plan to spend
+ *    in it or a later month, this one included, stays within the ad account's limit. No limit set → nothing can be published. Refused
  *    (409), never sent to approval: raising the limit is its own, logged decision.
  * 2. Daily change: a live budget changed by more than the set percentage since the ad account's day
  *    began needs approval.
  * 3. The AI: in Manual always, in Assist unless the business turned the rule off, a change to an ad
  *    needs approval. In Autopilot only within the Autopilot limits and rule 2.
+ *
+ * 4. A pause (day 20, D30) spends nothing and stops spending: it runs at once for a member and for the
+ *    system, also when the monthly limit is used up. Only a pause the AI asks for needs approval, always.
  *
  * The values are business settings (settings.ts); a missing or unreadable one means the strict rule.
  */
@@ -20,16 +23,22 @@ import type { TenantTransaction } from '@marketing-os/db';
 import { z } from 'zod';
 import {
   LIMIT_NOT_SET_TEXT,
+  limitUsedText,
   monthlyExcess,
   mostSpentInAMonth,
   overLimitText,
+  spendsThisMonth,
   type PlannedBudget,
 } from './ad-spend.js';
+import { readMonthSpend, spentMinor } from './meta/ad-metrics.js';
 import { submittedBudgets } from './meta/draft-store.js';
 import { refusal } from './refusal.js';
 import {
   AD_ASSIST_APPROVAL_SETTING,
   AD_BUDGET_CHANGE_SETTING,
+  DEFAULT_MONTHLY_LIMIT_ALERTS,
+  MONTHLY_LIMIT_ALERTS_SETTING,
+  monthlyLimitAlertsSchema,
   monthlySpendLimitSetting,
   readSetting,
 } from './settings.js';
@@ -54,6 +63,8 @@ export interface AdAction {
     /** The budget when the ad account's day began, so several small changes in one day add up. */
     dayStartMinor: number;
   };
+  /** It only pauses something that runs (rule 4). */
+  pausesLive?: true;
 }
 
 /** D27's defaults, for a missing or unreadable setting. */
@@ -76,6 +87,10 @@ export async function readMonthlyLimit(
   return (await readSetting(key, storedLimitSchema, db)) ?? null;
 }
 
+export const readMonthlyLimitAlerts = async (db?: Pick<TenantTransaction, 'businessSetting'>) =>
+  (await readSetting(MONTHLY_LIMIT_ALERTS_SETTING, monthlyLimitAlertsSchema, db)) ??
+  DEFAULT_MONTHLY_LIMIT_ALERTS;
+
 function overLimit(message: string, details: AdSpendConflictDetails) {
   return refusal('spend_guardrail', new ConflictError(message, { details }));
 }
@@ -84,7 +99,8 @@ function overLimit(message: string, details: AdSpendConflictDetails) {
 export async function assertWithinMonthlyLimit(
   ad: AdAction,
   now: Date,
-  db: Pick<TenantTransaction, 'businessSetting' | 'campaignDraft'> = getContext().db,
+  db: Pick<TenantTransaction, 'businessSetting' | 'campaignDraft' | 'adMetricsDaily'> = getContext()
+    .db,
 ): Promise<void> {
   if (ad.budget === null) return;
   const { adAccountExternalId, currency, budget, budgetChange } = ad;
@@ -102,9 +118,27 @@ export async function assertWithinMonthlyLimit(
     });
   }
   const others = await submittedBudgets(db, adAccountExternalId, ad.campaignDraftId);
-  const excess = monthlyExcess(budget, others, stored.amountMinor, now);
-  if (excess === null) return;
+  const actual = await readMonthSpend(db, adAccountExternalId, budget.timezone, now);
+  const excess = monthlyExcess(budget, others, stored.amountMinor, now, actual);
   const money = (amountMinor: number): Money => ({ amountMinor, currency });
+  const spent = spentMinor(actual);
+  const { pausePercent } = await readMonthlyLimitAlerts(db);
+  // Used up as far as the watch on the limit goes (monthly-limit.ts): it would pause this again at once.
+  if (
+    actual !== null &&
+    spent * 100 >= pausePercent * stored.amountMinor &&
+    spendsThisMonth(budget, now)
+  ) {
+    throw overLimit(limitUsedText(money(spent), money(stored.amountMinor)), {
+      reason: 'monthly_spend_limit_exceeded',
+      adAccountExternalId,
+      month: actual.day.slice(0, 7),
+      limit: money(stored.amountMinor),
+      planned: money(Math.max(spent, excess?.plannedMinor ?? 0)),
+      over: money(Math.max(0, spent - stored.amountMinor, excess?.overMinor ?? 0)),
+    });
+  }
+  if (excess === null) return;
   throw overLimit(overLimitText(excess, money(stored.amountMinor)), {
     reason: 'monthly_spend_limit_exceeded',
     adAccountExternalId,
@@ -156,6 +190,7 @@ export async function adActionNeedsApproval(
   withinAutopilotLimits: () => Promise<boolean>,
 ): Promise<boolean> {
   const ctx = getContext();
+  if (ad.pausesLive === true) return ctx.actorType === 'ai';
   if (ctx.actorType === 'system') return true;
   if (ctx.actorType === 'ai') {
     const business = await ctx.db.business.findFirst({ select: { autonomyLevel: true } });

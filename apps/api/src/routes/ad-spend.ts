@@ -20,15 +20,17 @@ function idOf(req: { params: AdAccountParams }): string {
   return req.params.adAccountId;
 }
 
-export const getAdSpendLimitHandler: RequestHandler<AdAccountParams> = async (req, res) => {
-  sendJson(res, adSpendLimitSchema, await getAdSpendLimit(idOf(req)));
-};
+export function getAdSpendLimitHandler(deps: RouteDependencies): RequestHandler<AdAccountParams> {
+  return async (req, res) => {
+    sendJson(res, adSpendLimitSchema, await getAdSpendLimit(idOf(req), deps.now()));
+  };
+}
 
 export function setAdSpendLimitHandler(deps: RouteDependencies): RequestHandler<AdAccountParams> {
   return async (req, res) => {
     const id = idOf(req);
     // Another business's ad account is 404 before the body is looked at (rule 4).
-    await getAdSpendLimit(id);
+    await getAdSpendLimit(id, deps.now());
     const input = parseInput(updateAdSpendLimitRequestSchema, req.body);
     sendJson(res, adSpendLimitSchema, await setAdSpendLimit(id, input, deps.now()));
   };

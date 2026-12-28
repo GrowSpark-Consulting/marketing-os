@@ -12,6 +12,9 @@
  * - `ads.daily_budget_change_limit_percent`: a live budget changed by more than this in a day needs
  *   approval (default 20). `ads.assist_changes_need_approval`: in Assist mode every change the AI
  *   proposes to a live ad needs approval (default true). Missing or unreadable → the default (D27).
+ * - `ads.monthly_limit_alerts` (day 20, D30): { notifyPercents: [80, 90], pausePercent: 100 }, of the monthly
+ *   limit and by what was really spent: Owners are told at each of the first, and at the second the system
+ *   pauses the ad account's campaigns. Missing or unreadable → these numbers.
  * - `notifications.email_alerts` (jobs/email-alert.ts): false turns the approval emails off.
  */
 import { getContext } from '@marketing-os/core';
@@ -22,6 +25,18 @@ export const AUTOPILOT_LIMITS_SETTING = 'gateway.autopilot_limits';
 export const APPROVAL_EXPIRY_SETTING = 'approvals.expiry_hours';
 export const AD_BUDGET_CHANGE_SETTING = 'ads.daily_budget_change_limit_percent';
 export const AD_ASSIST_APPROVAL_SETTING = 'ads.assist_changes_need_approval';
+export const MONTHLY_LIMIT_ALERTS_SETTING = 'ads.monthly_limit_alerts';
+/** Above 100 the limit would be no limit. */
+const percent = z.number().positive().max(100);
+export const monthlyLimitAlertsSchema = z.object({
+  notifyPercents: z.array(percent).max(10),
+  pausePercent: percent,
+});
+export type MonthlyLimitAlerts = z.infer<typeof monthlyLimitAlertsSchema>;
+export const DEFAULT_MONTHLY_LIMIT_ALERTS: MonthlyLimitAlerts = {
+  notifyPercents: [80, 90],
+  pausePercent: 100,
+};
 /** One row per ad account, by Meta's ID: the limit outlives a disconnect (D27). */
 export const monthlySpendLimitSetting = (adAccountExternalId: string) =>
   `ads.monthly_spend_cap:${adAccountExternalId}`;

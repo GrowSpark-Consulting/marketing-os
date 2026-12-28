@@ -20,7 +20,7 @@ Meta's docs were read on 28 Dec 2026 for Marketing API v27.0.
   is switched off for this workspace." After switching on, "Retry" continues.
 - The switches do not stop three things: the images step 3 sends to the ad account's library when a draft is
   saved (D28: files only, no ad, no spend); deleting what was created, which must always be possible; and
-  campaigns that already run (pause those in Ads Manager until day 20).
+  campaigns that already run. Pausing those always works, also with both switches off (D30).
 - `pnpm meta:publish` writes `feature_flag.changed` in the business's activity log.
 
 ## From submit to running
@@ -67,6 +67,8 @@ an approval is used once, and the campaign names the one job that may work on it
   the gateway and are logged. Neither needs a second approval: a retry publishes what was approved, and
   a deletion only removes paused objects. Editors may do both. A campaign that ever ran cannot be deleted here.
 - A campaign whose job gave no sign of life for 15 minutes can be retried or deleted.
+- **Every retry runs all last checks again** (step 4 above) before anything is switched on, whoever retries and however
+  much later. A partly active campaign cannot be deleted here (409): pause it first (day 20).
 
 ## Payment method
 
@@ -115,4 +117,4 @@ by side. The budget is copied at the submit.
 
 - **An ad account with more than 10,000 creatives:** the search after an unknown result cannot finish. The
   campaign stays `failed`, with "Delete what was created".
-- **Day 20:** delivery status kept up to date, pause and resume, budget changes.
+- Delivery status kept up to date, pause and resume, budget changes: built on day 20 (D30).
