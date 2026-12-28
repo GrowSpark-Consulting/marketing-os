@@ -98,6 +98,20 @@ describe('insights', () => {
     );
   });
 
+  it('the whole period: one row per campaign, not one per day', async () => {
+    const { client, recorded } = clientOn({
+      [`act_${ACCOUNT}/insights`]: fixture('insights-campaign'),
+    });
+    const [row] = await readInsights(client, TEST_TOKEN, ACCOUNT, {
+      ...DAY,
+      level: 'campaign',
+      campaignIds: [CAMPAIGN],
+      wholePeriod: true,
+    });
+    expect(row?.frequency).toBe('1.25');
+    expect(recorded.urls[0]?.searchParams.has('time_increment')).toBe(false);
+  });
+
   it('a row it cannot read is an error, never a smaller spend', async () => {
     const good = fixture('insights-account');
     const [row] = (good.body as { data: object[] }).data;

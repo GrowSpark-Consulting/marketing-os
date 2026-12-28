@@ -1018,6 +1018,33 @@ describe('insights', () => {
     expect(asked?.get('filtering')).not.toContain(old.meta);
   });
 
+  it('every night, with one more call: how often one person saw it in the last 7 full days (day 21)', async () => {
+    const c = await live();
+    const unseen = await live();
+    answer(insights(c, '100'));
+    const updatedAt = async () =>
+      (await db().campaign.findFirst({ where: { id: c.id } }))?.updatedAt.getTime();
+    const before = await updatedAt();
+    await sync('resync');
+    expect(meta.requests()).toHaveLength(5);
+    const whole = meta
+      .requests()
+      .map((r) => r.url.searchParams)
+      .filter((q) => !q.has('time_increment'));
+    expect(whole.map((q) => JSON.parse(q.get('time_range') ?? '') as unknown)).toEqual([
+      { since: '2027-01-08', until: '2027-01-14' },
+    ]);
+    const frequency = async (one: Live) => {
+      const row = await db().campaign.findFirst({ where: { id: one.id } });
+      return [Number(row?.frequencyLast7Days), row?.frequencyUntil?.toISOString().slice(0, 10)];
+    };
+    expect(await frequency(c)).toEqual([1.25, '2027-01-14']);
+    // Meta left it out: nobody saw it.
+    expect(await frequency(unseen)).toEqual([0, '2027-01-14']);
+    // Not a change of the campaign: the status sync compares with that time.
+    expect(await updatedAt()).toBe(before);
+  });
+
   it('nothing runs any more: the tasks end and ask Meta nothing', async () => {
     for (const which of ['status', 'insights', 'resync'] as const) {
       h.clock.now = NOW;

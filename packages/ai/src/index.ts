@@ -98,6 +98,12 @@ export {
   type WriteAdCopyInput,
 } from './campaign-ai.js';
 export {
+  DASHBOARD_EXPLAIN_AI_TASK,
+  explainNumber,
+  readExplanation,
+  type ExplainNumberInput,
+} from './dashboard-explain.js';
+export {
   ONBOARDING_CONTEXT_MAX_CHARS,
   ONBOARDING_FOLLOW_UP_AI_TASK,
   ONBOARDING_SUGGEST_AI_TASK,

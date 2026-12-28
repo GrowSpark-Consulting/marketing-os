@@ -15,6 +15,9 @@
  * - `ads.monthly_limit_alerts` (day 20, D30): { notifyPercents: [80, 90], pausePercent: 100 }, of the monthly
  *   limit and by what was really spent: Owners are told at each of the first, and at the second the system
  *   pauses the ad account's campaigns. Missing or unreadable → these numbers.
+ * - `ads.fatigue_warning` (day 21, D31): { frequencyAbove: 3, ctrDropPercent: 20 }: the dashboard warns when one
+ *   person saw the ads more often than this in 7 days and the click rate fell by at least this much against
+ *   the 7 days before. Missing or unreadable → these numbers.
  * - `notifications.email_alerts` (jobs/email-alert.ts): false turns the approval emails off.
  */
 import { getContext } from '@marketing-os/core';
@@ -36,6 +39,15 @@ export type MonthlyLimitAlerts = z.infer<typeof monthlyLimitAlertsSchema>;
 export const DEFAULT_MONTHLY_LIMIT_ALERTS: MonthlyLimitAlerts = {
   notifyPercents: [80, 90],
   pausePercent: 100,
+};
+export const FATIGUE_WARNING_SETTING = 'ads.fatigue_warning';
+export const fatigueWarningSchema = z.object({
+  frequencyAbove: z.number().positive(),
+  ctrDropPercent: z.number().positive().max(100),
+});
+export const DEFAULT_FATIGUE_WARNING: z.infer<typeof fatigueWarningSchema> = {
+  frequencyAbove: 3,
+  ctrDropPercent: 20,
 };
 /** One row per ad account, by Meta's ID: the limit outlives a disconnect (D27). */
 export const monthlySpendLimitSetting = (adAccountExternalId: string) =>

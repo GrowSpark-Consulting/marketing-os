@@ -5,6 +5,7 @@
 // Delete rules (D11), chosen per table:
 // - campaign_drafts → businesses CASCADE: unfinished work with no history value of its own (the
 //   activity log keeps who created and saved it).
+// - meta_metric_explanations → businesses CASCADE: copies of AI answers, kept 24 hours (day 21).
 // - meta_ad_images → businesses CASCADE: a note of what Meta already has, worthless without the business.
 // - campaigns → businesses RESTRICT: what was sent to Meta and spends money, with who approved it, is
 //   history; only the hard-delete job removes it. → campaign_drafts, approvals, scheduled_tasks RESTRICT:
@@ -300,6 +301,10 @@ model Campaign {
   heldByUserId            String?               @map("held_by_user_id") @db.Uuid
   /// Why, when a reason was given.
   holdReason              String?               @map("hold_reason") @db.VarChar(1000)
+  /// Day 21: how often one person saw its ads in the 7 full days that end on `frequency_until` (a day of
+  /// the ad account), asked of Meta every night: people cannot be added up from the daily rows.
+  frequencyLast7Days      Decimal?              @map("frequency_last_7_days") @db.Decimal(9, 4)
+  frequencyUntil          DateTime?             @map("frequency_until") @db.Date
   createdAt               DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt               DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -440,5 +445,33 @@ model AdMetricsDaily {
   @@unique([businessId, level, metaObjectId, date])
   @@index([businessId, adAccountExternalId, level, date])
   @@index([businessId, campaignId, level, date])
+  // The dashboard (day 21): a period of all campaigns.
+  @@index([businessId, level, date])
   @@map("ad_metrics_daily")
+}
+
+/// Day 21 (D31): the AI's explanation of a number of the Meta Ads dashboard, kept so the same question is
+/// not paid for twice in 24 hours. A newer one takes its place; old ones go when the next one is written.
+/// It is written from our stored numbers and campaign names only: no contacts, no leads.
+model MetaMetricExplanation {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  businessId  String   @map("business_id") @db.Uuid
+  /// contracts META_DASHBOARD_METRICS.
+  metric      String   @db.VarChar(40)
+  currency    String   @db.Char(3)
+  periodFrom  DateTime @map("period_from") @db.Date
+  periodTo    DateTime @map("period_to") @db.Date
+  explanation String   @db.VarChar(2000)
+  nextSteps   String[] @map("next_steps")
+  /// The numbers are as of then.
+  explainedAt DateTime @map("explained_at") @db.Timestamptz(3)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // CASCADE (D11): a copy of an answer, worthless without the business. What it cost is in ai_usage.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([businessId, metric, currency, periodFrom, periodTo])
+  @@index([businessId, explainedAt])
+  @@map("meta_metric_explanations")
 }
