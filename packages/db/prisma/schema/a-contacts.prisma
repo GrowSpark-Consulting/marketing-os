@@ -56,6 +56,9 @@ enum ConsentSource {
   import
   manual
   ad_lead
+  /// The person said so in that channel (week 5, contacts.fromChannel).
+  whatsapp
+  email
 
   @@map("consent_source")
 }
@@ -97,6 +100,19 @@ model Contact {
   customerSince         DateTime?     @map("customer_since") @db.Timestamptz(3)
   /// Values by custom field ID (contracts customFieldValuesSchema).
   customFields          Json          @default("{}") @map("custom_fields")
+  /// Where the person came from (week 5, D34): the earliest and the latest touch.
+  firstTouchId          String?        @map("first_touch_id") @db.Uuid
+  lastTouchId           String?        @map("last_touch_id") @db.Uuid
+  /// The two touches at the moment the contact became a customer: they get the credit for its value. Only while
+  /// lead_status is customer (CHECK).
+  customerFirstTouchId  String?        @map("customer_first_touch_id") @db.Uuid
+  customerLastTouchId   String?        @map("customer_last_touch_id") @db.Uuid
+  /// The person's last activity, for segments (D35). Kept by triggers on contact_events and contact_touches.
+  lastActivityAt        DateTime       @default(now()) @map("last_activity_at") @db.Timestamptz(3)
+  /// The latest consent record per channel, for segments; null: none. Kept by a trigger on contact_consents, which
+  /// stays the proof. Senders still ask consent.filterEligible.
+  whatsappConsent       ConsentStatus? @map("whatsapp_consent")
+  emailConsent          ConsentStatus? @map("email_consent")
   createdByType         ActorType     @map("created_by_type")
   /// Not a foreign key (D11).
   createdByUserId       String?       @map("created_by_user_id") @db.Uuid
@@ -117,6 +133,13 @@ model Contact {
   duplicatesB  ContactDuplicate[] @relation("ContactDuplicateB")
   metaLeads    MetaLead[]
   websiteLeads WebsiteLead[]
+  touches            ContactTouch[]             @relation("ContactTouches")
+  snapshots          SegmentSnapshotRecipient[]
+  // DEFERRABLE INITIALLY DEFERRED in the migration: a contact and its first touch point at each other.
+  firstTouch         ContactTouch?              @relation("ContactFirstTouch", fields: [businessId, firstTouchId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  lastTouch          ContactTouch?              @relation("ContactLastTouch", fields: [businessId, lastTouchId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  customerFirstTouch ContactTouch?              @relation("ContactCustomerFirstTouch", fields: [businessId, customerFirstTouchId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  customerLastTouch  ContactTouch?              @relation("ContactCustomerLastTouch", fields: [businessId, customerLastTouchId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([businessId, id])
   // The list: newest first (UUID v7 follows creation time), cursor on id.
@@ -126,6 +149,9 @@ model Contact {
   @@index([businessId, email])
   @@index([businessId, leadStatus])
   @@index([businessId, customerSince])
+  @@index([businessId, lastActivityAt])
+  @@index([businessId, firstTouchId])
+  @@index([businessId, lastTouchId])
   // Search (ILIKE '%q%'): trigram GIN indexes, business_id first (rule 2) through btree_gin. The
   // operator classes are written as Prisma introspects them (no schema), so CI's drift check passes;
   // the migration SQL names the schema (extensions.uuid_ops, extensions.gin_trgm_ops). If Prisma

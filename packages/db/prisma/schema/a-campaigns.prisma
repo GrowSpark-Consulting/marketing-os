@@ -377,6 +377,8 @@ model Campaign {
 
   websiteLeads WebsiteLead[]
 
+  contactTouches ContactTouch[]
+
   @@unique([businessId, id])
   /// A sync updates the same row, never a copy.
   @@unique([businessId, metaCampaignId])
@@ -461,6 +463,8 @@ model Ad {
   creative AdCreative @relation(fields: [businessId, creativeId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
 
   websiteLeads WebsiteLead[]
+
+  contactTouches ContactTouch[]
 
   @@unique([businessId, id])
   @@unique([businessId, metaAdId])

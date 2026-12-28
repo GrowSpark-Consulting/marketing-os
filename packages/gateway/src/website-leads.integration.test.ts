@@ -4,7 +4,8 @@ import { leadReceivedEventSchema, type WebsiteFormSubmission } from '@marketing-
 import { ContextError, getContext } from '@marketing-os/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { activityOf, asSystemTest, createTestBusiness, testDatabase } from './test/support.js';
-import { contacts, type WebsiteFormOptions } from './website-leads.js';
+import { contacts } from './contacts-service.js';
+import { type WebsiteFormOptions } from './website-leads.js';
 
 const database = testDatabase();
 let mine: string;

@@ -16,6 +16,9 @@
  * - Match among active contacts on the phone first, then the email; earlier values of the same call
  *   count too. Only empty fields are filled, nothing is overwritten, two contacts are never merged.
  * - Phone of one contact and email of another: the phone match is used and the pair is flagged.
+ * - **Touch** (D34): every person of a call gets one touch, new or matched, and with it their first and last touch.
+ *   `touch` is required, so no source can forget where its people came from. The caller puts the same touch in its
+ *   timeline entry (`touchData`).
  * - Consent is only ever a `granted` record with the exact wording (`grantConsents`); a phone is not
  *   WhatsApp consent and an email is not email consent.
  *
@@ -31,7 +34,7 @@ import {
   type ContactSource,
   type LeadStatus,
 } from '@marketing-os/contracts';
-import type { Contact, TenantTransaction } from '@marketing-os/db';
+import type { ConsentSource, Contact, TenantTransaction } from '@marketing-os/db';
 import { recordActivity } from './activity.js';
 import {
   ACTIVE,
@@ -48,6 +51,7 @@ import {
   type CustomValues,
   type EventData,
 } from './contacts.js';
+import { touchRow, type TouchFacts } from './contact-touches.js';
 import { getContext } from './context.js';
 
 // ---- Match or create -------------------------------------------------------------------------------------
@@ -66,6 +70,8 @@ export interface ContactValues {
 }
 
 export interface FindOrCreateContactsOptions {
+  /** What brought these people in. Its `ref` is stored once per contact. */
+  touch: TouchFacts;
   /** The source of new contacts. */
   source: ContactSource;
   /** What to do with an existing contact (D24). Default `fill_empty`. */
@@ -94,6 +100,8 @@ export interface MatchedContact {
   filled: Set<string>;
   /** This call raised a new possible duplicate of this contact. */
   duplicateFlagged: boolean;
+  /** The touch of this call (also when it was stored before); null for a contact that was skipped. */
+  touchId: string | null;
 }
 
 export interface ContactMatch {
@@ -193,6 +201,7 @@ export async function findOrCreateContacts(
       isNew: false,
       filled: new Set(),
       duplicateFlagged: false,
+      touchId: null,
       own: own.has(contact.id),
       touched: false,
       needsFlag: false,
@@ -211,6 +220,7 @@ export async function findOrCreateContacts(
       isNew: true,
       filled: new Set(),
       duplicateFlagged: false,
+      touchId: randomUUIDv7(),
       own: true,
       touched: true,
       needsFlag,
@@ -267,8 +277,13 @@ export async function findOrCreateContacts(
               customerValueMinor: BigInt(t.customerValueMinor ?? 0),
               customerValueCurrency: options.currency ?? null,
               customerSince: options.at ?? new Date(),
+              customerFirstTouchId: t.touchId,
+              customerLastTouchId: t.touchId,
             }
           : {}),
+        // The touch itself follows below: the keys are checked at the end of the transaction.
+        firstTouchId: t.touchId,
+        lastTouchId: t.touchId,
         customFields: t.customFields,
         createdByType: actor.type,
         createdByUserId: actor.userId,
@@ -286,8 +301,16 @@ export async function findOrCreateContacts(
       })),
     });
   }
+  const pointers = await touchExisting(
+    tx,
+    existing.filter((contact) => targets.some((t) => t.id === contact.id && t.touched)),
+    options.touch,
+  );
   for (const t of targets) {
-    if (t.isNew || t.filled.size === 0) continue;
+    if (t.isNew || !t.touched) continue;
+    const pointer = pointers.get(t.id);
+    t.touchId = pointer?.touchId ?? null;
+    if (t.filled.size === 0 && pointer?.moved === undefined) continue;
     await tx.contact.update({
       where: { id: t.id },
       data: {
@@ -296,7 +319,16 @@ export async function findOrCreateContacts(
         ...(t.filled.has('email') ? { email: t.email } : {}),
         ...(t.filled.has('city') ? { city: t.city } : {}),
         customFields: t.customFields,
+        ...pointer?.moved,
       },
+    });
+  }
+  const added = targets.filter(
+    (t) => t.touchId !== null && (t.isNew || pointers.get(t.id)?.isNew === true),
+  );
+  if (added.length > 0) {
+    await tx.contactTouch.createMany({
+      data: added.map((t) => touchRow(businessId, t.id, t.touchId ?? '', options.touch)),
     });
   }
 
@@ -309,6 +341,61 @@ export async function findOrCreateContacts(
     if (await flagPair(tx, pair)) target.duplicateFlagged = true;
   }
   return results;
+}
+
+interface TouchPointer {
+  touchId: string;
+  /** False: this event was stored for this contact before. */
+  isNew: boolean;
+  /** The contact's first or last touch changes: by when it happened, not by when it reached us. */
+  moved?: { firstTouchId?: string; lastTouchId?: string };
+}
+
+/** The touch each of these existing contacts gets, and what it does to their first and last touch. */
+async function touchExisting(
+  tx: TenantTransaction,
+  contacts: readonly Contact[],
+  touch: TouchFacts,
+): Promise<Map<string, TouchPointer>> {
+  const result = new Map<string, TouchPointer>();
+  if (contacts.length === 0) return result;
+  const ends = contacts.flatMap((c) => [c.firstTouchId, c.lastTouchId]).filter((id) => id !== null);
+  const [repeats, known] = await Promise.all([
+    tx.contactTouch.findMany({
+      where: {
+        source: touch.source,
+        ref: touch.ref,
+        contactId: { in: contacts.map((contact) => contact.id) },
+      },
+      select: { id: true, contactId: true },
+    }),
+    tx.contactTouch.findMany({
+      where: { id: { in: [...new Set(ends)] } },
+      select: { id: true, occurredAt: true },
+    }),
+  ]);
+  const repeated = new Map(repeats.map((row) => [row.contactId, row.id]));
+  const at = new Map(known.map((row) => [row.id, row.occurredAt]));
+  for (const contact of contacts) {
+    const before = repeated.get(contact.id);
+    if (before !== undefined) {
+      result.set(contact.id, { touchId: before, isNew: false });
+      continue;
+    }
+    const touchId = randomUUIDv7();
+    const first = at.get(contact.firstTouchId ?? '');
+    const last = at.get(contact.lastTouchId ?? '');
+    const moved = {
+      ...(first === undefined || touch.occurredAt < first ? { firstTouchId: touchId } : {}),
+      ...(last === undefined || touch.occurredAt >= last ? { lastTouchId: touchId } : {}),
+    };
+    result.set(contact.id, {
+      touchId,
+      isNew: true,
+      ...(Object.keys(moved).length === 0 ? {} : { moved }),
+    });
+  }
+  return result;
 }
 
 /** Flags two contacts that one person's phone and email point at (once per pair, never merged). True: new. */
@@ -348,7 +435,7 @@ export interface ConsentGrant {
   channel: ConsentChannel;
   /** The exact wording the person agreed to. */
   wording: string;
-  source: 'form' | 'ad_lead' | 'import';
+  source: ConsentSource;
   ipAddress?: string | null;
   /** A website form (day 23): the page the box was on, and the browser. */
   pagePath?: string | null;
@@ -410,7 +497,8 @@ export interface GivenConsent {
   channel: ConsentChannel;
   /** The exact wording shown next to the box. */
   wording: string;
-  source: 'form' | 'ad_lead';
+  /** `whatsapp`, `email`: said in that channel. `manual`: told to a teammate. */
+  source: Exclude<ConsentSource, 'import'>;
   ipAddress?: string | null;
   pagePath?: string | null;
   userAgent?: string | null;
@@ -431,6 +519,8 @@ export interface FindOrCreateContactInput {
   customText?: Readonly<Record<string, string>>;
   /** Consent given with this submission: recorded as `granted` with the wording. */
   consents?: readonly GivenConsent[];
+  /** What brought the person in (D34). */
+  touch: TouchFacts;
 }
 
 export interface FindOrCreateContactResult {
@@ -448,6 +538,8 @@ export interface FindOrCreateContactResult {
   returning: { previousLeadStatus: LeadStatus; leadStatus: LeadStatus } | null;
   /** This enquiry raised a new possible duplicate of the contact, for review. */
   duplicateFlagged: boolean;
+  /** Null only for `no_contact`. */
+  touchId: string | null;
 }
 
 const clip = (value: string | null | undefined, max: number): string | null => {
@@ -485,6 +577,7 @@ export async function findOrCreateContact(
       invalid,
       returning: null,
       duplicateFlagged: false,
+      touchId: null,
     };
   }
 
@@ -516,6 +609,7 @@ export async function findOrCreateContact(
     ],
     {
       source: input.source,
+      touch: input.touch,
       ...(input.createdData === undefined ? {} : { createdData: input.createdData }),
     },
   );
@@ -586,7 +680,7 @@ export async function findOrCreateContact(
 
   const contact = await tx.contact.findFirst({ where: { id } });
   if (contact === null) throw new Error('The contact just written is missing.');
-  const { duplicateFlagged } = match.contact;
+  const { duplicateFlagged, touchId } = match.contact;
   return {
     outcome: isNew ? 'created' : 'matched',
     contact,
@@ -594,5 +688,6 @@ export async function findOrCreateContact(
     invalid,
     returning,
     duplicateFlagged,
+    touchId,
   };
 }

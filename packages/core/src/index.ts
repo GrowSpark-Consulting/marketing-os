@@ -14,3 +14,4 @@ export * from './phone.js';
 export * from './time.js';
 export * from './contacts.js';
 export * from './contact-match.js';
+export * from './contact-touches.js';

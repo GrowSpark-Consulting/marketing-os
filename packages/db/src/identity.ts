@@ -62,6 +62,31 @@ export interface NewBusiness {
  */
 export const DEFAULT_BUSINESS_SETTINGS_KEY = 'business.default_settings';
 
+/**
+ * The platform setting with the ready segments of a new business (D35): `[{ key, name, rules }]`. They are copied, so
+ * a business can change its own.
+ */
+export const SEGMENT_PRESETS_KEY = 'contacts.segment_presets';
+
+function presetRows(value: unknown, businessId: string): Prisma.ContactSegmentCreateManyInput[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((preset: unknown) => {
+    const { key, name, rules } = (preset ?? {}) as Record<string, unknown>;
+    if (typeof key !== 'string' || typeof name !== 'string' || typeof rules !== 'object') return [];
+    if (rules === null) return [];
+    return [
+      {
+        businessId,
+        name,
+        nameKey: name.toLowerCase(),
+        rules,
+        presetKey: key,
+        createdByType: 'system' as const,
+      },
+    ];
+  });
+}
+
 /** last_seen_at is refreshed at most this often, so authentication does not write on every request. */
 export const LAST_SEEN_REFRESH_MS = 5 * 60 * 1000;
 
@@ -72,7 +97,7 @@ export interface IdentityStore {
   /** Businesses (not soft-deleted) where the user has an active membership, oldest first. */
   listBusinessesForUser(userId: string): Promise<UserBusiness[]>;
   /**
-   * Business + Owner membership + default settings + the `business.created` activity entry, in one
+   * Business + Owner membership + default settings + ready segments + the `business.created` activity entry, in one
    * transaction. `trace` is the request that asked for it (default: a direct call, e.g. a test).
    */
   createBusinessWithOwner(
@@ -163,6 +188,9 @@ export function createIdentityStore(prisma: PrismaClient): IdentityStore {
         const defaults = await tx.platformSetting.findUnique({
           where: { key: DEFAULT_BUSINESS_SETTINGS_KEY },
         });
+        const presets = await tx.platformSetting.findUnique({
+          where: { key: SEGMENT_PRESETS_KEY },
+        });
         const business = await tx.business.create({ data: { ...input } });
         // Every business starts with its empty Brain (Week 2 plan day 8; D17).
         await tx.businessBrain.create({ data: { businessId: business.id } });
@@ -194,6 +222,8 @@ export function createIdentityStore(prisma: PrismaClient): IdentityStore {
           }));
           if (rows.length > 0) await tx.businessSetting.createMany({ data: rows });
         }
+        const segments = presetRows(presets?.value, business.id);
+        if (segments.length > 0) await tx.contactSegment.createMany({ data: segments });
         return business;
       });
     },

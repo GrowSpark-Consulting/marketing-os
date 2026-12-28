@@ -25,6 +25,7 @@ import {
   storedValues,
   tagKey,
   tagsOf,
+  toTouchView,
   withOpenDuplicate,
   type BusinessFacts,
   type Choice,
@@ -118,7 +119,10 @@ export function toConsentRecord(row: ContactConsent, names: Map<string, string>)
     // `sms` is stored only from V2, when the contract accepts it.
     channel: row.channel === 'email' ? 'email' : 'whatsapp',
     status: row.status,
-    source: row.source,
+    // A closed list for the web app: what was said in a channel is `manual`, and `via` names the channel.
+    ...(row.source === 'whatsapp' || row.source === 'email'
+      ? { source: 'manual' as const, via: row.source }
+      : { source: row.source }),
     wording: row.wording,
     ipAddress: row.ipAddress,
     recordedAt: row.recordedAt.toISOString(),
@@ -163,11 +167,17 @@ export async function toListItems(db: ContactsDb, rows: readonly Contact[]) {
 
 /** One contact with its custom field values (active fields only), consent and creator. */
 export async function buildContact(db: ContactsDb, row: Contact): Promise<ContactResponse> {
-  const [[item], fields, consent] = await Promise.all([
+  const touchIds = [row.firstTouchId, row.lastTouchId].filter((id) => id !== null);
+  const [[item], fields, consent, touches] = await Promise.all([
     toListItems(db, [row]),
     db.contactCustomField.findMany({ where: { archivedAt: null }, select: { id: true } }),
     latestConsents(db, row.id),
+    db.contactTouch.findMany({ where: { id: { in: touchIds } } }),
   ]);
+  const touch = (id: string | null) => {
+    const found = touches.find((t) => t.id === id);
+    return found === undefined ? null : toTouchView(found);
+  };
   if (item === undefined) throw new Error('list item missing');
   const active = new Set(fields.map((field) => field.id));
   const values = Object.fromEntries(
@@ -188,5 +198,7 @@ export async function buildContact(db: ContactsDb, row: Contact): Promise<Contac
       email: consent.email === null ? null : toConsentRecord(consent.email, names),
     },
     createdBy: actorView(row.createdByType, row.createdByUserId, names),
+    firstTouch: touch(row.firstTouchId),
+    lastTouch: touch(row.lastTouchId),
   };
 }

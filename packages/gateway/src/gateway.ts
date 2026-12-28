@@ -22,6 +22,7 @@
  * leaves no approval, job or log entry behind; a refusal is logged on its own and then thrown.
  */
 import { createHash } from 'node:crypto';
+import type { ConsentChannel } from '@marketing-os/contracts';
 import {
   ConflictError,
   getContext,
@@ -39,6 +40,7 @@ import { emailAlertJob } from './jobs/email-alert.js';
 import { APPROVER_ROLES, notifyRoles } from './notifications.js';
 import { aiReason, assertMayRequest, route } from './policy.js';
 import { GatewayRefusal, refusal } from './refusal.js';
+import { addExclusions, segments, totalExcluded } from './segments/audience.js';
 import { APPROVAL_EXPIRY_SETTING, approvalExpiryHoursSchema, readSetting } from './settings.js';
 
 export interface ExecuteRequest {
@@ -140,6 +142,35 @@ export interface Checked {
   ad?: AdAction;
 }
 
+/** The counts of a segment's snapshot, when somebody on it may still be messaged. */
+async function snapshotCounts(
+  snapshotId: string,
+  channel: ConsentChannel,
+): Promise<RecipientCounts> {
+  const ctx = getContext();
+  const snapshot = await segments.getSnapshot(ctx, snapshotId);
+  if (snapshot.channel !== channel) {
+    throw new Error(`The snapshot is for ${snapshot.channel}, the action sends on ${channel}.`);
+  }
+  let { excluded } = snapshot;
+  for await (const batch of segments.snapshotRecipients(ctx, snapshotId)) {
+    if (batch.contactIds.length > 0) {
+      return { allowed: snapshot.recipients, excluded: totalExcluded(snapshot.excluded) };
+    }
+    excluded = addExclusions(excluded, batch.excluded);
+  }
+  throw refusal(
+    'consent',
+    new ConflictError('None of these contacts may be messaged on this channel.', {
+      details: {
+        reason: 'no_eligible_recipients',
+        excluded: totalExcluded(excluded),
+        excludedByReason: excluded,
+      },
+    }),
+  );
+}
+
 /**
  * Consent, the action's own check, then the monthly ad spend limit; throws a refusal. An action that messages contacts goes on
  * with the allowed contacts only; nobody allowed → 409 `no_eligible_recipients` with the counts per
@@ -172,6 +203,15 @@ export async function runChecks(
     checked = {
       input: action.recipients.withContactIds(parsed, eligibility.allowed),
       recipients: { allowed: eligibility.allowed.length, excluded: eligibility.excluded.length },
+    };
+  }
+  if (action.recipientSnapshot !== undefined) {
+    checked = {
+      input: parsed,
+      recipients: await snapshotCounts(
+        action.recipientSnapshot.snapshotId(parsed),
+        action.recipientSnapshot.channel(parsed),
+      ),
     };
   }
   let ad: AdAction | undefined;
@@ -239,7 +279,7 @@ export function createGateway(options: GatewayOptions): Gateway {
     const parsed = parseActionInput(action, request.input);
     // Consent first: the limits (people reached) and the approval see only the allowed contacts.
     const { input, recipients, ad } = await runChecks(action, parsed, consent, now());
-    const routed = await route(action, input, ad);
+    const routed = await route(action, input, ad, recipients?.allowed);
     let confirmed: string | undefined;
     if (routed.kind === 'run' && routed.selfApproved) {
       const current = await summaryToConfirm(action, input);

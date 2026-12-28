@@ -17,6 +17,7 @@ import type { Permission } from '@marketing-os/contracts';
 import { Router, type RequestHandler } from 'express';
 import { signedIn } from '../auth/authenticate.js';
 import { RATE_LIMITS, rateLimit } from '../auth/rate-limit.js';
+import { createSegmentHandlers } from './contact-segments.js';
 import { requireBusiness } from '../auth/require-business.js';
 import { requirePermission } from '../auth/require-permission.js';
 import { requireRecentLogin } from '../auth/require-recent-login.js';
@@ -575,6 +576,64 @@ export const BUSINESS_ROUTES = [
     permission: 'drafts.write',
     idempotent: true,
     sampleBody: { name: 'Asha', phone: '98400 11111' },
+  },
+  // Segments (Week 5; D35).
+  {
+    operation: 'listSegments',
+    method: 'GET',
+    path: '/contacts/segments',
+    permission: 'business.read',
+  },
+  {
+    operation: 'createSegment',
+    method: 'POST',
+    path: '/contacts/segments',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: {
+      name: 'Chennai',
+      rules: { match: 'all', items: [{ field: 'city', op: 'is', values: ['Chennai'] }] },
+    },
+  },
+  {
+    operation: 'previewSegment',
+    method: 'POST',
+    path: '/contacts/segments/preview',
+    permission: 'business.read',
+    sampleBody: {
+      rules: { match: 'all', items: [{ field: 'city', op: 'is', values: ['Chennai'] }] },
+    },
+  },
+  {
+    operation: 'getSegment',
+    method: 'GET',
+    path: '/contacts/segments/:segmentId',
+    permission: 'business.read',
+  },
+  {
+    operation: 'updateSegment',
+    method: 'PATCH',
+    path: '/contacts/segments/:segmentId',
+    permission: 'drafts.write',
+    sampleBody: { name: 'Renamed segment' },
+  },
+  {
+    operation: 'deleteSegment',
+    method: 'DELETE',
+    path: '/contacts/segments/:segmentId',
+    permission: 'drafts.write',
+  },
+  {
+    operation: 'countSegment',
+    method: 'GET',
+    path: '/contacts/segments/:segmentId/count',
+    permission: 'business.read',
+  },
+  {
+    operation: 'listSegmentContacts',
+    method: 'GET',
+    path: '/contacts/segments/:segmentId/contacts',
+    permission: 'business.read',
   },
   {
     operation: 'listContactTags',
@@ -1252,6 +1311,7 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
   const brainItems = brainItemHandlers(deps);
   const tasks = scheduledTaskHandlers(deps);
   const leads = leadFormHandlers(deps);
+  const segments = createSegmentHandlers({ now: deps.now });
   const metaLeadFormsLimit = rateLimit(deps.rateLimits, RATE_LIMITS.metaLeadForms);
   const drafts = campaignDraftHandlers(deps);
   const campaigns = campaignHandlers(deps);
@@ -1328,7 +1388,15 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     retryOnboardingScan: [retryOnboardingScanHandler()],
     getDashboardSummary: [dashboardSummaryHandler(deps)],
     listContacts: [listContactsHandler],
-    createContact: [createContactHandler()],
+    createContact: [createContactHandler(deps)],
+    listSegments: [segments.list],
+    createSegment: [segments.create],
+    previewSegment: [segments.preview],
+    getSegment: [segments.get],
+    updateSegment: [segments.update],
+    deleteSegment: [segments.remove],
+    countSegment: [segments.count],
+    listSegmentContacts: [segments.contacts],
     listContactTags: [listContactTagsHandler],
     renameContactTag: [renameContactTagHandler],
     deleteContactTag: [deleteContactTagHandler],

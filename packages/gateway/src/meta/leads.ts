@@ -37,6 +37,9 @@ import {
   recordActivity,
   type GivenConsent,
   type Logger,
+  ownCampaignOf,
+  touchData,
+  type TouchFacts,
 } from '@marketing-os/core';
 import {
   classifyDatabaseError,
@@ -366,7 +369,21 @@ export function createMetaLeads(options: MetaLeadsOptions): MetaLeads {
       const answers = readAnswers(node, form);
       const consents = consentsOf(node, form);
       const leadId = randomUUIDv7();
+      const submittedAt = leadCreatedAt(node.created_time) ?? at;
+      const ids = {
+        metaAdId: node.ad_id ?? source.adId,
+        metaAdsetId: node.adset_id ?? null,
+        metaCampaignId: node.campaign_id ?? null,
+      };
+      const touch: TouchFacts = {
+        source: 'meta_lead_ad',
+        ref: `lead:${leadId}`,
+        occurredAt: submittedAt,
+        ...ids,
+        ...(await ownCampaignOf(tx, ids)),
+      };
       const result = await findOrCreateContact(tx, {
+        touch,
         name: answers.name,
         phone: answers.phone,
         email: answers.email,
@@ -377,15 +394,9 @@ export function createMetaLeads(options: MetaLeadsOptions): MetaLeads {
         consents,
       });
       const contact = result.contact;
-      const submittedAt = leadCreatedAt(node.created_time) ?? at;
       const consentGiven = {
         whatsapp: consents.some((c) => c.channel === 'whatsapp'),
         email: consents.some((c) => c.channel === 'email'),
-      };
-      const ids = {
-        metaAdId: node.ad_id ?? source.adId,
-        metaAdsetId: node.adset_id ?? null,
-        metaCampaignId: node.campaign_id ?? null,
       };
 
       await tx.metaLead.create({
@@ -429,6 +440,7 @@ export function createMetaLeads(options: MetaLeadsOptions): MetaLeads {
           metaFormId,
           formName: form.name,
           ...ids,
+          ...(result.touchId === null ? {} : { touch: touchData(result.touchId, touch) }),
           isOrganic: organic(node.is_organic),
           via: source.via,
           outcome: result.outcome,

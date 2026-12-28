@@ -118,6 +118,8 @@ export const APPEND_ONLY_MODELS: ReadonlySet<string> = new Set([
   // Consent proof and the contact timeline (day 11, D19): the erase store deletes them deliberately.
   'ContactConsent',
   'ContactEvent',
+  // Where contacts came from (week 5, D34): removed only with the contact, by the erase store.
+  'ContactTouch',
 ]);
 
 /** Operations and nested-write keys that change or remove existing rows. */

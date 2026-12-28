@@ -29,7 +29,9 @@ import {
   findOrCreateContact,
   getContext,
   recordActivity,
+  touchData,
   type ExecutionContext,
+  type TouchFacts,
 } from '@marketing-os/core';
 import { classifyDatabaseError, runSerializable, type TenantTransaction } from '@marketing-os/db';
 import { publishLeadReceived } from '@marketing-os/queue';
@@ -133,12 +135,28 @@ async function storeOnce(
     };
     const page = storable(pagePath, WEBSITE_FORM_LIMITS.pagePathMax);
     const leadId = randomUUIDv7();
+    const campaign = await campaignOf(tx, input.utm);
+    const link = { campaignId: campaign?.campaignId ?? null, adId: campaign?.adId ?? null };
+    const utm = Object.fromEntries(
+      Object.entries(input.utm ?? {}).flatMap(([name, value]) => {
+        const text = storable(value ?? '', UTM_MAX).trim();
+        return text === '' ? [] : [[name, text]];
+      }),
+    );
+    const touch: TouchFacts = {
+      source: 'website_form',
+      ref: `lead:${leadId}`,
+      occurredAt: at,
+      ...link,
+      utm,
+    };
     const found = await findOrCreateContact(tx, {
       name: answer('name'),
       phone: answer('phone'),
       email: answer('email'),
       city: answer('city'),
       source: 'form',
+      touch,
       createdData: { leadId, formId },
       customText: Object.fromEntries(
         answers.flatMap((f) => (f.customFieldId === undefined ? [] : [[f.customFieldId, f.value]])),
@@ -152,8 +170,8 @@ async function storeOnce(
         userAgent: input.userAgent === null ? null : storable(input.userAgent, USER_AGENT_MAX),
       })),
     });
-    const { contact, outcome } = found;
-    if (contact === null || outcome === 'no_contact') {
+    const { contact, outcome, touchId } = found;
+    if (contact === null || touchId === null || outcome === 'no_contact') {
       const nothing: WebsiteFormResult = {
         outcome: 'no_contact',
         contactId: null,
@@ -167,14 +185,6 @@ async function storeOnce(
       return nothing;
     }
 
-    const campaign = await campaignOf(tx, input.utm);
-    const link = { campaignId: campaign?.campaignId ?? null, adId: campaign?.adId ?? null };
-    const utm = Object.fromEntries(
-      Object.entries(input.utm ?? {}).flatMap(([name, value]) => {
-        const text = storable(value ?? '', UTM_MAX).trim();
-        return text === '' ? [] : [[name, text]];
-      }),
-    );
     const previousLeadStatus = found.returning?.previousLeadStatus ?? null;
     const { duplicateFlagged } = found;
     await tx.websiteLead.create({
@@ -208,6 +218,7 @@ async function storeOnce(
       consentGiven,
       ...link,
       utm,
+      touch: touchData(touchId, touch),
       ...(found.invalid.length === 0 ? {} : { invalid: found.invalid }),
       ...(previousLeadStatus === null ? {} : { previousLeadStatus }),
     });
@@ -260,7 +271,7 @@ async function storeOnce(
   });
 }
 
-async function fromWebsiteForm(
+export async function fromWebsiteForm(
   ctx: ExecutionContext,
   submission: WebsiteFormSubmission,
   options: WebsiteFormOptions = {},
@@ -278,6 +289,3 @@ async function fromWebsiteForm(
     return storeOnce(input, options);
   }
 }
-
-/** The shared contacts service for other modules. */
-export const contacts = { fromWebsiteForm };

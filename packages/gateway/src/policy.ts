@@ -89,8 +89,17 @@ export async function route(
   action: ActionDefinition,
   input: unknown,
   ad?: AdAction,
+  /** The contacts it messages: at least that many people are reached, whatever the action says. */
+  recipients?: number,
 ): Promise<Route> {
-  const withinLimits = () => withinAutopilotLimits(action.limits(input, ad));
+  const withinLimits = () => {
+    const limits = action.limits(input, ad);
+    return withinAutopilotLimits(
+      recipients === undefined
+        ? limits
+        : { ...limits, peopleReached: Math.max(limits?.peopleReached ?? 0, recipients) },
+    );
+  };
   const guarded = ad !== undefined && (await adActionNeedsApproval(ad, withinLimits));
   const ctx = getContext();
   if (!action.needsApproval && !guarded) {

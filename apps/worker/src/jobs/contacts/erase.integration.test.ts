@@ -142,6 +142,20 @@ async function setUp(business: TestBusiness) {
         submittedAt: new Date(),
       },
     });
+    // Week 5: the touch the contact points at.
+    const touch = await db.contactTouch.create({
+      data: {
+        businessId: business.businessId,
+        contactId: target,
+        source: 'website_form',
+        ref: 'lead:1',
+        occurredAt: new Date(),
+      },
+    });
+    await db.contact.update({
+      where: { id: target },
+      data: { firstTouchId: touch.id, lastTouchId: touch.id },
+    });
     await recordActivity('contact.created', { type: 'contact', id: target }, null, {
       source: 'manual',
     });
@@ -175,6 +189,7 @@ describe('contacts.erase job', () => {
       timelineEvents: 1,
       metaLeads: 1,
       websiteLeads: 1,
+      touches: 1,
       idempotencyRecords: 3,
     });
 
@@ -186,6 +201,7 @@ describe('contacts.erase job', () => {
       expect(await db.contactDuplicate.count()).toBe(0);
       expect(await db.metaLead.count()).toBe(0);
       expect(await db.websiteLead.count()).toBe(0);
+      expect(await db.contactTouch.count()).toBe(0);
       expect(await db.metaLeadPayload.count()).toBe(0);
       expect(await db.contactTagLink.findMany({ select: { contactId: true } })).toEqual([
         { contactId: f.other },
@@ -212,6 +228,7 @@ describe('contacts.erase job', () => {
           timelineEvents: 1,
           metaLeads: 1,
           websiteLeads: 1,
+          touches: 1,
           idempotencyRecords: 3,
         },
       });

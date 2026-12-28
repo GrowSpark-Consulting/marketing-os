@@ -31,6 +31,12 @@ export const SERIALIZABLE_ATTEMPTS = 8;
 export const SERIALIZABLE_RETRY_BASE_MS = 15;
 export const SERIALIZABLE_RETRY_CAP_MS = 1000;
 
+/**
+ * How long an attempt waits for a free connection (Prisma's default is 2 s). Week 5: a burst of enquiries of one
+ * person holds connections while each waits its turn; the later ones should wait too, not fail.
+ */
+export const SERIALIZABLE_MAX_WAIT_MS = 10_000;
+
 export interface SerializableRetryOptions {
   /** Waits before a retry (tests replace it). */
   wait?: (ms: number) => Promise<unknown>;
@@ -66,6 +72,7 @@ export async function runSerializable<T>(
     try {
       return await db.$transaction(fn, {
         isolationLevel: 'Serializable',
+        maxWait: SERIALIZABLE_MAX_WAIT_MS,
         ...(options.timeoutMs === undefined ? {} : { timeout: options.timeoutMs }),
       });
     } catch (error) {
