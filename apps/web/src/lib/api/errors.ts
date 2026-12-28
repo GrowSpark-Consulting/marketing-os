@@ -9,6 +9,9 @@ import {
   forbiddenReasonSchema,
   idempotencyConflictReasonSchema,
   metaUnavailableReasonSchema,
+  AD_SPEND_CONFLICT_REASONS,
+  CAMPAIGN_CONFLICT_REASONS,
+  checklistConflictDetailsSchema,
   type AD_SPEND_LIMIT_REFUSED_CODES,
   type AiEstimate,
   type BRAIN_CONFLICT_REASONS,
@@ -27,6 +30,7 @@ import {
   type META_UNAVAILABLE_REASONS,
   type ONBOARDING_CONFLICT_REASONS,
   type ApprovalConflictReason,
+  type ChecklistItem,
   type ConflictReason,
   type ErrorCode,
   type ForbiddenReason,
@@ -251,6 +255,36 @@ export function moduleConflictReason(error: unknown): ModuleConflictReason | und
     : undefined;
 }
 
+/**
+ * Conflicts of a submitted campaign (contracts shared/campaigns.ts, ad-spend.ts). The API writes their
+ * message for the user, with the month and the amounts, so it is shown as it comes. They also answer an
+ * approval, which runs the same checks. `draft_submitted` has a sentence of its own in the wizard.
+ */
+const SERVER_WORDED_REASONS: ReadonlySet<unknown> = new Set(
+  [...CAMPAIGN_CONFLICT_REASONS, ...AD_SPEND_CONFLICT_REASONS].filter(
+    (reason) => reason !== 'draft_submitted',
+  ),
+);
+
+type CampaignConflictReason =
+  (typeof CAMPAIGN_CONFLICT_REASONS)[number] | (typeof AD_SPEND_CONFLICT_REASONS)[number];
+
+/** `details.reason` of a 409 about a submitted campaign or the monthly spend limit. */
+export function campaignConflictReason(error: unknown): CampaignConflictReason | undefined {
+  if (!(error instanceof ApiRequestError) || error.code !== 'CONFLICT') return undefined;
+  const reason = reasonOf(error);
+  return SERVER_WORDED_REASONS.has(reason) || reason === 'draft_submitted'
+    ? (reason as CampaignConflictReason)
+    : undefined;
+}
+
+/** What still fails, from a 409 `checklist_not_ready`; empty for any other error. */
+export function failedChecklistItems(error: unknown): readonly ChecklistItem[] {
+  if (campaignConflictReason(error) !== 'checklist_not_ready') return [];
+  const details = checklistConflictDetailsSchema.safeParse((error as ApiRequestError).details);
+  return details.success ? details.data.items : [];
+}
+
 /** The 403 the upload helper raises when storage refuses the signed link (expired or changed). */
 export function isUploadLinkExpired(error: unknown): boolean {
   return (
@@ -431,6 +465,12 @@ export function describeError(error: unknown): string {
   const limit = conflictLimit(error);
   if (limit !== undefined) {
     return `You can have at most ${String(limit)} here. Remove one to add another.`;
+  }
+  if (
+    error instanceof ApiRequestError &&
+    SERVER_WORDED_REASONS.has(campaignConflictReason(error))
+  ) {
+    return error.message;
   }
   const moduleConflict = moduleConflictReason(error);
   if (moduleConflict) return MODULE_CONFLICT_MESSAGES[moduleConflict];

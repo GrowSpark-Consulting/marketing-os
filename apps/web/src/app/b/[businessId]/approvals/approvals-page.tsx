@@ -54,7 +54,8 @@ function toApprovalItem(approval: Approval, currentUserId: string, role: string)
   };
 }
 
-export function ApprovalsPage() {
+/** The Approvals inbox. The approval a link names is always listed, before the others like it. */
+export function ApprovalsPage({ approvalId = null }: { approvalId?: string | null }) {
   const { business, me } = useBusiness();
   const api = useApi();
   const { show: showToast } = useToast();
@@ -67,6 +68,10 @@ export function ApprovalsPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [itemError, setItemError] = useState<{ id: string; message: string } | null>(null);
+
+  /** The linked approval as it was loaded; it may be on a later page of the list. */
+  const [linked, setLinked] = useState<Approval | null>(null);
+  const [linkFailed, setLinkFailed] = useState<string | null>(null);
 
   // Keeps one Idempotency-Key per pending user action so retries reuse the same key.
   const actionKeyRef = useRef<{ action: string; key: string } | null>(null);
@@ -128,10 +133,31 @@ export function ApprovalsPage() {
     };
   }, [api, business.id, statusFilter]);
 
+  useEffect(() => {
+    if (approvalId === null) return;
+    let cancelled = false;
+    api.getApproval(business.id, approvalId).then(
+      (approval) => {
+        if (!cancelled) setLinked(approval);
+      },
+      (error: unknown) => {
+        if (!cancelled) setLinkFailed(describeError(error));
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [api, business.id, approvalId]);
+
+  /** An approval that changed, wherever it is shown. */
+  function showLatest(latest: Approval) {
+    setApprovals((prev) => prev.map((item) => (item.id === latest.id ? latest : item)));
+    setLinked((prev) => (prev?.id === latest.id ? latest : prev));
+  }
+
   async function refreshItem(id: string) {
     try {
-      const latest = await api.getApproval(business.id, id);
-      setApprovals((prev) => prev.map((item) => (item.id === id ? latest : item)));
+      showLatest(await api.getApproval(business.id, id));
     } catch {
       void loadPage();
     }
@@ -151,7 +177,7 @@ export function ApprovalsPage() {
     try {
       const updated = await run(idempotencyKey);
       actionKeyRef.current = null;
-      setApprovals((prev) => prev.map((item) => (item.id === id ? updated : item)));
+      showLatest(updated);
       showToast({ variant: 'success', title: successTitle });
     } catch (error) {
       const message = describeError(error);
@@ -166,6 +192,10 @@ export function ApprovalsPage() {
     }
   }
 
+  // With a filter on, the list is what the filter says.
+  const first = statusFilter === '' ? linked : null;
+  const listed =
+    first === null ? approvals : [first, ...approvals.filter((item) => item.id !== first.id)];
   const inboxState: ApprovalsInboxState =
     loadState === 'loading'
       ? { status: 'loading' }
@@ -173,57 +203,64 @@ export function ApprovalsPage() {
         ? { status: 'error', message: loadError }
         : {
             status: 'success',
-            items: approvals.map((item) => toApprovalItem(item, me.user.id, business.role)),
+            items: listed.map((item) => toApprovalItem(item, me.user.id, business.role)),
           };
 
   return (
-    <ApprovalsInbox
-      state={inboxState}
-      business={{ locale: business.locale, timezone: business.timezone }}
-      submittingId={submittingId}
-      requireRejectNote
-      itemError={itemError}
-      statusFilter={statusFilter}
-      statusOptions={STATUS_OPTIONS}
-      onStatusFilterChange={(value) => {
-        setStatusFilter(value);
-      }}
-      onApprove={(id) => {
-        void runDecision(
-          id,
-          'approve',
-          (key) => api.approveApproval(business.id, id, {}, key),
-          'Approval approved',
-        );
-      }}
-      onReject={(id, note) => {
-        if (note.length < 1 || note.length > 1000) {
-          setItemError({ id, message: 'Rejection note must be between 1 and 1,000 characters.' });
-          return;
-        }
-        void runDecision(
-          id,
-          'reject',
-          (key) => api.rejectApproval(business.id, id, { note }, key),
-          'Approval rejected',
-        );
-      }}
-      onCancel={(id) => {
-        void runDecision(
-          id,
-          'cancel',
-          (key) => api.cancelApproval(business.id, id, key),
-          'Approval cancelled',
-        );
-      }}
-      onRetry={() => {
-        void loadPage();
-      }}
-      hasMore={nextCursor !== null}
-      loadingMore={loadingMore}
-      onLoadMore={() => {
-        if (nextCursor) void loadPage(nextCursor);
-      }}
-    />
+    <>
+      {linkFailed !== null && (
+        <p role="alert" className="mb-4 text-body text-danger-fg">
+          The approval of this link cannot be shown. {linkFailed}
+        </p>
+      )}
+      <ApprovalsInbox
+        state={inboxState}
+        business={{ locale: business.locale, timezone: business.timezone }}
+        submittingId={submittingId}
+        requireRejectNote
+        itemError={itemError}
+        statusFilter={statusFilter}
+        statusOptions={STATUS_OPTIONS}
+        onStatusFilterChange={(value) => {
+          setStatusFilter(value);
+        }}
+        onApprove={(id) => {
+          void runDecision(
+            id,
+            'approve',
+            (key) => api.approveApproval(business.id, id, {}, key),
+            'Approval approved',
+          );
+        }}
+        onReject={(id, note) => {
+          if (note.length < 1 || note.length > 1000) {
+            setItemError({ id, message: 'Rejection note must be between 1 and 1,000 characters.' });
+            return;
+          }
+          void runDecision(
+            id,
+            'reject',
+            (key) => api.rejectApproval(business.id, id, { note }, key),
+            'Approval rejected',
+          );
+        }}
+        onCancel={(id) => {
+          void runDecision(
+            id,
+            'cancel',
+            (key) => api.cancelApproval(business.id, id, key),
+            'Approval cancelled',
+          );
+        }}
+        onRetry={() => {
+          void loadPage();
+        }}
+        hasMore={nextCursor !== null}
+        loadingMore={loadingMore}
+        onLoadMore={() => {
+          if (nextCursor) void loadPage(nextCursor);
+        }}
+      />
+    </>
   );
 }

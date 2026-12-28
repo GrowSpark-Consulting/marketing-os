@@ -402,5 +402,10 @@ export function checklistOf(facts: ChecklistFacts): LaunchChecklist {
   const items = rows.flatMap(([key, label, outcome]) =>
     outcome === null ? [] : [{ key, label, ...outcome }],
   );
-  return { ready: items.every(({ status }) => status !== 'fail'), items };
+  const failing = items.filter(({ status }) => status === 'fail');
+  return {
+    ready: failing.length === 0,
+    canSubmit: failing.every(({ key }) => key === 'payment_method'),
+    items,
+  };
 }

@@ -11,6 +11,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useState } from 'react';
 import { AdsNav } from '@/components/ads/ads-nav';
 import { progressText } from '@/components/ads/campaign-model';
+import { SubmittedCampaigns } from '@/components/ads/submitted-campaigns';
 import { usePendingAction } from '@/components/brain/use-pending-action';
 import { useBusiness } from '@/components/business/business-context';
 import { PageError, PageLoading } from '@/components/business/page-states';
@@ -43,7 +44,7 @@ const NEEDS_ACCOUNTS: ReadonlySet<string | undefined> = new Set([
 
 const nameOf = (draft: CampaignDraftSummary) => draft.name ?? 'Campaign without a name';
 
-/** The campaigns being prepared in Marketing OS, newest first. */
+/** The campaigns that were submitted, and the drafts still being prepared; each newest first. */
 export function CampaignsPage() {
   const { business } = useBusiness();
   const router = useRouter();
@@ -53,7 +54,7 @@ export function CampaignsPage() {
     `campaign-drafts:${business.id}`,
     useCallback(
       (cursor: string | undefined, signal?: AbortSignal) =>
-        api.listDrafts(business.id, { cursor }, signal),
+        api.listDrafts(business.id, { cursor, status: 'draft' }, signal),
       [api, business.id],
     ),
   );
@@ -89,7 +90,7 @@ export function CampaignsPage() {
       <AdsNav businessId={business.id} />
       <PageHeader
         title="Campaigns"
-        description="Prepare Facebook and Instagram campaigns step by step. A draft spends nothing."
+        description="Prepare Facebook and Instagram campaigns step by step, submit them, and see what becomes of them. A draft spends nothing."
         actions={canEdit && newCampaign}
       />
       {create.error !== null && (
@@ -105,101 +106,103 @@ export function CampaignsPage() {
           )}
         </p>
       )}
-      {drafts.state.status === 'loading' && <PageLoading label="Loading your campaigns…" />}
-      {drafts.state.status === 'error' && (
-        <PageError message={describeError(drafts.state.error)} onRetry={drafts.reload} />
-      )}
-      {drafts.state.status === 'success' &&
-        (drafts.state.data.length === 0 ? (
-          <Card>
-            <EmptyState
-              icon={<MegaphoneIcon />}
-              title="No campaigns yet"
-              description={
-                canEdit
-                  ? 'Start one and fill it in at your own pace: every step is saved.'
-                  : 'Nobody has started a campaign yet.'
-              }
-            />
-          </Card>
-        ) : (
-          <div className="flex flex-col items-start gap-3">
-            <Table caption="Campaigns" hideCaption>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Campaign</TableHead>
-                  <TableHead>Goal</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Last changed</TableHead>
-                  {canEdit && (
-                    <TableHead align="end">
-                      <span className="sr-only">Actions</span>
-                    </TableHead>
-                  )}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {drafts.state.data.map((draft) => (
-                  <TableRow key={draft.id}>
-                    <TableCell>
-                      <Link
-                        href={`/b/${business.id}/ads/${draft.id}` as Route}
-                        className="font-semibold text-brand hover:text-brand-hover"
-                      >
-                        {nameOf(draft)}
-                      </Link>
-                      <span className="block text-caption text-fg-subtle">
-                        {draft.adAccount.name}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      {CAMPAIGN_GOAL_OPTIONS.find(({ value }) => value === draft.goal)?.label ??
-                        'Not chosen'}
-                    </TableCell>
-                    <TableCell>
-                      <Badge tone={draft.status === 'submitted' ? 'brand' : 'neutral'}>
-                        {draft.status === 'submitted' ? 'Submitted' : 'Draft'}
-                      </Badge>
-                      {draft.status === 'draft' && (
-                        <span className="block text-caption text-fg-subtle">
-                          {progressText(draft)}
-                        </span>
+      <div className="flex flex-col gap-8">
+        <SubmittedCampaigns businessId={business.id} />
+        <section aria-labelledby="campaign-drafts" className="flex flex-col gap-3">
+          <h2 id="campaign-drafts" className="text-subtitle font-semibold text-fg">
+            Drafts
+          </h2>
+          {drafts.state.status === 'loading' && <PageLoading label="Loading your drafts…" />}
+          {drafts.state.status === 'error' && (
+            <PageError message={describeError(drafts.state.error)} onRetry={drafts.reload} />
+          )}
+          {drafts.state.status === 'success' &&
+            (drafts.state.data.length === 0 ? (
+              <Card>
+                <EmptyState
+                  icon={<MegaphoneIcon />}
+                  title="No drafts"
+                  description={
+                    canEdit
+                      ? 'Start one and fill it in at your own pace: every step is saved.'
+                      : 'Nobody is preparing a campaign at the moment.'
+                  }
+                />
+              </Card>
+            ) : (
+              <div className="flex flex-col items-start gap-3">
+                <Table caption="Campaign drafts" hideCaption>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Campaign</TableHead>
+                      <TableHead>Goal</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Last changed</TableHead>
+                      {canEdit && (
+                        <TableHead align="end">
+                          <span className="sr-only">Actions</span>
+                        </TableHead>
                       )}
-                    </TableCell>
-                    <TableCell>{formatDateTime(draft.updatedAt, business)}</TableCell>
-                    {canEdit && (
-                      <TableCell align="end">
-                        {draft.status === 'draft' && (
-                          <Button
-                            size="sm"
-                            variant="subtle"
-                            aria-label={`Delete ${nameOf(draft)}`}
-                            onClick={() => {
-                              remove.clearError();
-                              setDeleting(draft);
-                            }}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {drafts.state.data.map((draft) => (
+                      <TableRow key={draft.id}>
+                        <TableCell>
+                          <Link
+                            href={`/b/${business.id}/ads/${draft.id}` as Route}
+                            className="font-semibold text-brand hover:text-brand-hover"
                           >
-                            Delete
-                          </Button>
+                            {nameOf(draft)}
+                          </Link>
+                          <span className="block text-caption text-fg-subtle">
+                            {draft.adAccount.name}
+                          </span>
+                        </TableCell>
+                        <TableCell>
+                          {CAMPAIGN_GOAL_OPTIONS.find(({ value }) => value === draft.goal)?.label ??
+                            'Not chosen'}
+                        </TableCell>
+                        <TableCell>
+                          <Badge>Draft</Badge>
+                          <span className="block text-caption text-fg-subtle">
+                            {progressText(draft)}
+                          </span>
+                        </TableCell>
+                        <TableCell>{formatDateTime(draft.updatedAt, business)}</TableCell>
+                        {canEdit && (
+                          <TableCell align="end">
+                            <Button
+                              size="sm"
+                              variant="subtle"
+                              aria-label={`Delete ${nameOf(draft)}`}
+                              onClick={() => {
+                                remove.clearError();
+                                setDeleting(draft);
+                              }}
+                            >
+                              Delete
+                            </Button>
+                          </TableCell>
                         )}
-                      </TableCell>
-                    )}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            {drafts.hasMore && (
-              <Button disabled={more.pending} onClick={() => void more.run(drafts.loadMore)}>
-                {more.pending ? 'Loading…' : 'Show more'}
-              </Button>
-            )}
-            {more.error !== null && (
-              <p role="alert" className="text-body text-danger-fg">
-                {more.error}
-              </p>
-            )}
-          </div>
-        ))}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+                {drafts.hasMore && (
+                  <Button disabled={more.pending} onClick={() => void more.run(drafts.loadMore)}>
+                    {more.pending ? 'Loading…' : 'Show more'}
+                  </Button>
+                )}
+                {more.error !== null && (
+                  <p role="alert" className="text-body text-danger-fg">
+                    {more.error}
+                  </p>
+                )}
+              </div>
+            ))}
+        </section>
+      </div>
       <Modal
         open={deleting !== null}
         onOpenChange={(open) => {

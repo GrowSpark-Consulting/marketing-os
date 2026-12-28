@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { AiUsageProvider } from '@/components/ai';
 import { createCampaignsEndpoints, type CampaignStepBodies } from '@/lib/api/endpoints-campaigns';
 import { aiHandlers } from '@/mocks/ai';
+import { campaignPublishingHandlers } from '@/mocks/campaign-publishing';
 import { campaignHandlers, mockCampaignDrafts } from '@/mocks/campaigns';
 import {
   connectionHandlers,
@@ -34,6 +35,7 @@ const server = setupServer(
   ...connectionHandlers,
   ...spendLimitHandlers,
   ...campaignHandlers,
+  ...campaignPublishingHandlers,
 );
 /** Every step saved, as sent. */
 let saves: { step: string; body: unknown }[] = [];
@@ -92,7 +94,7 @@ describe('campaigns list', () => {
   it('starts a campaign and opens it', async () => {
     const user = setup();
     const business = renderInBusiness(db, SUNRISE, <CampaignsPage />);
-    expect(await screen.findByText('No campaigns yet')).toBeTruthy();
+    expect(await screen.findByText('No drafts')).toBeTruthy();
     await user.dblClick(screen.getByRole('button', { name: 'New campaign' }));
     await waitFor(() => {
       expect(router.push).toHaveBeenCalledTimes(1);
@@ -123,7 +125,7 @@ describe('campaigns list', () => {
     await user.click(await screen.findByRole('button', { name: 'Delete Campaign without a name' }));
     expect(mockCampaignDrafts(db)).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Delete draft' }));
-    expect(await screen.findByText('No campaigns yet')).toBeTruthy();
+    expect(await screen.findByText('No drafts')).toBeTruthy();
     expect(mockCampaignDrafts(db)).toHaveLength(0);
   });
 
