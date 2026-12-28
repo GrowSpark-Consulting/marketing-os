@@ -91,6 +91,9 @@ const result = await contacts.fromWebsiteForm(
 
 ### 4. Publish a site, put a domain live
 
+**Changed on day 29:** an Owner or Admin no longer goes through the inbox but confirms a summary first, and the facts of your
+`WebsiteModule` have new fields. Follow section 1 of `week-5-contract-answers.md`; the table and `domainGoLiveFacts` below are replaced by it.
+
 In your routes:
 
 ```ts

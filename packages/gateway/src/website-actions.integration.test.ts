@@ -4,12 +4,14 @@
  * the module's own handler gets the job.
  */
 import { randomUUID } from 'node:crypto';
-import { AppError, getContext } from '@marketing-os/core';
+import { goLiveSummarySchema } from '@marketing-os/contracts';
+import { AppError, ConflictError, getContext } from '@marketing-os/core';
 import { defineJob } from '@marketing-os/queue';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { createActionRegistry } from './actions.js';
 import { createApprovals } from './approvals.js';
-import { createGateway } from './gateway.js';
+import { createGateway, type ExecuteRequest } from './gateway.js';
 import { approvalExpireHandler } from './jobs/approval-expire.js';
 import { emailAlertHandler } from './jobs/email-alert.js';
 import { AUTOPILOT_LIMITS_SETTING } from './settings.js';
@@ -76,13 +78,24 @@ beforeAll(async () => {
   };
 });
 beforeEach(() => {
-  site = { siteName: 'Sunrise Dental', publishedBefore: true, draftVersion: 7 };
+  const pages = [
+    { path: '/offers', title: 'Offers' },
+    { path: '/', title: 'Home' },
+  ];
+  site = {
+    siteName: 'Sunrise Dental',
+    pages: [...pages],
+    domains: [],
+    publishedBefore: true,
+    draftVersion: 7,
+  };
   domain = {
     domain: 'sunrise.example.com',
     siteName: 'Sunrise Dental',
     modeLabel: 'We host the whole website',
     originAddress: null,
-    sitePublished: true,
+    publishedVersion: 4,
+    pages: [...pages],
     notReadyReason: null,
   };
   calls = [];
@@ -94,12 +107,11 @@ const PUBLISH = { type: 'site.publish', input: { siteId, draftVersion: 7 } };
 const GO_LIVE = { type: 'domain.go_live', input: { domainId } };
 const as = <T>(role: Role, work: () => Promise<T>) =>
   asPerson(database, businessId, people[role], work);
-const ask = (role: Role, request: { type: string; input: unknown }) =>
-  as(role, () => gateway.execute(request));
+const ask = (role: Role, request: ExecuteRequest) => as(role, () => gateway.execute(request));
 const system = <T>(work: () => Promise<T>) => asSystemTest(database, businessId, work);
 const jobsOf = (jobName: string) =>
   system(() => getContext().db.outboxEvent.findMany({ where: { jobName } }));
-async function waiting(role: Role, request: { type: string; input: unknown }): Promise<string> {
+async function waiting(role: Role, request: ExecuteRequest): Promise<string> {
   const result = await ask(role, request);
   if (result.outcome !== 'pending_approval') throw new Error(`expected an approval: ${role}`);
   return result.approvalId;
@@ -114,36 +126,142 @@ async function refused(work: Promise<unknown>, code: string, reason?: string) {
   if (reason !== undefined) expect(error.details).toMatchObject({ reason });
 }
 
-describe('site.publish', () => {
-  it.each(['owner', 'admin', 'editor'] as const)(
-    'the first publish waits in the inbox, also for an %s',
-    async (role) => {
-      site.publishedBefore = false;
-      const before = (await jobsOf('site.publish')).length;
-      const id = await waiting(role, PUBLISH);
-      expect(calls).toEqual([{ hook: 'requested', action: PUBLISH, id }]);
-      expect(await jobsOf('site.publish')).toHaveLength(before);
-      const approval = await as('owner', () => approvals.get(id));
-      expect(approval).toMatchObject({ actionType: 'site.publish', status: 'pending' });
-      expect(approval.details).toContainEqual({ label: 'First publish', value: 'Yes' });
-      await refused(
-        as('editor', () => approvals.approve(id)),
-        'FORBIDDEN',
-      );
-      // Whoever may decide, may decide on their own request.
-      const approver = role === 'editor' ? 'admin' : role;
-      const done = await as(approver, () => approvals.approve(id));
-      expect(done).toMatchObject({ status: 'approved', jobId: `action-${id}` });
-      expect(await jobsOf('site.publish')).toHaveLength(before + 1);
-      expect(calls.at(-1)).toMatchObject({ hook: 'queued', id: `action-${id}` });
-    },
+/** What the first request answers instead of doing anything. */
+async function summaryFor(role: Role, request: { type: string; input: unknown; reason?: string }) {
+  const error: unknown = await ask(role, request).then(
+    () => null,
+    (e: unknown) => e,
   );
+  if (!(error instanceof ConflictError)) throw new Error('expected a 409');
+  const details = z
+    .strictObject({ reason: z.literal('confirmation_required'), summary: goLiveSummarySchema })
+    .parse(error.details);
+  return details.summary;
+}
+const confirmed = async (role: Role, request: { type: string; input: unknown }) => {
+  const { version } = await summaryFor(role, request);
+  return ask(role, { ...request, confirm: true, summaryVersion: version });
+};
 
-  it('later: Owner and Admin at once, an Editor waits, a Viewer may not', async () => {
-    for (const role of ['owner', 'admin'] as const) {
-      expect(await ask(role, PUBLISH)).toMatchObject({ outcome: 'queued', selfApproved: true });
+describe('an Owner or Admin confirms what goes live, then it runs at once', () => {
+  it.each(['owner', 'admin'] as const)('%s: first publish', async (role) => {
+    site.publishedBefore = false;
+    const before = (await jobsOf('site.publish')).length;
+    const logged = (await activityOf(database, businessId)).length;
+    const summary = await summaryFor(role, PUBLISH);
+    expect(summary).toEqual({
+      version: expect.stringMatching(/^[0-9a-f]{32}$/) as string,
+      action: 'site.publish',
+      siteName: 'Sunrise Dental',
+      pages: [
+        { path: '/', title: 'Home' },
+        { path: '/offers', title: 'Offers' },
+      ],
+      pageCount: 2,
+      snapshot: { kind: 'draft', version: 7 },
+      firstPublish: true,
+      domains: [],
+    });
+    // A question: nothing queued, asked for or logged.
+    expect(await jobsOf('site.publish')).toHaveLength(before);
+    expect(await activityOf(database, businessId)).toHaveLength(logged);
+    expect(calls).toEqual([]);
+
+    const done = await ask(role, { ...PUBLISH, confirm: true, summaryVersion: summary.version });
+    expect(done).toMatchObject({ outcome: 'queued', selfApproved: true });
+    expect(await jobsOf('site.publish')).toHaveLength(before + 1);
+    expect(calls.map((call) => call.hook)).toEqual(['queued']);
+    const entries = (await activityOf(database, businessId)).filter(
+      (entry) => entry.action === 'action.queued',
+    );
+    expect(entries.map((entry) => entry.metadata)).toContainEqual(
+      expect.objectContaining({ confirmed: true, summaryVersion: summary.version }),
+    );
+  });
+
+  it.each(['owner', 'admin'] as const)('%s: a later publish and a domain too', async (role) => {
+    expect(await confirmed(role, PUBLISH)).toMatchObject({ outcome: 'queued' });
+    domain.originAddress = 'origin.sunrise.example.com';
+    const summary = await summaryFor(role, GO_LIVE);
+    expect(summary).toMatchObject({
+      action: 'domain.go_live',
+      pageCount: 2,
+      snapshot: { kind: 'published_version', version: 4 },
+      domains: [
+        {
+          domain: 'sunrise.example.com',
+          modeLabel: 'We host the whole website',
+          originAddress: 'origin.sunrise.example.com',
+        },
+      ],
+    });
+    expect(await confirmed(role, GO_LIVE)).toMatchObject({ outcome: 'queued', selfApproved: true });
+  });
+
+  it('both fields are needed, and only the summary of this very request counts', async () => {
+    const { version } = await summaryFor('owner', PUBLISH);
+    const forDomain = (await summaryFor('owner', GO_LIVE)).version;
+    for (const more of [
+      { confirm: true },
+      { summaryVersion: version },
+      { confirm: false, summaryVersion: version },
+      { confirm: true, summaryVersion: forDomain },
+    ]) {
+      await refused(ask('owner', { ...PUBLISH, ...more }), 'CONFLICT', 'confirmation_required');
     }
-    await waiting('editor', PUBLISH);
+    expect(calls).toEqual([]);
+  });
+
+  it('something changed after the summary: asked again, with what is true now', async () => {
+    const { version } = await summaryFor('owner', GO_LIVE);
+    domain.modeLabel = 'Only /offers';
+    const again = ask('owner', { ...GO_LIVE, confirm: true, summaryVersion: version });
+    await refused(again, 'CONFLICT', 'confirmation_required');
+    const now = await summaryFor('owner', GO_LIVE);
+    expect(now.version).not.toBe(version);
+    expect(now.domains[0]?.modeLabel).toBe('Only /offers');
+    // The order in which the module lists its pages is not a change.
+    site.pages.reverse();
+    const before = await summaryFor('owner', PUBLISH);
+    site.pages.reverse();
+    expect((await summaryFor('owner', PUBLISH)).version).toBe(before.version);
+  });
+
+  it('a long list of pages is cut, never the count', async () => {
+    site.pages = Array.from({ length: 501 }, (_, i) => ({ path: `/p${String(i)}`, title: 'P' }));
+    const summary = await summaryFor('owner', PUBLISH);
+    expect([summary.pages.length, summary.pageCount]).toEqual([500, 501]);
+  });
+});
+
+describe('site.publish', () => {
+  it('an Editor waits in the inbox, confirmed or not; an Admin approves without a second summary', async () => {
+    site.publishedBefore = false;
+    const before = (await jobsOf('site.publish')).length;
+    await waiting('editor', { ...PUBLISH, confirm: true, summaryVersion: 'x' });
+    calls = [];
+    const id = await waiting('editor', PUBLISH);
+    expect(calls).toEqual([{ hook: 'requested', action: PUBLISH, id }]);
+    expect(await jobsOf('site.publish')).toHaveLength(before);
+    const approval = await as('owner', () => approvals.get(id));
+    expect(approval).toMatchObject({ actionType: 'site.publish', status: 'pending' });
+    expect(approval.details).toEqual(
+      expect.arrayContaining([
+        { label: 'First publish', value: 'Yes' },
+        { label: 'Pages', value: '2' },
+      ]),
+    );
+    await refused(
+      as('editor', () => approvals.approve(id)),
+      'FORBIDDEN',
+    );
+    const done = await as('admin', () => approvals.approve(id));
+    expect(done).toMatchObject({ status: 'approved', jobId: `action-${id}` });
+    expect(await jobsOf('site.publish')).toHaveLength(before + 1);
+    expect(calls.at(-1)).toMatchObject({ hook: 'queued', id: `action-${id}` });
+  });
+
+  it('a Viewer may not, and is shown no summary', async () => {
     await refused(ask('viewer', PUBLISH), 'FORBIDDEN', 'role_not_allowed');
   });
 
@@ -156,12 +274,15 @@ describe('site.publish', () => {
         data: { businessId, key: AUTOPILOT_LIMITS_SETTING, value },
       });
     });
-    const ai = (reason?: string) =>
-      asAi(database, businessId, people.owner, () =>
-        gateway.execute({ ...PUBLISH, ...(reason === undefined ? {} : { reason }) }),
-      );
-    await refused(ai(), 'VALIDATION_ERROR', 'ai_reason_required');
-    expect(await ai('New opening hours.')).toMatchObject({ outcome: 'pending_approval' });
+    for (const request of [PUBLISH, GO_LIVE]) {
+      const { version } = await summaryFor('owner', request);
+      const ai = (more: { reason?: string; confirm?: boolean; summaryVersion?: string }) =>
+        asAi(database, businessId, people.owner, () => gateway.execute({ ...request, ...more }));
+      await refused(ai({}), 'VALIDATION_ERROR', 'ai_reason_required');
+      // Also when it claims that somebody confirmed.
+      const claimed = { reason: 'New hours.', confirm: true, summaryVersion: version };
+      expect(await ai(claimed)).toMatchObject({ outcome: 'pending_approval' });
+    }
   });
 
   it('publishes the draft that was on the screen, and no other, also on approve', async () => {
@@ -188,7 +309,11 @@ describe('site.publish', () => {
 
   it('goes back to an earlier version by the same rules; one of the two must be named', async () => {
     const back = { type: 'site.publish', input: { siteId, rollbackToVersionId: versionId } };
-    expect(await ask('admin', back)).toMatchObject({ outcome: 'queued' });
+    expect((await summaryFor('admin', back)).snapshot).toEqual({
+      kind: 'published_version',
+      version: 3,
+    });
+    expect(await confirmed('admin', back)).toMatchObject({ outcome: 'queued' });
     const id = await waiting('editor', back);
     const approval = await as('owner', () => approvals.get(id));
     expect(approval.details).toContainEqual({ label: 'Goes back to', value: 'Version 3' });
@@ -237,8 +362,8 @@ describe('site.publish', () => {
 });
 
 describe('domain.go_live', () => {
-  it.each(['owner', 'admin', 'editor'] as const)('always waits, also for an %s', async (role) => {
-    const id = await waiting(role, GO_LIVE);
+  it('waits for an Editor', async () => {
+    const id = await waiting('editor', GO_LIVE);
     const approval = await as('owner', () => approvals.get(id));
     expect(approval.title).toBe('Put sunrise.example.com live');
     await as('owner', () => approvals.approve(id));
@@ -247,9 +372,9 @@ describe('domain.go_live', () => {
 
   it('needs a published site and a verified domain, when asked and when approved', async () => {
     await refused(ask('viewer', GO_LIVE), 'FORBIDDEN');
-    domain.sitePublished = false;
+    domain.publishedVersion = null;
     await refused(ask('owner', GO_LIVE), 'CONFLICT', 'site_not_published');
-    domain.sitePublished = true;
+    domain.publishedVersion = 4;
     const id = await waiting('editor', GO_LIVE);
     domain.notReadyReason = 'Add the DNS record first.';
     await refused(ask('owner', GO_LIVE), 'CONFLICT', 'domain_not_ready');
@@ -263,7 +388,7 @@ describe('domain.go_live', () => {
 
   it('shows the approver the server that other pages come from', async () => {
     domain.originAddress = 'origin.sunrise.example.com';
-    const id = await waiting('owner', GO_LIVE);
+    const id = await waiting('editor', GO_LIVE);
     expect((await as('admin', () => approvals.get(id))).details).toContainEqual({
       label: 'Other pages come from',
       value: 'origin.sunrise.example.com',
