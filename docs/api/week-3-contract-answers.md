@@ -517,7 +517,8 @@ Send an `Idempotency-Key` with all four writes.
   yet"). Show "Updated …" from `syncedAt`: numbers are read once an hour.
 - `from` and `to` are days (`2027-01-14`) in the ad account's timezone, both included. They change the numbers, never
   which campaigns are listed. Without them: everything so far.
-- New statuses: **`paused`** (with `pausedReason`) and **`ended`**.
+- New statuses: **`paused`** (with `pausedReason`) and **`ended`**. **The web type-check fails until they are added** to
+  `CAMPAIGN_BADGES` and `WHAT_NEXT` (`campaign-status-model.ts`) and to `statusTextOf` (`mocks/campaign-publishing.ts`).
 
 | `pausedReason`  | Say                                                     |
 | --------------- | ------------------------------------------------------- |
@@ -580,4 +581,4 @@ new values: the badge only explains why they changed. It stays, so show it with 
 
 `campaign.pause_failed`, `campaign.change_failed`, `campaign.ad_rejected`, `campaign.budget_nearly_spent` with path
 `/ads/campaigns/{campaignId}`; `ads.monthly_limit_near` and `ads.monthly_limit_reached` with path `/ads/campaigns`.
-**Neither page exists in the web app yet.**
+The campaign page exists since your day 19.
