@@ -1,9 +1,8 @@
 'use client';
 
-import type { ApprovalStatus, Campaign } from '@marketing-os/contracts';
+import { hasPermission, type ApprovalStatus, type Campaign } from '@marketing-os/contracts';
 import type { Route } from 'next';
 import Link from 'next/link';
-import { useState } from 'react';
 import { usePendingAction } from '@/components/brain/use-pending-action';
 import { useBusiness } from '@/components/business/business-context';
 import { PageError, PageLoading } from '@/components/business/page-states';
@@ -12,12 +11,14 @@ import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Modal } from '@/components/ui/modal';
 import { PageHeader } from '@/components/ui/page-header';
-import { createCampaignsEndpoints } from '@/lib/api/endpoints-campaigns';
-import { campaignConflictReason, describeError } from '@/lib/api/errors';
-import { useContentKey, useEndpoints } from '@/lib/api/hooks';
+import { describeError } from '@/lib/api/errors';
 import { formatDateTime } from '@/lib/format';
+import { BudgetDialog } from './budget-dialog';
+import { CampaignChange } from './campaign-change';
 import { CampaignPayment } from './campaign-payment';
 import { CampaignProgress } from './campaign-progress';
+import { CampaignResultsCard } from './campaign-results';
+import { CampaignStart } from './campaign-start';
 import {
   CAMPAIGN_BADGES,
   DELIVERY_TEXT,
@@ -27,7 +28,10 @@ import {
   isOnFacebook,
   showsProgress,
 } from './campaign-status-model';
+import { CampaignWarnings } from './campaign-warnings';
+import { SpendLimitLink } from './spend-limit-link';
 import { useCampaign } from './use-campaign';
+import { useCampaignActions } from './use-campaign-actions';
 
 const LINK = 'font-semibold text-brand hover:text-brand-hover';
 
@@ -74,12 +78,17 @@ function Status({
   const { business } = useBusiness();
   const reading = usePendingAction();
   const actions = useCampaignActions(businessId, campaign, view);
-  const { status, statusText, problem, startsAt, delivery } = campaign;
+  const { status, statusText, problem, startsAt, delivery, scheduledTaskId } = campaign;
+  const { outsideChange = null } = campaign;
+  const changing = campaign.change?.status === 'in_progress';
   const badge = CAMPAIGN_BADGES[status];
   const can = {
     retry: canEdit && campaign.actions.retry,
     remove: canEdit && campaign.actions.deleteCreated,
     recheck: canEdit && campaign.actions.recheckPayment,
+    pause: canEdit && campaign.actions.pause === true,
+    resume: canEdit && campaign.actions.resume === true,
+    budget: canEdit && campaign.actions.editBudget === true,
   };
   const draftHref = `/b/${businessId}/ads/${campaign.draftId}` as Route;
 
@@ -95,9 +104,11 @@ function Status({
           </Button>
         }
       />
+      <CampaignWarnings businessId={businessId} warnings={campaign.warnings} />
       <Card>
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={badge.tone}>{badge.label}</Badge>
+          {outsideChange !== null && <Badge>Changed outside Marketing OS</Badge>}
           {campaign.inProgress && view.pollError === null && (
             <span className="text-caption text-fg-subtle">
               {view.reconnecting
@@ -108,14 +119,10 @@ function Status({
         </div>
         <div role="status" className="mt-2">
           <h2 className="text-subtitle font-semibold text-fg">{statusText}</h2>
-          {status === 'scheduled' && startsAt !== null && (
-            <p className="mt-1 text-body text-fg">
-              Start: {formatDateTime(startsAt, business)}.
-              {campaign.scheduledTaskId !== null &&
-                ' It is one of the Scheduled Tasks of this business.'}
-            </p>
+          {status === 'scheduled' && startsAt !== null && scheduledTaskId === null && (
+            <p className="mt-1 text-body text-fg">Start: {formatDateTime(startsAt, business)}.</p>
           )}
-          {delivery !== null && (
+          {delivery !== null && status !== 'paused' && status !== 'ended' && (
             <p className="mt-1 text-body text-fg">
               {DELIVERY_TEXT[delivery.status]}{' '}
               <span className="text-fg-subtle">
@@ -123,8 +130,27 @@ function Status({
               </span>
             </p>
           )}
-          <p className="mt-1 text-body text-fg-muted">{WHAT_NEXT[status]}</p>
+          {!changing && !(status === 'active' && delivery?.status === 'running') && (
+            <p className="mt-1 text-body text-fg-muted">{WHAT_NEXT[status]}</p>
+          )}
         </div>
+        {status === 'scheduled' && startsAt !== null && scheduledTaskId !== null && (
+          <CampaignStart
+            // Another start, or one that changed: read again.
+            key={`${scheduledTaskId}:${statusText}:${campaign.updatedAt}`}
+            businessId={businessId}
+            taskId={scheduledTaskId}
+            startsAt={startsAt}
+            canEdit={canEdit}
+            refresh={view.refresh}
+          />
+        )}
+        {status === 'paused' && campaign.pausedReason === 'monthly_limit' && (
+          <div className="text-body">
+            <SpendLimitLink businessId={businessId} />
+          </div>
+        )}
+        <CampaignChange businessId={businessId} campaign={campaign} />
 
         {problem !== null && (
           <div className="mt-3 rounded-md bg-warning-tint p-3 text-body">
@@ -163,14 +189,46 @@ function Status({
             {reading.error}
           </p>
         )}
-        {actions.error !== null && !actions.asking && (
+        {actions.error !== null && actions.asking === null && (
           <div role="alert" className="mt-3 text-body text-danger-fg">
             {actions.error}
             {actions.overLimit && <SpendLimitLink businessId={businessId} />}
           </div>
         )}
-        {(can.retry || can.remove) && (
-          <div className="mt-4 flex flex-wrap gap-2">
+        {Object.values(can).some(Boolean) && (
+          <div className="mt-4 flex flex-wrap gap-2 empty:hidden">
+            {can.pause && (
+              // Not a question first: it stops spending.
+              <Button
+                variant={campaign.change?.status === 'failed' ? 'danger' : 'primary'}
+                disabled={actions.running !== null}
+                aria-busy={actions.running === 'pause' || undefined}
+                onClick={actions.pause}
+              >
+                {actions.running === 'pause' ? 'Pausing…' : 'Pause'}
+              </Button>
+            )}
+            {can.resume && (
+              <Button
+                variant="primary"
+                disabled={actions.running !== null}
+                onClick={() => {
+                  actions.ask('resume');
+                }}
+              >
+                Resume
+              </Button>
+            )}
+            {can.budget && (
+              <Button
+                disabled={actions.running !== null}
+                onClick={() => {
+                  actions.ask('budget');
+                }}
+              >
+                Change the budget
+              </Button>
+            )}
             {can.retry && (
               <Button
                 variant={can.recheck ? 'secondary' : 'primary'}
@@ -182,7 +240,12 @@ function Status({
               </Button>
             )}
             {can.remove && (
-              <Button disabled={actions.running !== null} onClick={actions.ask}>
+              <Button
+                disabled={actions.running !== null}
+                onClick={() => {
+                  actions.ask('delete');
+                }}
+              >
                 {isOnFacebook(campaign) ? 'Delete what was created' : 'Delete campaign'}
               </Button>
             )}
@@ -199,11 +262,14 @@ function Status({
           onCheck={actions.recheck}
         />
       )}
+      {campaign.activatedAt !== null && (
+        <CampaignResultsCard businessId={businessId} campaign={campaign} />
+      )}
       {showsProgress(campaign) && <CampaignProgress progress={campaign.progress} />}
       <Details campaign={campaign} draftHref={draftHref} />
 
       <Modal
-        open={actions.asking}
+        open={actions.asking === 'delete'}
         onOpenChange={(open) => {
           if (!open) actions.keep();
         }}
@@ -236,77 +302,50 @@ function Status({
           </p>
         )}
       </Modal>
+      <Modal
+        open={actions.asking === 'resume'}
+        onOpenChange={(open) => {
+          if (!open) actions.keep();
+        }}
+        size="sm"
+        title="Switch this campaign on again?"
+        description={`It spends money again: ${budgetText(campaign, business.locale)}. The spend limit, the payment method and the ad are checked first.`}
+        footer={
+          <>
+            <Button disabled={actions.running !== null} onClick={actions.keep}>
+              Keep it paused
+            </Button>
+            <Button
+              variant="primary"
+              disabled={actions.running !== null}
+              aria-busy={actions.running === 'resume' || undefined}
+              onClick={actions.resume}
+            >
+              {actions.running === 'resume' ? 'Sending…' : 'Resume'}
+            </Button>
+          </>
+        }
+      >
+        {actions.error !== null && (
+          <div role="alert" className="text-body text-danger-fg">
+            {actions.error}
+            {actions.overLimit && <SpendLimitLink businessId={businessId} />}
+          </div>
+        )}
+      </Modal>
+      {actions.asking === 'budget' && (
+        <BudgetDialog
+          businessId={businessId}
+          campaign={campaign}
+          mayNeedApproval={!hasPermission(business.role, 'approvals.decide')}
+          saving={actions.running === 'budget'}
+          error={actions.error}
+          overLimit={actions.overLimit}
+          onSave={actions.setBudget}
+          onClose={actions.keep}
+        />
+      )}
     </div>
-  );
-}
-
-type Action = 'retry' | 'delete' | 'recheck';
-
-/** Retry, delete and "check again": one at a time, and each shows the campaign the server answers with. */
-function useCampaignActions(
-  businessId: string,
-  campaign: Campaign,
-  { show, refresh }: Pick<ReturnType<typeof useCampaign>, 'show' | 'refresh'>,
-) {
-  const api = useEndpoints(createCampaignsEndpoints);
-  const action = usePendingAction();
-  const [running, setRunning] = useState<Action | null>(null);
-  const [asking, setAsking] = useState(false);
-  const [overLimit, setOverLimit] = useState(false);
-  const [paymentNotFound, setPaymentNotFound] = useState(false);
-  // The same key until the campaign changes: pressing again after a lost answer does nothing twice.
-  const keyFor = useContentKey();
-
-  const run = async (name: Action, send: (key: string) => Promise<Campaign>) => {
-    const done = await action.run(async () => {
-      setRunning(name);
-      setOverLimit(false);
-      setPaymentNotFound(false);
-      try {
-        const answer = await send(keyFor([name, campaign.id, campaign.updatedAt]));
-        show(answer);
-        setPaymentNotFound(name === 'recheck' && answer.status === 'needs_payment_method');
-      } catch (error) {
-        const reason = campaignConflictReason(error);
-        setOverLimit(
-          reason === 'monthly_spend_limit_exceeded' || reason === 'monthly_spend_limit_not_set',
-        );
-        // It may have changed meanwhile, or the answer got lost: show what it is now.
-        await refresh().catch(() => undefined);
-        throw error;
-      } finally {
-        setRunning(null);
-      }
-    });
-    if (done && name === 'delete') setAsking(false);
-  };
-
-  return {
-    running,
-    asking,
-    overLimit,
-    paymentNotFound,
-    error: action.error,
-    retry: () => void run('retry', (key) => api.retryCampaign(businessId, campaign.id, key)),
-    remove: () => void run('delete', (key) => api.deleteCreated(businessId, campaign.id, key)),
-    recheck: () => void run('recheck', () => api.recheckPayment(businessId, campaign.id)),
-    ask: () => {
-      action.clearError();
-      setAsking(true);
-    },
-    keep: () => {
-      if (running === null) setAsking(false);
-    },
-  };
-}
-
-function SpendLimitLink({ businessId }: { businessId: string }) {
-  return (
-    <p className="mt-1">
-      <Link href={`/b/${businessId}/settings/connections` as Route} className={LINK}>
-        Open the monthly spend limit
-      </Link>
-    </p>
   );
 }
 

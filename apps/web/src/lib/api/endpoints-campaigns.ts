@@ -1,7 +1,7 @@
 /**
  * Campaign drafts, the wizard's steps and targeting search (contracts shared/campaign-drafts.ts;
  * D26), its AI help and checklist (campaign-ad-steps.ts, campaign-checklist.ts; D28), and submitted
- * campaigns (campaigns.ts; D29). A draft lives only in Marketing OS; what a submitted campaign made on
+ * campaigns (campaigns.ts; D29, and D30 once they ran). A draft lives only in Marketing OS; what a submitted campaign made on
  * Facebook is the server's work, which its status tells.
  */
 import {
@@ -15,7 +15,9 @@ import {
   campaignSchema,
   interestSearchResultSchema,
   locationSearchResultSchema,
+  pauseAllCampaignsResponseSchema,
   savedAudienceListSchema,
+  scheduledTaskSchema,
   type createCampaignDraftRequestSchema,
   type listCampaignDraftsQuerySchema,
   type listCampaignsQuerySchema,
@@ -24,6 +26,7 @@ import {
   type saveCampaignStepRequestSchema,
   type saveLeadCollectionStepRequestSchema,
   type submitCampaignDraftRequestSchema,
+  type updateCampaignBudgetRequestSchema,
   type writeAdCopyRequestSchema,
 } from '@marketing-os/contracts';
 import { apiRequest, type GetToken, type InputOf } from './client';
@@ -39,6 +42,9 @@ export type CampaignStepBodies = {
 export type EditableStep = keyof CampaignStepBodies;
 export type WriteAdCopyBody = InputOf<typeof writeAdCopyRequestSchema>;
 export type SubmitCampaignBody = InputOf<typeof submitCampaignDraftRequestSchema>;
+export type CampaignBudgetBody = InputOf<typeof updateCampaignBudgetRequestSchema>;
+/** Days (`2027-01-14`) in the ad account's timezone, both included: which days the numbers count. */
+export type ResultDays = { from?: string | undefined; to?: string | undefined };
 type ListQuery = {
   [K in keyof InputOf<typeof listCampaignDraftsQuerySchema>]?: string | number | undefined;
 };
@@ -55,6 +61,8 @@ export function createCampaignsEndpoints(getToken: GetToken) {
     `/businesses/${encodeURIComponent(businessId)}/campaigns`;
   const campaign = (businessId: string, campaignId: string) =>
     `${campaigns(businessId)}/${encodeURIComponent(campaignId)}`;
+  const task = (businessId: string, taskId: string) =>
+    `/businesses/${encodeURIComponent(businessId)}/scheduled-tasks/${encodeURIComponent(taskId)}`;
   const withSignal = (signal?: AbortSignal) => (signal ? { signal } : {});
 
   return {
@@ -199,10 +207,16 @@ export function createCampaignsEndpoints(getToken: GetToken) {
         ...withSignal(signal),
       }),
 
-    getCampaign: (businessId: string, campaignId: string, signal?: AbortSignal) =>
+    getCampaign: (
+      businessId: string,
+      campaignId: string,
+      signal?: AbortSignal,
+      days: ResultDays = {},
+    ) =>
       apiRequest(getToken, {
         method: 'GET',
         path: campaign(businessId, campaignId),
+        query: days,
         schema: campaignSchema,
         ...withSignal(signal),
       }),
@@ -231,6 +245,61 @@ export function createCampaignsEndpoints(getToken: GetToken) {
         method: 'POST',
         path: `${campaign(businessId, campaignId)}/recheck-payment`,
         schema: campaignSchema,
+      }),
+
+    // A campaign that ran. Facebook is asked in the background: `change` in the answer says how it goes.
+
+    pauseCampaign: (businessId: string, campaignId: string, key: string) =>
+      apiRequest(getToken, {
+        method: 'POST',
+        path: `${campaign(businessId, campaignId)}/pause`,
+        idempotencyKey: key,
+        schema: campaignSchema,
+      }),
+
+    resumeCampaign: (businessId: string, campaignId: string, key: string) =>
+      apiRequest(getToken, {
+        method: 'POST',
+        path: `${campaign(businessId, campaignId)}/resume`,
+        idempotencyKey: key,
+        schema: campaignSchema,
+      }),
+
+    setBudget: (businessId: string, campaignId: string, body: CampaignBudgetBody, key: string) =>
+      apiRequest(getToken, {
+        method: 'PUT',
+        path: `${campaign(businessId, campaignId)}/budget`,
+        body,
+        idempotencyKey: key,
+        schema: campaignSchema,
+      }),
+
+    /** Everything that runs, is being published or waits for its start, in every ad account. */
+    pauseAll: (businessId: string, key: string) =>
+      apiRequest(getToken, {
+        method: 'POST',
+        path: `${campaigns(businessId)}/pause-all`,
+        body: {},
+        idempotencyKey: key,
+        schema: pauseAllCampaignsResponseSchema,
+      }),
+
+    // The start of a scheduled campaign is a scheduled task (contracts shared/scheduled-tasks.ts).
+
+    getStart: (businessId: string, taskId: string, signal?: AbortSignal) =>
+      apiRequest(getToken, {
+        method: 'GET',
+        path: task(businessId, taskId),
+        schema: scheduledTaskSchema,
+        ...withSignal(signal),
+      }),
+
+    resumeStart: (businessId: string, taskId: string, key: string) =>
+      apiRequest(getToken, {
+        method: 'POST',
+        path: `${task(businessId, taskId)}/resume`,
+        idempotencyKey: key,
+        schema: scheduledTaskSchema,
       }),
   };
 }

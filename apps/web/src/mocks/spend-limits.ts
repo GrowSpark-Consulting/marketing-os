@@ -14,6 +14,7 @@ import { delay, http } from 'msw';
 import { API_BASE_URL } from '@/lib/api/client';
 import { authenticate, requireBusiness, requirePermission } from './accounts';
 import { actorFor, getMockBrain } from './brain-state';
+import { spentThisMonth } from './campaign-results';
 import { getMockMetaAssets } from './connections';
 import { getMockDb, saveMockDb, type MockDb } from './db';
 import { MockApiError, handle, notFound, ok, parseInput, readBody } from './respond';
@@ -39,6 +40,20 @@ export function getMockSpendLimit(db: MockDb, businessId: string, externalId: st
   return limitsOf(db)[`${businessId}:${externalId}`]?.limit ?? null;
 }
 
+/** For tests of what the limit does; people set it through the API. */
+export function setMockSpendLimit(
+  db: MockDb,
+  businessId: string,
+  externalId: string,
+  limit: NonNullable<Stored['limit']>,
+): void {
+  limitsOf(db)[`${businessId}:${externalId}`] = {
+    limit,
+    setAt: new Date().toISOString(),
+    setBy: null,
+  };
+}
+
 function toView(db: MockDb, businessId: string, account: AdAccount): AdSpendLimit {
   const { id, externalId, name, currency } = account;
   const stored = limitsOf(db)[`${businessId}:${externalId}`];
@@ -50,6 +65,7 @@ function toView(db: MockDb, businessId: string, account: AdAccount): AdSpendLimi
     limit: stored?.limit ?? null,
     setAt: stored?.setAt ?? null,
     setBy: stored?.setBy ?? null,
+    spentThisMonth: spentThisMonth(db, businessId, account, stored?.limit ?? null),
     suggestion:
       option === undefined || amountMinor === undefined || currency !== 'INR'
         ? null
