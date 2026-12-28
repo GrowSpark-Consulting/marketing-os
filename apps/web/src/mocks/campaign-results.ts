@@ -7,7 +7,15 @@ import type { MockCampaign } from './campaign-publishing';
 import type { MockDb } from './db';
 
 /** What Facebook reported for one day. */
-export type MockResultDay = { day: string; spentMinor: number; leads: number };
+export type MockResultDay = {
+  day: string;
+  spentMinor: number;
+  leads: number;
+  /** For the Meta dashboard only. */
+  impressions?: number;
+  reach?: number;
+  clicks?: number;
+};
 type Days = { from?: string | undefined; to?: string | undefined };
 
 const campaignsOf = (db: MockDb) => (db as MockDb & { campaigns?: MockCampaign[] }).campaigns ?? [];

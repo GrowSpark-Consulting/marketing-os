@@ -1,6 +1,6 @@
 import { apiErrorSchema, REQUEST_ID_HEADER, type ErrorCode } from '@marketing-os/contracts';
 import { waitForMocks } from '@/mocks/ready';
-import { ApiRequestError } from './errors';
+import { ApiRequestError, requestFailedText } from './errors';
 
 /** Any contract schema: only safeParse is used, so the web app needs no direct zod dependency. */
 export type Schema<T> = {
@@ -144,7 +144,7 @@ export async function apiRequest<S extends Schema<unknown> | undefined>(
     throw new ApiRequestError({
       status: response.status,
       code: codeForStatus(response.status),
-      message: `Request failed with status ${response.status}.`,
+      message: requestFailedText(response.status),
       requestId,
     });
   }

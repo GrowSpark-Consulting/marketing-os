@@ -154,6 +154,11 @@ export function getMockLeadForms(db: MockDb, businessId: string): readonly LeadF
   return stateOf(db, businessId).forms;
 }
 
+/** The leads of a business, newest first. */
+export function getMockLeads(db: MockDb, businessId: string): readonly Lead[] {
+  return newestFirst(stateOf(db, businessId).leads, (lead) => lead.receivedAt);
+}
+
 function pageOrRefuse(businessId: string, id: string, unknown: () => MockApiError): PageAsset {
   const page = getMockMetaAssets(businessId).assets.find((asset) => asset.id === id);
   if (page?.kind !== 'page') throw unknown();
