@@ -1,6 +1,6 @@
 # Meta App Review pack
 
-Written on day 21 (28 Dec 2026) by Developer A, for whoever records and submits the review on day 22 and for Raja,
+Written on day 21, brought up to date on day 23 (28 Dec 2026) by Developer A, for whoever records and submits the review on day 22 and for Raja,
 who approves the texts. Sources: V1 plan 3.1 and 6.2, D23, and Meta's documentation as found by search on
 28 Dec 2026 (links at the end). Check Meta's form again on the day: it changes.
 
@@ -20,11 +20,27 @@ who approves the texts. Sources: V1 plan 3.1 and 6.2, D23, and Meta's documentat
 | 1   | Business Verification approved for the company's portfolio                                           | Raja              | META                                              |
 | 2   | A Business-type Meta app with Marketing API and Facebook Login for Business (runbook, `D23`)         | Raja, Dev A       | META                                              |
 | 3   | The API, the worker and the web app on an https address a reviewer can open                          | Raja (payment), A | Staging is not paid yet                           |
-| 4   | Privacy policy, terms and data-deletion pages live (section 5)                                       | Raja, CA, Dev B   | LEGAL, BUILD                                      |
-| 5   | The Meta Ads dashboard screen                                                                        | Dev B             | BUILD (its API is ready with day 21)              |
+| 4   | Privacy policy, terms and data-deletion pages live (section 5)                                       | Raja, CA          | The pages are READY; the texts are LEGAL          |
+| 5   | The Meta Ads dashboard screen                                                                        | Dev B             | READY (day 21)                                    |
 | 6   | **At least one successful call with each permission in the 30 days before submitting** (Meta's rule) | Dev A             | META. The controlled test makes them (runbook 11) |
 | 7   | One recording per permission (section 3)                                                             | Dev A and Dev B   | META                                              |
 | 8   | The reviewer's login and test business (section 4)                                                   | Dev A             | After 2 and 3                                     |
+
+### Still blocked (day 23)
+
+Nothing in this pack waits for code any more. In the order they hold each other up:
+
+| Blocked on                                                                                                 | Who             | What waits for it                                |
+| ---------------------------------------------------------------------------------------------------------- | --------------- | ------------------------------------------------ |
+| Business Verification                                                                                      | Raja            | The Meta app going live, and so everything below |
+| The Meta app itself                                                                                        | Raja, Dev A     | Every live call, the recordings, the 30-day rule |
+| Payment for staging, and its https address                                                                 | Raja            | The reviewer's login, the callbacks, the links   |
+| Approved privacy policy and **terms of service** text (the terms page says "Waiting for approved content") | Raja, CA        | The two links in the app's settings              |
+| Whether data deletion in 30 days may be promised                                                           | Raja, CA        | The data-deletion page                           |
+| Support email address                                                                                      | Raja            | The app's settings, the text for the reviewer    |
+| App icon, 1024 × 1024                                                                                      | Raja, Dev B     | The app's settings                               |
+| One successful live call per permission, at most 30 days old (runbook 11)                                  | Dev A           | Submitting                                       |
+| The nine recordings, and the reviewer's login                                                              | Dev A and Dev B | Submitting                                       |
 
 ## 2. Why we need each permission
 
@@ -69,7 +85,7 @@ tabs. Put a caption on each step with the name of the permission.
 | 5     | Meta Ads → New campaign: the six steps, AI texts, the checklist. Submit; an Editor's waits in Approvals and the Owner approves. **Then show the campaign in Ads Manager, paused** | `ads_management`                                                                     | READY, META |
 | 6     | The campaign's page: Resume, change the budget, Pause. **Show each change in Ads Manager**                                                                                        | `ads_management`                                                                     | READY, META |
 | 7     | Send a test lead with Meta's Lead Ads Testing Tool. It appears in Leads; open the contact with its consent                                                                        | `leads_retrieval`                                                                    | READY, META |
-| 8     | The Meta Ads dashboard: spend, clicks, leads, cost per lead. **Show the same day in Ads Manager**                                                                                 | `ads_read`                                                                           | BUILD, META |
+| 8     | The Meta Ads dashboard: spend, clicks, leads, cost per lead. **Show the same day in Ads Manager**                                                                                 | `ads_read`                                                                           | READY, META |
 | 9     | Connected accounts → Disconnect. Remove the app in Facebook's settings → the data-deletion page with the request's code and status                                                | none: shows that access ends                                                         | READY, META |
 
 A new ad account has no numbers for scene 8: record it after the controlled test has run for a day.
@@ -116,7 +132,7 @@ Each opens without signing in, in a private window, on a computer and a phone.
 | Link                      | Address on our side                                                                      | State                                                                                                                |
 | ------------------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | Privacy policy            | `/privacy`                                                                               | The page is READY; the text is a placeholder. **LEGAL: Raja and CA** (`docs/developer-b/legal-content-checklist.md`) |
-| Terms of service          | none                                                                                     | **BUILD and LEGAL:** there is no page and no text                                                                    |
+| Terms of service          | `/terms`                                                                                 | The page is READY and says it waits for approved content. **LEGAL: the text waits for Raja and CA**                  |
 | Data deletion             | callback `POST /api/v1/connections/meta/data-deletion`; people see `/meta/data-deletion` | READY; the 30 days it promises are LEGAL                                                                             |
 | App removed (deauthorise) | callback of `D23`                                                                        | READY                                                                                                                |
 | Support contact           | platform setting `support.email`                                                         | The address waits for Raja                                                                                           |

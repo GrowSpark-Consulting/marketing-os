@@ -403,8 +403,9 @@ describe('a campaign with a video', () => {
     expect(done.checklist?.items.filter((i) => i.status === 'fail')).toEqual([]);
     return done;
   }
-  async function submit(draft: { id: string }): Promise<Campaign> {
-    const res = await b.call('post', `/campaign-drafts/${draft.id}/submit`, {}, b.owner);
+  async function submit(draft: CampaignDraft): Promise<Campaign> {
+    const { version } = draft;
+    const res = await b.call('post', `/campaign-drafts/${draft.id}/submit`, { version }, b.owner);
     expect(res.status, JSON.stringify(res.body)).toBe(202);
     return campaignSchema.parse(res.body);
   }

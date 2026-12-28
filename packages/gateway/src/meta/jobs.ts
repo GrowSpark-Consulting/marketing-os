@@ -153,12 +153,14 @@ export const metaCampaignChangeJob = jobType({
   actor: 'system',
   schema: campaignJobSchema,
 });
-/** The three hidden system tasks of campaign-sync-tasks.ts. */
+/** The hidden system tasks of campaign-sync-tasks.ts. */
 const syncJob = (name: string) =>
   jobType({ name, queue: 'default', actor: 'system', schema: jobPayloadBaseSchema });
 export const metaCampaignStatusSyncJob = syncJob('meta.campaign_status_sync');
 export const metaInsightsSyncJob = syncJob('meta.insights_sync');
 export const metaInsightsResyncJob = syncJob('meta.insights_resync');
+/** Day 23: tells Owners and Admins when a Page stopped bringing leads (no-leads.ts). */
+export const metaNoLeadsCheckJob = syncJob('meta.no_leads_check');
 
 /** `meta.campaign_start`: the scheduled start (Module 6): the last checks again, then switched on. */
 export const metaCampaignStartJob = jobType({

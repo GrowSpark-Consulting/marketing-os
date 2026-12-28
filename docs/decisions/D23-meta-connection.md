@@ -433,8 +433,11 @@ A spoke's own check every 15 minutes (day 16) still finds a lead that never arri
 **A timer, not a job:** forwarding belongs to no business, so like the outbox relay it runs on a timer in the worker (rule 8 covers
 jobs of a business).
 
-**Known gap (from day 13):** if the database fails between recording a removal and queueing its jobs, a repeat of the same request does
-not queue them. On a spoke this now shows as a removal that never ends.
+**Stored completely or not at all (day 23; closes a gap from day 13):** a removal or deletion request, the job of every
+business it concerns and, on a hub, the delivery to every spoke are written in one transaction. If any of it cannot be
+stored, nothing is, and the answer is a 5xx, so Meta (or, on a spoke, the hub) asks again and the next try does all of it.
+We never answer 200 for a request that is not safely stored. For this `@marketing-os/db/meta-callbacks` also writes the
+outbox rows of those jobs, each for the business of its own connection; it still reads only `(business_id, id)`.
 
 **To check live:** one real removal and one real test lead through a hub to a spoke, and that Meta still accepts our answer time.
 

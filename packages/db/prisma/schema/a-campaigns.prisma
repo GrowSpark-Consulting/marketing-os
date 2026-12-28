@@ -321,6 +321,8 @@ model Campaign {
   /// The start in the scheduled-task registry.
   scheduledTaskId String?   @map("scheduled_task_id") @db.Uuid
   activatedAt     DateTime? @map("activated_at") @db.Timestamptz(3)
+  /// Since when it runs without a break: a resume starts it again (day 23, the no-leads alert).
+  runningSince    DateTime? @map("running_since") @db.Timestamptz(3)
 
   // Day 20: after it is switched on.
   pausedAt                DateTime?             @map("paused_at") @db.Timestamptz(3)

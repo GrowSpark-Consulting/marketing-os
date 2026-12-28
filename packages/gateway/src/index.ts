@@ -84,6 +84,7 @@ export {
   autopilotLimitsSchema,
   MONTHLY_LIMIT_ALERTS_SETTING,
   FATIGUE_WARNING_SETTING,
+  NO_LEADS_ALERT_SETTING,
   monthlySpendLimitSetting,
   type AutopilotLimits,
 } from './settings.js';

@@ -10,6 +10,8 @@
  *   is read; a bad one is 400 with no detail. Meta's user ID is never logged or stored in clear.
  * - The same request twice (same kind, user and issued_at) returns the same confirmation code and
  *   queues nothing new.
+ * - The request, its jobs and the hub's deliveries are stored together or not at all. If that fails, the answer
+ *   is a 5xx and Meta tries again (day 23).
  * - Each affected business gets one job (`meta.data_deletion`, in that business's context): the
  *   token is deleted from the vault and the defaults cleared; a deauthorise leaves the connection
  *   `needs_reconnect` (access_removed), a data deletion also removes the assets and marks it
@@ -29,8 +31,8 @@ import {
   type Logger,
 } from '@marketing-os/core';
 import type { HashedRequest, RecordedDeletion } from '@marketing-os/db/meta-callbacks';
-import { asSystemIn, metaDataDeletionJob } from '@marketing-os/gateway';
-import { enqueueInTransaction } from '@marketing-os/queue';
+import { metaDataDeletionJob } from '@marketing-os/gateway';
+import { outboxRow } from '@marketing-os/queue';
 import express, { Router, type Request } from 'express';
 import { z } from 'zod';
 import { sendJson } from '../http.js';
@@ -80,28 +82,25 @@ export async function takeRemoval(
   log: Logger,
 ): Promise<RecordedDeletion> {
   const { forwarder } = deps;
+  const requestId = getContext().requestId;
+  // One transaction for the request, its jobs and what a hub passes on (day 23). A failure is thrown and becomes
+  // a 5xx, so Meta (or the hub) asks again: never a 200 for something that is not stored.
   const recorded = await callbacks(deps).store.recordRequest({
     kind,
     ...who,
     ...(forwarder?.mode === 'hub' ? { spokes: [...forwarder.keys.keys()] } : {}),
     newConfirmationCode: randomBytes(16).toString('base64url'),
+    jobFor: (deletionId, { businessId, connectionId }) =>
+      outboxRow(metaDataDeletionJob, {
+        businessId,
+        correlationId: requestId,
+        deletionId,
+        connectionId,
+        kind,
+      }),
   });
-  const requestId = getContext().requestId;
-  for (const { businessId, connectionId } of recorded.affected) {
-    await asSystemIn(deps.database, businessId, requestId, () =>
-      getContext().db.$transaction((tx) =>
-        enqueueInTransaction(tx, metaDataDeletionJob, {
-          businessId,
-          correlationId: requestId,
-          deletionId: recorded.deletionId,
-          connectionId,
-          kind,
-        }),
-      ),
-    );
-  }
   log.info(
-    { kind, created: recorded.created, businesses: recorded.affected.length },
+    { kind, created: recorded.created, businesses: recorded.businesses },
     'meta callback recorded',
   );
   return recorded;

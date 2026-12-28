@@ -60,7 +60,7 @@ Dev B's review found that a campaign stopped by "Pause all" or by the monthly li
 ## Draft versions
 
 - A draft's version goes up with every saved change, and when it opens again. Looking at it, or checking it again, does not count.
-- Submit sends the version on the screen; another one is refused with 409 `draft_changed`. Optional until the web app sends it.
+- Submit sends the version on the screen; another one is refused with 409 `draft_changed`. Required since day 23: 400 without it.
 - An approval keeps the version **and a fingerprint of what would be published** (Page, form, address, targeting). When either
   is different on approve: 409 `draft_changed`, the approval is closed as `cancelled` with `stale: true`, the draft opens
   again, and whoever asked is told to review it. Approvals from before today have no fingerprint and compare the version.
@@ -80,4 +80,3 @@ and the place where a file is stored stays inside (tests guard both).
 ## Open
 
 - **Raja:** the fatigue numbers. (Link clicks or all clicks: decided on day 22, link clicks are the main number.)
-- The `version` on submit becomes required once the web app sends it.

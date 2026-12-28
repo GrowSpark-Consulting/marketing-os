@@ -69,6 +69,8 @@ describe('worker job definitions', () => {
       'meta.campaign_status_sync',
       'meta.insights_sync',
       'meta.insights_resync',
+      // Day 23: tells people when a Page stopped bringing leads.
+      'meta.no_leads_check',
       // Day 15: applies an approved change to a scheduled task (reschedule, run now, retry).
       'scheduled_task.change',
     ]);

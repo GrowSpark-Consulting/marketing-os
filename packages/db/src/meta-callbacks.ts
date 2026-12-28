@@ -8,11 +8,16 @@
  * disconnected and whose `external_user_ids` hold the user. Everything else about those businesses
  * is done by one job per business, in that business's context (tenant client).
  *
+ * What it writes across businesses (day 23): those jobs, as outbox rows, in the same transaction as the request
+ * itself. Either everything Meta asked for is stored or nothing is: a failure answers Meta with a 5xx, and
+ * Meta's next try starts from the beginning instead of finding a request nobody works on.
+ *
  * `meta_data_deletions` is global (docs/global-tables.md) and holds no personal data: Meta's user ID
  * only as a SHA-256 hash.
  */
 import { createHash } from 'node:crypto';
 import { databaseClientOf, type Database } from './database.js';
+import type { Prisma } from './generated/prisma/client.js';
 import type { MetaDataDeletionKind, MetaDataDeletionStatus } from './generated/prisma/enums.js';
 
 export interface AffectedConnection {
@@ -24,10 +29,10 @@ export interface RecordedDeletion {
   deletionId: string;
   confirmationCode: string;
   status: MetaDataDeletionStatus;
-  /** False when the same request arrived before: nothing new to queue (`affected` is empty). */
+  /** False when the same request arrived before: its jobs were queued then. */
   created: boolean;
-  /** The connections to disconnect, one job each. Empty for a repeat. */
-  affected: AffectedConnection[];
+  /** How many businesses got a job. 0 for a repeat. */
+  businesses: number;
 }
 
 export interface DeletionStatus {
@@ -42,12 +47,20 @@ export interface HashedRequest {
   userHash: string;
 }
 
+/** An outbox row, as packages/queue builds it. */
+export type RemovalJobRow = Pick<
+  Prisma.OutboxEventCreateManyInput,
+  'businessId' | 'queue' | 'jobName' | 'jobId' | 'payload' | 'correlationId'
+>;
+
 export type RecordDeletionInput = {
   kind: MetaDataDeletionKind;
   /** Day 22, on a forwarder hub: the other deployments, which are told in the same transaction. */
   spokes?: readonly string[];
   /** A new confirmation code (DATA_DELETION_CODE_PATTERN), used only if the request is new. */
   newConfirmationCode: string;
+  /** The outbox row of the job that disconnects this business (packages/queue, `outboxRow`). */
+  jobFor(deletionId: string, connection: AffectedConnection): RemovalJobRow;
 } & (
   | {
       /** Meta's app-scoped user ID from the verified signed_request. Hashed before it is stored. */
@@ -59,7 +72,10 @@ export type RecordDeletionInput = {
 );
 
 export interface MetaCallbackStore {
-  /** Records the request once (same kind + user + issued_at → same row and code). */
+  /**
+   * Records the request once (same kind + user + issued_at → same row and code), with the jobs that carry it out
+   * and, on a hub, what the other deployments are told: all of it or, when this throws, none.
+   */
   recordRequest(input: RecordDeletionInput): Promise<RecordedDeletion>;
   /** The public status page: done when it is done here and on every deployment told. Null: unknown code. */
   findByCode(confirmationCode: string): Promise<DeletionStatus | null>;
@@ -75,9 +91,12 @@ const META_ID = /^\d{1,32}$/;
 export function createMetaCallbackStore(database: Database): MetaCallbackStore {
   const prisma = databaseClientOf(database);
 
-  async function connectionsOf(externalUserId: string): Promise<AffectedConnection[]> {
+  async function connectionsOf(
+    tx: Prisma.TransactionClient,
+    externalUserId: string,
+  ): Promise<AffectedConnection[]> {
     if (!META_ID.test(externalUserId)) return [];
-    const rows = await prisma.connectedAccount.findMany({
+    const rows = await tx.connectedAccount.findMany({
       where: {
         provider: 'meta',
         status: { not: 'disconnected' },
@@ -89,8 +108,11 @@ export function createMetaCallbackStore(database: Database): MetaCallbackStore {
     return rows.map((row) => ({ businessId: row.businessId, connectionId: row.id }));
   }
   /** The same by the hash of the ID: a forwarded request does not name the person. */
-  async function connectionsOfHash(userHash: string): Promise<AffectedConnection[]> {
-    const rows = await prisma.$queryRaw<{ business_id: string; id: string }[]>`
+  async function connectionsOfHash(
+    tx: Prisma.TransactionClient,
+    userHash: string,
+  ): Promise<AffectedConnection[]> {
+    const rows = await tx.$queryRaw<{ business_id: string; id: string }[]>`
       SELECT business_id, id FROM connected_accounts
       WHERE provider = 'meta' AND status <> 'disconnected' AND EXISTS (
         SELECT 1 FROM unnest(external_user_ids) AS u(id)
@@ -109,57 +131,56 @@ export function createMetaCallbackStore(database: Database): MetaCallbackStore {
             userHash: sha256(input.externalUserId),
           }
         : input;
-      const existing = await prisma.metaDataDeletion.findUnique({
-        where: { requestHash },
-        select: { id: true, confirmationCode: true, status: true },
-      });
-      if (existing !== null) {
-        return {
-          deletionId: existing.id,
-          confirmationCode: existing.confirmationCode,
-          status: existing.status,
-          created: false,
-          affected: [],
-        };
-      }
-      const affected = direct
-        ? await connectionsOf(input.externalUserId)
-        : await connectionsOfHash(userHash);
-      try {
-        const row = await prisma.metaDataDeletion.create({
-          data: {
-            kind: input.kind,
-            confirmationCode: input.newConfirmationCode,
-            requestHash,
-            externalUserHash: userHash,
-            status: affected.length === 0 ? 'completed' : 'in_progress',
-            pendingBusinesses: affected.length,
-            completedAt: affected.length === 0 ? new Date() : null,
-            forwards: { create: (input.spokes ?? []).map((spoke) => ({ spoke })) },
-          },
-          select: { id: true, confirmationCode: true, status: true },
-        });
-        return {
-          deletionId: row.id,
-          confirmationCode: row.confirmationCode,
-          status: row.status,
-          created: true,
-          affected,
-        };
-      } catch (error) {
-        // The same request at the same moment: the other one recorded it and queues the work.
-        const raced = await prisma.metaDataDeletion.findUnique({
+      const known = async (): Promise<RecordedDeletion | null> => {
+        const row = await prisma.metaDataDeletion.findUnique({
           where: { requestHash },
           select: { id: true, confirmationCode: true, status: true },
         });
+        if (row === null) return null;
+        const { id: deletionId, ...rest } = row;
+        return { deletionId, ...rest, created: false, businesses: 0 };
+      };
+      const before = await known();
+      if (before !== null) return before;
+      try {
+        return await prisma.$transaction(async (tx) => {
+          const affected = direct
+            ? await connectionsOf(tx, input.externalUserId)
+            : await connectionsOfHash(tx, userHash);
+          const row = await tx.metaDataDeletion.create({
+            data: {
+              kind: input.kind,
+              confirmationCode: input.newConfirmationCode,
+              requestHash,
+              externalUserHash: userHash,
+              status: affected.length === 0 ? 'completed' : 'in_progress',
+              pendingBusinesses: affected.length,
+              completedAt: affected.length === 0 ? new Date() : null,
+              forwards: { create: (input.spokes ?? []).map((spoke) => ({ spoke })) },
+            },
+            select: { id: true, confirmationCode: true, status: true },
+          });
+          const jobs = affected.map((connection) => {
+            const job = input.jobFor(row.id, connection);
+            if (job.businessId !== connection.businessId) {
+              throw new Error('A removal job must name the business of its connection.');
+            }
+            return job;
+          });
+          if (jobs.length > 0) await tx.outboxEvent.createMany({ data: jobs });
+          return {
+            deletionId: row.id,
+            confirmationCode: row.confirmationCode,
+            status: row.status,
+            created: true,
+            businesses: affected.length,
+          };
+        });
+      } catch (error) {
+        // The same request at the same moment: the other one stored it, with its jobs.
+        const raced = await known();
         if (raced === null) throw error;
-        return {
-          deletionId: raced.id,
-          confirmationCode: raced.confirmationCode,
-          status: raced.status,
-          created: false,
-          affected: [],
-        };
+        return raced;
       }
     },
 

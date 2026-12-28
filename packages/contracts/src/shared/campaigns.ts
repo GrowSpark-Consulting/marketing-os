@@ -389,8 +389,8 @@ export type Campaign = z.infer<typeof campaignSchema>;
 /** `reason`: an optional note for the approver. */
 export const submitCampaignDraftRequestSchema = z.strictObject({
   reason: z.string().trim().min(1).max(1000).optional(),
-  /** `version` of the draft as it was shown. Optional since day 21 until every screen sends it. */
-  version: draftVersion.optional(),
+  /** `version` of the draft as it was shown. Required since day 23: 400 without it, 409 `draft_changed` if it is another. */
+  version: draftVersion,
 });
 export type SubmitCampaignDraftRequest = z.infer<typeof submitCampaignDraftRequestSchema>;
 

@@ -24,6 +24,7 @@ import {
   metaDataDeletionJob,
   metaInsightsResyncJob,
   metaInsightsSyncJob,
+  metaNoLeadsCheckJob,
   metaTokenHealthJob,
 } from './jobs.js';
 import { scheduleTokenHealth } from './token-health.js';
@@ -194,7 +195,7 @@ export const metaCampaignChangeHandler = (control: CampaignControl) =>
     control.change({ jobId: payload.forJobId ?? jobId, willRetry, logger }),
   );
 
-/** The three hidden tasks that read Meta (campaign-sync-tasks.ts). */
+/** The hidden tasks of the running campaigns (campaign-sync-tasks.ts). */
 export const metaCampaignSyncHandlers = (sync: CampaignSync) => [
   defineJob(metaCampaignStatusSyncJob, ({ payload, logger }) =>
     sync.status({ taskId: payload.scheduledTaskId, logger }),
@@ -204,5 +205,8 @@ export const metaCampaignSyncHandlers = (sync: CampaignSync) => [
   ),
   defineJob(metaInsightsResyncJob, ({ payload, logger }) =>
     sync.insights({ taskId: payload.scheduledTaskId, logger, lastDays: true }),
+  ),
+  defineJob(metaNoLeadsCheckJob, ({ payload, logger }) =>
+    sync.noLeads({ taskId: payload.scheduledTaskId, logger }),
   ),
 ];

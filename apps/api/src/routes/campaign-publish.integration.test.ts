@@ -198,8 +198,14 @@ async function ready(more: { ad_set?: object; leads?: object; ad?: object } = {}
   meta.setRoutes(META);
   return done;
 }
-const submitting = (draft: { id: string }, as: TestUser = b.owner, body: object = {}) =>
-  b.call('post', `/campaign-drafts/${draft.id}/submit`, body, as);
+/** With the version the draft has now, as a screen that was just opened sends it, unless `body` names another. */
+const submitting = async (draft: { id: string }, as: TestUser = b.owner, body: object = {}) =>
+  b.call(
+    'post',
+    `/campaign-drafts/${draft.id}/submit`,
+    { version: (await read(b, draft)).version, ...body },
+    as,
+  );
 async function submit(draft: { id: string }, as?: TestUser, body?: object): Promise<Campaign> {
   const res = await submitting(draft, as, body);
   expect(res.status, JSON.stringify(res.body)).toBe(202);
@@ -412,6 +418,12 @@ describe('submitting', () => {
     expectError(await submitting(draft, b.owner, { version }), 409, 'CONFLICT', 'draft_changed');
     expect((await read(b, draft)).status).toBe('draft');
     expectError(await submitting(draft, b.owner, { version: 0 }), 400, 'VALIDATION_ERROR');
+    // Required since day 23: without it nobody can tell what was on the screen.
+    for (const body of [undefined, {}, { reason: 'New season' }]) {
+      const without = await b.call('post', `/campaign-drafts/${draft.id}/submit`, body, b.owner);
+      expectError(without, 400, 'VALIDATION_ERROR');
+    }
+    expect((await read(b, draft)).status).toBe('draft');
     const waiting = await submit(draft, b.editor, { version: version + 1 });
     expect((await submit(draft, b.editor, { version: version + 1 })).id).toBe(waiting.id);
     await b.call('post', `/approvals/${waiting.approval?.id ?? ''}/cancel`, {}, b.editor);
@@ -486,7 +498,12 @@ describe('submitting', () => {
     expectError(await submitting(draft, b.viewer), 403, 'FORBIDDEN');
     expectError(await submitting(draft, b.owner, { reason: 5 }), 400, 'VALIDATION_ERROR');
     expectError(await submitting(draft, b.owner, { publish: true }), 400, 'VALIDATION_ERROR');
-    const theirs = await other.call('post', `/campaign-drafts/${draft.id}/submit`, {}, other.owner);
+    const theirs = await other.call(
+      'post',
+      `/campaign-drafts/${draft.id}/submit`,
+      { version: draft.version },
+      other.owner,
+    );
     expectError(theirs, 404, 'NOT_FOUND');
     const campaign = await submit(draft, b.editor);
     for (const [method, path] of [
@@ -975,8 +992,11 @@ describe('a campaign the AI asks for', () => {
 
   it('needs a reason and an approval; both are logged', async () => {
     const draft = await ready();
-    await expect(asAi((s) => s.submit(draft.id, {}))).rejects.toThrow('needs a reason');
-    const waiting = await asAi((s) => s.submit(draft.id, { reason: 'Leads fell last week.' }));
+    const { version = 0 } = draft;
+    await expect(asAi((s) => s.submit(draft.id, { version }))).rejects.toThrow('needs a reason');
+    const waiting = await asAi((s) =>
+      s.submit(draft.id, { version, reason: 'Leads fell last week.' }),
+    );
     expect(waiting).toMatchObject({
       status: 'waiting_for_approval',
       requestedBy: { type: 'ai' },

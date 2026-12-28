@@ -545,6 +545,46 @@ describe('a person removes the app or asks for deletion', () => {
     ]);
   });
 
+  it.each(['deauthorize', 'data-deletion'] as const)(
+    '%s the hub cannot store: 5xx and nobody is told; Meta’s next try reaches everybody (day 23)',
+    async (kind) => {
+      const b = await hub.connected();
+      const db = hub.h.database.forBusiness(b.id);
+      const account = await db.connectedAccount.findFirst({ where: { provider: 'meta' } });
+      const userId = account?.externalUserIds[0] ?? '';
+      const issuedAt = Math.floor(Date.now() / 1000);
+      const jobs = () => db.outboxEvent.count({ where: { jobName: 'meta.data_deletion' } });
+      const callbacks = hub.h.accounts.metaCallbacks?.store;
+      if (callbacks === undefined) throw new Error('no callback store');
+      const real = callbacks.recordRequest.bind(callbacks);
+      // The database refuses the job, after the request and its deliveries were written.
+      const broken = vi.spyOn(callbacks, 'recordRequest').mockImplementation((input) =>
+        real({
+          ...input,
+          jobFor: (id, connection) => ({
+            ...input.jobFor(id, connection),
+            jobId: 'x'.repeat(201),
+          }),
+        }),
+      );
+      try {
+        const res = await removal(hub.h, kind, userId, issuedAt);
+        expect(res.status).toBeGreaterThanOrEqual(500);
+      } finally {
+        broken.mockRestore();
+      }
+      const relay = relayTo(() => 200);
+      await relay.pass();
+      expect(relay.got).toEqual([]);
+      expect(await jobs()).toBe(0);
+
+      expect((await removal(hub.h, kind, userId, issuedAt)).status).toBe(200);
+      expect(await jobs()).toBe(1);
+      await relay.pass();
+      expect(relay.got.map(({ spoke: name }) => name).sort()).toEqual([ACME, ZEN].sort());
+    },
+  );
+
   it('switched off: Meta’s request is done here alone, as before', async () => {
     const res = await removal(off, 'data-deletion', `9${newId()}`, 1_766_900_001);
     const { confirmation_code: code } = res.body as { confirmation_code: string };

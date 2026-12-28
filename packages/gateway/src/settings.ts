@@ -18,6 +18,8 @@
  * - `ads.fatigue_warning` (day 21, D31): { frequencyAbove: 3, ctrDropPercent: 20 }: the dashboard warns when one
  *   person saw the ads more often than this in 7 days and the click rate fell by at least this much against
  *   the 7 days before. Missing or unreadable → these numbers.
+ * - `ads.no_leads_alert` (day 23, D30): { hours: 24 }: Owners and Admins are told when a Page with leads turned on
+ *   and a running lead campaign got no lead for this long. Missing or unreadable → 24.
  * - `notifications.email_alerts` (jobs/email-alert.ts): false turns the approval emails off.
  */
 import { getContext } from '@marketing-os/core';
@@ -49,6 +51,9 @@ export const DEFAULT_FATIGUE_WARNING: z.infer<typeof fatigueWarningSchema> = {
   frequencyAbove: 3,
   ctrDropPercent: 20,
 };
+export const NO_LEADS_ALERT_SETTING = 'ads.no_leads_alert';
+export const noLeadsAlertSchema = z.object({ hours: z.int().min(1).max(720) });
+export const DEFAULT_NO_LEADS_ALERT: z.infer<typeof noLeadsAlertSchema> = { hours: 24 };
 /** One row per ad account, by Meta's ID: the limit outlives a disconnect (D27). */
 export const monthlySpendLimitSetting = (adAccountExternalId: string) =>
   `ads.monthly_spend_cap:${adAccountExternalId}`;

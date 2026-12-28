@@ -234,6 +234,7 @@ export function createCampaignControl(options: CampaignControlOptions): Campaign
           ...NO_CHANGE,
           ...letGo,
           status: 'active',
+          runningSince: at,
           pausedAt: null,
           pausedReason: null,
           ...NO_HOLD,
@@ -319,7 +320,12 @@ export function createCampaignControl(options: CampaignControlOptions): Campaign
         };
       } else {
         // Perhaps on: shown as running, so it can be paused and counts for the limit. The sync finds out.
-        data = { status: 'active', pausedAt: null, pausedReason: null };
+        data = {
+          status: 'active',
+          ...(row.status === 'active' ? {} : { runningSince: now() }),
+          pausedAt: null,
+          pausedReason: null,
+        };
         nextStep = `Check in Ads Manager that the campaign is off. ${nextStep}`;
       }
     }
