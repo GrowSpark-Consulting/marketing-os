@@ -11,6 +11,8 @@ import {
   metaUnavailableReasonSchema,
   type AiEstimate,
   type BRAIN_CONFLICT_REASONS,
+  type CAMPAIGN_DRAFT_CONFLICT_REASONS,
+  type CAMPAIGN_DRAFT_REFUSED_CODES,
   type BROCHURE_CONFLICT_REASONS,
   type ASSET_SELECTION_ISSUE_CODES,
   type CONTACT_CONFLICT_REASONS,
@@ -188,7 +190,8 @@ type ModuleConflictReason =
   | (typeof CONTACT_CONFLICT_REASONS)[number]
   | (typeof CONTACT_IMPORT_CONFLICT_REASONS)[number]
   | (typeof META_CONFLICT_REASONS)[number]
-  | (typeof LEAD_FORM_CONFLICT_REASONS)[number];
+  | (typeof LEAD_FORM_CONFLICT_REASONS)[number]
+  | (typeof CAMPAIGN_DRAFT_CONFLICT_REASONS)[number];
 
 const MODULE_CONFLICT_MESSAGES: Record<ModuleConflictReason, string> = {
   draft_superseded:
@@ -222,6 +225,12 @@ const MODULE_CONFLICT_MESSAGES: Record<ModuleConflictReason, string> = {
     'Marketing OS has no access to this Facebook Page yet. Refresh the accounts in Connected accounts, then try again.',
   page_already_linked:
     'This Facebook Page already sends its leads to another business in Marketing OS. Turn leads off for this Page there first.',
+  ad_account_not_selected:
+    'No working ad account is chosen. An Owner must choose one in Connected accounts first.',
+  draft_submitted: 'This campaign was already submitted, so it can no longer be changed.',
+  step_not_available: 'This step is not open yet.',
+  draft_changed:
+    'Someone else changed this campaign at the same moment. You now see the latest version: check it, then save again.',
 };
 
 const MODULE_CONFLICT_REASONS = new Set<string>(Object.keys(MODULE_CONFLICT_MESSAGES));
@@ -298,6 +307,20 @@ const LEAD_FORM_ISSUE_MESSAGES: Record<(typeof LEAD_FORM_ISSUE_CODES)[number], s
   meta_rejected_form: 'Facebook did not accept this form. Check the questions and links.',
 };
 
+/** Refused, nothing saved (contracts shared/campaign-drafts.ts). */
+const CAMPAIGN_ISSUE_MESSAGES: Record<
+  Exclude<(typeof CAMPAIGN_DRAFT_REFUSED_CODES)[number], 'unknown_asset'>,
+  string
+> = {
+  goal_not_available: 'This goal is not available yet. Choose another one.',
+  unknown_location: 'Facebook does not know this place. Pick it from the search.',
+  unknown_interest: 'Facebook does not know this interest any more. Pick it from the search.',
+  unknown_saved_audience: 'This audience is not in the ad account. Pick one from the list.',
+  unknown_media: 'This image is no longer in your Media Library. Choose another one.',
+  unknown_lead_form: 'This lead form is not available. Choose one from the list, or make one.',
+  method_not_available: 'This way of collecting leads is not available for this campaign.',
+};
+
 /**
  * Messages for the reasons a contract's own checks put in `details.issues[].code` (the API sends the
  * reason instead of Zod's generic `custom`). Other codes fall back to the issue's message.
@@ -305,6 +328,7 @@ const LEAD_FORM_ISSUE_MESSAGES: Record<(typeof LEAD_FORM_ISSUE_CODES)[number], s
 const ISSUE_CODE_MESSAGES: Readonly<Record<string, string>> = {
   ...META_ISSUE_MESSAGES,
   ...LEAD_FORM_ISSUE_MESSAGES,
+  ...CAMPAIGN_ISSUE_MESSAGES,
   field_read_only: 'This field comes from your website scan and cannot be edited here.',
   file_too_large: 'This file is too large.',
   file_type_not_allowed: 'This type of file cannot be uploaded here.',

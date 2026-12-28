@@ -31,7 +31,7 @@ export type NavItem = {
     | ''
     | '/approvals'
     | '/activity'
-    | '/ads/lead-forms'
+    | '/ads'
     | '/brain'
     | '/contacts'
     | '/media'
@@ -62,7 +62,7 @@ export const NAVIGATION: readonly NavGroup[] = [
       {
         label: 'Meta Ads',
         icon: 'megaphone',
-        path: '/ads/lead-forms',
+        path: '/ads',
         // The "new lead" notification links to /leads.
         alsoActive: ['/leads'],
       },
