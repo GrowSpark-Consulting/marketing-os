@@ -16,7 +16,7 @@ import {
   META_PUBLISH_FLAG,
   monthlySpendLimitSetting,
 } from '@marketing-os/gateway';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { expectError, type TestUser } from '../test/accounts-harness.js';
 import {
   ACCOUNT,
@@ -138,6 +138,10 @@ async function addPixel(): Promise<void> {
     },
   });
 }
+
+// Whole publishes, several in one test: 2 to 4 s alone, but more than the default 15 s now and then when
+// every test file runs at once on a slow disk.
+vi.setConfig({ testTimeout: 60_000 });
 
 beforeAll(async () => {
   b = await connected();
