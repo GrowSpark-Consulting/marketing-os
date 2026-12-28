@@ -1,6 +1,6 @@
 /**
  * The one find-or-create path for contacts (V1 plan 9.1: one person per business; D19, D24, D26).
- * Imports, Meta leads and the public form endpoint (Developer B, Week 4) all go through
+ * Imports, Meta leads and website forms (through packages/gateway website-leads.ts, D33) all go through
  * `findOrCreateContacts`, so they normalise, match, fill and flag duplicates in exactly the same way:
  *
  * - **An enquiry** (a lead or a form submission): `findOrCreateContact`. One person, raw values in.
@@ -92,6 +92,8 @@ export interface MatchedContact {
   isNew: boolean;
   /** Fields filled on an existing contact: name, phone, email, city, custom field IDs. */
   filled: Set<string>;
+  /** This call raised a new possible duplicate of this contact. */
+  duplicateFlagged: boolean;
 }
 
 export interface ContactMatch {
@@ -190,6 +192,7 @@ export async function findOrCreateContacts(
       leadStatus: contact.leadStatus,
       isNew: false,
       filled: new Set(),
+      duplicateFlagged: false,
       own: own.has(contact.id),
       touched: false,
       needsFlag: false,
@@ -207,6 +210,7 @@ export async function findOrCreateContacts(
       leadStatus: values.leadStatus ?? 'new',
       isNew: true,
       filled: new Set(),
+      duplicateFlagged: false,
       own: true,
       touched: true,
       needsFlag,
@@ -216,7 +220,7 @@ export async function findOrCreateContacts(
     return target;
   };
 
-  const pairs: { a: string; b: string; email: string }[] = [];
+  const pairs: { target: Target; a: string; b: string; email: string }[] = [];
   const results = people.map((values): ContactMatch => {
     if (values.phone === null && values.email === null) {
       throw new Error('A contact needs a phone or an email.');
@@ -241,7 +245,7 @@ export async function findOrCreateContacts(
     const flaggedPair = emailMatch !== undefined && emailMatch !== match;
     if (flaggedPair && values.email !== null) {
       if (emailBefore === null) match.needsFlag = true;
-      else pairs.push({ a: match.id, b: emailMatch.id, email: values.email });
+      else pairs.push({ target: match, a: match.id, b: emailMatch.id, email: values.email });
     }
     return { outcome: 'matched', contact: match, own: false, first, kept, flaggedPair };
   });
@@ -297,20 +301,24 @@ export async function findOrCreateContacts(
   }
 
   for (const t of targets) {
-    if (t.needsFlag) await flagDuplicates(tx, { id: t.id, phone: t.phone, email: t.email });
+    if (!t.needsFlag) continue;
+    const raised = await flagDuplicates(tx, { id: t.id, phone: t.phone, email: t.email });
+    if (raised > 0) t.duplicateFlagged = true;
   }
-  for (const pair of pairs) await flagPair(tx, pair);
+  for (const { target, ...pair } of pairs) {
+    if (await flagPair(tx, pair)) target.duplicateFlagged = true;
+  }
   return results;
 }
 
-/** Flags two contacts that one person's phone and email point at (once per pair, never merged). */
+/** Flags two contacts that one person's phone and email point at (once per pair, never merged). True: new. */
 async function flagPair(
   tx: TenantTransaction,
   pair: { a: string; b: string; email: string },
-): Promise<void> {
+): Promise<boolean> {
   const [a, b] = pair.a < pair.b ? [pair.a, pair.b] : [pair.b, pair.a];
   const existing = await tx.contactDuplicate.findFirst({ where: { contactAId: a, contactBId: b } });
-  if (existing !== null) return;
+  if (existing !== null) return false;
   const flag = await tx.contactDuplicate.create({
     data: {
       businessId: getContext().requireBusinessId(),
@@ -330,6 +338,7 @@ async function flagPair(
       matchedOn: ['email'],
     });
   }
+  return true;
 }
 
 // ---- Consent -----------------------------------------------------------------------------------------------
@@ -341,6 +350,9 @@ export interface ConsentGrant {
   wording: string;
   source: 'form' | 'ad_lead' | 'import';
   ipAddress?: string | null;
+  /** A website form (day 23): the page the box was on, and the browser. */
+  pagePath?: string | null;
+  userAgent?: string | null;
 }
 
 /**
@@ -370,6 +382,8 @@ export async function grantConsents(
     source: g.source,
     wording: g.wording.slice(0, 1000),
     ipAddress: g.ipAddress ?? null,
+    pagePath: g.pagePath ?? null,
+    userAgent: g.userAgent ?? null,
     recordedByType: actor.type,
     recordedByUserId: actor.userId,
     ...(options.at === undefined ? {} : { recordedAt: options.at }),
@@ -398,6 +412,8 @@ export interface GivenConsent {
   wording: string;
   source: 'form' | 'ad_lead';
   ipAddress?: string | null;
+  pagePath?: string | null;
+  userAgent?: string | null;
 }
 
 export interface FindOrCreateContactInput {
@@ -430,6 +446,8 @@ export interface FindOrCreateContactResult {
    * Contacted and Customer stay). Null for a new contact. Use it to word the team's notification.
    */
   returning: { previousLeadStatus: LeadStatus; leadStatus: LeadStatus } | null;
+  /** This enquiry raised a new possible duplicate of the contact, for review. */
+  duplicateFlagged: boolean;
 }
 
 const clip = (value: string | null | undefined, max: number): string | null => {
@@ -460,7 +478,14 @@ export async function findOrCreateContact(
   const email = rawEmail === null ? null : normalizeContactEmail(rawEmail);
   if (rawEmail !== null && email === null) invalid.push('email');
   if (phone === null && email === null) {
-    return { outcome: 'no_contact', contact: null, filled: [], invalid, returning: null };
+    return {
+      outcome: 'no_contact',
+      contact: null,
+      filled: [],
+      invalid,
+      returning: null,
+      duplicateFlagged: false,
+    };
   }
 
   // Only active text fields take an enquiry's free text.
@@ -561,5 +586,13 @@ export async function findOrCreateContact(
 
   const contact = await tx.contact.findFirst({ where: { id } });
   if (contact === null) throw new Error('The contact just written is missing.');
-  return { outcome: isNew ? 'created' : 'matched', contact, filled, invalid, returning };
+  const { duplicateFlagged } = match.contact;
+  return {
+    outcome: isNew ? 'created' : 'matched',
+    contact,
+    filled,
+    invalid,
+    returning,
+    duplicateFlagged,
+  };
 }

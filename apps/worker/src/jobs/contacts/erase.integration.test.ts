@@ -129,6 +129,19 @@ async function setUp(business: TestBusiness) {
         expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60_000),
       },
     });
+    // Day 23: a lead from a form on the website.
+    await db.websiteLead.create({
+      data: {
+        businessId: business.businessId,
+        submissionId: randomUUID(),
+        siteId: randomUUID(),
+        formId: randomUUID(),
+        pagePath: '/contact',
+        contactId: target,
+        outcome: 'matched',
+        submittedAt: new Date(),
+      },
+    });
     await recordActivity('contact.created', { type: 'contact', id: target }, null, {
       source: 'manual',
     });
@@ -161,6 +174,7 @@ describe('contacts.erase job', () => {
       consents: 1,
       timelineEvents: 1,
       metaLeads: 1,
+      websiteLeads: 1,
       idempotencyRecords: 3,
     });
 
@@ -171,6 +185,7 @@ describe('contacts.erase job', () => {
       expect(await db.contactEvent.count()).toBe(0);
       expect(await db.contactDuplicate.count()).toBe(0);
       expect(await db.metaLead.count()).toBe(0);
+      expect(await db.websiteLead.count()).toBe(0);
       expect(await db.metaLeadPayload.count()).toBe(0);
       expect(await db.contactTagLink.findMany({ select: { contactId: true } })).toEqual([
         { contactId: f.other },
@@ -196,6 +211,7 @@ describe('contacts.erase job', () => {
           consents: 1,
           timelineEvents: 1,
           metaLeads: 1,
+          websiteLeads: 1,
           idempotencyRecords: 3,
         },
       });

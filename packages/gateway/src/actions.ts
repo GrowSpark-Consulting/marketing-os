@@ -24,6 +24,8 @@
  *   409) rolls the job back too. Day 19: it is told how the action was allowed (`Allowed`).
  * - `onApprovalRequested` (day 19): the same for an action that has to wait: runs in the transaction that
  *   creates the approval, e.g. to mark the campaign that waits for it.
+ * - `alwaysAsk` (day 23, D33): an approval-class action that waits in the inbox whoever asks and whatever the
+ *   autonomy level, e.g. the first publish of a website. An Owner or Admin decides, also on their own request.
  * - `expiresInHours`: how long an approval waits (default 72; business setting
  *   `approvals.expiry_hours` overrides).
  * - `authorizeOnly` (day 15): requested only through `gateway.authorize` by the module that owns it
@@ -84,6 +86,7 @@ export interface ActionSpec<I, S extends JobPayloadSchema> {
   type: string;
   permission: Permission;
   needsApproval: boolean;
+  alwaysAsk?(input: I): boolean | Promise<boolean>;
   input: z.ZodType<I>;
   job: JobType<S>;
   toJobPayload(input: I, base: ActionJobBase): z.input<S>;
@@ -112,6 +115,7 @@ export interface ActionDefinition {
   readonly input: z.ZodType;
   readonly job: JobType;
   readonly expiresInHours: number;
+  alwaysAsk(input: unknown): Promise<boolean>;
   toJobPayload(input: unknown, base: ActionJobBase): JobPayloadBase;
   describe(input: unknown): Promise<ApprovalDescription>;
   limits(input: unknown, ad?: AdAction): ActionLimits | undefined;
@@ -146,6 +150,9 @@ export function defineAction<I, S extends JobPayloadSchema>(
   if (AD_ACTION_TYPE.test(spec.type) && spec.adAction === undefined) {
     throw new Error(`Action ${spec.type}: declare adAction, for the ad spend guardrails.`);
   }
+  if (spec.alwaysAsk !== undefined && !spec.needsApproval) {
+    throw new Error(`Action ${spec.type}: alwaysAsk is for an action with needsApproval.`);
+  }
   const hours = spec.expiresInHours ?? DEFAULT_APPROVAL_EXPIRY_HOURS;
   const recipients = spec.recipients;
   if (!Number.isInteger(hours) || hours < 1) {
@@ -160,6 +167,7 @@ export function defineAction<I, S extends JobPayloadSchema>(
     job: spec.job,
     expiresInHours: hours,
     authorizeOnly: spec.authorizeOnly ?? false,
+    alwaysAsk: async (input: unknown) => (await spec.alwaysAsk?.(input as I)) ?? false,
     toJobPayload: (input: unknown, base: ActionJobBase) =>
       spec.toJobPayload(input as I, base) as JobPayloadBase,
     describe: async (input: unknown) => spec.describe(input as I),

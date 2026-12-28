@@ -1,5 +1,148 @@
 # Week 4 contract notes (Developer A → Developer B)
 
+## Days 23 to 27: services for your website module
+
+28 Dec 2026, branch `day-23-shared-services`. Decision: D33. What each of your contracts needs before it merges:
+`docs/reviews/week-4-dev-b-contracts.md`.
+
+### 1. New values, before anything else
+
+| Where                                                  | New value                                | What to do                                                                              |
+| ------------------------------------------------------ | ---------------------------------------- | --------------------------------------------------------------------------------------- |
+| `CONTACT_TIMELINE_TYPES`                               | `form.submitted`                         | Show "Sent the form “{formName}”", the answers and the page. Unknown types already show |
+| Notification `type`                                    | `leads.none_received`                    | "No leads from <Page> in 24 hours". Its link goes to `/ads/lead-forms`                  |
+| Approval `actionType`                                  | `site.publish`, `domain.go_live`         | Title, summary and details are ready to show                                            |
+| 409 `details.reason` of your publish and domain routes | `site_not_published`, `domain_not_ready` | Show `message`                                                                          |
+| `lead.received`: `data.website`                        | new, optional                            | For a website form: site, form, submission, campaign and ad                             |
+
+### 2. Submit a campaign: `version` is required now
+
+`POST …/campaign-drafts/{draftId}/submit` without `version` is 400 since day 23. Your #80 sends it, so nothing changes for the
+screen. Your mock (`apps/web/src/mocks/campaigns.ts`) still has a check for a missing version; it can go.
+
+### 3. A form becomes a contact
+
+```ts
+import { contacts } from '@marketing-os/gateway';
+
+// In your public endpoint, inside a context whose business you found from the host (never from the body):
+const result = await contacts.fromWebsiteForm(
+  ctx,
+  {
+    submissionId, // UUID made once per filled form; the same one again returns the first result
+    siteId,
+    formId,
+    formName: 'Book a check-up',
+    pagePath: '/offers/check-up', // without "?" and "#"
+    fields: [
+      { label: 'Your name', value: 'Asha Rao', contactField: 'name' },
+      { label: 'Phone', value: '098400 12345', contactField: 'phone' },
+      { label: 'Budget', value: '5000', contactField: 'custom_field', customFieldId },
+      { label: 'When?', value: 'Monday', contactField: null }, // timeline only
+    ],
+    // Ticked boxes only, with the wording of the PUBLISHED form. Never the text the browser sent.
+    consents: [{ channel: 'whatsapp', wording: form.consents.whatsapp.wording }],
+    utm: { source, medium, campaign, content, term }, // the utm_* values as text; null when there are none
+    ip: req.ip ?? null,
+    userAgent: req.get('user-agent') ?? null,
+  },
+  {
+    // Same transaction. For every outcome, but not for a repeat. Write only through `tx`: it can run twice.
+    inTransaction: async (tx, r) => {
+      await tx.formSubmission.create({
+        data: { id: submissionId, contactId: r.contactId /* … */ },
+      });
+      await notifyRoles(
+        ['owner', 'admin'],
+        {
+          type: 'lead.new',
+          title:
+            r.previousLeadStatus === null ? 'New lead from your website' : 'Someone enquired again',
+          body: `A lead came in from "${form.name}".`, // never the person's name or answers
+          path: r.contactId === null ? null : `/contacts/${r.contactId}`,
+          entity: r.contactId === null ? null : { type: 'contact', id: r.contactId },
+          dedupeKey: `lead.new:${submissionId}`,
+        },
+        tx,
+      );
+    },
+  },
+);
+```
+
+| `result`             | Meaning                                                                                               |
+| -------------------- | ----------------------------------------------------------------------------------------------------- |
+| `outcome`            | `created`, `matched`, or `no_contact` (no usable phone or email: nothing written, no `lead.received`) |
+| `contactId`          | null only for `no_contact`                                                                            |
+| `duplicateFlagged`   | this form raised a possible duplicate, to be reviewed in Contacts                                     |
+| `leadId`             | the lead of `lead.received`                                                                           |
+| `previousLeadStatus` | an existing contact enquired again; `lost` has become New                                             |
+| `campaign`           | `{ campaignId, adId }` of this business's campaign that brought the visitor, or null                  |
+| `repeated`           | the same submission again                                                                             |
+
+- **We do:** normalise, match, fill empty fields, flag duplicates, Lost → New, consent proof, timeline, `lead.received`, campaign link, log.
+- **You do:** host → business, form lookup, honeypot, fill time, rate limits, checking answers against the form, your own
+  submission row, the team's alert. Never answer the visitor with anything from `result`.
+- Bad input throws a `ZodError`: it means your code built the input wrongly, not that the visitor did.
+- Do not query or write contacts, and do not call `findCampaignSource`: the service does it.
+- "Delete my data" removes our lead. Tell me when `form_submissions` exists, so the erase job removes those rows too.
+
+### 4. Publish a site, put a domain live
+
+In your routes:
+
+```ts
+await gateway.execute({ type: 'site.publish', input: { siteId, draftVersion } }); // the version on the screen
+await gateway.execute({ type: 'site.publish', input: { siteId, rollbackToVersionId } }); // roll back
+await gateway.execute({ type: 'domain.go_live', input: { domainId } });
+// → { outcome: 'queued', jobId } or { outcome: 'pending_approval', approvalId }
+```
+
+| Who asks       | First publish | Later publish or rollback | Domain live |
+| -------------- | ------------- | ------------------------- | ----------- |
+| Owner or Admin | inbox         | at once                   | inbox       |
+| Editor, AI     | inbox         | inbox                     | inbox       |
+
+**Show this:** on a first publish or a domain an Owner or Admin also gets `pending_approval`. Send them to `/approvals?approvalId=…`,
+where they can approve their own request. Errors: 403 Viewer, 404 not this business's, 409 `draft_changed`, `site_not_published`,
+`domain_not_ready`, 503 until your module is connected.
+
+**Connect your module** (I review these lines):
+
+1. `apps/api/src/modules/website/gateway-module.ts`, yours: a `WebsiteModule` from `@marketing-os/gateway`.
+
+   ```ts
+   export const websiteModule: WebsiteModule = {
+     // null = no such site in this business (404)
+     sitePublishFacts: async ({ siteId, rollbackToVersionId }) => ({
+       siteName,
+       publishedBefore, // true once any version was live
+       draftVersion, // goes up with every change of the site
+       rollbackToNumber, // the number of that version of this site, else null
+     }),
+     domainGoLiveFacts: async ({ domainId }) => ({
+       domain,
+       siteName,
+       modeLabel: 'We host the whole website',
+       originAddress, // folder mode, else null
+       sitePublished,
+       notReadyReason: null, // or a sentence: 'Add the DNS record first.'
+     }),
+     // Optional, in the gateway's transaction:
+     onApprovalRequested: async (tx, action, { approvalId }) => {}, // keep approvalId on the site or domain
+     onQueued: async (tx, action, jobId, allowed) => {}, // freeze the draft, mark it "publishing"
+   };
+   ```
+
+2. `apps/api/src/server.ts`: `apiActionRegistry({ …, website: websiteModule })`, and the same in the test harness.
+3. `apps/worker/src/jobs/website/`, yours: `defineJob(sitePublishJob, async ({ payload, ctx, jobId }) => { … })` and
+   `defineJob(domainGoLiveJob, …)`; one line each in `apps/worker/src/jobs.ts`. Payload: `siteId` with `draftVersion` or
+   `rollbackToVersionId`; `domainId`; and `approvalId` when it was approved.
+
+- Connect 2 and 3 in the same pull request: with only step 2 a publish would be queued that nobody handles.
+- A job can run twice. Keep `jobId` on `site_versions`, unique per business.
+- Whether a request still waits: read the approval's status by the `approvalId` you kept. Do not copy the status.
+
 ## Day 22: video ads, link clicks, forwarder
 
 28 Dec 2026, branch `day-22-video-forwarder`. Contracts (source of truth): `packages/contracts/src/shared/`
@@ -78,7 +221,7 @@ at `video.thumbnail`.
   smaller, or not at all. It has no `change` and no Explain button.
 - Days from before this release show their link clicks after the first night: the nightly sync reads them again once.
 
-### 6. Draft version on submit
+### 6. Draft version on submit (done: required since day 23, see above)
 
 Your submit does not send `version` yet (`submit-campaign.tsx` sends only `reason`), so it **stays optional**. Please send
 `{ "version": <the draft's version on the review screen>, "reason": … }`. Tell me when it is on main; then I make it required.

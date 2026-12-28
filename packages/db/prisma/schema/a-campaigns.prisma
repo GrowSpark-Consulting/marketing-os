@@ -375,6 +375,8 @@ model Campaign {
   adCreatives     AdCreative[]
   metrics         AdMetricsDaily[]
 
+  websiteLeads WebsiteLead[]
+
   @@unique([businessId, id])
   /// A sync updates the same row, never a copy.
   @@unique([businessId, metaCampaignId])
@@ -457,6 +459,8 @@ model Ad {
   business Business   @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   adSet    AdSet      @relation(fields: [businessId, adSetId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
   creative AdCreative @relation(fields: [businessId, creativeId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  websiteLeads WebsiteLead[]
 
   @@unique([businessId, id])
   @@unique([businessId, metaAdId])

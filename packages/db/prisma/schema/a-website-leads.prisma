@@ -1,0 +1,56 @@
+// Leads from the forms on customer websites (day 23; D33). Written only by contacts.fromWebsiteForm
+// (packages/gateway/src/website-leads.ts), never by the website module itself.
+//
+// Delete rules (D11, D12): personal data tied to a contact, so RESTRICT everywhere; removed with its contact
+// (erase) or by the hard delete. The campaign and the ad are never deleted while they are history.
+
+enum WebsiteLeadOutcome {
+  created
+  matched
+
+  @@map("website_lead_outcome")
+}
+
+/// One accepted submission that made or matched a contact. Holds IDs and what the address said; the answers are
+/// in the contact's timeline (`form.submitted`) and in the website module's own submission.
+model WebsiteLead {
+  id                 String             @id @default(uuid(7)) @db.Uuid
+  businessId         String             @map("business_id") @db.Uuid
+  /// The website module's submission, site and form. No foreign keys: her tables, and a lead outlives a form.
+  submissionId       String             @map("submission_id") @db.Uuid
+  siteId             String             @map("site_id") @db.Uuid
+  formId             String             @map("form_id") @db.Uuid
+  /// Without query and fragment: they may hold anything.
+  pagePath           String             @map("page_path") @db.VarChar(2000)
+  contactId          String             @map("contact_id") @db.Uuid
+  outcome            WebsiteLeadOutcome
+  /// This submission raised a possible duplicate for review.
+  duplicateFlagged   Boolean            @default(false) @map("duplicate_flagged")
+  /// A contact that enquired again: what it was before. Null: a new contact.
+  previousLeadStatus LeadStatus?        @map("previous_lead_status")
+  /// Consent given by ticking the box (D19: never from a phone or email alone).
+  consentWhatsapp    Boolean            @default(false) @map("consent_whatsapp")
+  consentEmail       Boolean            @default(false) @map("consent_email")
+  /// This business's own campaign and ad, from our tags in the address (D29).
+  campaignId         String?            @map("campaign_id") @db.Uuid
+  adId               String?            @map("ad_id") @db.Uuid
+  /// What the address said: { source, medium, campaign, content, term }, each a text or left out.
+  utm                Json               @default("{}")
+  submittedAt        DateTime           @map("submitted_at") @db.Timestamptz(3)
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  contact  Contact   @relation(fields: [businessId, contactId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  campaign Campaign? @relation(fields: [businessId, campaignId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  ad       Ad?       @relation(fields: [businessId, adId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  // A submission sent twice is one lead.
+  @@unique([businessId, submissionId])
+  @@unique([businessId, id])
+  @@index([businessId, contactId])
+  @@index([businessId, formId, id(sort: Desc)])
+  @@index([businessId, campaignId])
+  @@index([businessId, adId])
+  @@map("website_leads")
+}

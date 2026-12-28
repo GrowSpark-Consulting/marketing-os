@@ -92,6 +92,7 @@ export type {
   ScheduledTask,
   User,
   WebhookEvent,
+  WebsiteLead,
 } from './generated/prisma/client.js';
 export {
   ActorType,

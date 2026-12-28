@@ -416,8 +416,7 @@ export const LEADS_PRESET: Readonly<ContactFilters> = Object.freeze({
 // ---- Timeline --------------------------------------------------------------------------------------------
 
 /**
- * Timeline event types written now (later modules add `form.submitted`, `ad_lead.received`,
- * `message.sent`, …: show unknown types with a generic sentence, never hide them). `data` per type:
+ * Timeline event types written now (later modules add `message.sent`, …: show unknown types with a generic sentence, never hide them). `data` per type:
  */
 export const CONTACT_TIMELINE_TYPES = [
   /** data { source, importId? } (importId when source is import) */
@@ -452,6 +451,13 @@ export const CONTACT_TIMELINE_TYPES = [
    * existing contact enquired again; its lead status before this lead) }
    */
   'ad_lead.received',
+  /**
+   * Day 23: a form on the business's website created or matched the contact. data { leadId, submissionId, siteId,
+   * formId, formName, pagePath, outcome (created | matched), answers: [{ question, answer }], consentGiven:
+   * { whatsapp, email }, campaignId, adId (our own, or null), utm: { source?, medium?, campaign?, content?,
+   * term? }, invalid?, previousLeadStatus? }
+   */
+  'form.submitted',
 ] as const;
 
 export const contactTimelineEventSchema = z.strictObject({

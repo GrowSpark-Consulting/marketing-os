@@ -82,6 +82,7 @@ model Business {
   leadForms            LeadForm[]
   metaLeads            MetaLead[]
   metaLeadPayloads     MetaLeadPayload[]
+  websiteLeads         WebsiteLead[]
   webhookEvents        WebhookEvent[]
   campaignDrafts       CampaignDraft[]
   metaAdImages         MetaAdImage[]

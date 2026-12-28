@@ -133,16 +133,6 @@ apart. A test runs the same people through the import and through a lead and com
 | Consent on a channel        | only where the contact has no record yet       | always recorded (the person ticked the box) |
 | `lead.received`, call alert | never                                          | the caller sends them                       |
 
-**For the public form endpoint.** In one `runSerializable(ctx.db, async (tx) => { … })`:
-
-1. `const result = await findOrCreateContact(tx, { name, phone, email, city, source: 'form', createdData, customText, consents })`
-   with the raw values as typed; `consents` lists only the boxes the person ticked, each with its exact
-   wording, `source: 'form'` and the IP address.
-2. `result.outcome` is `created`, `matched` or `no_contact` (no valid phone or email: nothing was
-   written). `result.returning` tells an existing contact's lead status before and after, for the
-   notification's wording.
-3. Write the form's own timeline entry with `addEvent`, and everything else the submission stores, with
-   the same `tx`.
-
-Two submissions of a new person at the same moment then make one contact, because a conflicting
-transaction is run again from the start. Do not query contacts by phone or email in the form code.
+**For the public form endpoint** (changed on day 23, D33): call `contacts.fromWebsiteForm(ctx, submission)` from
+`@marketing-os/gateway`. It runs `findOrCreateContact` and writes the timeline entry, `lead.received` and the campaign link in one
+transaction. Form code never calls `findOrCreateContact` itself and never queries contacts.

@@ -9,7 +9,7 @@
  * event's business.
  *
  * Day 16: `lead.received`, written once per new lead from a Meta instant form (source
- * `meta_lead_ad`). Website forms (Developer B, Week 4) will write it with source `website_form`.
+ * `meta_lead_ad`). Day 23: also for a website form, with source `website_form` (D33).
  * Imported contacts never write it (D24). The WhatsApp instant reply (Developer B, later) consumes it.
  */
 import { z } from 'zod';
@@ -44,7 +44,7 @@ export type DomainEventType = (typeof DOMAIN_EVENT_TYPES)[number];
 
 // ---- lead.received (version 1) --------------------------------------------------------------------
 
-/** Who wrote the lead. `website_form` is Developer B's (Week 4). */
+/** Where the lead came from. */
 export const LEAD_RECEIVED_SOURCES = ['meta_lead_ad', 'website_form'] as const;
 export type LeadReceivedSource = (typeof LEAD_RECEIVED_SOURCES)[number];
 
@@ -83,6 +83,18 @@ export const leadReceivedDataSchema = z.strictObject({
       via: z.enum(META_LEAD_VIAS),
     })
     .nullable(),
+  /** Day 23: for a `website_form` lead; left out for other sources. */
+  website: z
+    .strictObject({
+      siteId: uuid,
+      formId: uuid,
+      /** The website module's submission. */
+      submissionId: uuid,
+      /** This business's campaign and ad that brought the visitor, when the address said so. */
+      campaignId: uuid.nullable(),
+      adId: uuid.nullable(),
+    })
+    .optional(),
 });
 export type LeadReceivedData = z.infer<typeof leadReceivedDataSchema>;
 
