@@ -45,7 +45,7 @@ export function PauseAll({ businessId, onDone }: { businessId: string; onDone: (
           ? null
           : count === 0
             ? 'Nothing was running.'
-            : `Facebook is being asked to pause ${count === 1 ? '1 campaign' : `${String(count)} campaigns`}. The list shows how it goes.`}
+            : `${count === 1 ? '1 campaign is' : `${String(count)} campaigns are`} being paused. The list shows how it goes.`}
       </p>
       <Modal
         open={asking}

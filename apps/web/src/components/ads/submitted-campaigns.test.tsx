@@ -205,7 +205,7 @@ describe('pause all', () => {
     add({ name: 'Stopped', status: 'failed' });
     open();
     await pauseAll(user);
-    expect(await screen.findByText(/asked to pause 3 campaigns/)).toBeTruthy();
+    expect(await screen.findByText(/3 campaigns are being paused/)).toBeTruthy();
     await waitFor(() => {
       expect(cells('Live one')[1]).toMatch(/Being paused on Facebook/);
     });

@@ -25,7 +25,11 @@ export function CampaignWarnings({
           className={cx('rounded-md p-3 text-body text-fg', LOOK[code])}
         >
           <p className="break-words">
-            <span className="font-semibold">{adAccount.name}:</span> {message}
+            {/* The server names the account in some of them. */}
+            {!message.includes(adAccount.name) && (
+              <span className="font-semibold">{adAccount.name}: </span>
+            )}
+            {message}
           </p>
           <p className="mt-1 font-semibold break-words">{nextStep}</p>
           {code !== 'no_account_spending_limit' && <SpendLimitLink businessId={businessId} />}

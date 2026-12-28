@@ -139,7 +139,7 @@ export function SubmittedCampaigns({ businessId }: { businessId: string }) {
           <TableBody>
             {state.data.map((campaign) => (
               <TableRow key={campaign.id}>
-                <TableCell>
+                <TableCell className="min-w-44">
                   <Link
                     href={`/b/${businessId}/ads/campaigns/${campaign.id}` as Route}
                     className="font-semibold text-brand hover:text-brand-hover"

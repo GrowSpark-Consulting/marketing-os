@@ -70,15 +70,13 @@ export const WHAT_NEXT: Readonly<Record<CampaignStatus, string>> = {
 export const isDraftOpenAgain = (status: CampaignStatus): boolean =>
   status === 'deleted' || status === 'not_approved';
 
-/** Switched on once: its publishing steps are history. */
-const hasRun = (status: CampaignStatus): boolean => status === 'paused' || status === 'ended';
-
 /** While these last, the steps say how far it is. */
-export const showsProgress = ({ status, progress }: Campaign): boolean =>
+export const showsProgress = ({ status, progress, activatedAt }: Campaign): boolean =>
   status === 'publishing' ||
   status === 'waiting_for_images' ||
   (!isDraftOpenAgain(status) &&
-    !hasRun(status) &&
+    // Switched on once: its publishing steps are history.
+    activatedAt === null &&
     progress.some((step) => step.status !== 'waiting'));
 
 export const PUBLISH_STEP_LABELS: Readonly<Record<CampaignPublishStep, string>> = {

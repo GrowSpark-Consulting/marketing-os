@@ -31,7 +31,7 @@ export function useResultDays() {
 
 export function ResultDaysFields({ days }: { days: ReturnType<typeof useResultDays> }) {
   return (
-    <div className="flex flex-wrap items-start gap-3">
+    <div className="flex w-full flex-wrap items-start gap-3 sm:w-auto">
       <TextField
         label="Numbers from"
         type="date"

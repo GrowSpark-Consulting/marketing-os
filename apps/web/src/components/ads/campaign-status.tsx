@@ -130,7 +130,9 @@ function Status({
               </span>
             </p>
           )}
-          {!changing && <p className="mt-1 text-body text-fg-muted">{WHAT_NEXT[status]}</p>}
+          {!changing && !(status === 'active' && delivery?.status === 'running') && (
+            <p className="mt-1 text-body text-fg-muted">{WHAT_NEXT[status]}</p>
+          )}
         </div>
         {status === 'scheduled' && startsAt !== null && scheduledTaskId !== null && (
           <CampaignStart

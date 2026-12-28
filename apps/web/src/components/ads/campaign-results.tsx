@@ -15,6 +15,7 @@ import {
 import { createCampaignsEndpoints } from '@/lib/api/endpoints-campaigns';
 import { describeError } from '@/lib/api/errors';
 import { useApiData, useEndpoints } from '@/lib/api/hooks';
+import { cx } from '@/lib/cx';
 import { NO_VALUE, formatDateTime, formatMoney } from '@/lib/format';
 import { DELIVERY_LABELS } from './campaign-status-model';
 import { ResultDaysFields, useResultDays } from './result-days';
@@ -136,7 +137,7 @@ type Part = NonNullable<Campaign['adSets']>[number]['ads'][number];
 function PartRow({ kind, part }: { kind: 'Ad set' | 'Ad'; part: Part }) {
   return (
     <TableRow>
-      <TableCell className={kind === 'Ad' ? 'ps-9' : 'ps-6'}>
+      <TableCell className={cx('min-w-44', kind === 'Ad' ? 'ps-9' : 'ps-6')}>
         {part.name}
         <span className="block text-caption text-fg-subtle">{kind}</span>
       </TableCell>
