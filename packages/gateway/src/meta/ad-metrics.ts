@@ -86,6 +86,7 @@ export async function saveInsights(
       impressions: BigInt(row.impressions),
       reach: BigInt(row.reach),
       clicks: BigInt(row.clicks),
+      linkClicks: BigInt(row.linkClicks),
       leads: row.leads,
       ctr: row.ctr,
       cpmMinor: BigInt(row.cpmMinor),
@@ -100,6 +101,28 @@ export async function saveInsights(
     saved += 1;
   }
   return saved;
+}
+
+/** Days saved before day 22 have no link clicks yet: the first of them; null: every day has them. */
+export async function firstDayWithoutLinkClicks(
+  campaignIds: readonly string[],
+): Promise<string | null> {
+  const { _min } = await getContext().db.adMetricsDaily.aggregate({
+    where: { campaignId: { in: [...campaignIds] }, linkClicks: null },
+    _min: { date: true },
+  });
+  return _min.date === null ? null : textOf(_min.date);
+}
+
+/** After those days were read again: what Meta no longer lists had none, so it is not asked for every night. */
+export async function closeLinkClicks(
+  campaignIds: readonly string[],
+  since: string,
+): Promise<void> {
+  await getContext().db.adMetricsDaily.updateMany({
+    where: { campaignId: { in: [...campaignIds] }, linkClicks: null, date: { gte: dateOf(since) } },
+    data: { linkClicks: 0n },
+  });
 }
 
 /** What the whole ad account spent this month, asked of Meta now: one call. */
@@ -130,6 +153,7 @@ export async function refreshAccountSpend(
       impressions: 0n,
       reach: 0n,
       clicks: 0n,
+      linkClicks: 0n,
       leads: 0,
       ctr: 0,
       cpmMinor: 0n,

@@ -82,6 +82,7 @@ describe('insights', () => {
         impressions: 10_250,
         reach: 8_200,
         clicks: 61,
+        linkClicks: 38,
         leads: 5,
         ctr: '0.595122',
         cpmMinor: 4_024,

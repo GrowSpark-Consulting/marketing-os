@@ -426,7 +426,11 @@ model AdMetricsDaily {
   impressions         BigInt
   /// People: can never be added up over days or objects.
   reach               BigInt
+  /// Every click, also likes and "see more".
   clicks              BigInt
+  /// Clicks that lead somewhere (day 22): what the dashboard calls clicks. Null: a day read before day 22,
+  /// filled by the next nightly sync.
+  linkClicks          BigInt?        @map("link_clicks")
   leads               Int
   /// Percent, as Meta gives it: 1.25 is 1.25 %.
   ctr                 Decimal        @db.Decimal(9, 4)

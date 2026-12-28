@@ -21,7 +21,9 @@ describe('Meta dashboard contract', () => {
   });
 
   it('explains exactly the numbers the dashboard shows', () => {
-    expect([...META_DASHBOARD_METRICS].sort()).toEqual(Object.keys(metaMetricsSchema.shape).sort());
+    // Every click (day 22) is only shown beside the link clicks.
+    const shown = Object.keys(metaMetricsSchema.shape).filter((key) => key !== 'allClicks');
+    expect([...META_DASHBOARD_METRICS].sort()).toEqual(shown.sort());
     const body = { from: '2027-01-01', to: '2027-01-07' };
     expect(explainMetaMetricRequestSchema.safeParse({ ...body, metric: 'ctr' }).success).toBe(true);
     expect(explainMetaMetricRequestSchema.safeParse({ ...body, metric: 'names' }).success).toBe(

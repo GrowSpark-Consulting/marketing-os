@@ -279,6 +279,7 @@ const NUMBERS = {
   impressions: '1000',
   reach: '800',
   clicks: '20',
+  inline_link_clicks: '12',
   ctr: '2',
   cpm: '41.25',
   frequency: '1.25',
@@ -962,6 +963,7 @@ describe('insights', () => {
       impressions: 1_000n,
       reach: 800n,
       clicks: 20n,
+      linkClicks: 12n,
       leads: 5,
       cpmMinor: 4_125n,
       campaignId: c.id,
@@ -1016,6 +1018,54 @@ describe('insights', () => {
     expect(asked?.get('filtering')).toContain(c.meta);
     expect(asked?.get('filtering')).toContain(recent.meta);
     expect(asked?.get('filtering')).not.toContain(old.meta);
+  });
+
+  it('days read before link clicks existed are read again once, also of campaigns that ended (day 22)', async () => {
+    const c = await live();
+    const ended = await live({ status: 'ended', endedAt: new Date('2027-01-01') });
+    const old = (campaignId: string, metaObjectId: string, day: string) => ({
+      businessId: b.id,
+      level: 'campaign' as const,
+      adAccountExternalId: ACCOUNT,
+      metaObjectId,
+      campaignId,
+      date: new Date(`${day}T00:00:00.000Z`),
+      currency: 'INR',
+      spendMinor: 100n,
+      impressions: 10n,
+      reach: 10n,
+      clicks: 5n,
+      leads: 0,
+      ctr: 0,
+      cpmMinor: 0n,
+      frequency: 0,
+      syncedAt: NOW,
+    });
+    await db().adMetricsDaily.createMany({
+      data: [
+        old(c.id, c.meta, '2026-12-20'),
+        old(c.id, c.meta, '2026-12-21'),
+        old(ended.id, ended.meta, '2026-12-30'),
+      ],
+    });
+    answer(insights(c, '100', { day: '2026-12-20' }));
+    await sync('resync');
+    const since = () =>
+      meta
+        .requests()
+        .map((r) => r.url.searchParams)
+        .filter((q) => q.get('level') === 'campaign' && q.has('time_increment'))
+        .map((q) => (JSON.parse(q.get('time_range') ?? '') as { since: string }).since);
+    expect(since()).toEqual(['2026-12-20']);
+    const rows = await db().adMetricsDaily.findMany({
+      where: { level: 'campaign' },
+      orderBy: { date: 'asc' },
+    });
+    // Meta answered for the first day only: the others had no link clicks, and are not asked again.
+    expect(rows.map((row) => row.linkClicks)).toEqual([12n, 0n, 0n]);
+    answer(insights(c, '100'));
+    await sync('resync');
+    expect(since()).toEqual(['2027-01-09']);
   });
 
   it('every night, with one more call: how often one person saw it in the last 7 full days (day 21)', async () => {

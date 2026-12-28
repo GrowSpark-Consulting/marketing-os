@@ -8,16 +8,16 @@ The contract is pushed first; the server follows on the same branch.
 
 ### 1. New enum values, before anything else
 
-| List                                   | New value                                                                                    | Does it break a screen that lists every value?                 |
-| -------------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `AD_FORMATS`                           | `single_video`                                                                               | No, checked against your code. The format picker needs it      |
-| `CHECKLIST_ITEMS`                      | `video`                                                                                      | No. It comes instead of `images` for a video ad                |
-| `CAMPAIGN_STEP_ISSUE_CODES`            | `video_missing`, `video_not_ready`, `video_type`, `video_too_large`, `video_failed`          | No. Show `message`                                             |
-| `CAMPAIGN_PROBLEM_CODES`               | `video_failed`                                                                               | No. Show the problem's own text                                |
-| `AD_VIDEO_STATUSES` (new list)         | `waiting`, `processing`, `ready`, `failed`                                                   | New                                                            |
-| `AD_VIDEO_CONFLICT_REASONS` (new list) | `video_not_ready`                                                                            | New: 409, show `message`                                       |
-| `AD_VIDEO_REFUSED_CODES` (new list)    | `unknown_thumbnail`                                                                          | New: 400 in `details.issues[].code`, show `message`            |
-| `LEAD_FORWARDER_CONFLICT_REASONS` (new list) | `page_already_linked_elsewhere`                                                        | New: 409 when leads are turned on for a Page, show `message`   |
+| List                                         | New value                                                                           | Does it break a screen that lists every value?               |
+| -------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `AD_FORMATS`                                 | `single_video`                                                                      | No, checked against your code. The format picker needs it    |
+| `CHECKLIST_ITEMS`                            | `video`                                                                             | No. It comes instead of `images` for a video ad              |
+| `CAMPAIGN_STEP_ISSUE_CODES`                  | `video_missing`, `video_not_ready`, `video_type`, `video_too_large`, `video_failed` | No. Show `message`                                           |
+| `CAMPAIGN_PROBLEM_CODES`                     | `video_failed`                                                                      | No. Show the problem's own text                              |
+| `AD_VIDEO_STATUSES` (new list)               | `waiting`, `processing`, `ready`, `failed`                                          | New                                                          |
+| `AD_VIDEO_CONFLICT_REASONS` (new list)       | `video_not_ready`                                                                   | New: 409, show `message`                                     |
+| `AD_VIDEO_REFUSED_CODES` (new list)          | `unknown_thumbnail`                                                                 | New: 400 in `details.issues[].code`, show `message`          |
+| `LEAD_FORWARDER_CONFLICT_REASONS` (new list) | `page_already_linked_elsewhere`                                                     | New: 409 when leads are turned on for a Page, show `message` |
 
 **No campaign status and no publish step is added.** A campaign that waits for its video has the status
 `waiting_for_images` and the step `images`, as with images. Show `statusText`: it says what it waits for.
@@ -30,7 +30,10 @@ still parses; the server always sends them.
 `PATCH …/campaign-drafts/{draftId}/steps/ad`:
 
 ```json
-{ "format": "single_video", "video": { "mediaId": "…", "thumbnail": { "source": "media", "mediaId": "…" } } }
+{
+  "format": "single_video",
+  "video": { "mediaId": "…", "thumbnail": { "source": "media", "mediaId": "…" } }
+}
 ```
 
 - `video.mediaId`: one MP4 of the media library that is `ready`. `cards` is not used for this format; it is kept, so
@@ -41,12 +44,12 @@ still parses; the server always sends them.
 
 ### 3. `videoStatus`
 
-| Value        | Meaning                                          | Suggested text                          |
-| ------------ | ------------------------------------------------ | --------------------------------------- |
-| `waiting`    | being sent to Facebook in the background         | "Sending the video to Facebook…"        |
-| `processing` | Facebook has it and prepares it                  | "Facebook is preparing the video…"      |
-| `ready`      | can be used                                      | "Ready"                                 |
-| `failed`     | cannot be used; `reason` says why, plain English | show `reason`, with "Try again"         |
+| Value        | Meaning                                          | Suggested text                     |
+| ------------ | ------------------------------------------------ | ---------------------------------- |
+| `waiting`    | being sent to Facebook in the background         | "Sending the video to Facebook…"   |
+| `processing` | Facebook has it and prepares it                  | "Facebook is preparing the video…" |
+| `ready`      | can be used                                      | "Ready"                            |
+| `failed`     | cannot be used; `reason` says why, plain English | show `reason`, with "Try again"    |
 
 - Read the draft again every 5 seconds while it is `waiting` or `processing`. A save never waits for it.
 - "Try again": send the same `video` again.
@@ -71,8 +74,9 @@ at `video.thumbnail`.
 
 - `clicks` and `ctr` in `totals`, `previous`, `change`, `byDay` and `campaigns` now count **link clicks**: clicks that lead to
   the form or the landing page. Before, they counted every click. Label them "Link clicks" and "Link CTR".
-- `allClicks` (new, in the same numbers and in `byDay`) has every click, also likes and "see more". Show it smaller, or not at all.
-- Numbers of days before the change are filled in by the next sync for the days it reads again.
+- `allClicks` (new, in `totals`, `previous`, `campaigns` and `byDay`) has every click, also likes and "see more". Show it
+  smaller, or not at all. It has no `change` and no Explain button.
+- Days from before this release show their link clicks after the first night: the nightly sync reads them again once.
 
 ### 6. Draft version on submit
 

@@ -67,7 +67,10 @@ export interface InsightsRow {
   spendMinor: number;
   impressions: number;
   reach: number;
+  /** Every click, also likes and "see more". */
   clicks: number;
+  /** `inline_link_clicks`: clicks that lead to the form, the landing page or another place on or off Facebook. */
+  linkClicks: number;
   leads: number;
   /** Percent, as Meta gives it. */
   ctr: string;
@@ -98,6 +101,7 @@ const rowSchema = z.object({
   impressions: count.default(0),
   reach: count.default(0),
   clicks: count.default(0),
+  inline_link_clicks: count.default(0),
   ctr: decimalText.default('0'),
   cpm: decimalText.default('0'),
   frequency: decimalText.default('0'),
@@ -110,7 +114,7 @@ const ID_FIELD = {
   adset: 'adset_id',
   ad: 'ad_id',
 } as const;
-const NUMBERS = 'spend,impressions,reach,clicks,ctr,cpm,frequency,actions';
+const NUMBERS = 'spend,impressions,reach,clicks,inline_link_clicks,ctr,cpm,frequency,actions';
 
 const inIds = (field: string, ids: readonly string[]) =>
   JSON.stringify([{ field, operator: 'IN', value: ids }]);
@@ -161,6 +165,7 @@ export async function readInsights(
       impressions: row.impressions,
       reach: row.reach,
       clicks: row.clicks,
+      linkClicks: row.inline_link_clicks,
       leads: leadsOf(row.actions),
       ctr: row.ctr,
       cpmMinor: minorFromDecimal(row.cpm, currency),

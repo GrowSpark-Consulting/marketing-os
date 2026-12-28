@@ -74,9 +74,10 @@ and the place where a file is stored stays inside (tests guard both).
 
 1. Insights over 7 days without `time_increment` give one row per campaign, with `frequency`.
 2. Our dashboard's spend, impressions, reach of a day, clicks and leads equal Ads Manager for the same day.
-3. Clicks: we show Meta's `clicks`, which are all clicks. Ads Manager often shows link clicks beside them.
+3. Clicks: since day 22 `clicks` and `ctr` are Meta's link clicks (`inline_link_clicks`); all clicks are `allClicks`.
+   Compare with the columns "Link clicks" and "CTR (link click-through rate)" of Ads Manager.
 
 ## Open
 
-- **Raja:** the fatigue numbers, and whether all clicks or only link clicks should be shown.
+- **Raja:** the fatigue numbers. (Link clicks or all clicks: decided on day 22, link clicks are the main number.)
 - The `version` on submit becomes required once the web app sends it.
