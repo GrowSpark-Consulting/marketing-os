@@ -58,6 +58,7 @@ import { emailSchema } from './accounts.js';
 import { activityActionSchema, activityActorSchema } from './activity.js';
 import { apiListSchema, paginationQuerySchema } from './api.js';
 import { e164PhoneSchema } from './brain.js';
+import { contactTouchSchema } from './contact-touches.js';
 import { calendarDateSchema, moneySchema } from './money.js';
 
 const uuid = z.uuid();
@@ -135,6 +136,8 @@ export const consentRecordSchema = z.strictObject({
   channel: consentChannelSchema,
   status: z.enum(CONSENT_STATUSES),
   source: z.enum(CONSENT_SOURCES),
+  /** Week 5: given on this channel (`source` is then `manual`). Absent otherwise. */
+  via: z.enum(['whatsapp', 'email']).optional(),
   /** The exact wording shown (form, ad lead), the import's consent basis, or what the person said. */
   wording: z.string().nullable(),
   /** Form or ad lead: the IP address when known. */
@@ -287,6 +290,12 @@ export const contactSchema = z.strictObject({
     email: consentRecordSchema.nullable(),
   }),
   createdBy: activityActorSchema,
+  /**
+   * How the person first and last reached the business (Week 5, contact-touches.ts). Always sent; optional here only
+   * until every mock has them.
+   */
+  firstTouch: contactTouchSchema.nullable().optional(),
+  lastTouch: contactTouchSchema.nullable().optional(),
 });
 export type Contact = z.infer<typeof contactSchema>;
 
@@ -458,6 +467,14 @@ export const CONTACT_TIMELINE_TYPES = [
    * term? }, invalid?, previousLeadStatus? }
    */
   'form.submitted',
+  /**
+   * Week 5: the person reached the business on a channel, or was added by a module (contact-channels.ts). data
+   * { channel, outcome (created | matched), touch, consentGiven: { whatsapp, email }, invalid?, previousLeadStatus? }.
+   *
+   * From Week 5 every entry that brought the person in has `data.touch` (contactTouchSchema): `ad_lead.received`,
+   * `form.submitted`, `contact.imported`, `channel.received`, and `contact.created` of a contact added by hand.
+   */
+  'channel.received',
 ] as const;
 
 export const contactTimelineEventSchema = z.strictObject({
