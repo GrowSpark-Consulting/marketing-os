@@ -508,16 +508,16 @@ describe('what the rules match', () => {
   });
 
   it('several rules about touches: each about its own touch, AND and OR kept', async () => {
-    const isMeta = (touch: 'first' | 'last'): SegmentRule => ({
-      field: 'touch_source',
-      touch,
-      op: 'is',
-      values: ['meta_lead_ad'],
-    });
-    const imported = (touch: 'first' | 'last'): SegmentRule => ({
-      ...isMeta(touch),
-      values: ['import'],
-    });
+    const from =
+      (source: 'meta_lead_ad' | 'import') =>
+      (touch: 'first' | 'last'): SegmentRule => ({
+        field: 'touch_source',
+        touch,
+        op: 'is',
+        values: [source],
+      });
+    const isMeta = from('meta_lead_ad');
+    const imported = from('import');
     const recent: SegmentRule = {
       field: 'touch_date',
       touch: 'last',

@@ -127,7 +127,7 @@ afterAll(async () => {
   await db.end();
   await admin.query(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`);
   await admin.end();
-});
+}, 60_000);
 
 it('gives every old contact its touches, in the order they happened', async () => {
   const { rows } = await db.query<Record<string, unknown>>(

@@ -25,8 +25,12 @@ export type TenantTransaction = Parameters<
   Extract<TransactionCallback, (...args: never[]) => unknown>
 >[0];
 
-/** Attempts in all (the first one and the retries). */
-export const SERIALIZABLE_ATTEMPTS = 8;
+/**
+ * Attempts in all (the first one and the retries). Of transactions that all conflict, at least one commits per round:
+ * ten enquiries of one new person at the same moment can need ten. With 8 (until week 5) one of them was lost now and
+ * then on a busy machine.
+ */
+export const SERIALIZABLE_ATTEMPTS = 12;
 /** Longest wait before the first retry; doubled for each later retry, up to the cap. */
 export const SERIALIZABLE_RETRY_BASE_MS = 15;
 export const SERIALIZABLE_RETRY_CAP_MS = 1000;
