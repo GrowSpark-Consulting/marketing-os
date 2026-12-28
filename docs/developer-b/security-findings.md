@@ -15,22 +15,22 @@ penetration test, and nothing here was checked on a deployed API, because there 
 | S6  | Low      | `/design` (component samples, no real data) is public on every deployment                                                                                                                                                                                                | B                | Hide it on production when the production environment exists                                                                                                        |
 | S7  | Low      | At 320 px the component page scrolls sideways by 24 px. 375 px and wider are fine                                                                                                                                                                                        | B                | Find the component and fix it with the next layout change                                                                                                           |
 | S8  | Medium   | An Editor can retry a campaign after an Owner or Admin cancelled its scheduled start, or after "Pause all campaigns" stopped it while it was being published, without a new approval (`packages/gateway/src/meta/campaign-actions.ts`: retry has `needsApproval: false`) | A                | Decide whether this is intended (asked in #71)                                                                                                                      |
-| S9  | Medium   | A submit is not tied to the version the person saw: the server takes the newest draft, so an Owner can approve a change saved a moment earlier. The web app reads the draft again first and stops if it changed (#74), which leaves the time of one request              | A                | Let the submit carry the draft's version, and answer 409 when it is older (asked in #74)                                                                            |
 
 ## Fixed
 
 All on `main` since #53 to #57.
 
-| Finding                                                                                                                 | Where |
-| ----------------------------------------------------------------------------------------------------------------------- | ----- |
-| S1: the secret scan failed on `main` (a fake test secret). It passes on every open pull request on 28 Dec               | #53   |
-| No security headers on the web app: it could be framed by another site (clickjacking)                                   | #57   |
-| A failed website-scan retry was hidden, and a scan that could not be read was polled for ever                           | #57   |
-| Privacy page: only `https:`, `mailto:` and same-site links are rendered as links; `javascript:` and markup show as text | #57   |
-| The Brain editor and scrolling tables were wider than a phone screen                                                    | #57   |
-| Media: storage keys re-checked against the business, file names out of logs and activity, damaged files no longer stuck | #55   |
-| Meta connect: the result of the background job is awaited; missing permissions and cancelled re-login are shown         | #54   |
-| Contacts: failed erase, partly failed saves and stopped imports are reported as such                                    | #56   |
+| Finding                                                                                                                                                 | Where |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| S9: a submit was not tied to the version the person saw. The server checks `version` (#78) and the web app sends the one on the screen (day 21 screens) | #78   |
+| S1: the secret scan failed on `main` (a fake test secret). It passes on every open pull request on 28 Dec                                               | #53   |
+| No security headers on the web app: it could be framed by another site (clickjacking)                                                                   | #57   |
+| A failed website-scan retry was hidden, and a scan that could not be read was polled for ever                                                           | #57   |
+| Privacy page: only `https:`, `mailto:` and same-site links are rendered as links; `javascript:` and markup show as text                                 | #57   |
+| The Brain editor and scrolling tables were wider than a phone screen                                                                                    | #57   |
+| Media: storage keys re-checked against the business, file names out of logs and activity, damaged files no longer stuck                                 | #55   |
+| Meta connect: the result of the background job is awaited; missing permissions and cancelled re-login are shown                                         | #54   |
+| Contacts: failed erase, partly failed saves and stopped imports are reported as such                                                                    | #56   |
 
 ## Checked
 

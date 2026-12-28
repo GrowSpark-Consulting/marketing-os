@@ -59,6 +59,20 @@ export function formatPercent(percent: number, locale: string): string {
   return format.format(percent / 100);
 }
 
+/** A plain number in the locale, with at most `digits` decimals (1.754 → "1.75"). */
+export function formatNumber(value: number, locale: string, digits = 0): string {
+  if (!Number.isFinite(value)) return NO_VALUE;
+  return numberFormat(locale, { maximumFractionDigits: digits }).format(value);
+}
+
+/** A rate or a difference in percent units (1.25 → "1.25%"), rounded as usual; a share: formatPercent. */
+export function formatRate(percent: number, locale: string, digits = 2): string {
+  if (!Number.isFinite(percent)) return NO_VALUE;
+  return numberFormat(locale, { style: 'percent', maximumFractionDigits: digits }).format(
+    percent / 100,
+  );
+}
+
 function isValidDate(date: Date): boolean {
   return !Number.isNaN(date.getTime());
 }

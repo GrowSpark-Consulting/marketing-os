@@ -19,6 +19,7 @@ export const MOCK_GROUPS = [
   'contacts',
   'lead-forms',
   'media',
+  'meta-dashboard',
   'onboarding',
   'dashboard',
 ] as const;

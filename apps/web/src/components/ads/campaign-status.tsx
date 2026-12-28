@@ -15,6 +15,7 @@ import { describeError } from '@/lib/api/errors';
 import { formatDateTime } from '@/lib/format';
 import { BudgetDialog } from './budget-dialog';
 import { CampaignChange } from './campaign-change';
+import { CampaignHold } from './campaign-hold';
 import { CampaignPayment } from './campaign-payment';
 import { CampaignProgress } from './campaign-progress';
 import { CampaignResultsCard } from './campaign-results';
@@ -79,7 +80,7 @@ function Status({
   const reading = usePendingAction();
   const actions = useCampaignActions(businessId, campaign, view);
   const { status, statusText, problem, startsAt, delivery, scheduledTaskId } = campaign;
-  const { outsideChange = null } = campaign;
+  const { outsideChange = null, hold = null } = campaign;
   const changing = campaign.change?.status === 'in_progress';
   const badge = CAMPAIGN_BADGES[status];
   const can = {
@@ -87,10 +88,16 @@ function Status({
     remove: canEdit && campaign.actions.deleteCreated,
     recheck: canEdit && campaign.actions.recheckPayment,
     pause: canEdit && campaign.actions.pause === true,
-    resume: canEdit && campaign.actions.resume === true,
+    // On hold only an Owner or Admin may: the server refuses everyone else.
+    resume:
+      canEdit &&
+      campaign.actions.resume === true &&
+      (hold === null || hasPermission(business.role, 'approvals.decide')),
     budget: canEdit && campaign.actions.editBudget === true,
   };
   const draftHref = `/b/${businessId}/ads/${campaign.draftId}` as Route;
+  /** Resume switches these on again; one on hold that never ran goes on where it was stopped. */
+  const ranBefore = status === 'paused' || status === 'active';
 
   return (
     <div className="flex flex-col gap-4">
@@ -130,22 +137,27 @@ function Status({
               </span>
             </p>
           )}
-          {!changing && !(status === 'active' && delivery?.status === 'running') && (
-            <p className="mt-1 text-body text-fg-muted">{WHAT_NEXT[status]}</p>
-          )}
+          {!changing &&
+            hold === null &&
+            !(status === 'active' && delivery?.status === 'running') && (
+              <p className="mt-1 text-body text-fg-muted">{WHAT_NEXT[status]}</p>
+            )}
         </div>
         {status === 'scheduled' && startsAt !== null && scheduledTaskId !== null && (
           <CampaignStart
             // Another start, or one that changed: read again.
             key={`${scheduledTaskId}:${statusText}:${campaign.updatedAt}`}
             businessId={businessId}
+            campaignId={campaign.id}
             taskId={scheduledTaskId}
+            onHold={hold !== null}
             startsAt={startsAt}
             canEdit={canEdit}
             refresh={view.refresh}
           />
         )}
-        {status === 'paused' && campaign.pausedReason === 'monthly_limit' && (
+        {hold !== null && <CampaignHold businessId={businessId} hold={hold} />}
+        {status === 'paused' && campaign.pausedReason === 'monthly_limit' && hold === null && (
           <div className="text-body">
             <SpendLimitLink businessId={businessId} />
           </div>
@@ -210,7 +222,7 @@ function Status({
             )}
             {can.resume && (
               <Button
-                variant="primary"
+                variant={can.pause ? 'secondary' : 'primary'}
                 disabled={actions.running !== null}
                 onClick={() => {
                   actions.ask('resume');
@@ -308,12 +320,14 @@ function Status({
           if (!open) actions.keep();
         }}
         size="sm"
-        title="Switch this campaign on again?"
-        description={`It spends money again: ${budgetText(campaign, business.locale)}. The spend limit, the payment method and the ad are checked first.`}
+        title={ranBefore ? 'Switch this campaign on again?' : 'Let this campaign go on?'}
+        description={`${
+          ranBefore ? 'It spends money again' : 'Once it is switched on, it spends money'
+        }: ${budgetText(campaign, business.locale)}. The spend limit, the payment method and the ad are checked first.`}
         footer={
           <>
             <Button disabled={actions.running !== null} onClick={actions.keep}>
-              Keep it paused
+              {hold === null ? 'Keep it paused' : 'Keep it on hold'}
             </Button>
             <Button
               variant="primary"

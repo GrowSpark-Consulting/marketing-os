@@ -44,7 +44,9 @@ export function useCampaignActions(
       } catch (error) {
         const reason = campaignConflictReason(error);
         setOverLimit(
-          reason === 'monthly_spend_limit_exceeded' || reason === 'monthly_spend_limit_not_set',
+          reason === 'monthly_spend_limit_exceeded' ||
+            reason === 'monthly_spend_limit_not_set' ||
+            (reason === 'campaign_on_hold' && campaign.hold?.kind === 'monthly_limit'),
         );
         // It may have changed meanwhile, or the answer got lost: show what it is now.
         await refresh().catch(() => undefined);

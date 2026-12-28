@@ -12,6 +12,7 @@ import { contactHandlers } from './contacts';
 import { dashboardHandlers } from './dashboard';
 import { leadFormHandlers } from './lead-forms';
 import { mediaHandlers } from './media';
+import { metaDashboardHandlers } from './meta-dashboard';
 import { notificationHandlers } from './notifications';
 import { onboardingHandlers } from './onboarding';
 import { spendLimitHandlers } from './spend-limits';
@@ -31,6 +32,7 @@ const GROUP_HANDLERS: Record<MockGroup, readonly RequestHandler[]> = {
   contacts: contactHandlers,
   'lead-forms': leadFormHandlers,
   media: mediaHandlers,
+  'meta-dashboard': metaDashboardHandlers,
   onboarding: onboardingHandlers,
   dashboard: dashboardHandlers,
 };

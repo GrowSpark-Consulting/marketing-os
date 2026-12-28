@@ -527,6 +527,22 @@ export function describeError(error: unknown): string {
   return 'Something went wrong. Please try again.';
 }
 
+/** The client's own words for an answer that is not in our error format (a proxy or gateway). */
+export const requestFailedText = (status: number) =>
+  `Request failed with status ${String(status)}.`;
+
+/**
+ * The server's own sentence for a 409 or 503, on screens where the contract asks for it (it says what to do
+ * next, in plain English); every other error as `describeError` puts it.
+ */
+export function describeServerRefusal(error: unknown): string {
+  return error instanceof ApiRequestError &&
+    (error.code === 'CONFLICT' || error.code === 'SERVICE_UNAVAILABLE') &&
+    error.message !== requestFailedText(error.status)
+    ? error.message
+    : describeError(error);
+}
+
 /** Errors worth another poll: the API or the network was briefly unavailable, or a short 429. */
 export function isTransient(error: unknown): boolean {
   return (

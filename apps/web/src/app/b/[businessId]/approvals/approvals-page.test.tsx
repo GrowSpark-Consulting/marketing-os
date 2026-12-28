@@ -106,7 +106,49 @@ it('says when the linked approval cannot be shown, and lists the others', async 
   expect(titles().length).toBeGreaterThan(0);
 });
 
-it.each(['monthly_spend_limit_exceeded', 'checklist_not_ready'])(
+it('shows one whose campaign changed as that, not as cancelled', async () => {
+  const id = addCampaignApproval();
+  const approval = getMockApprovals(db).find((item) => item.id === id);
+  Object.assign(approval ?? {}, { status: 'cancelled', stale: true });
+  open(id);
+  const item = await itemOf(TITLE);
+  expect(item.getByText('Changed since it was sent')).toBeTruthy();
+  expect(item.queryByText('Cancelled')).toBeNull();
+});
+
+it('still calls a request that someone cancelled "Cancelled"', async () => {
+  const id = addCampaignApproval();
+  const approval = getMockApprovals(db).find((item) => item.id === id);
+  Object.assign(approval ?? {}, { status: 'cancelled', stale: false });
+  open(id);
+  expect((await itemOf(TITLE)).getByText('Cancelled')).toBeTruthy();
+});
+
+it('shows the server’s message and the closed request when the campaign changed', async () => {
+  const user = userEvent.setup({ delay: null });
+  const message =
+    'This campaign changed since it was sent for approval, so the request was closed.';
+  const id = addCampaignApproval();
+  server.use(
+    http.post('*/approve', () => {
+      const approval = getMockApprovals(db).find((item) => item.id === id);
+      Object.assign(approval ?? {}, { status: 'cancelled', stale: true });
+      const details = { reason: 'draft_changed', status: 'cancelled' };
+      return HttpResponse.json(
+        { error: { code: 'CONFLICT', message, details, requestId: 'r' } },
+        { status: 409 },
+      );
+    }),
+  );
+  open();
+  const item = await itemOf(TITLE);
+  await user.click(item.getByRole('button', { name: 'Approve' }));
+  expect((await item.findByRole('alert')).textContent).toBe(message);
+  expect(await item.findByText('Changed since it was sent')).toBeTruthy();
+  expect(item.queryByRole('button', { name: 'Approve' })).toBeNull();
+});
+
+it.each(['monthly_spend_limit_exceeded', 'checklist_not_ready', 'campaign_on_hold'])(
   'shows the server’s message when approving is refused: %s',
   async (reason) => {
     const user = userEvent.setup({ delay: null });

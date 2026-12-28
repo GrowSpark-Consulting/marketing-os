@@ -4,7 +4,11 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { campaignPublishingHandlers, type MockCampaign } from '@/mocks/campaign-publishing';
+import {
+  campaignPublishingHandlers,
+  mockHold,
+  type MockCampaign,
+} from '@/mocks/campaign-publishing';
 import { resetMockDb, type MockDb } from '@/mocks/db';
 import { addMockCampaign, setMockLimit } from '@/test/mock-campaign';
 import { businessOf, renderInBusiness, signInAs } from '@/test/mock-business';
@@ -255,4 +259,31 @@ describe('pause all', () => {
     await screen.findByRole('link', { name: 'Live one' });
     expect(screen.queryByRole('button', { name: 'Pause all campaigns' }) !== null).toBe(there);
   });
+});
+
+it('marks what is on hold, whatever its status', async () => {
+  add({ ...LIVE, name: 'Held one', status: 'paused', hold: mockHold('pause_all') });
+  add({ ...LIVE, name: 'Free one' });
+  open();
+  await screen.findByRole('link', { name: 'Held one' });
+  expect(cells('Held one')[1]).toMatch(/^Paused.*On hold/);
+  expect(cells('Free one')[1]).not.toMatch(/On hold/);
+});
+
+it('puts what "Pause all" stops on hold', async () => {
+  const user = setup();
+  const row = add({ ...LIVE, name: 'Live one' });
+  const own = add({ ...LIVE, name: 'Paused before', status: 'paused' });
+  open();
+  await screen.findByRole('link', { name: 'Live one' });
+  await user.click(screen.getByRole('button', { name: 'Pause all campaigns' }));
+  expect(screen.getByRole('dialog').textContent).toMatch(
+    /An Owner or Admin has to resume each one/,
+  );
+  await user.click(screen.getByRole('button', { name: 'Pause all' }));
+  await waitFor(() => {
+    expect(cells('Live one')[1]).toMatch(/On hold/);
+  });
+  expect(row.hold?.kind).toBe('pause_all');
+  expect(own.hold ?? null).toBeNull();
 });

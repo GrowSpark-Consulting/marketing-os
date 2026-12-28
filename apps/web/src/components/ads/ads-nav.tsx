@@ -7,6 +7,7 @@ import { cx } from '@/lib/cx';
 
 const PAGES = [
   { label: 'Campaigns', path: '/ads' },
+  { label: 'Dashboard', path: '/ads/dashboard' },
   { label: 'Lead forms', path: '/ads/lead-forms' },
   { label: 'Leads', path: '/leads' },
 ] as const;

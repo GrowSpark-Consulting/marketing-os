@@ -14,7 +14,7 @@ import {
   getMockCampaigns,
   settleCampaigns,
 } from '@/mocks/campaign-publishing';
-import { campaignHandlers } from '@/mocks/campaigns';
+import { campaignHandlers, mockCampaignDrafts } from '@/mocks/campaigns';
 import {
   connectionHandlers,
   getMockMetaAssets,
@@ -157,7 +157,8 @@ describe('submitting', () => {
     expect(router.push).toHaveBeenCalledWith(campaignPath(campaign?.id));
     expect(submits).toHaveLength(1);
     expect(submits[0]?.key).toBeTruthy();
-    expect(submits[0]?.body).toEqual({});
+    // Created, then four steps saved: the version that was on the screen.
+    expect(submits[0]?.body).toEqual({ version: 5 });
     expect(campaign?.selfApproved).toBe(true);
   });
 
@@ -191,7 +192,7 @@ describe('submitting', () => {
     await waitFor(() => {
       expect(router.push).toHaveBeenCalledTimes(1);
     });
-    expect(submits[0]?.body).toEqual({ reason: 'January offer' });
+    expect(submits[0]?.body).toEqual({ reason: 'January offer', version: 5 });
     const [campaign] = getMockCampaigns(db);
     expect(campaign?.status).toBe('waiting_for_approval');
     const approval = getMockApprovals(db).find(({ id: own }) => own === campaign?.approvalId);
@@ -209,7 +210,7 @@ describe('submitting', () => {
     await user.type(await screen.findByLabelText(/Note for the approver/), '   ');
     await user.click(screen.getByRole('button', { name: 'Send for approval' }));
     await waitFor(() => {
-      expect(submits[0]?.body).toEqual({});
+      expect(submits[0]?.body).toEqual({ version: 5 });
     });
   });
 
@@ -335,6 +336,41 @@ describe('when the server refuses', () => {
       expect(router.push).toHaveBeenCalledTimes(1);
     });
     expect(getMockCampaigns(db)[0]?.budget.amountMinor).toBe(90_000);
+  });
+
+  it('sends the version that was on the screen, and shows the draft again when it changed', async () => {
+    const user = setup();
+    const id = await fullDraft();
+    open(id);
+    const button = await submitButton();
+    // A colleague saves between the last look at the draft and the submit.
+    server.use(
+      http.post(
+        '*/submit',
+        () => {
+          const row = mockCampaignDrafts(db).find((draft) => draft.id === id);
+          if (row?.adSet) {
+            row.adSet.data.budget = { amountMinor: 90_000, currency: 'INR' };
+            row.version = 41;
+          }
+          return undefined;
+        },
+        { once: true },
+      ),
+    );
+    await user.click(button);
+    expect(await screen.findByText(/This campaign was changed since you opened it/)).toBeTruthy();
+    expect(submits[0]?.body).toEqual({ version: 5 });
+    expect(getMockCampaigns(db)).toHaveLength(0);
+    expect(router.push).not.toHaveBeenCalled();
+
+    // The server's new number, not one counted here.
+    await user.click(await submitButton());
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledTimes(1);
+    });
+    expect(submits[1]?.body).toEqual({ version: 41 });
+    expect(submits[1]?.key).not.toBe(submits[0]?.key);
   });
 
   it('submits nothing when the draft cannot be read again', async () => {

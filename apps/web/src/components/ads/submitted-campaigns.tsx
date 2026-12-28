@@ -196,10 +196,12 @@ export function SubmittedCampaigns({ businessId }: { businessId: string }) {
 /** What else to know about a campaign in the list; its page has the details. */
 function RowNotes({ campaign }: { campaign: CampaignSummary }) {
   const { business } = useBusiness();
-  const { status, change, pendingApproval = null, outsideChange = null, results } = campaign;
+  const { status, change, results } = campaign;
+  const { hold = null, pendingApproval = null, outsideChange = null } = campaign;
   const ran = status === 'active' || status === 'paused' || status === 'ended';
   return (
     <span className="mt-1 flex flex-col items-start gap-1 text-caption">
+      {hold !== null && <Badge tone="warning">On hold</Badge>}
       {change?.status === 'in_progress' && <Badge tone="brand">{CHANGING[change.kind]}</Badge>}
       {change?.status === 'failed' && (
         <span

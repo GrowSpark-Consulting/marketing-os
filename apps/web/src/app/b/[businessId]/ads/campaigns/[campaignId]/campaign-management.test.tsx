@@ -7,7 +7,12 @@ import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CAMPAIGN_POLL_MS } from '@/components/ads/use-campaign';
 import { getMockApprovals } from '@/mocks/approvals';
-import { campaignPublishingHandlers, type MockCampaign } from '@/mocks/campaign-publishing';
+import {
+  campaignPublishingHandlers,
+  mockHold,
+  setMockPublishing,
+  type MockCampaign,
+} from '@/mocks/campaign-publishing';
 import { resetMockConnections } from '@/mocks/connections';
 import { resetMockDb, uuidv7, type MockDb } from '@/mocks/db';
 import { addMockCampaign, setMockLimit } from '@/test/mock-campaign';
@@ -339,8 +344,8 @@ describe('the results', () => {
   });
 });
 
-describe('a start that "Pause all" paused', () => {
-  const waiting = () =>
+describe('a start that was paused in Scheduled Tasks', () => {
+  const waiting = (part: Partial<MockCampaign> = {}) =>
     add({
       status: 'scheduled',
       done: 5,
@@ -348,6 +353,7 @@ describe('a start that "Pause all" paused', () => {
       startsAt: '2030-01-04T03:30:00.000Z',
       scheduledTaskId: uuidv7(),
       startPaused: true,
+      ...part,
     });
 
   it('can go on from here', async () => {
@@ -368,5 +374,170 @@ describe('a start that "Pause all" paused', () => {
     open(waiting().id);
     expect(await screen.findByText(/This start is paused/)).toBeTruthy();
     noButton('Resume the start');
+  });
+
+  it('is not let go on from there while the campaign is on hold: Resume lifts both', async () => {
+    fakeTimers();
+    const user = setup();
+    setMockLimit(db, businessId, 5_000_000);
+    setMockPublishing(db, true);
+    const row = waiting({ hold: mockHold('pause_all') });
+    open(row.id);
+    expect(await screen.findByText(/This start is paused/)).toBeTruthy();
+    noButton('Resume the start');
+    await user.click(await button('Resume'));
+    await user.click(within(await dialog()).getByRole('button', { name: 'Resume' }));
+    await waitFor(() => {
+      expect(row.status).toBe('publishing');
+    });
+    if (row.working) row.working.since = 0;
+    await pass(CAMPAIGN_POLL_MS);
+    expect(await screen.findByText(/It starts by itself on its start date/)).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'On hold' })).toBeNull();
+    expect(writes('resume').map(({ path }) => path)).toEqual(['resume']);
+  });
+
+  it('shows the refusal of a hold that came meanwhile, with a link to the campaign', async () => {
+    const user = setup();
+    const row = waiting();
+    const message = 'This campaign is on hold. An Owner or Admin has to resume it.';
+    refuse('post', 'resume', 'campaign_on_hold', message);
+    open(row.id);
+    await user.click(await button('Resume the start'));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(message);
+    expect(
+      within(alert).getByRole('link', { name: 'Open the campaign' }).getAttribute('href'),
+    ).toBe(`/b/${businessId}/ads/campaigns/${row.id}`);
+  });
+
+  it('shows the hold itself once the server has it', async () => {
+    const user = setup();
+    const row = waiting();
+    open(row.id);
+    await button('Resume the start');
+    row.hold = mockHold('pause_all');
+    row.updatedAt = '2030-01-01T00:00:00.000Z';
+    await user.click(await button('Resume the start'));
+    expect(await screen.findByRole('heading', { name: 'On hold' })).toBeTruthy();
+    expect(row.startPaused).toBe(true);
+    noButton('Resume the start');
+  });
+});
+
+describe('on hold', () => {
+  const priya = { type: 'user', userId: uuidv7(), name: 'Priya Sharma' } as const;
+  const held = (part: Partial<MockCampaign> = {}) =>
+    add({ status: 'paused', hold: mockHold('pause_all', priya), ...part });
+  const notice = async () => {
+    const box = (await screen.findByRole('heading', { name: 'On hold' })).parentElement;
+    if (box === null) throw new Error('The hold has no box');
+    return box;
+  };
+
+  it('says why, when and who, in the server’s words', async () => {
+    open(held({ hold: { ...mockHold('pause_all', priya), at: '2026-12-28T04:30:00.000Z' } }).id);
+    const box = await notice();
+    expect(within(box).getByText(/"Pause all campaigns" stopped it\./)).toBeTruthy();
+    expect(box.textContent).toMatch(/28 Dec 2026/);
+    expect(box.textContent).toMatch(/Priya Sharma/);
+    // The campaign has no status for it.
+    expect(badge('Paused')).toBeTruthy();
+  });
+
+  it('is shown on an active campaign too, which can be paused and resumed', async () => {
+    open(held({ status: 'active' }).id);
+    await notice();
+    expect(badge('Switched on')).toBeTruthy();
+    expect(screen.getByText(/On hold here, but it may be running on Facebook/)).toBeTruthy();
+    expect(await button('Pause')).toBeTruthy();
+    expect(await button('Resume')).toBeTruthy();
+  });
+
+  it.each(['active', 'paused', 'blocked', 'failed'] as const)(
+    'has no Resume for an Editor, who reads who has to do it: %s',
+    async (status) => {
+      signInAs(db, 'arjun@example.com');
+      open(held({ status, activatedAt: null }).id);
+      const box = await notice();
+      expect(box.textContent).toMatch(/An Owner or Admin has to resume/);
+      for (const name of ['Resume', 'Retry']) noButton(name);
+    },
+  );
+
+  it('leaves an Editor what stays possible, and Resume where nothing is on hold', async () => {
+    signInAs(db, 'arjun@example.com');
+    open(held().id);
+    expect(await button('Change the budget')).toBeTruthy();
+    cleanup();
+    open(add({ status: 'paused' }).id);
+    expect(await button('Resume')).toBeTruthy();
+  });
+
+  it('has no button for a Viewer', async () => {
+    signInAs(db, 'meera@example.com');
+    open(held().id);
+    await notice();
+    for (const name of ['Pause', 'Resume', 'Retry', 'Change the budget']) noButton(name);
+  });
+
+  it.each(['you@example.com', 'priya@example.com'])(
+    'is lifted by an Owner or Admin, and only once it runs: %s',
+    async (email) => {
+      fakeTimers();
+      const user = setup();
+      signInAs(db, email);
+      setMockLimit(db, businessId, 5_000_000);
+      const row = held();
+      open(row.id);
+      await user.click(await button('Resume'));
+      await user.click(within(await dialog()).getByRole('button', { name: 'Resume' }));
+      expect(await screen.findByText('Checked again, then switched on.')).toBeTruthy();
+      await notice();
+      await facebookAnswers(row);
+      await waitFor(() => {
+        expect(badge('Switched on')).toBeTruthy();
+      });
+      expect(screen.queryByRole('heading', { name: 'On hold' })).toBeNull();
+    },
+  );
+
+  it('is lifted on a campaign that was stopped while it was being made', async () => {
+    const user = setup();
+    setMockLimit(db, businessId, 5_000_000);
+    const row = held({ status: 'blocked', activatedAt: null, done: 3 });
+    open(row.id);
+    await user.click(await button('Resume'));
+    const asked = await dialog();
+    // It never ran: nothing is switched on "again".
+    expect(within(asked).getByRole('heading').textContent).not.toMatch(/again/);
+    await user.click(within(asked).getByRole('button', { name: 'Resume' }));
+    await waitFor(() => {
+      expect(row.status).toBe('publishing');
+    });
+    expect(writes('retry')).toHaveLength(0);
+  });
+
+  it('of the monthly limit leads to the limit, and is refused until it is raised', async () => {
+    const user = setup();
+    setMockLimit(db, businessId, 100_000);
+    const day = `${new Date().toISOString().slice(0, 7)}-01`;
+    const row = held({
+      hold: mockHold('monthly_limit'),
+      pausedReason: 'monthly_limit',
+      resultDays: [{ day, spentMinor: 100_000, leads: 1 }],
+      syncedAt: new Date().toISOString(),
+    });
+    open(row.id);
+    const box = await notice();
+    expect(within(box).getByRole('link', { name: 'Open the monthly spend limit' })).toBeTruthy();
+    await user.click(await button('Resume'));
+    await user.click(within(await dialog()).getByRole('button', { name: 'Resume' }));
+    const alert = await within(await dialog()).findByRole('alert');
+    expect(alert.textContent).toContain(
+      'This campaign is on hold. The ad account reached its monthly spend limit.',
+    );
+    expect(within(alert).getByRole('link', { name: 'Open the monthly spend limit' })).toBeTruthy();
+    expect(row.status).toBe('paused');
   });
 });
