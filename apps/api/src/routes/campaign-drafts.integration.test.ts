@@ -100,6 +100,7 @@ describe('starting a draft', () => {
       data: {
         format: null,
         cards: [],
+        video: null,
         primaryText: null,
         headline: null,
         description: null,
