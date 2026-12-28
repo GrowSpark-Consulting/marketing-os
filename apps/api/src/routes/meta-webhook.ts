@@ -11,8 +11,9 @@
  *    this path) with our app secret, constant-time. Bad or missing → 401, nothing read or stored.
  *    A valid signature also exempts the call from the general per-IP limit (webhookIpLimit, day 17).
  * 2. Each `leadgen` change names a Page; `@marketing-os/db/meta-webhooks` turns it into the one
- *    business that receives that Page's leads (the only cross-business read, and the one place a
- *    future forwarder needs). Unknown or ambiguous Pages are logged (IDs only) and ignored.
+ *    business that receives that Page's leads (the only cross-business read). Unknown or ambiguous
+ *    Pages are logged (IDs only) and ignored. On a forwarder hub (day 22, D23) a Page of another
+ *    deployment is noted for it instead (IDs only), and the worker passes it on.
  * 3. In that business's context (system actor), the change is stored in webhook_events (unique key:
  *    Meta's retries are ignored) and `meta.lead_process` is queued in the same transaction.
  * 4. 200 straight away: reading the lead from Meta and everything after it happens in the job.
@@ -33,6 +34,7 @@ import {
   ServiceUnavailableError,
   UnauthenticatedError,
   ValidationError,
+  type Logger,
 } from '@marketing-os/core';
 import { asSystemIn } from '@marketing-os/gateway';
 import { Router, type Request, type RequestHandler } from 'express';
@@ -146,32 +148,52 @@ export function metaWebhookRouter(deps: RouteDependencies): Router {
       return;
     }
 
-    const requestId = getContext().requestId;
-    const routes = new Map<string, Awaited<ReturnType<typeof hook.store.resolveLeadPage>>>();
-    const counts = { queued: 0, duplicate: 0, ignored: 0 };
-    for (const change of changes) {
-      let route = routes.get(change.pageId);
-      if (route === undefined) {
-        route = await hook.store.resolveLeadPage(change.pageId);
-        routes.set(change.pageId, route);
-      }
-      if (route.kind !== 'business') {
-        counts.ignored += 1;
-        // IDs only: a Page that sends leads to no business here (or, never expected, to two).
-        req.log.warn(
-          { pageId: change.pageId, metaLeadId: change.leadId, outcome: route.kind },
-          'meta lead for a Page no business receives: ignored',
-        );
-        continue;
-      }
-      const outcome = await accept(deps, route.businessId, requestId, change);
-      counts[outcome] += 1;
-    }
+    const counts = await takeLeads(deps, changes, req.log);
     req.log.info({ changes: changes.length, ...counts }, 'meta webhook received');
     sendJson(res, emptySchema, {});
   });
 
   return router;
+}
+
+/** Steps 2 and 3 for leads whose sender is checked: Meta, or the hub of a shared Meta app (forwarder.ts). */
+export async function takeLeads(
+  deps: RouteDependencies,
+  changes: readonly LeadgenChange[],
+  log: Logger,
+): Promise<{ queued: number; duplicate: number; ignored: number; forwarded: number }> {
+  const hook = deps.metaWebhook;
+  if (hook === undefined) throw notConfigured();
+  const hub = deps.forwarder?.mode === 'hub' ? deps.forwarder : undefined;
+  const routeOf = async (pageId: string) => {
+    const spoke = (await hub?.store.spokeOfPage(pageId)) ?? null;
+    return spoke === null ? hook.store.resolveLeadPage(pageId) : { kind: 'spoke' as const, spoke };
+  };
+  const requestId = getContext().requestId;
+  const routes = new Map<string, Awaited<ReturnType<typeof routeOf>>>();
+  const elsewhere: { spoke: string; lead: LeadgenChange }[] = [];
+  const counts = { queued: 0, duplicate: 0, ignored: 0, forwarded: 0 };
+  for (const change of changes) {
+    const route = routes.get(change.pageId) ?? (await routeOf(change.pageId));
+    routes.set(change.pageId, route);
+    if (route.kind === 'spoke') elsewhere.push({ spoke: route.spoke, lead: change });
+    else if (route.kind === 'business') {
+      const outcome = await accept(deps, route.businessId, requestId, change);
+      counts[outcome] += 1;
+    } else {
+      counts.ignored += 1;
+      // IDs only: a Page that sends leads to no business here (or, never expected, to two).
+      log.warn(
+        { pageId: change.pageId, metaLeadId: change.leadId, outcome: route.kind },
+        'meta lead for a Page no business receives: ignored',
+      );
+    }
+  }
+  if (hub !== undefined) {
+    counts.forwarded = await hub.store.addLeads(elsewhere);
+    counts.duplicate += elsewhere.length - counts.forwarded;
+  }
+  return counts;
 }
 
 function accept(

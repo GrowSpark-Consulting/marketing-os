@@ -11,7 +11,7 @@ import {
   type ActivityList,
   type CampaignDraft,
 } from '@marketing-os/contracts';
-import { fixture, type Recorded } from '@marketing-os/connector-meta/testing';
+import { fixture, testMp4, type Recorded } from '@marketing-os/connector-meta/testing';
 import { monthlySpendLimitSetting } from '@marketing-os/gateway';
 import { createUnavailableStorage } from '@marketing-os/storage';
 import request from 'supertest';
@@ -84,18 +84,18 @@ export function expectNoStoragePath(text: string | undefined): void {
 export function createCampaignHarness(options: HarnessOptions = {}) {
   /** The media storage: what the worker would read, by key. */
   const files = new Map<string, Uint8Array>();
+  const fileAt = (key: string) => {
+    const file = files.get(key);
+    return file === undefined ? Promise.reject(new Error(`no file ${key}`)) : Promise.resolve(file);
+  };
   const h = createHarness({
     meta: true,
     capture: true,
     rateLimits: noLimits,
     storage: {
       ...createUnavailableStorage(),
-      read: (key) => {
-        const file = files.get(key);
-        return file === undefined
-          ? Promise.reject(new Error(`no file ${key}`))
-          : Promise.resolve(file);
-      },
+      read: (key) => fileAt(key),
+      readRange: async (key, start, length) => (await fileAt(key)).subarray(start, start + length),
     },
     ...options,
   });
@@ -246,6 +246,27 @@ export function createCampaignHarness(options: HarnessOptions = {}) {
     return id;
   }
 
+  /** Day 22: a video as the media library leaves it: its length and shape are not known there. */
+  async function video(b: Business, more: object = {}, bytes = testMp4()): Promise<string> {
+    const id = randomUUID();
+    const storageKey = `businesses/${b.id}/media/${id}/original.mp4`;
+    files.set(storageKey, bytes);
+    await h.database.forBusiness(b.id).mediaAsset.create({
+      data: {
+        id,
+        businessId: b.id,
+        kind: 'video',
+        status: 'ready',
+        fileName: 'clinic.mp4',
+        contentType: 'video/mp4',
+        sizeBytes: bytes.byteLength,
+        storageKey,
+        ...more,
+      },
+    });
+    return id;
+  }
+
   /** A form of the business's connected Page, which it chooses too. */
   async function leadForm(b: Business, more: object = {}): Promise<string> {
     const db = h.database.forBusiness(b.id);
@@ -280,6 +301,7 @@ export function createCampaignHarness(options: HarnessOptions = {}) {
     setCap,
     activity,
     image,
+    video,
     leadForm,
   };
 }

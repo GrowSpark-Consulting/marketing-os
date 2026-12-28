@@ -105,6 +105,7 @@ export {
 } from './meta/connections.js';
 export {
   metaAdImagesSendHandler,
+  metaAdVideoHandler,
   metaCampaignChangeHandler,
   metaCampaignPauseHandler,
   metaCampaignSyncHandlers,
@@ -123,9 +124,18 @@ export {
   type AdImagesOptions,
   type AdImagesSent,
 } from './meta/ad-images.js';
+export {
+  AD_VIDEO_CLAIM_MS,
+  AD_VIDEO_GIVE_UP_MS,
+  createAdVideos,
+  PIECE_BYTES,
+  type AdVideos,
+  type AdVideosOptions,
+} from './meta/ad-videos.js';
 export { createCampaignAi, type CampaignAi, type CampaignAiOptions } from './meta/campaign-ai.js';
 export {
   metaAdImagesSendJob,
+  metaAdVideoJob,
   metaCampaignChangeJob,
   metaCampaignPauseJob,
   metaCampaignStatusSyncJob,
@@ -225,6 +235,27 @@ export {
   WEBHOOK_EVENTS_KEPT_MS,
 } from './meta/lead-support.js';
 export { SAFETY_NET_INTERVAL_MS, SAFETY_NET_PATTERN } from './meta/lead-tasks.js';
+export { pageLinkedElsewhere } from './meta/errors.js';
+export {
+  claimPageSchema,
+  createForwarderHub,
+  createForwarderPageSync,
+  createForwarderRelay,
+  FORWARDER_PATH,
+  FORWARDER_ROUTES,
+  forwardedEventSchema,
+  forwardedResultSchema,
+  LEAD_GIVE_UP_MS,
+  nextAttemptMs,
+  pageListSchema,
+  REMOVAL_GIVE_UP_MS,
+  syncResultSchema,
+  type ForwardedEvent,
+  type ForwarderDeliveries,
+  type ForwarderFetch,
+  type ForwarderHub,
+  type ForwarderTimer,
+} from './meta/forwarder.js';
 export {
   createScheduledTasks,
   toTaskViews,

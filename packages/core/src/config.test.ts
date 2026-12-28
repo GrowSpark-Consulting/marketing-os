@@ -43,6 +43,7 @@ describe('loadConfig', () => {
       emailProvider: 'log',
       resend: undefined,
       metaPublishEnabled: false,
+      forwarder: { mode: 'off' },
       openAiKeyConfigured: false,
       clerk: { secretKey: undefined, publishableKey: undefined, jwtKey: undefined },
       vaultKeyring: expect.objectContaining({ activeVersion: 'v1', versions: ['v1'] }) as unknown,
@@ -57,6 +58,20 @@ describe('loadConfig', () => {
     expect(configErrorOf({ ...validEnv, META_PUBLISH_ENABLED: 'yes' }).problems).toEqual([
       'META_PUBLISH_ENABLED: Must be "true" or "false"',
     ]);
+  });
+
+  it('does not start with a half-configured forwarder, and never repeats a secret', () => {
+    const { message, problems } = configErrorOf({
+      ...validEnv,
+      FORWARDER_MODE: 'spoke',
+      FORWARDER_NAME: 'acme',
+      FORWARDER_SECRET: 'too-short-hunter2',
+    });
+    expect(problems).toEqual([
+      'FORWARDER_HUB_URL: Must be an https:// address without a path',
+      'FORWARDER_SECRET: Required: base64 of 32 random bytes',
+    ]);
+    expect(message).not.toContain('hunter2');
   });
 
   it('reads the Clerk keys and the web app URL; empty keys mean "not set"', () => {

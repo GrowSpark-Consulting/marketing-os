@@ -6,6 +6,8 @@
  * Base: /api/v1/businesses/{businessId}
  * PATCH …/campaign-drafts/{draftId}/steps/ad                saveAdStepRequestSchema → campaignDraftSchema (drafts.write)
  * PATCH …/campaign-drafts/{draftId}/steps/lead_collection   saveLeadCollectionStepRequestSchema → campaignDraftSchema (drafts.write)
+ * GET   …/campaign-drafts/{draftId}/video-thumbnails        → adVideoThumbnailListSchema (drafts.write)
+ *       409 `video_not_ready` until the video is ready. Show the pictures at once: the addresses are Facebook's and expire.
  * POST  …/campaign-drafts/{draftId}/ad-copy                 writeAdCopyRequestSchema → adCopySchema (drafts.write)
  * POST  …/campaign-drafts/{draftId}/audience-suggestions    no body → audienceSuggestionsSchema (drafts.write)
  * POST  …/campaign-drafts/{draftId}/policy-check            no body → adPolicyCheckSchema (drafts.write)
@@ -19,6 +21,13 @@
  * - Saved images are sent to the ad account's image library in the background, once per image and ad
  *   account: `imageStatus` goes from `waiting` to `sent`. `refused`: Facebook did not take the file; pick
  *   another image, or save `cards` again to try once more. Nobody waits for it: it never blocks a save.
+ * - **Video (day 22):** format `single_video` with `video: { mediaId }`, an MP4 of the media library; `cards` is
+ *   not used then. The video goes to Facebook in the background, once per video and ad account:
+ *   `videoStatus` `waiting` → `processing` → `ready`, or `failed` with `reason` in plain words. Read the draft
+ *   again every 5 seconds while it is `waiting` or `processing`. Send `video` again to try a failed one again.
+ * - The still picture of a video (`thumbnail`) is required: one of Facebook's own, from GET …/video-thumbnails
+ *   once the video is `ready` (`{ source: 'suggested', id }`), or an image of the media library, at any time
+ *   (`{ source: 'media', mediaId }`). Another video clears it; left out, it stays as it is.
  * - `callToActions` on the step lists the buttons Facebook allows for the way leads are collected in
  *   step 4. When step 4 is changed and the chosen button no longer fits, step 3 becomes `invalid`.
  *
@@ -39,6 +48,7 @@
  *   accepted in the Business Brain to write from), 409 `no_ad_text` (policy-check before any text is saved).
  */
 import { z } from 'zod';
+import { apiListSchema } from './api.js';
 import { LANGUAGE_OPTIONS } from './brain.js';
 
 const uuid = z.uuid();
@@ -47,8 +57,8 @@ const metaId = z.string().regex(/^\d{1,32}$/);
 
 // ---- Step 3: the ad ------------------------------------------------------------------------------------
 
-/** Video follows on day 22. */
-export const AD_FORMATS = ['single_image', 'carousel'] as const;
+/** `single_video` since day 22. */
+export const AD_FORMATS = ['single_image', 'carousel', 'single_video'] as const;
 export const adFormatSchema = z.enum(AD_FORMATS);
 export type AdFormat = z.infer<typeof adFormatSchema>;
 
@@ -63,6 +73,7 @@ export const AD_STEP_LIMITS = Object.freeze({
   recommended: Object.freeze({
     single_image: Object.freeze({ primaryText: 125, headline: 40, description: 30 }),
     carousel: Object.freeze({ primaryText: 80, headline: 35, description: 30 }),
+    single_video: Object.freeze({ primaryText: 125, headline: 27, description: 30 }),
   }),
   /** Meta's image rules (read 27 Dec 2026). Shape is width ÷ height. */
   image: Object.freeze({
@@ -71,6 +82,20 @@ export const AD_STEP_LIMITS = Object.freeze({
     minSidePx: 600,
     singleRatioMin: 0.8,
     singleRatioMax: 1.91,
+  }),
+  /**
+   * Meta's video rules (read 28 Dec 2026; the strictest where its pages differ, D32). The media library itself
+   * takes up to 200 MB. Length and shape are read from the file before it is sent: a video that breaks them
+   * becomes `failed`.
+   */
+  video: Object.freeze({
+    contentTypes: Object.freeze(['video/mp4'] as const),
+    maxBytes: 2 * 1024 * 1024 * 1024,
+    minDurationMs: 1000,
+    maxDurationMs: 40 * 60 * 1000,
+    minWidthPx: 250,
+    ratioMin: 9 / 16,
+    ratioMax: 16 / 9,
   }),
   landingPageUrlMax: 2048,
   aiWishMax: 500,
@@ -129,9 +154,72 @@ export const adCardSchema = z.strictObject({
 });
 export type AdCard = z.infer<typeof adCardSchema>;
 
+/** 409 of GET …/video-thumbnails. Show `message`. */
+export const AD_VIDEO_CONFLICT_REASONS = [
+  /** The video is not `ready` yet, or none is chosen. */
+  'video_not_ready',
+] as const;
+
+/** 400 of the ad step, beside CAMPAIGN_DRAFT_REFUSED_CODES: `details.issues[].code`. */
+export const AD_VIDEO_REFUSED_CODES = [
+  /** Not one of the pictures Facebook suggests for this video: load the list again. */
+  'unknown_thumbnail',
+] as const;
+
+export const AD_VIDEO_STATUSES = [
+  /** Not (all) at Facebook yet: it is sent in the background. */
+  'waiting',
+  /** Facebook has it and prepares it. */
+  'processing',
+  /** It can be used in the ad. */
+  'ready',
+  /** It cannot be used: `reason`. */
+  'failed',
+] as const;
+export const adVideoStatusSchema = z.enum(AD_VIDEO_STATUSES);
+export type AdVideoStatus = z.infer<typeof adVideoStatusSchema>;
+
+/** The still picture shown before the video plays. */
+export const adVideoThumbnailSchema = z.discriminatedUnion('source', [
+  /** One Facebook made from the video: an `id` of GET …/video-thumbnails. */
+  z.strictObject({ source: z.literal('suggested'), id: metaId }),
+  /** An image of the media library (JPG or PNG). */
+  z.strictObject({ source: z.literal('media'), mediaId: uuid }),
+]);
+export type AdVideoThumbnail = z.infer<typeof adVideoThumbnailSchema>;
+
+export const adVideoSchema = z.strictObject({
+  /** The media library's asset ID. */
+  mediaId: uuid,
+  videoStatus: adVideoStatusSchema,
+  /** Plain English: why it `failed` and what to do; null otherwise. */
+  reason: z.string().nullable(),
+  /** Read from the file when it is sent; null before that. */
+  durationMs: z.int().nonnegative().nullable(),
+  width: z.int().positive().nullable(),
+  height: z.int().positive().nullable(),
+  thumbnail: adVideoThumbnailSchema.nullable(),
+});
+export type AdVideo = z.infer<typeof adVideoSchema>;
+
+/** At most 20, Facebook's own preferred one first; `nextCursor` is always null. */
+export const adVideoThumbnailListSchema = apiListSchema(
+  z.strictObject({
+    id: metaId,
+    /** Facebook's address. It expires: load it at once, never store it. */
+    url: z.url({ protocol: /^https$/ }),
+    width: z.int().positive().nullable(),
+    height: z.int().positive().nullable(),
+    preferred: z.boolean(),
+  }),
+);
+export type AdVideoThumbnailList = z.infer<typeof adVideoThumbnailListSchema>;
+
 export const adStepDataSchema = z.strictObject({
   format: adFormatSchema.nullable(),
   cards: z.array(adCardSchema),
+  /** For `single_video` (day 22); null: none chosen. Optional since day 22: always sent. */
+  video: adVideoSchema.nullable().optional(),
   primaryText: z.string().nullable(),
   headline: z.string().nullable(),
   /** Optional: Facebook shows it in some places only. */
@@ -149,6 +237,11 @@ export const saveAdStepRequestSchema = z.strictObject({
   format: adFormatSchema.nullable().optional(),
   /** The whole list, in the order shown. The same image may be used on several cards. */
   cards: z.array(adCardInputSchema).max(AD_STEP_LIMITS.carouselCardsMax).nullable().optional(),
+  /** For `single_video`. The same video sent again tries a `failed` one once more. */
+  video: z
+    .strictObject({ mediaId: uuid, thumbnail: adVideoThumbnailSchema.nullable().optional() })
+    .nullable()
+    .optional(),
   primaryText: primaryText.nullable().optional(),
   headline: headline.nullable().optional(),
   description: description.nullable().optional(),

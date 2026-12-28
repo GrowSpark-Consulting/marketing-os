@@ -77,5 +77,11 @@ export interface Storage {
   deleteObject(area: StorageArea, objectId: string): Promise<void>;
 }
 
+/** Day 22: reads a large file piece by piece, so that it is never held whole. Same rules as Storage. */
+export interface RangeStorage {
+  /** `length` bytes from `start` on: at most 8 MB, fewer at the end of the file. */
+  readRange(key: StorageKey, start: number, length: number): Promise<Uint8Array>;
+}
+
 // Removing everything under `businesses/{businessId}/` in both buckets is not on this interface: it belongs
 // only to the business hard-delete job (D11 item 4), which gets its own narrow function.

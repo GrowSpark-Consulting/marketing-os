@@ -8,6 +8,7 @@ import {
   REQUEST_ID_HEADER,
 } from '@marketing-os/contracts';
 import type { Config, Logger, TenantDatabase } from '@marketing-os/core';
+import { FORWARDER_PATH } from '@marketing-os/gateway';
 import { createUnavailableStorage } from '@marketing-os/storage';
 import cors from 'cors';
 import express, { type Express } from 'express';
@@ -23,6 +24,7 @@ import { docsRouter } from './routes/docs.js';
 import type { AccountDependencies, RouteDependencies } from './routes/deps.js';
 import { healthRouter, type ReadinessDependencies } from './routes/health.js';
 import { meRouter } from './routes/me.js';
+import { FORWARDER_BODY_LIMIT, forwarderIpLimit, forwarderRouter } from './routes/forwarder.js';
 import { metaCallbacksRouter } from './routes/meta-callbacks.js';
 import {
   META_WEBHOOK_BODY_LIMIT,
@@ -77,6 +79,10 @@ export function createApp(deps: AppDependencies): Express {
   // Meta's lead webhook (day 16): its signature is over the exact bytes, so that one path keeps the
   // raw body (a Buffer); the JSON parser below then leaves it alone.
   app.use(META_WEBHOOK_PATH, express.raw({ type: () => true, limit: META_WEBHOOK_BODY_LIMIT }));
+  // The same for our own deployments' signed calls (day 22), only with the forwarder on.
+  if (deps.accounts?.forwarder !== undefined) {
+    app.use(FORWARDER_PATH, express.raw({ type: () => true, limit: FORWARDER_BODY_LIMIT }));
+  }
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
 
   const v1 = express.Router();
@@ -97,9 +103,9 @@ export function createApp(deps: AppDependencies): Express {
       generalRateLimits: deps.accounts.generalRateLimits ?? GENERAL_RATE_LIMITS,
     };
     // General limit by IP before anything else (CLAUDE.md rule 14); by user after sign-in (signedIn).
-    // The one exemption: Meta's webhook calls with a valid signature (day 17).
+    // The exemptions: calls with a valid signature, Meta's webhook (day 17) and the forwarder's (day 22).
     const ipLimit = ipRateLimit(routeDeps.rateLimits, routeDeps.generalRateLimits);
-    v1.use(webhookIpLimit(routeDeps.metaWebhook, ipLimit));
+    v1.use(webhookIpLimit(routeDeps.metaWebhook, forwarderIpLimit(routeDeps.forwarder, ipLimit)));
     if (deps.apiDocs === true) v1.use(docsRouter());
     v1.use('/me', meRouter(routeDeps));
     v1.use('/businesses', businessesRouter(routeDeps));
@@ -108,6 +114,8 @@ export function createApp(deps: AppDependencies): Express {
     v1.use('/connections/meta', metaCallbacksRouter(routeDeps));
     // Meta's lead webhook (day 16): no sign-in, signed by Meta (X-Hub-Signature-256).
     v1.use('/webhooks/meta', metaWebhookRouter(routeDeps));
+    // The forwarder of a shared Meta app (day 22): no sign-in, signed by our other deployment.
+    v1.use('/forwarder', forwarderRouter(routeDeps));
   }
   app.use('/api/v1', v1);
 

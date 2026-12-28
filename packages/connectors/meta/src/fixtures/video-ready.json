@@ -1,0 +1,19 @@
+{
+  "status": 200,
+  "body": {
+    "id": "5001001001",
+    "status": {
+      "video_status": "ready",
+      "uploading_phase": {
+        "status": "complete"
+      },
+      "processing_phase": {
+        "status": "complete"
+      },
+      "publishing_phase": {
+        "status": "complete",
+        "publish_status": "published"
+      }
+    }
+  }
+}

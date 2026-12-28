@@ -4,7 +4,7 @@ import type { MaintenanceStore } from '@marketing-os/db/maintenance';
 import type { SafeFetcher } from '@marketing-os/core/fetch';
 import type { MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
 import type { MetaConnections, MetaLeads } from '@marketing-os/gateway';
-import type { Storage } from '@marketing-os/storage';
+import type { RangeStorage, Storage } from '@marketing-os/storage';
 import { createLogEmailSender, createLogger } from '@marketing-os/core';
 import { definitionsByName } from '@marketing-os/queue';
 import { describe, expect, it } from 'vitest';
@@ -17,7 +17,7 @@ describe('worker job definitions', () => {
     ai: {} as Ai,
     brainMemory: {} as BrainMemoryStore,
     fetcher: {} as SafeFetcher,
-    storage: {} as Storage,
+    storage: {} as Storage & RangeStorage,
     maintenance: {} as MaintenanceStore,
     metaConnections: {} as MetaConnections,
     metaCallbacks: {} as MetaCallbackStore,
@@ -57,6 +57,8 @@ describe('worker job definitions', () => {
       'lead.received',
       // Day 18: a draft's images to the ad account's image library.
       'meta.ad_images_send',
+      // Day 22: one video of a campaign draft → the ad account.
+      'meta.ad_video',
       // Day 19: publish a campaign, its scheduled start, and delete what an unfinished publish made.
       'meta.campaign_publish',
       'meta.campaign_start',

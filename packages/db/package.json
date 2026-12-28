@@ -34,6 +34,11 @@
       "@marketing-os/source": "./src/meta-webhooks.ts",
       "types": "./dist/meta-webhooks.d.ts",
       "default": "./dist/meta-webhooks.js"
+    },
+    "./meta-forwarder": {
+      "@marketing-os/source": "./src/meta-forwarder.ts",
+      "types": "./dist/meta-forwarder.d.ts",
+      "default": "./dist/meta-forwarder.js"
     }
   },
   "files": [

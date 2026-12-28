@@ -19,7 +19,7 @@
  * - The checklist runs again (the landing page is opened once more). Something fails: 409
  *   `checklist_not_ready` with the failed items in `details.items`. Two things do not stop a submit: a
  *   missing payment method (the campaign is built and then waits as `needs_payment_method`) and an image
- *   still on its way to Facebook (`waiting_for_images`).
+ *   or video still on its way to Facebook (`waiting_for_images`; `statusText` says which).
  * - Over the monthly spend limit, or none set: 409 with adSpendConflictDetailsSchema (ad-spend.ts).
  * - An Owner's or Admin's submit is approved by themselves and starts at once (`publishing`). An Editor's
  *   waits in the Approvals inbox (`waiting_for_approval`, `approval.id`).
@@ -95,7 +95,7 @@ export const CAMPAIGN_STATUSES = [
   'waiting_for_approval',
   /** Being made on Facebook, paused; or being switched on. */
   'publishing',
-  /** Its images are still on their way to Facebook; it goes on by itself. */
+  /** Its images or its video (day 22) are not ready at Facebook yet; it goes on by itself. */
   'waiting_for_images',
   /** Approved, but publishing is switched off for this workspace. Nothing (more) goes to Facebook. */
   'publishing_off',
@@ -125,6 +125,7 @@ export type CampaignStatus = z.infer<typeof campaignStatusSchema>;
 
 /** What a publish does, in this order. */
 export const CAMPAIGN_PUBLISH_STEPS = [
+  /** The images, or the video and its thumbnail (day 22). */
   'images',
   'campaign',
   'ad_set',
@@ -148,6 +149,8 @@ export const CAMPAIGN_PROBLEM_CODES = [
   'meta_unavailable',
   'image_refused',
   'image_missing',
+  /** Day 22. Facebook could not use the video, or it breaks a rule. */
+  'video_failed',
   'no_payment_method',
   /** The checklist no longer passes. */
   'checklist_not_ready',

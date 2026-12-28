@@ -6,12 +6,14 @@ import { getContext, recordActivity } from '@marketing-os/core';
 import { defineJob } from '@marketing-os/queue';
 import { notifyRoles } from '../notifications.js';
 import type { AdImages } from './ad-images.js';
+import type { AdVideos } from './ad-videos.js';
 import type { CampaignControl } from './campaign-control.js';
 import type { CampaignPublisher } from './campaign-publish.js';
 import type { CampaignSync } from './campaign-sync.js';
 import type { MetaConnections } from './connections.js';
 import {
   metaAdImagesSendJob,
+  metaAdVideoJob,
   metaAssetsSyncJob,
   metaCampaignChangeJob,
   metaCampaignDeleteJob,
@@ -138,6 +140,18 @@ export function metaAdImagesSendHandler(images: AdImages) {
     return outcome;
   });
 }
+
+/** Day 22: one video on its way to the ad account. */
+export const metaAdVideoHandler = (videos: AdVideos) =>
+  defineJob(metaAdVideoJob, ({ payload, jobId, willRetry, logger }) =>
+    videos.advance({
+      videoId: payload.videoId,
+      taskId: payload.scheduledTaskId,
+      jobId,
+      willRetry,
+      logger,
+    }),
+  );
 
 // ---- Day 19: publishing campaigns -----------------------------------------------------------------------
 

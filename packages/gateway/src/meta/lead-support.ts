@@ -20,6 +20,7 @@ import type { LeadForm } from '@marketing-os/db';
 import type { Vault } from '@marketing-os/vault';
 import { z } from 'zod';
 import { userNames } from '../approvals.js';
+import type { ForwarderHub } from './forwarder.js';
 
 /** The checkbox keys we give Meta for consent (custom_disclaimer checkboxes). */
 export const CONSENT_KEYS = { whatsapp: 'consent_whatsapp', email: 'consent_email' } as const;
@@ -147,15 +148,20 @@ export async function pageTokenOf(
  * Removes our app's lead subscription from these Pages on Meta (app token: works after the Page
  * token is gone). Best effort: Meta being down never blocks a disconnect or a deselection, and a
  * Page that still sends leads is ignored by the webhook (no business receives it). Returns the Pages
- * Meta did not confirm.
+ * Meta did not confirm. Day 22: only then does the forwarder's hub hear of it, so that another deployment
+ * never has the Page while we still take its subscription away.
  */
 export async function releaseLeadPagesOnMeta(
   meta: MetaClient | null,
   pageExternalIds: readonly string[],
+  hub?: Pick<ForwarderHub, 'releasePages'>,
 ): Promise<string[]> {
   const failed: string[] = [];
-  if (meta === null) return [...pageExternalIds];
   for (const pageId of pageExternalIds) {
+    if (meta === null) {
+      failed.push(pageId);
+      continue;
+    }
     try {
       if (!(await unsubscribePageFromApp(meta, pageId))) failed.push(pageId);
     } catch (error) {
@@ -163,5 +169,6 @@ export async function releaseLeadPagesOnMeta(
       failed.push(pageId);
     }
   }
+  await hub?.releasePages(pageExternalIds);
   return failed;
 }

@@ -103,7 +103,8 @@ export default defineConfig([
     },
   },
   // Day 13: apps/api may import @marketing-os/db/meta-callbacks (Meta's callbacks, D23); day 16
-  // also @marketing-os/db/meta-webhooks (Meta's lead webhook: Page → business, D23).
+  // also @marketing-os/db/meta-webhooks (Meta's lead webhook: Page → business, D23); day 22
+  // @marketing-os/db/meta-forwarder (the forwarder of the shared Meta app, D23).
   {
     files: ['apps/api/**'],
     rules: {

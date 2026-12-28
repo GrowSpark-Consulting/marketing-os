@@ -70,3 +70,10 @@ export function metaCallError(error: unknown): unknown {
     cause: error,
   });
 }
+
+/** Day 22: the Page sends its leads to another deployment that shares our Meta app. */
+export const pageLinkedElsewhere = () =>
+  new ConflictError(
+    'This Facebook Page already sends its leads to another Marketing OS workspace. Turn leads off for this Page there first.',
+    { details: { reason: 'page_already_linked_elsewhere' } },
+  );

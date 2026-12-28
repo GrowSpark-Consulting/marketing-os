@@ -23,6 +23,7 @@ import { createHmac } from 'node:crypto';
 import { META_GRAPH_ORIGIN, type MetaAppConfig } from './config.js';
 import { classifyMetaError, MetaApiError, unavailableError, type MetaErrorInfo } from './errors.js';
 import { createMemoryMetaLimiter, type GateUpdate, type MetaRateLimiter } from './limiter.js';
+import { streamUpload, type UploadTransport } from './upload.js';
 import { readUsage, type MetaUsage, type UsageLevel } from './usage.js';
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
@@ -31,6 +32,8 @@ export interface MetaClientOptions {
   config: MetaAppConfig;
   /** Injected so tests use recorded responses; production passes the global fetch. */
   fetch: FetchLike;
+  /** Day 22: how a large file is sent (`sendFile`). Tests pass their own; default: streamUpload. */
+  upload?: UploadTransport;
   timeoutMs?: number;
   /** Longest total wait (back-off and usage pauses) inside one call. Default 8 s. */
   maxWaitMs?: number;
@@ -72,6 +75,9 @@ export const BLOCK_WITHOUT_HINT_MS = 60_000;
 
 /** How long a file may take to reach Meta (`postForm`). */
 export const UPLOAD_TIMEOUT_MS = 60_000;
+
+/** `sendFile`: nothing sent or received for this long. */
+export const UPLOAD_IDLE_MS = 2 * 60_000;
 
 /** The app-wide limiter key (X-App-Usage). */
 export const APP_LIMIT_KEY = 'app';
@@ -157,6 +163,22 @@ export interface MetaClient {
     path: string,
     fields: Readonly<Record<string, string>>,
     options?: { timeoutMs?: number },
+  ): Promise<unknown>;
+  /**
+   * Day 22: sends a large file as a stream to the upload address Meta gave for it (videos.ts checks that it
+   * is Meta's), the token in a header. It waits while the ad account's or the app's limit is reached, but does
+   * NOT hold the ad account's line: an upload takes minutes, and a campaign must be pausable meanwhile. Never
+   * retried here.
+   */
+  sendFile(
+    token: string,
+    uploadUrl: string,
+    file: {
+      adAccountId: string;
+      offset: number;
+      sizeBytes: number;
+      body: AsyncIterable<Uint8Array>;
+    },
   ): Promise<unknown>;
   /** Day 16: DELETE with the app access token (e.g. removing our app's own Page subscription). */
   deleteAsApp(path: string, params?: GraphParams): Promise<unknown>;
@@ -391,6 +413,35 @@ export function createMetaClient(options: MetaClientOptions): MetaClient {
         retry: false,
         timeoutMs: formOptions.timeoutMs ?? UPLOAD_TIMEOUT_MS,
       });
+    },
+    async sendFile(token, uploadUrl, { adAccountId, offset, sizeBytes, body }) {
+      const { key } = limitKeyOf(`act_${adAccountId}`, options.businessKey?.());
+      const lease = await acquire({ key, exclusive: false }, { waitedMs: 0 }, 0);
+      let usage: MetaUsage | null = null;
+      let failure: MetaApiError | null = null;
+      try {
+        const answer = await (options.upload ?? streamUpload)(uploadUrl, {
+          headers: {
+            Authorization: `OAuth ${token}`,
+            offset: String(offset),
+            file_size: String(sizeBytes),
+            'Content-Type': 'application/octet-stream',
+          },
+          body,
+          contentLength: sizeBytes - offset,
+          idleTimeoutMs: UPLOAD_IDLE_MS,
+        });
+        usage = readUsage(answer.headers);
+        options.onUsage?.(usage);
+        if (answer.status >= 200 && answer.status < 300) return answer.body;
+        const waitSeconds = usage.regainSeconds > 0 ? usage.regainSeconds : null;
+        failure = new MetaApiError(classifyMetaError(answer.status, answer.body, waitSeconds));
+      } catch (error) {
+        failure = unavailableError(error);
+      } finally {
+        await release(lease, usage, failure?.info ?? null);
+      }
+      throw failure;
     },
     deleteAsApp: (path, params = {}) =>
       call(path, urlFor(path, params, `${config.appId}|${config.appSecret}`), {

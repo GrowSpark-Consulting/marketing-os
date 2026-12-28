@@ -1,0 +1,24 @@
+{
+  "status": 200,
+  "body": {
+    "id": "5001001001",
+    "status": {
+      "video_status": "error",
+      "uploading_phase": {
+        "status": "complete"
+      },
+      "processing_phase": {
+        "status": "error",
+        "errors": [
+          {
+            "code": 1363024,
+            "message": "Unsupported Video Format"
+          }
+        ]
+      },
+      "publishing_phase": {
+        "status": "not_started"
+      }
+    }
+  }
+}

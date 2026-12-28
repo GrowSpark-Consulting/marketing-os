@@ -39,7 +39,13 @@ import {
 } from '@marketing-os/core';
 import type { ConnectedAsset, LeadForm } from '@marketing-os/db';
 import type { Vault } from '@marketing-os/vault';
-import { connectionNotActive, metaNotConfigured, metaOutage } from './errors.js';
+import {
+  connectionNotActive,
+  metaNotConfigured,
+  metaOutage,
+  pageLinkedElsewhere,
+} from './errors.js';
+import type { ForwarderHub } from './forwarder.js';
 import { ensureSafetyNet } from './lead-tasks.js';
 import {
   CONSENT_KEYS,
@@ -57,7 +63,7 @@ export interface LeadPageClaims {
     assetId: string;
     pageId: string;
     now: Date;
-  }): Promise<'claimed' | 'taken' | 'missing'>;
+  }): Promise<'claimed' | 'taken' | 'taken_elsewhere' | 'missing'>;
 }
 
 export interface LeadFormsOptions {
@@ -66,6 +72,8 @@ export interface LeadFormsOptions {
   meta: MetaClient | null;
   /** Without it, subscribing answers 503 meta_not_configured. */
   claims?: LeadPageClaims;
+  /** Day 22: on a spoke of a shared Meta app, the hub that knows which deployment has a Page. */
+  hub?: ForwarderHub;
   now?: () => Date;
 }
 
@@ -161,7 +169,7 @@ function metaStatus(status: string | undefined): LeadFormView['status'] {
 }
 
 export function createLeadForms(options: LeadFormsOptions): LeadForms {
-  const { vault, meta } = options;
+  const { vault, meta, hub } = options;
   const now = options.now ?? (() => new Date());
   const db = () => getContext().db;
 
@@ -575,26 +583,46 @@ export function createLeadForms(options: LeadFormsOptions): LeadForms {
         now: now(),
       });
       if (claim === 'taken') throw pageAlreadyLinked();
+      if (claim === 'taken_elsewhere') throw pageLinkedElsewhere();
       if (claim === 'missing') throw new NotFoundError();
+      const asItWas = () =>
+        db().connectedAsset.update({
+          where: { id: page.id },
+          data: {
+            leadWebhookStatus: page.leadWebhookStatus,
+            leadWebhookFailure: page.leadWebhookFailure,
+            leadWebhookChangedAt: page.leadWebhookChangedAt,
+          },
+        });
+      if (hub !== undefined) {
+        // Here first, so that no other business here has the Page; then across the deployments.
+        const there = await hub.claimPage(page.externalId).catch(async (error: unknown) => {
+          await asItWas();
+          throw error;
+        });
+        if (there === 'taken') {
+          await asItWas();
+          throw pageLinkedElsewhere();
+        }
+      }
       // Claimed (`subscribed`); now Meta. On refusal: `failed`; on an outage: back as it was.
+      const failed = async (failure: 'permission_missing' | 'meta_error') => {
+        const row = await setStatus(page, 'failed', failure, 'subscribe');
+        await hub?.releasePages([page.externalId]);
+        return toAssetView(row);
+      };
       try {
         const ok = await subscribePageToLeads(meta, token, page.externalId);
-        if (!ok) return toAssetView(await setStatus(page, 'failed', 'meta_error', 'subscribe'));
+        if (!ok) return await failed('meta_error');
       } catch (error) {
         if (!(error instanceof MetaApiError)) throw error;
         const outage = metaOutage(error);
         if (outage !== null) {
-          await db().connectedAsset.update({
-            where: { id: page.id },
-            data: {
-              leadWebhookStatus: page.leadWebhookStatus,
-              leadWebhookFailure: page.leadWebhookFailure,
-              leadWebhookChangedAt: page.leadWebhookChangedAt,
-            },
-          });
+          await asItWas();
+          await hub?.releasePages([page.externalId]);
           throw outage;
         }
-        return toAssetView(await setStatus(page, 'failed', failureOf(error), 'subscribe'));
+        return failed(failureOf(error));
       }
       return toAssetView(await setStatus(page, 'subscribed', null, 'subscribe'));
     },
@@ -603,7 +631,7 @@ export function createLeadForms(options: LeadFormsOptions): LeadForms {
       const page = await pageAsset(assetId);
       if (page.leadWebhookStatus === 'not_subscribed') return toAssetView(page);
       if (page.leadWebhookStatus === 'subscribed')
-        await releaseLeadPagesOnMeta(meta, [page.externalId]);
+        await releaseLeadPagesOnMeta(meta, [page.externalId], hub);
       return toAssetView(await setStatus(page, 'not_subscribed', null, 'unsubscribe'));
     },
   };

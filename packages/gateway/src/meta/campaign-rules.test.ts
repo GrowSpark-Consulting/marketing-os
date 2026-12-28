@@ -69,6 +69,11 @@ const AD_STEP_CODES: ReadonlySet<string> = new Set([
   'call_to_action_not_allowed',
   'method_not_available',
   'lead_form_not_usable',
+  'video_missing',
+  'video_not_ready',
+  'video_type',
+  'video_too_large',
+  'video_failed',
 ]);
 
 const seen = new Set<string>();

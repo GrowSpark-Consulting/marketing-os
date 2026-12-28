@@ -108,3 +108,52 @@ export function blockRealFetch(): void {
   globalThis.fetch = () =>
     Promise.reject(new Error('Real network calls are not allowed in tests.'));
 }
+
+export interface TestMp4 {
+  durationMs?: number;
+  /** As shown to the viewer. */
+  width?: number;
+  height?: number;
+  /** Filmed on its side, as phones do. */
+  turned?: boolean;
+  /** Bytes of film; the index comes after it. */
+  filmBytes?: number;
+}
+/** The boxes of an MP4 with no real film in it (day 22): enough to read its length and shape. */
+export function testMp4(options: TestMp4 = {}): Uint8Array {
+  const {
+    durationMs = 15_000,
+    width = 1080,
+    height = 1920,
+    turned = false,
+    filmBytes = 64,
+  } = options;
+  const box = (type: string, ...content: Uint8Array[]) => {
+    const body = Buffer.concat(content);
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(body.length + 8);
+    head.write(type, 4, 'latin1');
+    return Buffer.concat([head, body]);
+  };
+  const mvhd = Buffer.alloc(100);
+  mvhd.writeUInt32BE(1000, 12);
+  mvhd.writeUInt32BE(durationMs, 16);
+  const tkhd = Buffer.alloc(84);
+  // The matrix: [a b u; c d v; x y w]; a quarter turn has a = 0 and b = 1.
+  tkhd.writeInt32BE(turned ? 0 : 0x10000, 40);
+  tkhd.writeInt32BE(turned ? 0x10000 : 0, 44);
+  tkhd.writeUInt32BE((turned ? height : width) * 65536, 76);
+  tkhd.writeUInt32BE((turned ? width : height) * 65536, 80);
+  const handler = (type: string) =>
+    box('mdia', box('hdlr', Buffer.from(`\0\0\0\0\0\0\0\0${type}`, 'latin1')));
+  return Buffer.concat([
+    box('ftyp', Buffer.from('isom\0\0\0\0mp42', 'latin1')),
+    box('mdat', Buffer.alloc(filmBytes, 7)),
+    box(
+      'moov',
+      box('mvhd', mvhd),
+      box('trak', box('tkhd', Buffer.alloc(84)), handler('soun')),
+      box('trak', box('tkhd', tkhd), handler('vide')),
+    ),
+  ]);
+}

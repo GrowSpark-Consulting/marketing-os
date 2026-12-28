@@ -66,7 +66,9 @@ export interface Sums {
   spend: number;
   impressions: number;
   reach: number;
+  /** Link clicks. */
   clicks: number;
+  allClicks: number;
   leads: number;
   days: number;
 }
@@ -75,6 +77,7 @@ export const NOTHING: Readonly<Sums> = {
   impressions: 0,
   reach: 0,
   clicks: 0,
+  allClicks: 0,
   leads: 0,
   days: 0,
 };
@@ -83,6 +86,7 @@ const added = (a: Sums, b: Sums): Sums => ({
   impressions: a.impressions + b.impressions,
   reach: a.reach + b.reach,
   clicks: a.clicks + b.clicks,
+  allClicks: a.allClicks + b.allClicks,
   leads: a.leads + b.leads,
   days: a.days + b.days,
 });
@@ -92,6 +96,7 @@ const SUM = {
   impressions: true,
   reach: true,
   clicks: true,
+  linkClicks: true,
   leads: true,
 } as const;
 function sumsOf(
@@ -100,6 +105,7 @@ function sumsOf(
     impressions: bigint | null;
     reach: bigint | null;
     clicks: bigint | null;
+    linkClicks: bigint | null;
     leads: number | null;
   },
   days?: number,
@@ -109,7 +115,8 @@ function sumsOf(
     spend: Number(sum.spendMinor ?? 0n),
     impressions,
     reach: Number(sum.reach ?? 0n),
-    clicks: Number(sum.clicks ?? 0n),
+    clicks: Number(sum.linkClicks ?? 0n),
+    allClicks: Number(sum.clicks ?? 0n),
     leads: sum.leads ?? 0,
     days: days ?? (impressions > 0 ? 1 : 0),
   };
@@ -120,13 +127,14 @@ const ratio = (a: number, b: number, digits = 2) => (b === 0 ? null : rounded(a 
 
 export function metricsOf(sums: Sums, currency: string): MetaMetrics {
   const money = (amountMinor: number): Money => ({ amountMinor, currency });
-  const { spend, impressions, reach, clicks, leads, days } = sums;
+  const { spend, impressions, reach, clicks, allClicks, leads, days } = sums;
   return {
     spent: money(spend),
     impressions,
     dailyReach: days === 0 ? 0 : Math.round(reach / days),
     dailyFrequency: ratio(impressions, reach),
     clicks,
+    allClicks,
     ctr: ratio(clicks * 100, impressions),
     cpm: impressions === 0 ? null : money(Math.round((spend * 1000) / impressions)),
     leads,
@@ -504,11 +512,11 @@ export async function readMetaDashboard(
       change: changeOf(totals, previous),
       byDay: Array.from({ length: daysOf(period) }, (_, i) => {
         const date = daysBefore(period.from, -i);
-        const { spent, impressions, clicks, leads, costPerLead } = metricsOf(
+        const { spent, impressions, clicks, allClicks, leads, costPerLead } = metricsOf(
           days?.get(date) ?? NOTHING,
           currency,
         );
-        return { date, spent, impressions, clicks, leads, costPerLead };
+        return { date, spent, impressions, clicks, allClicks, leads, costPerLead };
       }),
       campaigns: shown.map(({ row, sums }) => ({
         ...metricsOf(sums, currency),

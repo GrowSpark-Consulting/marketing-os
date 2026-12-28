@@ -137,7 +137,9 @@ function statusTextOf(row: CampaignRow, now: Date): string {
         ? 'Doing the last checks before it is switched on.'
         : 'Being created on Facebook. Everything stays paused until it is complete.';
     case 'waiting_for_images':
-      return 'Waiting for the images to reach Facebook.';
+      return partsOf(row).creative.format === 'single_video'
+        ? 'Waiting until Facebook has prepared the video. It goes on by itself.'
+        : 'Waiting for the images to reach Facebook.';
     case 'publishing_off':
       return 'Publishing is switched off for this workspace.';
     case 'failed':

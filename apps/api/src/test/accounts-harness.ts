@@ -11,7 +11,7 @@
  * database (the API cannot use the raw client to clean up, CLAUDE.md rule 3); `pnpm db:reset`
  * clears them, and CI starts from an empty database.
  */
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, type KeyObject } from 'node:crypto';
 import { Writable } from 'node:stream';
 import type { BusinessResponse, Member, Role } from '@marketing-os/contracts';
 import {
@@ -27,8 +27,9 @@ import {
 import type { SafeFetcher } from '@marketing-os/core/fetch';
 import { createDatabase, type Database } from '@marketing-os/db';
 import { createMetaCallbackStore, type MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
+import { createMetaForwarderStore } from '@marketing-os/db/meta-forwarder';
 import { createMetaWebhookStore, type MetaWebhookStore } from '@marketing-os/db/meta-webhooks';
-import { createMetaClient } from '@marketing-os/connector-meta';
+import { createMetaClient, type UploadTransport } from '@marketing-os/connector-meta';
 import {
   fixtureFetch,
   TEST_CONFIG,
@@ -41,6 +42,7 @@ import { withPrivateAiPause } from '@marketing-os/ai/testing';
 import {
   approvalExpireHandler,
   createAdImages,
+  createAdVideos,
   createApprovals,
   createCampaignDrafts,
   campaignChangeActions,
@@ -57,6 +59,7 @@ import {
   emailAlertHandler,
   leadReceivedHandler,
   metaAdImagesSendHandler,
+  metaAdVideoHandler,
   metaAssetsSyncHandler,
   metaCampaignChangeHandler,
   metaCampaignDeleteHandler,
@@ -73,6 +76,7 @@ import {
   testBroadcastHandler,
   vaultChangeRecorder,
   type CampaignDrafts,
+  type ForwarderHub,
   type LeadForms,
   type MetaConnections,
   type MetaLeads,
@@ -83,6 +87,7 @@ import {
   createS3Storage,
   createUnavailableStorage,
   storageConfigFromEnv,
+  type RangeStorage,
   type Storage,
 } from '@marketing-os/storage';
 import { deliverOutbox } from '@marketing-os/queue/testing';
@@ -173,6 +178,8 @@ export interface MetaHarness {
   publishing: { platformEnabled: boolean; aiPaused: boolean };
   /** How long the publish job slept, in ms (it never really does here). */
   slept: number[];
+  /** Day 22: what takes a video instead of Meta's upload address. Default: nothing does. */
+  video: { upload: UploadTransport };
   webhookStore: MetaWebhookStore;
   /** Every Meta request (method, URL, form body) since the last setRoutes. */
   requests(): FixtureFetch['requests'];
@@ -206,11 +213,19 @@ export interface HarnessOptions {
   /** What opens landing pages for the campaign checklist (day 18). Default: nothing does. */
   pages?: Pick<SafeFetcher, 'fetch'>;
   /** Object storage. Default: MinIO from STORAGE_* (`pnpm infra:up`), else every call is 503. */
-  storage?: Storage;
+  storage?: Storage & RangeStorage;
+  /** What downloads Meta's suggested pictures (day 22). Default: nothing does. */
+  files?: Pick<SafeFetcher, 'fetch'>;
+  /** Day 22: this deployment shares its Meta app. Default: off. `hub`: what a spoke asks. */
+  forwarder?: {
+    mode: 'hub' | 'spoke';
+    keys: ReadonlyMap<string, KeyObject>;
+    hub?: ForwarderHub;
+  };
 }
 
 /** The test storage: the local MinIO when configured (CI configures it). */
-export function testStorage(): Storage {
+export function testStorage(): Storage & RangeStorage {
   const config = storageConfigFromEnv(process.env);
   return config === undefined ? createUnavailableStorage() : createS3Storage({ config });
 }
@@ -270,20 +285,28 @@ export function createHarness(options: HarnessOptions = {}): Harness {
       now: () => clock.now,
     });
     let recorded: FixtureFetch = fixtureFetch({});
+    const video: MetaHarness['video'] = {
+      upload: () => Promise.reject(new Error('No upload expected')),
+    };
     const client = createMetaClient({
+      upload: (url, input) => video.upload(url, input),
       config: { ...TEST_CONFIG, redirectUri: 'http://app.test/connections/meta/callback' },
       fetch: (input, init) => recorded.fetch(input, init),
       sleep: () => Promise.resolve(),
       maxWaitMs: 0,
     });
+    const hub = options.forwarder?.hub === undefined ? {} : { hub: options.forwarder.hub };
     const connections = createMetaConnections({
       vault,
       meta: client,
       database,
+      ...hub,
       now: () => clock.now,
     });
     const store = createMetaCallbackStore(database);
-    const webhookStore = createMetaWebhookStore(database);
+    const webhookStore = createMetaWebhookStore(database, {
+      forwarderHub: options.forwarder?.mode === 'hub',
+    });
     meta = {
       vault,
       connections,
@@ -292,6 +315,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
         vault,
         meta: client,
         claims: webhookStore,
+        ...hub,
         now: () => clock.now,
       }),
       leads: createMetaLeads({ vault, meta: client, now: () => clock.now }),
@@ -302,6 +326,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
       }),
       publishing: { platformEnabled: false, aiPaused: false },
       slept: [],
+      video,
       webhookStore,
       requests: () => recorded.requests,
       setRoutes: (routes) => {
@@ -333,9 +358,21 @@ export function createHarness(options: HarnessOptions = {}): Harness {
       }),
       now: () => clock.now,
     });
+    const videos = createAdVideos({
+      connections,
+      readRange: (key, start, length) =>
+        storage.readRange(
+          assertKeyInBusiness(key, getContext().requireBusinessId()),
+          start,
+          length,
+        ),
+      files: options.files ?? { fetch: () => Promise.reject(new Error('No download expected')) },
+      now: () => clock.now,
+    });
     const publisher = createCampaignPublisher({
       ...checks,
       images,
+      videos,
       sleep: (ms) => {
         slept.push(ms);
         return Promise.resolve();
@@ -343,6 +380,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     });
     return [
       metaAdImagesSendHandler(images),
+      metaAdVideoHandler(videos),
       metaCampaignPublishHandler(publisher),
       metaCampaignStartHandler(publisher),
       metaCampaignDeleteHandler(publisher),
@@ -440,6 +478,15 @@ export function createHarness(options: HarnessOptions = {}): Harness {
             store: meta.webhookStore,
             appSecret: TEST_CONFIG.appSecret,
             verifyToken: TEST_WEBHOOK_VERIFY_TOKEN,
+          },
+        }),
+    ...(options.forwarder === undefined
+      ? {}
+      : {
+          forwarder: {
+            mode: options.forwarder.mode,
+            keys: options.forwarder.keys,
+            store: createMetaForwarderStore(database),
           },
         }),
     now: () => clock.now,

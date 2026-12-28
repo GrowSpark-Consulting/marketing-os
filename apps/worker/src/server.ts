@@ -32,6 +32,9 @@ import {
 } from '@marketing-os/connector-meta';
 import {
   aiEventRecorder,
+  createForwarderHub,
+  createForwarderPageSync,
+  createForwarderRelay,
   createMetaConnections,
   createMetaLeads,
   vaultChangeRecorder,
@@ -39,6 +42,7 @@ import {
 import { createVault } from '@marketing-os/vault';
 import { createMaintenanceStore } from '@marketing-os/db/maintenance';
 import { createMetaCallbackStore } from '@marketing-os/db/meta-callbacks';
+import { createMetaForwarderStore } from '@marketing-os/db/meta-forwarder';
 import { createOutboxRelayStore } from '@marketing-os/db/outbox-relay';
 import {
   createOutboxRelay,
@@ -124,7 +128,28 @@ function readMetaClient(): MetaClient | null {
   }
 }
 const metaClient = readMetaClient();
-const metaConnections = createMetaConnections({ vault, meta: metaClient, database });
+// One Meta app for several deployments (day 22, D23): a hub passes Meta's events on, a spoke tells the hub
+// which Pages it has. The work has no business, so it runs on a timer like the outbox relay.
+const { forwarder } = config;
+const hub = forwarder.mode === 'spoke' ? createForwarderHub(forwarder) : undefined;
+const forwarderStore = createMetaForwarderStore(database);
+const forwarderTimer =
+  forwarder.mode === 'hub'
+    ? createForwarderRelay({
+        store: forwarderStore,
+        spokes: forwarder.spokes,
+        logger,
+        errorReporter,
+      })
+    : hub === undefined
+      ? undefined
+      : createForwarderPageSync({ store: forwarderStore, hub, logger });
+const metaConnections = createMetaConnections({
+  vault,
+  meta: metaClient,
+  database,
+  ...(hub === undefined ? {} : { hub }),
+});
 // Day 16: leads from Meta instant forms (the lead job, the 15-minute safety net, the clean-up).
 const metaLeads = createMetaLeads({ vault, meta: metaClient });
 
@@ -161,6 +186,7 @@ relay.start();
 // Day 11: hourly clean-up of expired idempotency records (stored responses may hold contact details).
 const maintenance = createMaintenance({ store: maintenanceStore, logger });
 maintenance.start();
+forwarderTimer?.start();
 logger.info(
   {
     queues: workers.queues,
@@ -182,7 +208,7 @@ function shutdown(reason: string, exitCode: number): Promise<void> {
     force.unref();
     // Stop taking work first, let running jobs finish, then close the clients.
     await relay.stop();
-    await maintenance.stop();
+    await Promise.all([maintenance.stop(), forwarderTimer?.stop()]);
     await workers.close();
     const results = await Promise.allSettled([
       queues.close(),

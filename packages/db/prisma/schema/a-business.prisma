@@ -85,6 +85,7 @@ model Business {
   webhookEvents        WebhookEvent[]
   campaignDrafts       CampaignDraft[]
   metaAdImages         MetaAdImage[]
+  metaAdVideos         MetaAdVideo[]
   campaigns            Campaign[]
   adSets               AdSet[]
   adMetricsDaily       AdMetricsDaily[]

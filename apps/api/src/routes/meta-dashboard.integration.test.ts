@@ -98,7 +98,9 @@ const metric = (
   spendMinor: BigInt(n.spend ?? 0),
   impressions: BigInt(n.impressions ?? 0),
   reach: BigInt(n.reach ?? 0),
-  clicks: BigInt(n.clicks ?? 0),
+  // `clicks` of these tests are link clicks; every click is twice as many.
+  clicks: BigInt(2 * (n.clicks ?? 0)),
+  linkClicks: BigInt(n.clicks ?? 0),
   leads: n.leads ?? 0,
   ctr: 0,
   cpmMinor: 0n,
@@ -229,6 +231,7 @@ describe('the numbers', () => {
       dailyReach: 1500,
       dailyFrequency: 1.33,
       clicks: 50,
+      allClicks: 100,
       ctr: 1.25,
       cpm: inr(12_750),
       leads: 6,

@@ -379,6 +379,17 @@ export const CAMPAIGN_STEP_ISSUE_CODES = [
   'image_refused',
   /** The button does not go with the way leads are collected (step 4). */
   'call_to_action_not_allowed',
+  // A video ad (day 22). `path`: `video.mediaId`, or `video.thumbnail` (`required` while none is chosen; the
+  // `image_…` codes for a picture of the media library).
+  /** The video was deleted from the media library, or could not be prepared. */
+  'video_missing',
+  /** The media library is still preparing it. */
+  'video_not_ready',
+  /** Not an MP4 video. */
+  'video_type',
+  'video_too_large',
+  /** It breaks a rule of Facebook, or Facebook could not use it: `message` says why. */
+  'video_failed',
   // Step 4 (day 18).
   /** This way was switched off, or does not go with the goal any more. */
   'method_not_available',

@@ -41,10 +41,12 @@ import {
   type StorageBucket,
   type StorageKey,
 } from './keys.js';
-import type { CreateUploadInput, ObjectInfo, Storage } from './storage.js';
+import type { CreateUploadInput, ObjectInfo, RangeStorage, Storage } from './storage.js';
 
 /** Signed links last at most this long (R2 and S3 allow up to 7 days; we never need more). */
 const MAX_LINK_SECONDS = 60 * 60;
+/** One `readRange` holds at most this much in memory. */
+const MAX_RANGE_BYTES = 8 * 1024 * 1024;
 
 export interface S3StorageOptions {
   config: StorageConfig;
@@ -118,7 +120,7 @@ function checkDeclared(input: CreateUploadInput): void {
   }
 }
 
-export function createS3Storage(options: S3StorageOptions): Storage {
+export function createS3Storage(options: S3StorageOptions): Storage & RangeStorage {
   const { config } = options;
   const now = options.now ?? (() => new Date());
   const client = new S3Client({
@@ -302,6 +304,14 @@ export function createS3Storage(options: S3StorageOptions): Storage {
       return getBytes(own(key));
     },
 
+    async readRange(key, start, length) {
+      const whole = Number.isSafeInteger(start) && Number.isSafeInteger(length);
+      if (!whole || start < 0 || length < 1 || length > MAX_RANGE_BYTES) {
+        throw new InternalError(undefined, { cause: new Error('readRange takes 1 to 8 MB') });
+      }
+      return getBytes(own(key), `bytes=${String(start)}-${String(start + length - 1)}`);
+    },
+
     async write(input, body) {
       const key = newKey(input);
       await send(() =>
@@ -364,7 +374,7 @@ export function createS3Storage(options: S3StorageOptions): Storage {
  * Storage when STORAGE_ENDPOINT is not set: every call is SERVICE_UNAVAILABLE (503), so file routes
  * answer "try later" while the rest of the platform runs.
  */
-export function createUnavailableStorage(): Storage {
+export function createUnavailableStorage(): Storage & RangeStorage {
   const unavailable = (): never => {
     throw new ServiceUnavailableError();
   };
@@ -376,6 +386,7 @@ export function createUnavailableStorage(): Storage {
     head: () => Promise.reject(new ServiceUnavailableError()),
     readHead: () => Promise.reject(new ServiceUnavailableError()),
     read: () => Promise.reject(new ServiceUnavailableError()),
+    readRange: () => Promise.reject(new ServiceUnavailableError()),
     write: () => Promise.reject(new ServiceUnavailableError()),
     copy: () => Promise.reject(new ServiceUnavailableError()),
     delete: () => Promise.reject(new ServiceUnavailableError()),

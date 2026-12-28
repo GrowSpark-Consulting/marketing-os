@@ -17,6 +17,8 @@
  *   under each other. Usually there is one. None: no campaign has numbers or runs (`currencies` empty).
  * - `dailyReach` and `dailyFrequency` are averages of one day on which the ads were shown. Facebook counts people per day, and the same
  *   person can come back tomorrow, so days cannot be added up: do not call it "people reached this month".
+ * - **`clicks` and `ctr` count link clicks since day 22**: clicks that lead somewhere (the form, the landing page).
+ *   Before, they counted every click. `allClicks` has every click, also likes and "see more": show it smaller.
  * - `change` is the difference with the previous period in percent; null when that was zero or unknown.
  *
  * Explain
@@ -81,8 +83,11 @@ export const metaMetricsSchema = z.strictObject({
   dailyReach: count,
   /** How often one person saw the ads on an average day; null without reach. */
   dailyFrequency: z.number().nonnegative().nullable(),
+  /** Link clicks (Meta's inline link clicks). */
   clicks: count,
-  /** Clicks per 100 impressions, in percent (1.25 is 1.25 %); null without impressions. */
+  /** Every click on the ad, link clicks included. Optional since day 22: always sent. */
+  allClicks: count.optional(),
+  /** Link clicks per 100 impressions, in percent (1.25 is 1.25 %); null without impressions. */
   ctr: z.number().nonnegative().nullable(),
   /** The price of 1,000 impressions; null without impressions. */
   cpm: moneySchema.nullable(),
@@ -187,7 +192,10 @@ export const metaDashboardCurrencySchema = z.strictObject({
       date: day,
       spent: moneySchema,
       impressions: count,
+      /** Link clicks. */
       clicks: count,
+      /** Every click. Optional since day 22: always sent. */
+      allClicks: count.optional(),
       leads: count,
       costPerLead: moneySchema.nullable(),
     }),

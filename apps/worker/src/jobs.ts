@@ -8,6 +8,7 @@ import {
   campaignChangeActions,
   createActionRegistry,
   createAdImages,
+  createAdVideos,
   createCampaignControl,
   createCampaignDrafts,
   createCampaignPublisher,
@@ -17,6 +18,7 @@ import {
   emailAlertHandler,
   leadReceivedHandler,
   metaAdImagesSendHandler,
+  metaAdVideoHandler,
   metaAssetsSyncHandler,
   metaCampaignChangeHandler,
   metaCampaignDeleteHandler,
@@ -39,7 +41,7 @@ import type { MaintenanceStore } from '@marketing-os/db/maintenance';
 import type { SafeFetcher } from '@marketing-os/core/fetch';
 import { invitationEmailHandler, type InvitationEmailDependencies } from '@marketing-os/queue';
 import { getContext } from '@marketing-os/core';
-import { assertKeyInBusiness, type Storage } from '@marketing-os/storage';
+import { assertKeyInBusiness, type RangeStorage, type Storage } from '@marketing-os/storage';
 import { aiTestHandler } from './jobs/ai-test.js';
 import { brainChangedHandler } from './jobs/brain-changed.js';
 import {
@@ -67,7 +69,7 @@ export interface WorkerDependencies extends InvitationEmailDependencies {
   /** The safe website reader's fetcher (packages/core/fetch), for the website scan (day 9). */
   fetcher: SafeFetcher;
   /** Object storage (packages/storage): brochures (day 9) and media processing (day 12). */
-  storage: Storage;
+  storage: Storage & RangeStorage;
   /** The maintenance store (day 11): the contact erase job. */
   maintenance: Pick<MaintenanceStore, 'eraseContact'>;
   /** Connect with Facebook (day 13): asset sync and the daily token check. */
@@ -87,6 +89,17 @@ export function jobDefinitions(deps: WorkerDependencies) {
     readFile: (key) =>
       deps.storage.read(assertKeyInBusiness(key, getContext().requireBusinessId())),
   });
+  // Day 22: their videos, passed on to Meta in pieces: a whole video would not fit in the worker's memory.
+  const adVideos = createAdVideos({
+    connections: deps.metaConnections,
+    readRange: (key, start, length) =>
+      deps.storage.readRange(
+        assertKeyInBusiness(key, getContext().requireBusinessId()),
+        start,
+        length,
+      ),
+    files: deps.fetcher,
+  });
   // Day 19: publishing campaigns. The only place that creates or switches on anything on Meta.
   const campaignChecks = {
     connections: deps.metaConnections,
@@ -94,7 +107,11 @@ export function jobDefinitions(deps: WorkerDependencies) {
     switchedOn: createPublishSwitch({ platformEnabled: deps.metaPublishEnabled }),
     aiPaused: () => deps.ai.isPaused(),
   };
-  const campaignPublisher = createCampaignPublisher({ ...campaignChecks, images: adImages });
+  const campaignPublisher = createCampaignPublisher({
+    ...campaignChecks,
+    images: adImages,
+    videos: adVideos,
+  });
   // Day 20 (D30): pause, resume and budget; the syncs, which pause at the monthly limit through the gateway.
   const campaignControl = createCampaignControl(campaignChecks);
   const campaignSync = createCampaignSync({
@@ -131,6 +148,7 @@ export function jobDefinitions(deps: WorkerDependencies) {
     metaLeadsCleanupHandler(deps.metaLeads),
     leadReceivedHandler(),
     metaAdImagesSendHandler(adImages),
+    metaAdVideoHandler(adVideos),
     metaCampaignPublishHandler(campaignPublisher),
     metaCampaignStartHandler(campaignPublisher),
     metaCampaignDeleteHandler(campaignPublisher),

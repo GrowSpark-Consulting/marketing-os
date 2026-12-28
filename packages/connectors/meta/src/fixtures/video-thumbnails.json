@@ -1,0 +1,22 @@
+{
+  "status": 200,
+  "body": {
+    "data": [
+      {
+        "id": "6001001001",
+        "uri": "https://scontent.xx.fbcdn.net/v/t15.5256-10/first.jpg",
+        "width": 1080,
+        "height": 1920,
+        "is_preferred": false
+      },
+      {
+        "id": "6001001002",
+        "uri": "https://scontent.xx.fbcdn.net/v/t15.5256-10/second.jpg",
+        "width": 1080,
+        "height": 1920,
+        "is_preferred": true
+      }
+    ],
+    "paging": {}
+  }
+}

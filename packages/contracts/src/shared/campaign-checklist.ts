@@ -10,7 +10,7 @@
  * - `ready` is false while one item is `fail`. A `warning` is worth showing, and never stops anyone.
  * - `canSubmit` (day 19): the campaign can be submitted. Only a missing payment method may still fail then.
  * - Only items that apply are listed: `privacy_link` for an instant form, `landing_page` for a landing page,
- *   `pixel` once the way of collecting leads is chosen.
+ *   `video` instead of `images` for a video ad (day 22), `pixel` once the way of collecting leads is chosen.
  * - Show `reason` and, when it is not a pass, `nextStep`: both are plain English. `fixIn` says where: a step
  *   of the wizard, Connected Accounts, or the monthly spend limit (ad-spend.ts).
  * - What Facebook says about the ad account (status, payment method, Pixel) is from the last sync. After a
@@ -37,6 +37,8 @@ export const CHECKLIST_ITEMS = [
   'pixel',
   /** Type, size and shape as Meta asks, and none refused by Facebook. */
   'images',
+  /** Day 22, for a video ad: within Meta's limits, accepted by Facebook, and a thumbnail is chosen. */
+  'video',
   /** The instant form links to a privacy policy. */
   'privacy_link',
   /** The page opens for everyone. */

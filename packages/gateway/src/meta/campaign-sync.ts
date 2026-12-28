@@ -30,8 +30,10 @@ import type { Gateway } from '../gateway.js';
 import { APPROVER_ROLES, notifyRoles } from '../notifications.js';
 import { moneyText } from '../ad-spend.js';
 import {
+  closeLinkClicks,
   dayIn,
   daysBefore,
+  firstDayWithoutLinkClicks,
   readResults,
   refreshAccountSpend,
   saveFrequency,
@@ -62,6 +64,8 @@ const IDS_PER_CALL = 50;
 const JUST_CHANGED_MS = 2 * 60 * 1000;
 /** Numbers are read this long after a campaign stopped, and corrected this far back. */
 export const INSIGHTS_DAYS = 7;
+/** Meta keeps the numbers of a day for 37 months; 36 leaves room for the days in a month. */
+const META_KEEPS_DAYS = 36 * 30;
 const DAY_MS = 86_400_000;
 /** A total budget: told when this much is spent. */
 const NEARLY_SPENT_PERCENT = 90;
@@ -394,12 +398,16 @@ export function createCampaignSync(options: CampaignSyncOptions): CampaignSync {
   async function syncInsights(account: Account, lastDays: boolean): Promise<number> {
     const at = now();
     const until = dayIn(at, account.timezone);
-    const since = lastDays ? daysBefore(until, INSIGHTS_DAYS) : until;
     const ours = new Map(
       account.campaigns.flatMap((row): [string, string][] =>
         row.metaCampaignId === null ? [] : [[row.metaCampaignId, row.id]],
       ),
     );
+    // The night after the release of day 22 reads the older days once more, for their link clicks.
+    const old = lastDays ? await firstDayWithoutLinkClicks([...ours.values()]) : null;
+    const usual = lastDays ? daysBefore(until, INSIGHTS_DAYS) : until;
+    const oldest = daysBefore(until, META_KEEPS_DAYS);
+    const since = old === null || old >= usual ? usual : old < oldest ? oldest : old;
     // The month first: it is what the limit is measured with.
     await refreshAccountSpend(withMeta, account, at);
     let rows = 0;
@@ -421,6 +429,7 @@ export function createCampaignSync(options: CampaignSyncOptions): CampaignSync {
         rows += await saveInsights(account, stored, found, at, ours);
       }
     }
+    if (old !== null) await closeLinkClicks([...ours.values()], old);
     await tellNearlySpent(account);
     if (lastDays) {
       for (const ids of chunks([...ours])) {
@@ -505,6 +514,8 @@ export function createCampaignSync(options: CampaignSyncOptions): CampaignSync {
             { status: { in: ['paused', ...STOPPED] }, metaState: 'active' },
             { status: 'paused', pausedAt: { gte: since } },
             { status: 'ended', endedAt: { gte: since } },
+            // Read before day 22: their link clicks are still to come.
+            ...(lastDays ? [{ metrics: { some: { linkClicks: null } } }] : []),
           ],
         },
         include: CAMPAIGN_INCLUDE,

@@ -16,6 +16,7 @@
  * moment run one after the other, and the second sees the first.
  */
 import { databaseClientOf, type Database } from './database.js';
+import { lockLeadPage } from './meta-forwarder.js';
 import { normaliseBusinessId } from './tenant.js';
 
 /** Meta's IDs are digits; anything else matches nothing. */
@@ -35,6 +36,8 @@ export type LeadPageClaim =
   | 'claimed'
   /** Another business already receives this Page's leads. Nothing changed. */
   | 'taken'
+  /** Day 22, on a forwarder hub: another deployment receives this Page's leads. Nothing changed. */
+  | 'taken_elsewhere'
   /** No such Page row in this business. */
   | 'missing';
 
@@ -54,7 +57,11 @@ export interface MetaWebhookStore {
   claimLeadPage(input: ClaimLeadPageInput): Promise<LeadPageClaim>;
 }
 
-export function createMetaWebhookStore(database: Database): MetaWebhookStore {
+/** `forwarderHub` (day 22): a Page linked on another deployment cannot be claimed here. */
+export function createMetaWebhookStore(
+  database: Database,
+  { forwarderHub = false }: { forwarderHub?: boolean } = {},
+): MetaWebhookStore {
   const prisma = databaseClientOf(database);
   return {
     async resolveLeadPage(pageId) {
@@ -81,7 +88,11 @@ export function createMetaWebhookStore(database: Database): MetaWebhookStore {
       if (!META_ID.test(input.pageId) || !UUID.test(input.assetId)) return 'missing';
       return prisma.$transaction(async (tx) => {
         // One claim per Page at a time, across every business and process (released at commit).
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`meta-lead-page:${input.pageId}`}, 0))`;
+        await lockLeadPage(tx, input.pageId);
+        if (forwarderHub) {
+          const { pageId } = input;
+          if ((await tx.forwarderPage.count({ where: { pageId } })) > 0) return 'taken_elsewhere';
+        }
         const other = await tx.connectedAsset.findFirst({
           where: {
             kind: 'page',

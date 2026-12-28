@@ -9,7 +9,7 @@
  * The same lists drive packages/db/src/guards.test.ts, which also scans apps/web and apps/sites
  * (linted by Developer B's Next.js config, not by this one).
  *
- * Five exceptions, each a narrow subpath of packages/db (also listed in CLAUDE.md rule 8 and D14;
+ * Six exceptions, each a narrow subpath of packages/db (also listed in CLAUDE.md rule 8 and D14;
  * packages/db/src/guards.test.ts checks every importer):
  * - D13: packages/vault may import `@marketing-os/db/vault-store`, the only code that reads the
  *   encrypted secret columns.
@@ -24,6 +24,9 @@
  * - Day 16: apps/api and apps/worker may import `@marketing-os/db/meta-webhooks`: Meta's lead
  *   webhook names a Page, not a business, so finding the business reads `business_id` of Page rows
  *   across businesses, and the one-business-per-Page claim checks the other businesses (D23).
+ * - Day 22: apps/api and apps/worker may import `@marketing-os/db/meta-forwarder`: the forwarder of the shared
+ *   Meta app keeps which deployment has which Page and what is on its way there (three global tables), and
+ *   reads the Meta IDs of the Pages linked on this deployment across businesses (D23).
  * Nothing else may.
  */
 
@@ -60,6 +63,10 @@ export const META_CALLBACKS_FILES = ['apps/api/**', 'apps/worker/**'];
 export const META_WEBHOOKS_MODULE = '@marketing-os/db/meta-webhooks';
 export const META_WEBHOOKS_FILES = ['apps/api/**', 'apps/worker/**'];
 
+/** The forwarder store subpath and the only files allowed to import it (day 22). */
+export const META_FORWARDER_MODULE = '@marketing-os/db/meta-forwarder';
+export const META_FORWARDER_FILES = ['apps/api/**', 'apps/worker/**'];
+
 /** Subpath → folders (repo-relative, with a trailing slash) allowed to import it. */
 export const ALLOWED_SUBPATH_IMPORTERS = {
   [VAULT_STORE_MODULE]: ['packages/vault/'],
@@ -67,6 +74,7 @@ export const ALLOWED_SUBPATH_IMPORTERS = {
   [MAINTENANCE_MODULE]: ['apps/worker/'],
   [META_CALLBACKS_MODULE]: ['apps/api/', 'apps/worker/'],
   [META_WEBHOOKS_MODULE]: ['apps/api/', 'apps/worker/'],
+  [META_FORWARDER_MODULE]: ['apps/api/', 'apps/worker/'],
 };
 
 /** Raw-SQL members that only packages/db may call. */
@@ -135,13 +143,16 @@ export const workerDatabaseGuardRules = guardRules([
   `!${MAINTENANCE_MODULE}`,
   `!${META_CALLBACKS_MODULE}`,
   `!${META_WEBHOOKS_MODULE}`,
+  `!${META_FORWARDER_MODULE}`,
 ]);
 
 /**
- * apps/api: the Meta callback store subpath (day 13) and the Meta lead-webhook store (day 16).
+ * apps/api: the Meta callback store subpath (day 13), the Meta lead-webhook store (day 16) and the forwarder
+ * store (day 22).
  * @type {import('eslint').Linter.RulesRecord}
  */
 export const apiDatabaseGuardRules = guardRules([
   `!${META_CALLBACKS_MODULE}`,
   `!${META_WEBHOOKS_MODULE}`,
+  `!${META_FORWARDER_MODULE}`,
 ]);

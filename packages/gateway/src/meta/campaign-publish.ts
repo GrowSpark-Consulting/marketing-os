@@ -2,7 +2,7 @@
  * Publishing a campaign (Week 3 plan day 19 and its decision "a publish that fails halfway"; V1 plan 3.1
  * steps 5 and 6, 9.7; D29). Runs in the worker only.
  *
- *   images → campaign → ad set → creative → ad      everything made paused
+ *   images, video → campaign → ad set → creative → ad      everything made paused
  *   → the last checks                               limit, checklist, ad account, payment, AI pause
  *   → a start still to come: a scheduled task, which does the last checks again
  *   → ad, ad set, campaign switched on              the campaign last: until then nothing can run
@@ -14,6 +14,8 @@
  * - `create_started_at` is saved before Meta is asked to make something. Found set without an ID, the
  *   result is not known: we look for our mark in the names first, and only make it when it is not there.
  * - Both switches (publish-switch.ts) are read before every step.
+ * - Images are waited for. A video can take an hour: the job ends, and the video's own task (ad-videos.ts)
+ *   starts the campaign again when Meta has prepared it (day 22, D32).
  * - A stop is saved with its step and our words for it, logged, and told to whoever asked.
  */
 import { randomUUID } from 'node:crypto';
@@ -34,7 +36,14 @@ import type { TenantTransaction } from '@marketing-os/db';
 import { scheduleTask } from '@marketing-os/queue';
 import { APPROVER_ROLES, notifyRoles, notifyUsers } from '../notifications.js';
 import type { AdImages } from './ad-images.js';
-import { EMPTY_AD_STEP, sendableImages } from './ad-rules.js';
+import {
+  EMPTY_AD_STEP,
+  imageIdsOf,
+  sendableImages,
+  videoProblem,
+  type StoredAdData,
+} from './ad-rules.js';
+import { ensureAdVideo, findAdVideo, type AdVideos } from './ad-videos.js';
 import type { CampaignDrafts, LaunchPlan } from './campaign-drafts.js';
 import {
   CAMPAIGN_LEASE_MS,
@@ -51,9 +60,17 @@ import {
   isRetryable,
   problemOf,
   PROBLEMS,
+  videoFailedProblem,
   type Problem,
 } from './campaign-problems.js';
-import { EDGE, fieldsFor, OBJECT_STEPS, referenceOf, type ObjectStep } from './campaign-spec.js';
+import {
+  EDGE,
+  fieldsFor,
+  OBJECT_STEPS,
+  referenceOf,
+  type ObjectStep,
+  type SpecInput,
+} from './campaign-spec.js';
 import {
   deliveryOf,
   NO_CHANGE,
@@ -85,6 +102,7 @@ export interface CampaignPublisherOptions {
   connections: Pick<MetaConnections, 'withMeta'>;
   drafts: Pick<CampaignDrafts, 'launchPlan'>;
   images: AdImages;
+  videos: Pick<AdVideos, 'thumbnailHash'>;
   switchedOn: PublishSwitch;
   /** The global AI pause: a campaign the AI asked for is not switched on meanwhile. */
   aiPaused: () => Promise<boolean>;
@@ -112,6 +130,12 @@ interface Hold extends CampaignHold {
   /** Where a stop is noted. */
   step: CampaignPublishStep;
 }
+
+/** Its video is not ready: the campaign waits without a job. */
+class WaitsForVideo extends Error {}
+
+/** The files of the ad as Meta knows them. */
+type AdFiles = Pick<SpecInput, 'imageHashes' | 'video'>;
 
 /** Meta may or may not have done it. */
 const resultUnknown = (error: unknown) =>
@@ -248,6 +272,7 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
       return { outcome: await work() };
     } catch (error) {
       if (error instanceof Superseded) return { outcome: 'not_current' };
+      if (error instanceof WaitsForVideo) return { outcome: 'waiting_for_images' };
       try {
         if (error instanceof Stop) {
           await stop(hold, error.status, error.problem, error);
@@ -284,7 +309,7 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
     plan: LaunchPlan,
   ): Promise<Map<string, string>> {
     const ad = plan.steps.ad?.data ?? EMPTY_AD_STEP;
-    const ids = [...new Set(ad.cards.map((card) => card.mediaId))];
+    const ids = imageIdsOf(ad);
     for (let look = 0; ; look += 1) {
       const images = await db().metaAdImage.findMany({
         where: { adAccountExternalId: row.adAccountExternalId, mediaAssetId: { in: ids } },
@@ -325,6 +350,66 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
       });
       if (sent + refused === 0) await sleep(IMAGE_WAIT_MS);
     }
+  }
+
+  /** Meta's video of the ad once it is ready; until then the campaign lets go and waits. */
+  async function readyVideo(hold: Hold, row: CampaignRow, mediaId: string) {
+    const account = row.adAccountExternalId;
+    for (;;) {
+      const video = await findAdVideo(account, mediaId);
+      if (video?.status === 'failed') {
+        throw new Stop('failed', videoFailedProblem(video.failureReason));
+      }
+      const { status, metaVideoId } = video ?? { status: null, metaVideoId: null };
+      if (video !== null && status === 'ready' && metaVideoId !== null) {
+        return { video, metaVideoId };
+      }
+      // Usually on its way since the draft was saved. If not, the file must still be there.
+      const missing =
+        video === null && videoProblem((await readAdMedia([mediaId])).get(mediaId)) !== null;
+      if (missing) throw new Stop('failed', PROBLEMS.videoMissing);
+      await guard(hold);
+      const waits = await db().$transaction(async (tx) => {
+        await ensureAdVideo(tx, account, mediaId, now());
+        // Writing its row makes this and "it is ready" come one after the other: whichever is second sees the
+        // first, so nobody waits for a video that is ready.
+        const open = await tx.metaAdVideo.updateMany({
+          where: {
+            adAccountExternalId: account,
+            mediaAssetId: mediaId,
+            status: { in: ['waiting', 'uploading', 'processing'] },
+          },
+          data: { updatedAt: now() },
+        });
+        if (open.count === 0) return false;
+        await keep(hold, { status: 'waiting_for_images', ...letGo }, tx);
+        return true;
+      });
+      if (waits) throw new WaitsForVideo();
+    }
+  }
+
+  async function adFiles(
+    hold: Hold,
+    run: CampaignRun,
+    row: CampaignRow,
+    plan: LaunchPlan,
+    ad: StoredAdData,
+  ): Promise<AdFiles> {
+    if (ad.format !== 'single_video' || ad.video === null) {
+      return { imageHashes: await sendImages(hold, run, row, plan), video: null };
+    }
+    const { video, metaVideoId } = await readyVideo(hold, row, ad.video.mediaId);
+    const imageHashes = await sendImages(hold, run, row, plan);
+    const { thumbnail } = ad.video;
+    let thumbnailHash: string | null = null;
+    if (thumbnail?.source === 'media') thumbnailHash = imageHashes.get(thumbnail.mediaId) ?? null;
+    else if (thumbnail !== null) {
+      await guard(hold);
+      thumbnailHash = await options.videos.thumbnailHash(video, thumbnail.id);
+    }
+    if (thumbnailHash === null) throw new Stop('failed', PROBLEMS.thumbnailGone);
+    return { imageHashes, video: { metaVideoId, thumbnailHash } };
   }
 
   /** The three things kept of each object at Meta, whichever table it is in. */
@@ -477,10 +562,20 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
       openPage: false,
       startsAt: row.startsAt,
     });
+    const ad = plan.steps.ad?.data ?? EMPTY_AD_STEP;
+    const creativeMade = objectOf(row, 'creative').metaId !== null;
+    if (!creativeMade && ad.format === 'single_video' && ad.video !== null) {
+      // Before the checklist, which would only say that a step is not finished.
+      const video = await findAdVideo(row.adAccountExternalId, ad.video.mediaId);
+      if (video?.status === 'failed') {
+        throw new Stop('failed', videoFailedProblem(video.failureReason));
+      }
+    }
     const failing = blockingItems(plan.checklist.items);
     if (failing.length > 0) throw new Stop('failed', checklistProblem(failing));
-    const creativeMade = objectOf(row, 'creative').metaId !== null;
-    const imageHashes = creativeMade ? new Map() : await sendImages(hold, run, row, plan);
+    const files: AdFiles = creativeMade
+      ? { imageHashes: new Map(), video: null }
+      : await adFiles(hold, run, row, plan, ad);
     await keep(hold, {
       status: 'publishing',
       ...(row.publishStep === null ? { publishStep: 'images' } : {}),
@@ -500,11 +595,11 @@ export function createCampaignPublisher(options: CampaignPublisherOptions): Camp
           row: latest,
           steps: plan.steps,
           adSet: plan.adSet,
-          ad: plan.steps.ad?.data ?? EMPTY_AD_STEP,
+          ad,
           pageExternalId: plan.pageExternalId,
           pixelExternalId: plan.pixelExternalId,
           leadFormExternalId: plan.leadFormExternalId,
-          imageHashes,
+          ...files,
           savedAudienceTargeting,
           now: now(),
         }),

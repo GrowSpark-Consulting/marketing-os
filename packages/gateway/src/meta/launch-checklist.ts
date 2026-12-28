@@ -6,6 +6,7 @@
  * campaign is submitted (day 19).
  */
 import type {
+  AdVideoStatus,
   CampaignStepData,
   ChecklistItem,
   ChecklistItemKey,
@@ -22,6 +23,8 @@ export interface ChecklistFacts {
   steps: Record<'campaign' | 'adSet' | 'ad' | 'leadCollection', StepCheck>;
   campaign: CampaignStepData;
   ad: StoredAdData;
+  /** Where the chosen video is on its way (day 22); null: nothing sent yet. */
+  videoStatus: AdVideoStatus | null;
   method: LeadMethod | null;
   /** The chosen instant form. */
   leadForm: (LeadFormFacts & { madeHere: boolean }) | null;
@@ -63,6 +66,7 @@ const LABELS: Readonly<Record<ChecklistItemKey, string>> = {
   facebook_page: 'Facebook Page',
   pixel: 'Pixel',
   images: 'Images',
+  video: 'Video',
   privacy_link: 'Privacy policy',
   landing_page: 'Landing page',
   ad_policy: 'Facebook’s advertising rules',
@@ -236,7 +240,8 @@ function pixel({ method, pixels }: ChecklistFacts): Outcome | null {
     : pass('A Pixel is chosen.');
 }
 
-function images({ steps, ad }: ChecklistFacts): Outcome {
+function images({ steps, ad }: ChecklistFacts): Outcome | null {
+  if (ad.format === 'single_video') return null;
   if (ad.cards.length === 0) return fail('No image is chosen.', 'Choose one in step 3.', 'ad');
   const problems = steps.ad.issues.filter((i) => /^cards(?:\.\d+\.mediaId)?$/.test(i.path));
   const [first] = problems;
@@ -253,6 +258,29 @@ function images({ steps, ad }: ChecklistFacts): Outcome {
   return cropped === undefined
     ? pass('The images meet Facebook’s rules.')
     : warning('Not every carousel image is square.', cropped.message, 'ad');
+}
+
+function video({ steps, ad, videoStatus }: ChecklistFacts): Outcome | null {
+  if (ad.format !== 'single_video') return null;
+  const [first] = steps.ad.issues.filter((i) => i.path.startsWith('video.'));
+  if (first !== undefined) {
+    return fail(
+      first.path === 'video.thumbnail'
+        ? 'The thumbnail of the video is not right yet.'
+        : ad.video === null
+          ? 'No video is chosen.'
+          : 'The video cannot be used yet.',
+      first.message,
+      'ad',
+    );
+  }
+  return videoStatus === 'ready'
+    ? pass('The video is ready on Facebook and has a thumbnail.')
+    : warning(
+        'Facebook is still preparing the video.',
+        'You can submit the campaign now: it goes on by itself when the video is ready.',
+        'ad',
+      );
 }
 
 function privacyLink({ method, leadForm }: ChecklistFacts): Outcome | null {
@@ -343,6 +371,7 @@ export function launchChecklist(facts: ChecklistFacts): LaunchChecklist {
     facebook_page: facebookPage(facts),
     pixel: pixel(facts),
     images: images(facts),
+    video: video(facts),
     privacy_link: privacyLink(facts),
     landing_page: landingPage(facts),
     ad_policy: adPolicy(facts),

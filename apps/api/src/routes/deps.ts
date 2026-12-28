@@ -2,10 +2,12 @@
  * What the sign-in, business, member, invitation, AI and job routes need. server.ts passes the real
  * implementations; tests pass the test sign-in adapter and an in-memory rate-limit store.
  */
+import type { KeyObject } from 'node:crypto';
 import type { Ai } from '@marketing-os/ai';
 import type { Logger, SignInAdapter, TenantDatabase } from '@marketing-os/core';
 import type { IdentityStore, UserIdempotencyStore } from '@marketing-os/db';
 import type { MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
+import type { MetaForwarderStore } from '@marketing-os/db/meta-forwarder';
 import type { MetaWebhookStore } from '@marketing-os/db/meta-webhooks';
 import type {
   Approvals,
@@ -69,6 +71,8 @@ export interface AccountDependencies {
   campaignDrafts?: CampaignDrafts;
   /** Meta's lead webhook (day 16). Without it GET and POST /webhooks/meta answer 503. */
   metaWebhook?: MetaWebhookDependencies;
+  /** The forwarder of a shared Meta app (day 22). Without it (the default) its routes answer 404. */
+  forwarder?: ForwarderDependencies;
   /**
    * Object storage (packages/storage, D20): brochure uploads (day 9), the media library (day 12) and
    * later files. Without it (or without STORAGE_ENDPOINT) file routes answer 503.
@@ -96,6 +100,14 @@ export interface MetaWebhookDependencies {
   appSecret: string;
   /** META_WEBHOOK_VERIFY_TOKEN, for the GET handshake; null when not set (503). Never logged. */
   verifyToken: string | null;
+}
+
+/** Day 22 (D23): this deployment shares its Meta app with others. Not there: it does not. */
+export interface ForwarderDependencies {
+  mode: 'hub' | 'spoke';
+  store: MetaForwarderStore;
+  /** Whose signed calls are taken: on a hub every spoke, on a spoke only itself. Platform secrets. */
+  keys: ReadonlyMap<string, KeyObject>;
 }
 
 export interface RouteDependencies extends AccountDependencies {

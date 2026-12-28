@@ -12,6 +12,7 @@ import {
 } from '@aws-sdk/client-s3';
 import { BROCHURE_FILE_TYPES } from '@marketing-os/contracts';
 import {
+  InternalError,
   NotFoundError,
   runWithContext,
   ServiceUnavailableError,
@@ -23,7 +24,7 @@ import { storageConfigFromEnv, type StorageConfig } from './config.js';
 import { buildObjectKey } from './keys.js';
 import { ensureLocalBuckets } from './local-setup.js';
 import { contentDisposition, createS3Storage, createUnavailableStorage } from './s3-storage.js';
-import type { Storage } from './storage.js';
+import type { RangeStorage, Storage } from './storage.js';
 
 const config: StorageConfig | undefined = storageConfigFromEnv(process.env);
 if (config === undefined) {
@@ -45,7 +46,7 @@ function as<T>(businessId: string, fn: () => Promise<T>): Promise<T> {
   );
 }
 
-let storage: Storage;
+let storage: Storage & RangeStorage;
 beforeAll(async () => {
   await ensureLocalBuckets(config);
   storage = createS3Storage({ config });
@@ -93,6 +94,26 @@ describe('signed uploads (D20)', () => {
     expect(info).toMatchObject({ key, bucket: 'private', sizeBytes: PDF.byteLength });
     const head = await as(BUSINESS_A, () => storage.readHead(key, 5));
     expect(new TextDecoder().decode(head)).toBe('%PDF-');
+  });
+
+  it('reads a file piece by piece, at most 8 MB at a time (day 22)', async () => {
+    const { key } = await upload(BUSINESS_A);
+    const read = (start: number, length: number) =>
+      as(BUSINESS_A, async () =>
+        new TextDecoder().decode(await storage.readRange(key, start, length)),
+      );
+    expect(await read(1, 3)).toBe('PDF');
+    // Fewer at the end of the file.
+    expect(await read(PDF.byteLength - 2, 100)).toBe('F\n');
+    const tooMuch = 8 * 1024 * 1024 + 1;
+    for (const [start, length] of [
+      [-1, 1],
+      [0, 0],
+      [0.5, 1],
+      [0, tooMuch],
+    ] as const) {
+      await expect(read(start, length)).rejects.toBeInstanceOf(InternalError);
+    }
   });
 
   it('refuses a file of another size or another type than declared', async () => {
@@ -221,6 +242,7 @@ describe('tenant isolation (CLAUDE.md rules 2-4)', () => {
     await expect(asB(() => storage.head(key))).rejects.toBeInstanceOf(NotFoundError);
     await expect(asB(() => storage.readHead(key, 4))).rejects.toBeInstanceOf(NotFoundError);
     await expect(asB(() => storage.read(key))).rejects.toBeInstanceOf(NotFoundError);
+    await expect(asB(() => storage.readRange(key, 0, 4))).rejects.toBeInstanceOf(NotFoundError);
     await expect(
       asB(() => storage.copy(key, { area: 'brochures', objectId: randomUUID(), name: 'x.pdf' })),
     ).rejects.toBeInstanceOf(NotFoundError);

@@ -14,6 +14,7 @@
  *   GET    …/campaign-drafts/{draftId}/targeting/saved-audiences  drafts.write
  *   GET    …/campaign-drafts/{draftId}/audience-estimate          drafts.write
  *   POST   …/campaign-drafts/{draftId}/checklist                  drafts.write
+ *   GET    …/campaign-drafts/{draftId}/video-thumbnails           drafts.write
  *   POST   …/campaign-drafts/{draftId}/ad-copy                    drafts.write
  *   POST   …/campaign-drafts/{draftId}/audience-suggestions       drafts.write
  *   POST   …/campaign-drafts/{draftId}/policy-check               drafts.write
@@ -23,6 +24,7 @@
 import {
   adCopySchema,
   adPolicyCheckSchema,
+  adVideoThumbnailListSchema,
   audienceEstimateSchema,
   audienceSuggestionsSchema,
   campaignDraftListSchema,
@@ -67,6 +69,7 @@ export interface CampaignDraftHandlers {
   savedAudiences: RequestHandler<DraftParams>;
   estimate: RequestHandler<DraftParams>;
   recheck: RequestHandler<DraftParams>;
+  videoThumbnails: RequestHandler<DraftParams>;
   writeAdCopy: RequestHandler<DraftParams>;
   suggestAudiences: RequestHandler<DraftParams>;
   checkPolicy: RequestHandler<DraftParams>;
@@ -143,6 +146,10 @@ export function campaignDraftHandlers(deps: RouteDependencies): CampaignDraftHan
     },
     recheck: async (req, res) => {
       sendJson(res, campaignDraftSchema, await service.recheck(draftIdOf(req)));
+    },
+    videoThumbnails: async (req, res) => {
+      const list = await service.videoThumbnails(draftIdOf(req));
+      sendJson(res, adVideoThumbnailListSchema, list);
     },
     writeAdCopy: async (req, res) => {
       const draftId = draftIdOf(req);

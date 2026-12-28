@@ -21,6 +21,7 @@ const FORM: ChecklistFacts = {
   steps: { campaign: valid, adSet: valid, ad: valid, leadCollection: valid },
   campaign: { ...EMPTY_CAMPAIGN_STEP, specialAdCategories: ['none'] },
   ad: { ...EMPTY_AD_STEP, cards: [{ mediaId: ID, headline: null, description: null }] },
+  videoStatus: null,
   method: 'instant_form',
   leadForm: {
     id: ID,
@@ -48,6 +49,16 @@ const FORM: ChecklistFacts = {
   landingPage: null,
   policyFlags: 0,
 };
+/** The same with a video instead of an image (day 22). */
+const VIDEO: ChecklistFacts = {
+  ...FORM,
+  ad: {
+    ...EMPTY_AD_STEP,
+    format: 'single_video',
+    video: { mediaId: ID, thumbnail: { source: 'suggested', id: '6001001001' } },
+  },
+  videoStatus: 'ready',
+};
 /** The same with a landing page. */
 const PAGE: ChecklistFacts = {
   ...FORM,
@@ -64,8 +75,9 @@ const item = (key: ChecklistItemKey, facts: ChecklistFacts) =>
 describe('the whole list', () => {
   it('everything in order: ready, only passes, only what applies, in the contract’s order', () => {
     for (const [facts, left] of [
-      [FORM, ['landing_page']],
-      [PAGE, ['privacy_link']],
+      [FORM, ['landing_page', 'video']],
+      [PAGE, ['privacy_link', 'video']],
+      [VIDEO, ['landing_page', 'images']],
     ] as const) {
       const list = launchChecklist(facts);
       expect(list.ready).toBe(true);
@@ -172,6 +184,36 @@ describe('each item', () => {
           },
         },
       },
+    ],
+    ['video', 'ready with a thumbnail', 'pass', VIDEO],
+    // It may be submitted: the campaign waits for the video by itself.
+    ['video', 'being prepared', 'warning', { ...VIDEO, videoStatus: 'processing' }],
+    ['video', 'not sent yet', 'warning', { ...VIDEO, videoStatus: null }],
+    [
+      'video',
+      'none chosen',
+      'fail',
+      {
+        ...VIDEO,
+        ad: { ...VIDEO.ad, video: null },
+        steps: { ...FORM.steps, ad: invalid('video.mediaId', 'required') },
+      },
+    ],
+    [
+      'video',
+      'refused by Facebook',
+      'fail',
+      {
+        ...VIDEO,
+        videoStatus: 'failed',
+        steps: { ...FORM.steps, ad: invalid('video.mediaId', 'video_failed') },
+      },
+    ],
+    [
+      'video',
+      'no thumbnail',
+      'fail',
+      { ...VIDEO, steps: { ...FORM.steps, ad: invalid('video.thumbnail', 'required') } },
     ],
     [
       'privacy_link',

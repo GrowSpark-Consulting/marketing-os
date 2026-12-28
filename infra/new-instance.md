@@ -65,32 +65,47 @@ Postgres (D8); the Render Blueprint has no database.
    `WEB` = the instance's `WEB_APP_URL` and `API` = its API address:
    - Facebook Login for Business → Settings → Valid OAuth Redirect URIs: `WEB/connections/meta/callback`
      (exact, https; one per deployment).
-   - Deauthorize callback URL: `API/api/v1/connections/meta/deauthorize`.
-   - Data Deletion Request URL: `API/api/v1/connections/meta/data-deletion` (Meta then links users
-     to `WEB/meta/data-deletion?code=…`).
+   - Only once, for GrowSpark's own deployment (the hub of step 10), never for a client's:
+     - Deauthorize callback URL: `API/api/v1/connections/meta/deauthorize`.
+     - Data Deletion Request URL: `API/api/v1/connections/meta/data-deletion` (Meta then links users
+       to `WEB/meta/data-deletion?code=…`).
+     - Webhooks → Page → `leadgen`: `API/api/v1/webhooks/meta`, verify token = `META_WEBHOOK_VERIFY_TOKEN`.
    - Render (API and worker): `META_APP_ID`, `META_APP_SECRET`, `META_LOGIN_CONFIG_ID` (all three,
      same values on both services). The support address on the deletion page is the platform
      setting `support.email` (seeded by migration; change it with a migration).
-10. **Migrations and reference data**: the API deploy runs `prisma migrate deploy` first
+10. **Forwarder: tell the hub about the new client** (day 22, D23 "Forwarder"; for **every** new client).
+    Without it the client gets no lead at once (only the check every 15 minutes) and never hears that a
+    person removed the app.
+    1. Pick a short name, for example `acme`: 2 to 40 small letters, digits or `-`. Never change it later.
+    2. Make a secret, a new one for every client, and keep it in the password manager:
+       `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`
+    3. **Client's deployment**, API **and** worker: `FORWARDER_MODE=spoke`, `FORWARDER_NAME=acme`,
+       `FORWARDER_HUB_URL=https://<GrowSpark's API address>`, `FORWARDER_SECRET=<the secret>`. Deploy.
+    4. **GrowSpark's deployment (hub)**, API **and** worker: add
+       `acme|https://<the client's API address>|FORWARDER_SECRET_ACME` to `FORWARDER_SPOKES` (entries separated
+       by commas) and set `FORWARDER_SECRET_ACME=<the same secret>`. The first time also `FORWARDER_MODE=hub`
+       and `FORWARDER_NAME=growspark`. Deploy.
+    5. **Check:** within 15 minutes the client's worker log says "pages told to the hub". A 401 there means the
+       name or the secret differ. Turn leads on for a Page and send a test lead: it shows in the client's
+       contacts within a minute. `pnpm forwarder:failed` in the hub's API Shell lists what could not be delivered.
+    - **New secret:** set it on both sides. What fails in between is tried again by itself.
+11. **Migrations and reference data**: the API deploy runs `prisma migrate deploy` first
     (`preDeployCommand`). `platform_settings`, `ai_model_defaults` and `ai_feature_tiers` are seeded
     **by the migrations**; `pnpm db:check-hosted` in the API Shell prints "OK reference data in …"
     for each (counts only).
-11. **First Owner**: in the instance's Clerk production application, Restrictions → Sign-up mode
+12. **First Owner**: in the instance's Clerk production application, Restrictions → Sign-up mode
     **Restricted**, then Users → Invite the client's Owner email. They sign up and create their
     business; its creator is its Owner (D2). Everyone else is invited by that Owner in the app.
-12. **Smoke test**: `/health`, `/ready`, `pnpm db:check-hosted` in the API Shell, a real sign-in, a
+13. **Smoke test**: `/health`, `/ready`, `pnpm db:check-hosted` in the API Shell, a real sign-in, a
     test AI job, an invitation email, logs free of secrets (staging runbook, step 8; no seed).
-13. Record the instance (URLs, Render/Supabase/Vercel project names, plan, owner) in the team's
+14. Record the instance (URLs, Render/Supabase/Vercel project names, plan, owner) in the team's
     instance list, and its monthly hosting cost (V1 plan 9.4 item 8).
 
-### Meta note: one shared app, one set of callbacks (open, see docs/week-2-summary.md)
+### Meta note: one shared app, one set of callbacks (solved on day 22)
 
-Valid OAuth Redirect URIs take one entry per instance, so the connect flow works for every instance.
-But a Meta app has **one** Deauthorize callback URL and **one** Data Deletion Request URL. With a
-shared Meta app, only the instance those two URLs point at hears that a person removed the app or
-asked for deletion. Before the **second** instance goes live this needs a decision (Raja + Developer
-A): a small callback relay that forwards Meta's signed request to every instance, or one Meta app per
-client instance. Until then the callbacks point at GrowSpark's own production instance.
+Valid OAuth Redirect URIs take one entry per instance. The webhook, the Deauthorize callback URL and the Data Deletion
+Request URL are **one per Meta app** and point at GrowSpark's own production instance, the hub. It passes a lead to the client
+that has the Page, and a removal to every client (step 10). One Page can have its leads on in one deployment only.
 
 ## Estimated monthly cost (dry run, prices checked 26 Dec 2026)
 
@@ -130,7 +145,9 @@ names filled in. In plain words:
    **Delete bucket**. Delete the instance's R2 API token and any custom domain.
 6. **OpenAI**: revoke the instance's key and archive its project.
 7. **Clerk**: delete the instance's application. **Meta**: remove its redirect address (and the
-   callbacks if they pointed at it). **Resend / Sentry**: revoke its own keys if it had any.
+   callbacks if they pointed at it). **Forwarder**: on the hub (API and worker) take its entry out of
+   `FORWARDER_SPOKES` and delete its secret; its Pages can be linked elsewhere once the
+   worker has restarted. **Resend / Sentry**: revoke its own keys if it had any.
 8. **Vault key**: mark it "retired" in the password manager; delete it after 30 days.
 9. **Next day**: the Render, Vercel, Supabase and Cloudflare billing pages show nothing running for
    it. Mark it deleted, with the date, in the team's instance list.
