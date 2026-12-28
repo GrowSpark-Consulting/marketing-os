@@ -2,8 +2,8 @@
 
 import {
   CAMPAIGN_DRAFT_LIMITS,
+  type AudienceSuggestions as Suggestions,
   type DraftLocation,
-  type GENDERS,
   type PLACEMENT_PLATFORMS,
 } from '@marketing-os/contracts';
 import { useState } from 'react';
@@ -18,9 +18,18 @@ import { createCampaignsEndpoints } from '@/lib/api/endpoints-campaigns';
 import { describeError } from '@/lib/api/errors';
 import { useApiData, useEndpoints } from '@/lib/api/hooks';
 import { AudienceEstimate } from './audience-estimate';
-import { NO_OWN_AUDIENCE, adSetView, locationDetails, locationId } from './campaign-model';
+import { AudienceSuggestions } from './audience-suggestions';
+import {
+  GENDER_LABELS,
+  NO_OWN_AUDIENCE,
+  SPEND_LIMIT_ID,
+  adSetView,
+  locationDetails,
+  locationId,
+} from './campaign-model';
 import { warningOr } from './field-warning';
-import type { StepProps } from './step-props';
+import { SpendLimitCard } from './spend-limit-card';
+import type { SaveNow, StepProps } from './step-props';
 import { TargetingSearch } from './targeting-search';
 
 const LIMITS = CAMPAIGN_DRAFT_LIMITS;
@@ -28,11 +37,6 @@ const AGES = Array.from(
   { length: LIMITS.ageMax - LIMITS.ageMin + 1 },
   (_, index) => LIMITS.ageMin + index,
 );
-const GENDER_LABELS: Readonly<Record<(typeof GENDERS)[number], string>> = {
-  all: 'Everyone',
-  female: 'Women',
-  male: 'Men',
-};
 const PLATFORM_LABELS: Readonly<Record<(typeof PLACEMENT_PLATFORMS)[number], string>> = {
   facebook: 'Facebook',
   instagram: 'Instagram',
@@ -40,13 +44,46 @@ const PLATFORM_LABELS: Readonly<Record<(typeof PLACEMENT_PLATFORMS)[number], str
 /** Where "around our address" starts; the person changes it. */
 const START_RADIUS_KM = 10;
 
+export type AdSetStepProps = StepProps<'ad_set'> & {
+  suggestions: Suggestions | null;
+  onSuggestions: (suggestions: Suggestions) => void;
+  onSaveNow: SaveNow<'ad_set'>;
+  onRefresh: () => Promise<void>;
+};
+
 /** Step 2: who sees the ad, where, for how much and when. */
-export function AdSetStep(props: StepProps<'ad_set'>) {
+export function AdSetStep(props: AdSetStepProps) {
+  const { draft, readOnly, saving } = props;
+  const { business } = useBusiness();
+  /** An accepted suggestion starts the audience card afresh. */
+  const [accepted, setAccepted] = useState(0);
   return (
     <>
-      <AudienceCard {...props} />
+      {!readOnly && (
+        <AudienceSuggestions
+          draftId={draft.id}
+          answer={props.suggestions}
+          onAnswer={props.onSuggestions}
+          saving={saving}
+          onUse={async (apply) => {
+            const saved = await props.onSaveNow(apply);
+            if (saved) setAccepted((count) => count + 1);
+            return saved;
+          }}
+        />
+      )}
+      <AudienceCard key={accepted} {...props} />
       <PlacementsCard {...props} />
       <BudgetCard {...props} />
+      {draft.adAccount.assetId !== null && (
+        <SpendLimitCard
+          id={SPEND_LIMIT_ID}
+          businessId={business.id}
+          adAccountId={draft.adAccount.assetId}
+          // The budget is checked against the new limit.
+          onSaved={props.onRefresh}
+        />
+      )}
     </>
   );
 }

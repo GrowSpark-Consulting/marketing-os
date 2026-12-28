@@ -5,31 +5,35 @@
  */
 import {
   CAMPAIGN_DRAFT_LIMITS,
+  landingPageUrlSchema,
+  type AdCard,
   type AdSetStepData,
+  type AdStepData,
   type CampaignDraft,
   type CampaignDraftSummary,
   type CampaignStepData,
   type CampaignStepStatus,
   type DraftLocation,
+  type LeadCollectionStepData,
 } from '@marketing-os/contracts';
 import type { BadgeTone } from '@/components/ui/badge';
 import type { CampaignStepBodies, EditableStep } from '@/lib/api/endpoints-campaigns';
 import { moneyToInputText, parseMoneyInput } from '@/lib/format';
 
-/** The six steps in order; one without `edit` has no screen yet. */
-export const WIZARD_STEPS = [
-  { step: 'campaign', key: 'campaign', label: 'Campaign', edit: true },
-  { step: 'ad_set', key: 'adSet', label: 'Audience and budget', edit: true },
-  { step: 'ad', key: 'ad', label: 'Ad', edit: false },
-  { step: 'lead_collection', key: 'leadCollection', label: 'Lead collection', edit: false },
-  { step: 'payment', key: 'payment', label: 'Payment', edit: false },
-  { step: 'review', key: 'review', label: 'Review', edit: false },
-] as const;
-export type WizardStep = (typeof WIZARD_STEPS)[number]['step'];
+/** The four steps a person fills in, in order. Payment has no screen yet; review is the checklist. */
+export const EDIT_STEPS = [
+  { step: 'campaign', key: 'campaign', label: 'Campaign' },
+  { step: 'ad_set', key: 'adSet', label: 'Audience and budget' },
+  { step: 'ad', key: 'ad', label: 'Ad' },
+  { step: 'lead_collection', key: 'leadCollection', label: 'Lead collection' },
+] as const satisfies readonly { step: EditableStep; key: string; label: string }[];
 
-export function toEditableStep(value: string | null | undefined): EditableStep {
-  const found = WIZARD_STEPS.find((item) => item.step === value);
-  return found?.edit === true ? found.step : 'campaign';
+/** What the wizard can show. */
+export type OpenStep = EditableStep | 'review';
+
+export function toOpenStep(value: string | null | undefined): OpenStep {
+  if (value === 'review') return value;
+  return EDIT_STEPS.find((item) => item.step === value)?.step ?? 'campaign';
 }
 
 export const STEP_BADGES: Readonly<Record<CampaignStepStatus, { label: string; tone: BadgeTone }>> =
@@ -49,6 +53,15 @@ export function progressText(draft: CampaignDraftSummary): string {
 
 // ---- What people changed ---------------------------------------------------------------------------
 
+/** An image of the ad as shown: its own texts are '' when the ad's are used. */
+export type CardEdit = {
+  mediaId: string;
+  headline: string;
+  description: string;
+  /** Null for an image that was not saved yet. */
+  imageStatus: AdCard['imageStatus'] | null;
+};
+
 /** Only the fields touched since the last save, as shown on screen. */
 export type StepEdits = {
   campaign: Partial<Omit<CampaignStepData, 'name'> & { name: string }>;
@@ -58,9 +71,20 @@ export type StepEdits = {
       'locations' | 'interests' | 'savedAudience' | 'ageMin' | 'ageMax' | 'gender' | 'placements'
     > & { budget: string; startsAt: string; endsAt: string }
   >;
+  ad: Partial<
+    Pick<AdStepData, 'format' | 'callToAction'> & {
+      cards: readonly CardEdit[];
+      primaryText: string;
+      headline: string;
+      description: string;
+    }
+  >;
+  lead_collection: Partial<
+    Pick<LeadCollectionStepData, 'method' | 'leadForm'> & { landingPageUrl: string }
+  >;
 };
 export type AllEdits = { [S in EditableStep]: StepEdits[S] };
-export const NO_EDITS: AllEdits = { campaign: {}, ad_set: {} };
+export const NO_EDITS: AllEdits = { campaign: {}, ad_set: {}, ad: {}, lead_collection: {} };
 
 export type Problems = Readonly<Record<string, string>>;
 type Outgoing<S extends EditableStep> = { body: CampaignStepBodies[S]; problems: Problems };
@@ -113,6 +137,43 @@ function toAdSetBody(edits: StepEdits['ad_set'], currency: string): Outgoing<'ad
   return { body, problems };
 }
 
+/** Cards as the API takes them: always the whole list, by asset ID. */
+export function toCardInputs(cards: readonly CardEdit[]) {
+  return cards.map(({ mediaId, headline, description }) => ({
+    mediaId,
+    headline: orNull(headline),
+    description: orNull(description),
+  }));
+}
+
+function toAdBody(edits: StepEdits['ad']): Outgoing<'ad'> {
+  const { cards, primaryText, headline, description, ...rest } = edits;
+  const body: CampaignStepBodies['ad'] = { ...rest };
+  if (cards !== undefined) body.cards = toCardInputs(cards);
+  if (primaryText !== undefined) body.primaryText = orNull(primaryText);
+  if (headline !== undefined) body.headline = orNull(headline);
+  if (description !== undefined) body.description = orNull(description);
+  return { body, problems: {} };
+}
+
+function toLeadCollectionBody(edits: StepEdits['lead_collection']): Outgoing<'lead_collection'> {
+  const { method, leadForm, landingPageUrl } = edits;
+  const body: CampaignStepBodies['lead_collection'] = {};
+  const problems: Record<string, string> = {};
+  if (method !== undefined) body.method = method;
+  if (leadForm !== undefined) body.leadFormId = leadForm?.id ?? null;
+  if (landingPageUrl !== undefined) {
+    const url = orNull(landingPageUrl);
+    // The contract's own check: a public web address, http or https.
+    if (url !== null && !landingPageUrlSchema.safeParse(url).success) {
+      problems.landingPageUrl =
+        'Use the full address of a page everyone can open, such as https://yourwebsite.com/offer.';
+    }
+    body.landingPageUrl = url;
+  }
+  return { body, problems };
+}
+
 /** The request for a step's changes, and what cannot be sent as typed. */
 export function toStepBody<S extends EditableStep>(
   step: S,
@@ -122,6 +183,8 @@ export function toStepBody<S extends EditableStep>(
   const build: { [K in EditableStep]: () => Outgoing<K> } = {
     campaign: () => toCampaignBody(edits.campaign),
     ad_set: () => toAdSetBody(edits.ad_set, draft.adAccount.currency),
+    ad: () => toAdBody(edits.ad),
+    lead_collection: () => toLeadCollectionBody(edits.lead_collection),
   };
   return build[step]();
 }
@@ -144,6 +207,53 @@ export function adSetView(draft: CampaignDraft, edits: StepEdits['ad_set']) {
     ...edits,
   };
 }
+
+/** Step 3 as shown. */
+export function adView(draft: CampaignDraft, edits: StepEdits['ad']) {
+  const data = draft.steps.ad?.data;
+  return {
+    format: data?.format ?? null,
+    cards: (data?.cards ?? []).map((card): CardEdit => ({
+      ...card,
+      headline: card.headline ?? '',
+      description: card.description ?? '',
+    })),
+    primaryText: data?.primaryText ?? '',
+    headline: data?.headline ?? '',
+    description: data?.description ?? '',
+    callToAction: data?.callToAction ?? null,
+    ...edits,
+  };
+}
+
+/** Step 4 as shown. The form and the address both stay while another way is chosen. */
+export function leadCollectionView(draft: CampaignDraft, edits: StepEdits['lead_collection']) {
+  const data = draft.steps.leadCollection?.data;
+  return {
+    method: data?.method ?? null,
+    leadForm: data?.leadForm ?? null,
+    landingPageUrl: data?.landingPageUrl ?? '',
+    ...edits,
+  };
+}
+
+/** Older browsers have no segmenter: a close count is enough for a hint. */
+const segmenter =
+  'Segmenter' in Intl ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+/** Characters as a reader counts them, in any script (the server counts the same way). */
+export function textLength(text: string): number {
+  const trimmed = text.trim();
+  return Array.from<unknown>(segmenter?.segment(trimmed) ?? trimmed).length;
+}
+
+/** The spend limit card in step 2, which the checklist leads to. */
+export const SPEND_LIMIT_ID = 'spend-limit';
+
+export const GENDER_LABELS: Readonly<Record<AdSetStepData['gender'], string>> = {
+  all: 'Everyone',
+  female: 'Women',
+  male: 'Men',
+};
 
 /** A saved audience brings its own people and places, so the others go back to their start. */
 export const NO_OWN_AUDIENCE = {

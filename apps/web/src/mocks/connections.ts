@@ -162,6 +162,11 @@ const defaultsByBusiness = new Map<string, MetaDefaults>();
 const pendingStates = new Map<string, string>();
 const syncJobs = new Map<string, MockAiJob>();
 
+/** The default Page and ad account of a business. */
+export function getMockMetaDefaults(businessId: string): MetaDefaults {
+  return defaultsByBusiness.get(businessId) ?? { adAccountId: null, pageId: null };
+}
+
 export function resetMockConnections() {
   connectionsByBusiness.clear();
   assetsByBusiness.clear();

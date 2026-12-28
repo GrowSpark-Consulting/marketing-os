@@ -8,6 +8,7 @@ import {
   type UpdateMetaDefaultsRequest,
 } from '@marketing-os/contracts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { SpendLimitCard } from '@/components/ads/spend-limit-card';
 import { useBusiness } from '@/components/business/business-context';
 import {
   AdAccountHealthCard,
@@ -309,6 +310,16 @@ export function ConnectionsPage() {
             </p>
           )}
           {health !== null && <AdAccountHealthCard health={health} business={business} />}
+          {(rawAssets?.assets ?? [])
+            .filter((asset) => asset.kind === 'ad_account' && asset.selected)
+            .map((account) => (
+              <SpendLimitCard
+                key={account.id}
+                businessId={businessId}
+                adAccountId={account.id}
+                showAccount
+              />
+            ))}
           <MetaDefaultsCard
             state={defaultsState}
             assets={rawAssets?.assets ?? []}

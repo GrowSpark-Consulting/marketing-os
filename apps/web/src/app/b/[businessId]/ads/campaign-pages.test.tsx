@@ -3,7 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AiUsageProvider } from '@/components/ai';
 import { createCampaignsEndpoints, type CampaignStepBodies } from '@/lib/api/endpoints-campaigns';
+import { aiHandlers } from '@/mocks/ai';
 import { campaignHandlers, mockCampaignDrafts } from '@/mocks/campaigns';
 import {
   connectionHandlers,
@@ -12,6 +14,7 @@ import {
   setMockMetaAssets,
 } from '@/mocks/connections';
 import { resetMockDb, type MockDb } from '@/mocks/db';
+import { spendLimitHandlers } from '@/mocks/spend-limits';
 import { businessOf, renderInBusiness, signInAs } from '@/test/mock-business';
 import { CampaignDraftPage } from './[draftId]/campaign-draft-page';
 import { CampaignsPage } from './campaigns-page';
@@ -26,7 +29,12 @@ vi.mock('@clerk/nextjs', () => ({
   useReverification: <T extends (...args: never[]) => unknown>(fn: T) => fn,
 }));
 
-const server = setupServer(...connectionHandlers, ...campaignHandlers);
+const server = setupServer(
+  ...aiHandlers,
+  ...connectionHandlers,
+  ...spendLimitHandlers,
+  ...campaignHandlers,
+);
 /** Every step saved, as sent. */
 let saves: { step: string; body: unknown }[] = [];
 beforeAll(() => {
@@ -72,7 +80,13 @@ async function newDraft(): Promise<{ businessId: string; id: string }> {
   return { businessId, id };
 }
 const open = (id: string, step: 'campaign' | 'ad_set' = 'campaign') =>
-  renderInBusiness(db, SUNRISE, <CampaignDraftPage draftId={id} initialStep={step} />);
+  renderInBusiness(
+    db,
+    SUNRISE,
+    <AiUsageProvider businessId={businessOf(db, SUNRISE).id} locale="en-IN">
+      <CampaignDraftPage draftId={id} initialStep={step} />
+    </AiUsageProvider>,
+  );
 
 describe('campaigns list', () => {
   it('starts a campaign and opens it', async () => {
@@ -206,7 +220,7 @@ describe('wizard, step 2', () => {
     expect(screen.getByText(/Save this step to see/)).toBeTruthy();
 
     await user.type(screen.getByLabelText(/Budget per day \(INR\)/), '500');
-    await user.click(screen.getByRole('button', { name: 'Save and check' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText(/About .* people/)).toBeTruthy();
     expect(saves).toEqual([
       {

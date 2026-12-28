@@ -1,12 +1,15 @@
 import {
   saveAdSetStepRequestSchema,
+  saveAdStepRequestSchema,
   saveCampaignStepRequestSchema,
+  saveLeadCollectionStepRequestSchema,
   type CampaignDraft,
 } from '@marketing-os/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   NO_EDITS,
-  toEditableStep,
+  textLength,
+  toOpenStep,
   toStepBody,
   visibleIssues,
   withoutSent,
@@ -76,6 +79,33 @@ describe('toStepBody', () => {
     // A city without a distance is the city itself.
     expect(adSet({ locations: [{ ...city, radiusKm: null }] }).problems).toEqual({});
   });
+
+  it('sends the images of an ad as one whole list of IDs, and emptied texts as null', () => {
+    const mediaId = '01950000-0000-7000-8000-000000000001';
+    const cards = [{ mediaId, headline: ' Smile ', description: '', imageStatus: 'sent' as const }];
+    const { body } = toStepBody('ad', { ...NO_EDITS, ad: { cards, headline: ' ' } }, DRAFT);
+    expect(body).toEqual({
+      cards: [{ mediaId, headline: 'Smile', description: null }],
+      headline: null,
+    });
+    expect(saveAdStepRequestSchema.safeParse(body).success).toBe(true);
+  });
+
+  it('sends a form by its ID and only a public web address', () => {
+    const lead = (edits: StepEdits['lead_collection']) =>
+      toStepBody('lead_collection', { ...NO_EDITS, lead_collection: edits }, DRAFT);
+    const { body, problems } = lead({ landingPageUrl: ' https://clinic-site.in/offer ' });
+    expect(body).toEqual({ landingPageUrl: 'https://clinic-site.in/offer' });
+    expect(problems).toEqual({});
+    expect(saveLeadCollectionStepRequestSchema.safeParse(body).success).toBe(true);
+    expect(lead({ landingPageUrl: '', leadForm: null }).body).toEqual({
+      landingPageUrl: null,
+      leadFormId: null,
+    });
+    for (const landingPageUrl of ['clinic-site.in', 'javascript:alert(1)', 'http://127.0.0.1/']) {
+      expect(lead({ landingPageUrl }).problems).toHaveProperty('landingPageUrl');
+    }
+  });
 });
 
 describe('issues on screen', () => {
@@ -101,7 +131,14 @@ it('keeps what was typed while a save was running', () => {
 });
 
 it('opens the first step for an unknown one', () => {
-  expect(toEditableStep('ad_set')).toBe('ad_set');
-  expect(toEditableStep('payment')).toBe('campaign');
-  expect(toEditableStep(undefined)).toBe('campaign');
+  expect(toOpenStep('ad_set')).toBe('ad_set');
+  expect(toOpenStep('payment')).toBe('campaign');
+  expect(toOpenStep(undefined)).toBe('campaign');
+  expect(toOpenStep('review')).toBe('review');
+});
+
+it('counts characters as a reader does, in any script', () => {
+  expect(textLength(' Smile ')).toBe(5);
+  expect(textLength('👨‍👩‍👧')).toBe(1);
+  expect(textLength('நி')).toBe(1);
 });

@@ -33,6 +33,8 @@ export function useCampaignDraft(businessId: string, draftId: string) {
   const [failure, setFailure] = useState<Failure | null>(null);
   const [saving, setSaving] = useState(false);
   const inFlight = useRef(false);
+  /** Counts saves, so a read that started before one never puts the older draft back. */
+  const saves = useRef(0);
 
   const draft = latest ?? (loaded.state.status === 'success' ? loaded.state.data : null);
 
@@ -47,24 +49,22 @@ export function useCampaignDraft(businessId: string, draftId: string) {
 
   /** Reads the draft again, for what changed outside this screen. */
   const refresh = useCallback(async () => {
-    setLatest(await api.getDraft(businessId, draftId));
+    const before = saves.current;
+    const read = await api.getDraft(businessId, draftId);
+    if (saves.current === before) setLatest(read);
   }, [api, businessId, draftId]);
 
-  /** Sends one request at a time; null when it failed (the reason is in `failure`). */
-  const send = async <S extends EditableStep>(
-    step: S,
-    body: CampaignStepBodies[S],
-    sent: AllEdits[S],
-  ): Promise<CampaignDraft | null> => {
+  /** Runs one request at a time that answers with the draft; null when it failed (see `failure`). */
+  const run = async (request: () => Promise<CampaignDraft>): Promise<CampaignDraft | null> => {
     if (inFlight.current) return null;
     inFlight.current = true;
     setSaving(true);
     setFailure(null);
     try {
-      const saved = await api.saveStep(businessId, draftId, step, body);
-      setLatest(saved);
-      setEdits((current) => ({ ...current, [step]: withoutSent(current[step], sent) }));
-      return saved;
+      const answer = await request();
+      saves.current += 1;
+      setLatest(answer);
+      return answer;
     } catch (error) {
       const issues = validationIssues(error);
       setFailure({
@@ -86,6 +86,30 @@ export function useCampaignDraft(businessId: string, draftId: string) {
     }
   };
 
+  const send = async <S extends EditableStep>(
+    step: S,
+    body: CampaignStepBodies[S],
+    sent: AllEdits[S],
+  ): Promise<CampaignDraft | null> => {
+    const saved = await run(() => api.saveStep(businessId, draftId, step, body));
+    if (saved !== null) {
+      setEdits((current) => ({ ...current, [step]: withoutSent(current[step], sent) }));
+    }
+    return saved;
+  };
+
+  /**
+   * Saves a ready-made body exactly as it is (an accepted AI audience, images to send again). It takes
+   * the place of what was typed in the same fields; other changes stay unsaved.
+   */
+  const saveBody = <S extends EditableStep>(step: S, body: CampaignStepBodies[S]) => {
+    const replaced = Object.entries(edits[step]).filter(([field]) => field in body);
+    return send(step, body, Object.fromEntries(replaced) as AllEdits[S]);
+  };
+
+  /** "Check again": the server looks at the landing page and everything else once more. */
+  const recheck = () => run(() => api.recheck(businessId, draftId));
+
   /** Saves the changes of a step. An untouched step is saved once too, which marks it as started. */
   const save = async (step: EditableStep): Promise<CampaignDraft | null> => {
     if (draft === null) return null;
@@ -104,7 +128,12 @@ export function useCampaignDraft(businessId: string, draftId: string) {
     edits,
     edit,
     discard,
+    clearFailure: useCallback(() => {
+      setFailure(null);
+    }, []),
     save,
+    saveBody,
+    recheck,
     refresh,
     saving,
     failure,

@@ -10,6 +10,7 @@ import {
   type CampaignStepIssue,
   type CampaignStepStatus,
   type CampaignStepWarning,
+  type Money,
   type TargetingRules,
 } from '@marketing-os/contracts';
 import { formatMoney, wallTimeToUtc } from '@/lib/format';
@@ -75,7 +76,14 @@ export function checkCampaign(data: CampaignStepData): StepCheck {
 export function checkAdSet(
   data: StoredAdSet,
   campaign: CampaignStepData,
-  facts: { currency: string; timezone: string; hasAddress: boolean; now: number },
+  facts: {
+    currency: string;
+    timezone: string;
+    hasAddress: boolean;
+    now: number;
+    /** The ad account's monthly spend limit. */
+    limit: Money | null;
+  },
 ): StepCheck {
   const issues: CampaignStepIssue[] = [];
   const warnings: CampaignStepWarning[] = [];
@@ -146,12 +154,25 @@ export function checkAdSet(
       'budget_below_minimum',
       `Facebook needs at least ${least} a day for this ad account.`,
     );
-  } else {
+  } else if (facts.limit === null) {
     warnings.push({
       path: 'budget',
       code: 'monthly_cap_not_set',
       message: 'Set a monthly spend limit for this ad account before you publish.',
     });
+  } else {
+    // Close enough for a mock: a daily budget over a long month, without other campaigns.
+    const planned = budget.amountMinor * (campaign.budgetType === 'lifetime' ? 1 : 31);
+    const over = planned - facts.limit.amountMinor;
+    const text = (amountMinor: number) =>
+      formatMoney({ amountMinor, currency: facts.currency }, 'en-IN');
+    if (over > 0) {
+      add(
+        'budget',
+        'budget_over_monthly_cap',
+        `This would exceed your ${text(facts.limit.amountMinor)} monthly limit by ${text(over)}: up to ${text(planned)} planned.`,
+      );
+    }
   }
 
   const moment = (time: string | null) =>

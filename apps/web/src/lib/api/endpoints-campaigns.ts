@@ -1,9 +1,13 @@
 /**
  * Campaign drafts, the wizard's steps and targeting search (contracts shared/campaign-drafts.ts;
- * D26). A draft lives only in Marketing OS: nothing here creates a campaign on Facebook.
+ * D26), its AI help and checklist (campaign-ad-steps.ts, campaign-checklist.ts; D28). A draft lives
+ * only in Marketing OS: nothing here creates a campaign on Facebook.
  */
 import {
+  adCopySchema,
+  adPolicyCheckSchema,
   audienceEstimateSchema,
+  audienceSuggestionsSchema,
   campaignDraftListSchema,
   campaignDraftSchema,
   interestSearchResultSchema,
@@ -12,7 +16,10 @@ import {
   type createCampaignDraftRequestSchema,
   type listCampaignDraftsQuerySchema,
   type saveAdSetStepRequestSchema,
+  type saveAdStepRequestSchema,
   type saveCampaignStepRequestSchema,
+  type saveLeadCollectionStepRequestSchema,
+  type writeAdCopyRequestSchema,
 } from '@marketing-os/contracts';
 import { apiRequest, type GetToken, type InputOf } from './client';
 
@@ -21,8 +28,11 @@ export type CreateCampaignDraftBody = InputOf<typeof createCampaignDraftRequestS
 export type CampaignStepBodies = {
   campaign: InputOf<typeof saveCampaignStepRequestSchema>;
   ad_set: InputOf<typeof saveAdSetStepRequestSchema>;
+  ad: InputOf<typeof saveAdStepRequestSchema>;
+  lead_collection: InputOf<typeof saveLeadCollectionStepRequestSchema>;
 };
 export type EditableStep = keyof CampaignStepBodies;
+export type WriteAdCopyBody = InputOf<typeof writeAdCopyRequestSchema>;
 type ListQuery = {
   [K in keyof InputOf<typeof listCampaignDraftsQuerySchema>]?: string | number | undefined;
 };
@@ -115,6 +125,44 @@ export function createCampaignsEndpoints(getToken: GetToken) {
         path: `${draft(businessId, draftId)}/audience-estimate`,
         schema: audienceEstimateSchema,
         ...withSignal(signal),
+      }),
+
+    // AI help: nothing is saved until the person chooses. One key per click, so a repeat costs nothing.
+
+    /** Three ad texts from the accepted Business Brain. */
+    writeAdCopy: (businessId: string, draftId: string, body: WriteAdCopyBody, key: string) =>
+      apiRequest(getToken, {
+        method: 'POST',
+        path: `${draft(businessId, draftId)}/ad-copy`,
+        body,
+        idempotencyKey: key,
+        schema: adCopySchema,
+      }),
+
+    /** Up to three audiences; `apply` is the body of saveStep('ad_set'), unchanged. */
+    suggestAudiences: (businessId: string, draftId: string, key: string) =>
+      apiRequest(getToken, {
+        method: 'POST',
+        path: `${draft(businessId, draftId)}/audience-suggestions`,
+        idempotencyKey: key,
+        schema: audienceSuggestionsSchema,
+      }),
+
+    /** Looks at the SAVED texts; the result is kept on the draft until they change. */
+    checkPolicy: (businessId: string, draftId: string, key: string) =>
+      apiRequest(getToken, {
+        method: 'POST',
+        path: `${draft(businessId, draftId)}/policy-check`,
+        idempotencyKey: key,
+        schema: adPolicyCheckSchema,
+      }),
+
+    /** "Check again": opens the landing page once more and answers with the draft. */
+    recheck: (businessId: string, draftId: string) =>
+      apiRequest(getToken, {
+        method: 'POST',
+        path: `${draft(businessId, draftId)}/checklist`,
+        schema: campaignDraftSchema,
       }),
   };
 }

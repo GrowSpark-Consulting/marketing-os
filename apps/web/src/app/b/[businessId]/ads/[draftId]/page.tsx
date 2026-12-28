@@ -1,6 +1,6 @@
 import { auth } from '@clerk/nextjs/server';
 import type { Metadata } from 'next';
-import { toEditableStep } from '@/components/ads/campaign-model';
+import { toOpenStep } from '@/components/ads/campaign-model';
 import { CampaignDraftPage } from './campaign-draft-page';
 
 export const metadata: Metadata = { title: 'Campaign' };
@@ -14,7 +14,7 @@ export default async function BusinessCampaignDraftPage({
   return (
     <CampaignDraftPage
       draftId={draftId}
-      initialStep={toEditableStep(typeof step === 'string' ? step : null)}
+      initialStep={toOpenStep(typeof step === 'string' ? step : null)}
     />
   );
 }

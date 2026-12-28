@@ -9,8 +9,11 @@ import {
   forbiddenReasonSchema,
   idempotencyConflictReasonSchema,
   metaUnavailableReasonSchema,
+  type AD_SPEND_LIMIT_REFUSED_CODES,
   type AiEstimate,
   type BRAIN_CONFLICT_REASONS,
+  type CAMPAIGN_AI_CONFLICT_REASONS,
+  type CAMPAIGN_AI_UNAVAILABLE_REASONS,
   type CAMPAIGN_DRAFT_CONFLICT_REASONS,
   type CAMPAIGN_DRAFT_REFUSED_CODES,
   type BROCHURE_CONFLICT_REASONS,
@@ -191,7 +194,8 @@ type ModuleConflictReason =
   | (typeof CONTACT_IMPORT_CONFLICT_REASONS)[number]
   | (typeof META_CONFLICT_REASONS)[number]
   | (typeof LEAD_FORM_CONFLICT_REASONS)[number]
-  | (typeof CAMPAIGN_DRAFT_CONFLICT_REASONS)[number];
+  | (typeof CAMPAIGN_DRAFT_CONFLICT_REASONS)[number]
+  | (typeof CAMPAIGN_AI_CONFLICT_REASONS)[number];
 
 const MODULE_CONFLICT_MESSAGES: Record<ModuleConflictReason, string> = {
   draft_superseded:
@@ -231,6 +235,9 @@ const MODULE_CONFLICT_MESSAGES: Record<ModuleConflictReason, string> = {
   step_not_available: 'This step is not open yet.',
   draft_changed:
     'Someone else changed this campaign at the same moment. You now see the latest version: check it, then save again.',
+  brain_too_empty:
+    'The Business Brain says too little to write from. Add your services or a description there first.',
+  no_ad_text: 'Write and save the text of the ad first.',
 };
 
 const MODULE_CONFLICT_REASONS = new Set<string>(Object.keys(MODULE_CONFLICT_MESSAGES));
@@ -321,6 +328,12 @@ const CAMPAIGN_ISSUE_MESSAGES: Record<
   method_not_available: 'This way of collecting leads is not available for this campaign.',
 };
 
+/** The monthly spend limit of an ad account (contracts shared/ad-spend.ts). */
+const SPEND_LIMIT_ISSUE_MESSAGES: Record<(typeof AD_SPEND_LIMIT_REFUSED_CODES)[number], string> = {
+  other_currency: 'Give the limit in the currency of the ad account. Reload the page to see it.',
+  must_be_above_zero: 'Set a limit above zero.',
+};
+
 /**
  * Messages for the reasons a contract's own checks put in `details.issues[].code` (the API sends the
  * reason instead of Zod's generic `custom`). Other codes fall back to the issue's message.
@@ -329,6 +342,7 @@ const ISSUE_CODE_MESSAGES: Readonly<Record<string, string>> = {
   ...META_ISSUE_MESSAGES,
   ...LEAD_FORM_ISSUE_MESSAGES,
   ...CAMPAIGN_ISSUE_MESSAGES,
+  ...SPEND_LIMIT_ISSUE_MESSAGES,
   field_read_only: 'This field comes from your website scan and cannot be edited here.',
   file_too_large: 'This file is too large.',
   file_type_not_allowed: 'This type of file cannot be uploaded here.',
@@ -361,6 +375,24 @@ function metaUnavailableText(error: unknown): string | undefined {
   if (reason.data !== 'meta_rate_limited') return text;
   const seconds = (error.details as { retryAfterSeconds?: unknown }).retryAfterSeconds;
   return `${text} Try again ${waitText(typeof seconds === 'number' ? seconds : null)}.`;
+}
+
+/** The wizard's AI help (contracts shared/campaign-ad-steps.ts); `ai_paused` has its own message. */
+const CAMPAIGN_AI_MESSAGES: Record<
+  Exclude<(typeof CAMPAIGN_AI_UNAVAILABLE_REASONS)[number], 'ai_paused'>,
+  string
+> = {
+  ai_unavailable: 'AI is not available right now. Try again, or fill this in yourself.',
+  ai_answer_unusable:
+    'The AI gave no usable answer this time. Try again, or fill this in yourself.',
+};
+
+function campaignAiText(error: unknown): string | undefined {
+  if (!(error instanceof ApiRequestError) || error.code !== 'SERVICE_UNAVAILABLE') return undefined;
+  const reason = reasonOf(error);
+  return reason === 'ai_unavailable' || reason === 'ai_answer_unusable'
+    ? CAMPAIGN_AI_MESSAGES[reason]
+    : undefined;
 }
 
 /** `details.limit` of a 409 `limit_reached`, when the API sent it. */
@@ -416,6 +448,8 @@ export function describeError(error: unknown): string {
   const metaUnavailable = metaUnavailableText(error);
   if (metaUnavailable) return metaUnavailable;
   if (isAiPaused(error)) return 'AI is paused, our team has been notified.';
+  const campaignAi = campaignAiText(error);
+  if (campaignAi) return campaignAi;
   const aiRetryAfter = aiRateLimitRetryAfter(error);
   if (aiRetryAfter !== undefined) {
     return `You have started a lot of AI requests. Try again ${waitText(aiRetryAfter)}.`;
