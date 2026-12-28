@@ -41,6 +41,7 @@ export function NoAccess({ me }: { me: MeResponse | undefined }) {
     <AppShell topBarEnd={<TopBar me={me} />}>
       <EmptyState
         icon={<InboxIcon />}
+        titleAs="h1"
         title="You do not have access to this business"
         description="The link may be wrong, or you are no longer a member. Choose one of your businesses or create a new one."
         action={
@@ -64,6 +65,7 @@ export function LoadError({ error, onRetry }: { error: unknown; onRetry: () => v
   return (
     <EmptyState
       icon={<ErrorIcon />}
+      titleAs="h1"
       title="This page could not be loaded"
       description={describeError(error)}
       action={<Button onClick={onRetry}>Try again</Button>}

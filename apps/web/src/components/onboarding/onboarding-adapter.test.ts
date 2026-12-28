@@ -167,6 +167,16 @@ describe('onboarding adapter', () => {
           questionId: null,
           permission: 'business.owner',
         },
+        {
+          id: 'create_first_campaign',
+          kind: 'create_first_campaign',
+          label: 'Create your first campaign',
+          description: null,
+          done: false,
+          target: 'meta_campaign_new',
+          questionId: null,
+          permission: 'drafts.write',
+        },
       ],
     };
     const editor = toNextSteps(summary, 'b1', 'editor');
@@ -177,7 +187,8 @@ describe('onboarding adapter', () => {
       href: '/b/b1/settings/connections',
       actionLabel: 'Connect',
     });
-    expect(toNextSteps(summary, 'b1', 'viewer')[0]?.href).toBeUndefined();
+    expect(editor[2]).toMatchObject({ href: '/b/b1/ads', actionLabel: 'Create' });
+    expect(toNextSteps(summary, 'b1', 'viewer').some(({ href }) => href)).toBe(false);
 
     expect(shouldOpenChat(summary, 'editor')).toBe(true);
     expect(shouldOpenChat(summary, 'viewer')).toBe(false);
