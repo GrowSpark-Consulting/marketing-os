@@ -30,3 +30,10 @@ media library's server side now: `createUpload` into `media-incoming`, `confirmU
 for the real-type check, `copy` to `media`, `publicUrl`, `delete` / `deleteObject`. The API and
 worker get the instance from `createStorageFromEnv(logger)` (one shared instance, passed in through
 the route and worker dependencies). Local set-up: `pnpm infra:up`, then `pnpm storage:setup`.
+
+## Day 18 note (28 Dec 2026, takes effect with Developer A's review)
+
+Developer B also owns `packages/media`: what the media library tells other modules about its items.
+Ads asks `getMediaForAds(ctx, mediaIds)` instead of reading `media_assets` itself. It is read-only, in the
+current business, and leaves out unknown, deleted and other businesses' items. Its `storageKey` stays on
+the server (D20). Which images Facebook accepts is still decided in Ads (D28).
