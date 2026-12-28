@@ -14,21 +14,27 @@ import {
 import type { BadgeTone } from '@/components/ui/badge';
 import { formatMoney } from '@/lib/format';
 
-export const CAMPAIGN_BADGES: Readonly<Record<CampaignStatus, { label: string; tone: BadgeTone }>> =
-  {
-    waiting_for_approval: { label: 'Waiting for approval', tone: 'warning' },
-    publishing: { label: 'Publishing', tone: 'brand' },
-    waiting_for_images: { label: 'Sending images', tone: 'brand' },
-    publishing_off: { label: 'Publishing is off', tone: 'warning' },
-    failed: { label: 'Stopped', tone: 'danger' },
-    needs_payment_method: { label: 'Needs a payment method', tone: 'warning' },
-    blocked: { label: 'Not switched on', tone: 'warning' },
-    scheduled: { label: 'Scheduled', tone: 'brand' },
-    active: { label: 'Switched on', tone: 'success' },
-    deleting: { label: 'Being deleted', tone: 'neutral' },
-    deleted: { label: 'Deleted', tone: 'neutral' },
-    not_approved: { label: 'Not approved', tone: 'danger' },
-  };
+/** Every status we have words for. The last two come with day 20 (#75), and are known here before it. */
+export type ShownCampaignStatus = CampaignStatus | 'paused' | 'ended';
+
+export const CAMPAIGN_BADGES: Readonly<
+  Record<ShownCampaignStatus, { label: string; tone: BadgeTone }>
+> = {
+  waiting_for_approval: { label: 'Waiting for approval', tone: 'warning' },
+  publishing: { label: 'Publishing', tone: 'brand' },
+  waiting_for_images: { label: 'Sending images', tone: 'brand' },
+  publishing_off: { label: 'Publishing is off', tone: 'warning' },
+  failed: { label: 'Stopped', tone: 'danger' },
+  needs_payment_method: { label: 'Needs a payment method', tone: 'warning' },
+  blocked: { label: 'Not switched on', tone: 'warning' },
+  scheduled: { label: 'Scheduled', tone: 'brand' },
+  active: { label: 'Switched on', tone: 'success' },
+  paused: { label: 'Paused', tone: 'neutral' },
+  ended: { label: 'Ended', tone: 'neutral' },
+  deleting: { label: 'Being deleted', tone: 'neutral' },
+  deleted: { label: 'Deleted', tone: 'neutral' },
+  not_approved: { label: 'Not approved', tone: 'danger' },
+};
 
 export const STATUS_OPTIONS: readonly { value: '' | CampaignStatus; label: string }[] = [
   { value: '', label: 'All statuses' },
@@ -40,7 +46,7 @@ export const toCampaignStatus = (value: string): CampaignStatus | undefined =>
   CAMPAIGN_STATUSES.find((status) => status === value);
 
 /** What a person can expect, or do, next. The status itself is `statusText`. */
-export const WHAT_NEXT: Readonly<Record<CampaignStatus, string>> = {
+export const WHAT_NEXT: Readonly<Record<ShownCampaignStatus, string>> = {
   waiting_for_approval:
     'An Owner or Admin decides in the Approvals inbox. Nothing is on Facebook yet, and nothing is spent.',
   publishing:
@@ -55,6 +61,8 @@ export const WHAT_NEXT: Readonly<Record<CampaignStatus, string>> = {
   blocked: 'It does not go on by itself.',
   scheduled: 'It stays paused on Facebook until then. You do not need to do anything.',
   active: 'Being switched on does not always mean that people see the ad yet.',
+  paused: 'It stays paused until someone switches it on again.',
+  ended: 'It does not run any more.',
   deleting: 'This usually takes a few seconds.',
   deleted: 'You can change the draft and submit it again. That makes a new campaign.',
   not_approved: 'You can change the draft and submit it again.',
