@@ -36,6 +36,7 @@ interface GuardLists {
   META_CALLBACKS_MODULE: string;
   META_WEBHOOKS_MODULE: string;
   META_FORWARDER_MODULE: string;
+  TESTING_MODULE: string;
   ALLOWED_SUBPATH_IMPORTERS: Record<string, string[]>;
   FORBIDDEN_MODULES: string[];
   RAW_SQL_METHODS: string[];
@@ -262,6 +263,14 @@ describe('import guard', async () => {
     ['the Meta callback store (day 13)', 'META_CALLBACKS_MODULE', ['apps/api/', 'apps/worker/']],
     ['the Meta lead-webhook store (day 16)', 'META_WEBHOOKS_MODULE', ['apps/api/', 'apps/worker/']],
     ['the forwarder store (day 22)', 'META_FORWARDER_MODULE', ['apps/api/', 'apps/worker/']],
+    [
+      'the throwaway database for tests (week 5)',
+      'TESTING_MODULE',
+      [
+        'packages/gateway/src/segments/segments.perf.integration.test.ts',
+        'apps/worker/src/jobs/contacts/import-pipeline.integration.test.ts',
+      ],
+    ],
   ] as const)('only the allowed folders may import %s', (_what, key, folders) => {
     const module = guard[key];
     expect(guard.ALLOWED_SUBPATH_IMPORTERS[module]).toEqual(folders);

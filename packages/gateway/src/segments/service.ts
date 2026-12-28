@@ -24,6 +24,7 @@ import {
   ValidationError,
 } from '@marketing-os/core';
 import {
+  readWithoutJit,
   runSerializable,
   type Contact,
   type ContactSegment,
@@ -122,7 +123,8 @@ export function createSegments(options: { now?: () => Date } = {}): Segments {
     // The same rule and order of reasons as consent.filterEligible, on the consent state kept on the contact.
     const address = channel === 'email' ? 'email' : 'phone';
     const consent = channel === 'email' ? 'emailConsent' : 'whatsappConsent';
-    const inIt = (more: object) => db().contact.count({ where: { AND: [filter, more] } });
+    const inIt = (more: object) =>
+      readWithoutJit(db(), (tx) => tx.contact.count({ where: { AND: [filter, more] } }));
     const has = { [address]: { not: null } };
     const [allowed, noAddress, noConsent, withdrawn] = await Promise.all([
       inIt({ ...has, [consent]: 'granted' }),
@@ -153,7 +155,7 @@ export function createSegments(options: { now?: () => Date } = {}): Segments {
     const kept = counts.get(key);
     if (kept !== undefined) return kept;
     const [count, reach] = await Promise.all([
-      db().contact.count({ where: filter }),
+      readWithoutJit(db(), (tx) => tx.contact.count({ where: filter })),
       channel === undefined ? null : reachable(filter, channel),
     ]);
     const result: SegmentCount = { count, reachable: reach, countedAt: at.toISOString() };
@@ -252,11 +254,13 @@ export function createSegments(options: { now?: () => Date } = {}): Segments {
     async contacts(segmentId, { cursor, limit }) {
       const rules = storedRules(await findSegment(db(), segmentId));
       const filter = await usableFilter(db(), rules, now());
-      const rows = await db().contact.findMany({
-        where: { ...filter, ...(cursor === undefined ? {} : { id: { lt: cursor } }) },
-        orderBy: { id: 'desc' },
-        take: limit + 1,
-      });
+      const rows = await readWithoutJit(db(), (tx) =>
+        tx.contact.findMany({
+          where: { ...filter, ...(cursor === undefined ? {} : { id: { lt: cursor } }) },
+          orderBy: { id: 'desc' },
+          take: limit + 1,
+        }),
+      );
       const data = rows.slice(0, limit);
       return { data, nextCursor: rows.length > limit ? (data.at(-1)?.id ?? null) : null };
     },
@@ -267,11 +271,13 @@ export function createSegments(options: { now?: () => Date } = {}): Segments {
       const filter = await usableFilter(db(), rules, at);
       const [counted, contacts] = await Promise.all([
         countOf(rules, filter, at, channel),
-        db().contact.findMany({
-          where: filter,
-          orderBy: { id: 'desc' },
-          take: SEGMENT_LIMITS.previewContacts,
-        }),
+        readWithoutJit(db(), (tx) =>
+          tx.contact.findMany({
+            where: filter,
+            orderBy: { id: 'desc' },
+            take: SEGMENT_LIMITS.previewContacts,
+          }),
+        ),
       ]);
       return { ...counted, contacts };
     },

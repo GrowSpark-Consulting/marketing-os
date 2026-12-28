@@ -32,7 +32,7 @@ import {
   type ContactsDb,
   type ExecutionContext,
 } from '@marketing-os/core';
-import type { ContactSegment } from '@marketing-os/db';
+import { readWithoutJit, type ContactSegment } from '@marketing-os/db';
 import { contactConsent, exclusionCounts } from '../consent.js';
 import { compileSegmentRules } from './compile.js';
 import { segmentIssues } from './references.js';
@@ -130,12 +130,15 @@ async function* resolveSegment(
   const filter = await usableFilter(ctx.db, storedRules(segment), options.now ?? new Date());
   let after: string | undefined;
   for (;;) {
-    const rows = await ctx.db.contact.findMany({
-      where: { ...filter, ...(after === undefined ? {} : { id: { gt: after } }) },
-      select: { id: true },
-      orderBy: { id: 'asc' },
-      take,
-    });
+    const from = after;
+    const rows = await readWithoutJit(ctx.db, (tx) =>
+      tx.contact.findMany({
+        where: { ...filter, ...(from === undefined ? {} : { id: { gt: from } }) },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+        take,
+      }),
+    );
     if (rows.length > 0)
       yield await eligible(
         rows.map((row) => row.id),

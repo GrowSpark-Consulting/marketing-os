@@ -17,7 +17,7 @@
  */
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isTransactionConflict } from './errors.js';
-import type { TenantClient } from './tenant.js';
+import { JIT_OFF, type TenantClient } from './tenant.js';
 
 type TransactionCallback = Parameters<TenantClient['$transaction']>[0];
 /** The client inside a tenant transaction: same tenant scoping, no nested $transaction. */
@@ -51,6 +51,30 @@ export interface SerializableRetryOptions {
    * may need longer.
    */
   timeoutMs?: number;
+}
+
+/** Longest run of one `readWithoutJit`: a count right after a very large import can be slow (D35). */
+export const READ_TIMEOUT_MS = 60_000;
+
+/**
+ * Runs one read with PostgreSQL's JIT compiler off (D35: it adds 200 to 300 ms to a segment query that itself takes
+ * 100). Only for this read: `SET LOCAL` ends with the transaction. That is also what makes it safe behind Supabase's
+ * transaction pooler, which keeps one server connection for a whole transaction and none between two.
+ */
+export function readWithoutJit<T>(
+  db: TenantClient,
+  read: (tx: TenantTransaction) => Promise<T>,
+): Promise<T> {
+  return db.$transaction(
+    async (tx) => {
+      // The tenant client's type hides raw SQL; it lets exactly this statement through (tenant.ts).
+      await (tx as unknown as { $executeRaw(sql: typeof JIT_OFF): Promise<number> }).$executeRaw(
+        JIT_OFF,
+      );
+      return read(tx);
+    },
+    { maxWait: SERIALIZABLE_MAX_WAIT_MS, timeout: READ_TIMEOUT_MS },
+  );
 }
 
 /** How long to wait before retry number `retry` (1 for the first retry): full jitter. */

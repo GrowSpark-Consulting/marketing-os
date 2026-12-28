@@ -42,7 +42,7 @@ export {
 } from './idempotency.js';
 export { JSON_VALUE_MISSING } from './json.js';
 export { APPEND_ONLY_MODELS, TenantIsolationError, type TenantClient } from './tenant.js';
-export { runSerializable, type TenantTransaction } from './transactions.js';
+export { readWithoutJit, runSerializable, type TenantTransaction } from './transactions.js';
 // Model types and enums only: never the PrismaClient class or the generated client module.
 export type {
   ActivityLog,

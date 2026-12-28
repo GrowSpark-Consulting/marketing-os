@@ -25,8 +25,9 @@ export interface TestBusiness {
   userId: string;
 }
 
-export function createBrainHarness(label: string) {
-  const database = createDatabase({ connectionString: requireEnv('DATABASE_URL') });
+/** `connectionString`: a database of its own (`createTemporaryDatabase`), for a test that writes a lot. */
+export function createBrainHarness(label: string, connectionString = requireEnv('DATABASE_URL')) {
+  const database = createDatabase({ connectionString });
   const logger: Logger = createLogger({
     level: 'silent',
     destination: new Writable({

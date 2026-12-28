@@ -24,12 +24,14 @@ Contract: `packages/contracts/src/shared/segments.ts`. How to send to one: `docs
 
 ## Speed: 50,000 contacts
 
-Count with first page, local machine, database with 1.7 million contacts in all (budget 300 ms; `segments.perf.integration.test.ts`):
+Count with first page on a local machine, budget 300 ms (`segments.perf.integration.test.ts`):
 
-| Rules                                                                  | Time     |
-| ---------------------------------------------------------------------- | -------- |
-| A city; not a city; without a tag                                      | 24–30 ms |
-| Meta leads of the last 90 days, not customers, consent given; or a tag | 181 ms   |
+| Rules                                                                  | 50,000 contacts in all | One of many businesses, 1.9 million contacts in all |
+| ---------------------------------------------------------------------- | ---------------------- | --------------------------------------------------- |
+| A city; not a city; without a tag                                      | 25–34 ms               | 41–43 ms                                            |
+| Meta leads of the last 90 days, not customers, consent given; or a tag | 62 ms                  | 220 ms                                              |
+
+The test measures the first column, in a throwaway database that it drops. The second was measured once, on 28 Dec 2026.
 
 Counts are kept for 30 seconds per process. Three things made the difference:
 
@@ -37,5 +39,6 @@ Counts are kept for 30 seconds per process. Three things made the difference:
 - **Statistics:** PostgreSQL refreshes them after 10 % of a table changed. In a shared table a 50,000-contact import never reaches that, and
   "without this tag" took 21 s on old statistics. The three contact tables now use 1 %. **Limit:** for about a minute after a very large
   import, such a count can still be slow.
-- **JIT is off** for the database role of the app: it cost 200 to 300 ms per query to save nothing. The migration sets it for the role it runs as,
-  in this database. If the app ever gets its own role, set it there too: `ALTER ROLE <role> IN DATABASE <database> SET jit = off`.
+- **JIT is off for the segment queries only** (count, preview, contacts, resolve): it cost 200 to 300 ms per query to save nothing.
+  `readWithoutJit` in `packages/db` runs each query in a short transaction that starts with `SET LOCAL jit = off`. The setting ends with the
+  transaction, so it works behind Supabase's transaction pooler and never reaches another query. Nothing is set on the role or the database.

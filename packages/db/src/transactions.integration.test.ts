@@ -6,8 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createPrismaClient } from './client.js';
 import { isTransactionConflict } from './errors.js';
 import { BUSINESS_A, seedTestBusinesses } from './seed-businesses.js';
-import { forBusiness } from './tenant.js';
-import { runSerializable, SERIALIZABLE_ATTEMPTS } from './transactions.js';
+import { forBusiness, TenantIsolationError, type TenantClient } from './tenant.js';
+import { readWithoutJit, runSerializable, SERIALIZABLE_ATTEMPTS } from './transactions.js';
 
 const url = process.env.DATABASE_URL ?? '';
 const prisma = createPrismaClient({ connectionString: url });
@@ -78,5 +78,46 @@ describe('runSerializable', () => {
     expect(
       await prisma.featureFlag.count({ where: { key: { startsWith: prefix }, enabled: true } }),
     ).toBe(1);
+  });
+});
+
+describe('readWithoutJit', () => {
+  it('switches JIT off for its own transaction only, on the same connection', async () => {
+    const one = createPrismaClient({ connectionString: url, poolMax: 1 });
+    const jit = async (client: Pick<typeof one, '$queryRaw'>) => {
+      const [row] = await client.$queryRaw<{ jit: string }[]>`SELECT current_setting('jit') AS jit`;
+      return row?.jit;
+    };
+    try {
+      // Whatever the server's default is, this connection starts with it on.
+      await one.$executeRaw`SET jit = on`;
+      // The raw client in place of a tenant client, which could not ask for the setting.
+      const inside = await readWithoutJit(one as unknown as TenantClient, (tx) =>
+        jit(tx as unknown as typeof one),
+      );
+      expect(inside).toBe('off');
+      expect(await jit(one)).toBe('on');
+      const failed = readWithoutJit(one as unknown as TenantClient, () =>
+        Promise.reject(new Error('x')),
+      );
+      await expect(failed).rejects.toThrow('x');
+      expect(await jit(one)).toBe('on');
+    } finally {
+      await one.$disconnect();
+    }
+  });
+
+  it('works on the tenant client, which still sees one business and refuses other raw SQL', async () => {
+    const rows = await readWithoutJit(db, (tx) => tx.featureFlag.findMany());
+    expect(rows.every((row) => row.businessId === BUSINESS_A.id)).toBe(true);
+    for (const statement of ['SET LOCAL jit = on', 'SET jit = off', 'SELECT 1']) {
+      await expect(
+        readWithoutJit(db, (tx) =>
+          (tx as unknown as typeof prisma).$executeRaw(
+            Object.assign([statement], { raw: [statement] }),
+          ),
+        ),
+      ).rejects.toThrow(TenantIsolationError);
+    }
   });
 });
