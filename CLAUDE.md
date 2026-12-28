@@ -109,6 +109,11 @@ pnpm workspace monorepo. Ownership follows `docs/DEV-A-EXECUTION-PLAN.md` sectio
 - Every response carries `X-Request-Id`; the same ID is in logs and Sentry.
 - `Idempotency-Key` header is accepted on create and send requests (D15): mark the route `idempotent: true`; a 2xx is replayed for 24 hours with `Idempotent-Replayed: true`, the same key for a different request is 409.
 
+### Contract rules
+
+- Adding a value to an enum (for example a new status) is NOT a safe additive change for Dev B: her screens
+  list every value. Announce new enum values to Dev B before the PR, in the contract notes, so she can add them first.
+
 ## Working in this repo
 
 - Node 24 LTS (`.nvmrc`), pnpm 11, TypeScript strict. Run `pnpm check` (lint, format check, type-check, tests) before every commit.
