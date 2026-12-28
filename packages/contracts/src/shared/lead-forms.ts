@@ -43,14 +43,15 @@
  * Lead webhook on a Page (`leadWebhookStatus` on the Page asset, connections.ts)
  * - POST subscribes the Page to Marketing OS's lead webhook (`subscribed`). One Page can send its
  *   leads to ONE business on this server: a Page already subscribed by another business is 409
- *   `page_already_linked` (leads are personal data and never go to two businesses). Meta refusing is
+ *   `page_already_linked` (leads are personal data and never go to two businesses). With the forwarder on
+ *   (day 22, D23) a Page linked on another Marketing OS server is 409 `page_already_linked_elsewhere`. Meta refusing is
  *   `failed` with `leadWebhookFailure`; retry with POST.
  * - DELETE unsubscribes (`not_subscribed`). Deselecting the Page, disconnecting, and Meta's
  *   deauthorise or data-deletion callbacks unsubscribe too.
  *
  * Idempotency-Key (D15) on POST …/lead-forms.
  * Errors: 400 VALIDATION_ERROR (LEAD_FORM_ISSUE_CODES), 401, 403, 404 (another business, rule 4),
- * 409 CONFLICT (LEAD_FORM_CONFLICT_REASONS and META_CONFLICT_REASONS), 503 SERVICE_UNAVAILABLE
+ * 409 CONFLICT (LEAD_FORM_CONFLICT_REASONS, LEAD_FORWARDER_CONFLICT_REASONS and META_CONFLICT_REASONS), 503 SERVICE_UNAVAILABLE
  * (META_UNAVAILABLE_REASONS).
  */
 import { z } from 'zod';
@@ -341,6 +342,12 @@ export const LEAD_FORM_CONFLICT_REASONS = [
   'page_token_missing',
   /** Another business on this server already receives this Page's leads. */
   'page_already_linked',
+] as const;
+
+/** 409 when leads are turned on for a Page (day 22, only where the forwarder is on, D23). Show `message`. */
+export const LEAD_FORWARDER_CONFLICT_REASONS = [
+  /** Another Marketing OS server already receives this Page's leads. */
+  'page_already_linked_elsewhere',
 ] as const;
 
 // ---- Leads ---------------------------------------------------------------------------------------------
