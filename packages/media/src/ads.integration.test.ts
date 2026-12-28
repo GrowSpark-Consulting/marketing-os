@@ -36,6 +36,7 @@ async function newBusiness(label: string): Promise<string> {
 type NewItem = {
   status?: 'uploading' | 'processing' | 'ready' | 'failed';
   contentType?: string;
+  sizeBytes?: number;
   width?: number | null;
   height?: number | null;
   deletedAt?: Date;
@@ -79,6 +80,7 @@ describe('getMediaForAds', () => {
         mimeType: 'image/jpeg',
         width: 1080,
         height: 1080,
+        sizeBytes: 1000,
         status: 'ready',
         storageKey: key,
       },
@@ -110,6 +112,20 @@ describe('getMediaForAds', () => {
       ['ready', 'video/mp4', null],
     ]);
   });
+
+  it.each([
+    ['image/jpeg', 1200, 628, 245_760],
+    ['image/png', 1080, 1920, 31_457_280],
+    ['image/webp', 640, 640, 1],
+    ['video/mp4', null, null, 209_715_200],
+  ])(
+    'gives the type, the dimensions and the file size of %s',
+    async (contentType, width, height, sizeBytes) => {
+      const { id } = await addItem(mine, { contentType, width, height, sizeBytes });
+      const [item] = await ask([id]);
+      expect(item).toMatchObject({ mimeType: contentType, width, height, sizeBytes });
+    },
+  );
 
   it('answers an empty list without a business or a query', async () => {
     const ctx = runWithContext({ requestId: 'none', actorType: 'system', database }, getContext);
