@@ -495,8 +495,12 @@ Show `statusText` as it comes. While `inProgress` is true, read the campaign aga
 ## Day 20: numbers, pause, resume, budget and pause all
 
 28 Dec 2026, branch `day-20-campaign-management`. Contract (source of truth):
-`packages/contracts/src/shared/campaigns.ts`. Decision: D30. Everything is **additive**; new fields are optional in the
+`packages/contracts/src/shared/campaigns.ts`. Decision: D30. Everything is **additive**, except
+the two new values of `status` (`paused`, `ended`); new fields are optional in the
 schema only so that older test data still parses: the server always sends them.
+
+**Rule from now on:** Adding a value to an enum (for example a new status) is NOT a safe additive change for Dev B: her screens
+list every value. Announce new enum values to Dev B before the PR, in the contract notes, so she can add them first.
 
 ### 1. Routes
 
@@ -517,8 +521,8 @@ Send an `Idempotency-Key` with all four writes.
   yet"). Show "Updated …" from `syncedAt`: numbers are read once an hour.
 - `from` and `to` are days (`2027-01-14`) in the ad account's timezone, both included. They change the numbers, never
   which campaigns are listed. Without them: everything so far.
-- New statuses: **`paused`** (with `pausedReason`) and **`ended`**. **The web type-check fails until they are added** to
-  `CAMPAIGN_BADGES` and `WHAT_NEXT` (`campaign-status-model.ts`) and to `statusTextOf` (`mocks/campaign-publishing.ts`).
+- New statuses: **`paused`** (with `pausedReason`) and **`ended`**. The web app knows both since
+  Dev B's PR #76.
 
 | `pausedReason`  | Say                                                     |
 | --------------- | ------------------------------------------------------- |
