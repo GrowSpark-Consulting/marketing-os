@@ -21,7 +21,7 @@ export const sitePublishInputSchema = z
     rollbackToVersionId: z.uuid().optional(),
   })
   .refine((i) => (i.draftVersion === undefined) !== (i.rollbackToVersionId === undefined), {
-    message: 'Send draftVersion or rollbackToVersionId, not both.',
+    error: 'Send draftVersion or rollbackToVersionId, not both.',
   });
 export type SitePublishInput = z.infer<typeof sitePublishInputSchema>;
 

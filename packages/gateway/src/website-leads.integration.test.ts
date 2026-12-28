@@ -342,7 +342,7 @@ describe('safety', () => {
     const twice = form(person());
     const both = await Promise.all([send(twice), send(twice)]);
     expect(both.map((r) => r.repeated).sort()).toEqual([false, true]);
-    expect(both[0]?.leadId).toBe(both[1]?.leadId);
+    expect(both[0].leadId).toBe(both[1].leadId);
   });
 
   it('what the caller stores goes in together, or not at all', async () => {

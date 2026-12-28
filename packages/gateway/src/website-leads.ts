@@ -56,7 +56,7 @@ export interface WebsiteFormOptions {
    * Runs last in the same transaction, for every outcome except a repeated submission. Throwing undoes all of
    * it. It may run more than once (the transaction is tried again), so it may only write through `tx`.
    */
-  inTransaction?(tx: TenantTransaction, result: WebsiteFormResult): Promise<void>;
+  inTransaction?: (tx: TenantTransaction, result: WebsiteFormResult) => Promise<void>;
   now?: () => Date;
 }
 

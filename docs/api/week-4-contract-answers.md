@@ -18,7 +18,9 @@
 ### 2. Submit a campaign: `version` is required now
 
 `POST …/campaign-drafts/{draftId}/submit` without `version` is 400 since day 23. Your #80 sends it, so nothing changes for the
-screen. Your mock (`apps/web/src/mocks/campaigns.ts`) still has a check for a missing version; it can go.
+screen. In the shared type `submitCampaignDraftRequestSchema` it is still optional, because `submit-campaign.tsx:130` and
+`campaign-submit.test.tsx` (calls with `{}`) do not compile otherwise. Please: make `version` required in your `submitDraft` calls and
+tests, use `submitCampaignDraftServerSchema` in your mock, and tell me. Then I make the shared type required too.
 
 ### 3. A form becomes a contact
 

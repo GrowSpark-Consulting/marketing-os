@@ -159,7 +159,7 @@ import {
   pauseAllCampaignsRequestSchema,
   pauseAllCampaignsResponseSchema,
   updateCampaignBudgetRequestSchema,
-  submitCampaignDraftRequestSchema,
+  submitCampaignDraftServerSchema,
   locationSearchResultSchema,
   saveAdSetStepRequestSchema,
   saveAdStepRequestSchema,
@@ -920,7 +920,7 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
   submitCampaignDraft: {
     summary:
       'Submit a campaign draft for publishing (Owner, Admin: starts at once; Editor: waits for approval). Submitting twice gives the same campaign. 409 checklist_not_ready (`details.items`), monthly_spend_limit_exceeded, monthly_spend_limit_not_set, currency_not_supported, draft_submitted',
-    body: submitCampaignDraftRequestSchema,
+    body: submitCampaignDraftServerSchema,
     status: 202,
     response: campaignSchema,
   },

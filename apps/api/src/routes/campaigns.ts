@@ -22,7 +22,7 @@ import {
   listCampaignsQuerySchema,
   pauseAllCampaignsRequestSchema,
   pauseAllCampaignsResponseSchema,
-  submitCampaignDraftRequestSchema,
+  submitCampaignDraftServerSchema,
   updateCampaignBudgetRequestSchema,
 } from '@marketing-os/contracts';
 import { isUuid, NotFoundError } from '@marketing-os/core';
@@ -63,7 +63,7 @@ export function campaignHandlers(deps: RouteDependencies): CampaignHandlers {
     submit: async (req, res) => {
       const draftId = idOf(req.params.draftId);
       await service.assertDraftExists(draftId);
-      const input = parseInput(submitCampaignDraftRequestSchema, req.body ?? {});
+      const input = parseInput(submitCampaignDraftServerSchema, req.body ?? {});
       sendJson(res, campaignSchema, await service.submit(draftId, input), 202);
     },
     list: async (req, res) => {

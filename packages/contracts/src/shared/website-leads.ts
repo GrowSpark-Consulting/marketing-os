@@ -65,7 +65,7 @@ export const websiteFormSubmissionSchema = z.strictObject({
           customFieldId: z.uuid().optional(),
         })
         .refine((f) => (f.contactField === 'custom_field') === (f.customFieldId !== undefined), {
-          message: 'customFieldId goes with contactField "custom_field".',
+          error: 'customFieldId goes with contactField "custom_field".',
           path: ['customFieldId'],
         }),
     )
@@ -77,7 +77,7 @@ export const websiteFormSubmissionSchema = z.strictObject({
             f.contactField === null ? [] : [f.customFieldId ?? f.contactField],
           ),
         ),
-      { message: 'Two answers for the same contact field.' },
+      { error: 'Two answers for the same contact field.' },
     ),
   /**
    * Only the boxes the visitor ticked, with the exact wording of the published form (never what the browser
@@ -94,7 +94,7 @@ export const websiteFormSubmissionSchema = z.strictObject({
       }),
     )
     .refine((consents) => distinct(consents.map((c) => c.channel)), {
-      message: 'One consent per channel.',
+      error: 'One consent per channel.',
     }),
   utm: websiteFormUtmSchema.nullish(),
   /** Kept with the consent as proof; without a consent they are not stored here. */
