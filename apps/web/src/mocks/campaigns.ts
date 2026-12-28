@@ -2,7 +2,8 @@
  * MSW handlers for campaign drafts, targeting, AI help and the checklist (contracts
  * shared/campaign-drafts.ts, campaign-ad-steps.ts, campaign-checklist.ts). A draft is stored as people
  * filled it in and checked again on every read, as the API does. A landing page address with
- * "missing" in it is not found, one with "slow" takes long and does not open.
+ * "missing" in it is not found, one with "slow" takes long and does not open. What happens after a submit
+ * is in campaign-publishing.ts.
  */
 import {
   CAMPAIGN_DRAFT_LIMITS as LIMITS,
@@ -13,6 +14,7 @@ import {
   audienceSuggestionsSchema,
   campaignDraftListSchema,
   campaignDraftSchema,
+  campaignSchema,
   createCampaignDraftRequestSchema,
   interestSearchResultSchema,
   listCampaignDraftsQuerySchema,
@@ -22,6 +24,7 @@ import {
   saveCampaignStepRequestSchema,
   saveLeadCollectionStepRequestSchema,
   savedAudienceListSchema,
+  submitCampaignDraftRequestSchema,
   searchInterestsQuerySchema,
   searchLocationsQuerySchema,
   writeAdCopyRequestSchema,
@@ -55,6 +58,7 @@ import {
   type StoredAd,
   type StoredLeadCollection,
 } from './campaign-ad-rules';
+import { settleCampaigns, submitMockDraft, toMockCampaign } from './campaign-publishing';
 import {
   NOT_STARTED,
   checkAdSet,
@@ -88,6 +92,8 @@ export type MockCampaignDraft = {
   id: string;
   businessId: string;
   status: CampaignDraft['status'];
+  /** The campaign it was submitted as; null while it is a draft. */
+  campaignId: string | null;
   adAccountId: string;
   campaign: Saved<CampaignStepData> | null;
   adSet: Saved<StoredAdSet> | null;
@@ -255,6 +261,7 @@ function toDraft(db: MockDb, row: MockCampaignDraft, business: MockBusiness): Ca
   return {
     id: row.id,
     status: row.status,
+    campaignId: row.campaignId,
     schemaVersion: 1,
     adAccount: {
       assetId: account.id,
@@ -552,6 +559,7 @@ export function withDraft(
         (draft) => draft.id === params.draftId && draft.businessId === business.id,
       );
       if (row === undefined) throw notFound();
+      settleCampaigns(db, business.id);
       return run({ db, auth, business, row }, request);
     });
 }
@@ -568,6 +576,7 @@ export const campaignHandlers = [
       const db = getMockDb();
       const { business } = requireBusiness(db, authenticate(request, db), params.businessId);
       const query = parseInput(listCampaignDraftsQuerySchema, queryOf(request));
+      settleCampaigns(db, business.id);
       const rows = mockCampaignDrafts(db)
         .filter(
           (row) =>
@@ -611,6 +620,7 @@ export const campaignHandlers = [
           id: uuidv7(),
           businessId: business.id,
           status: 'draft',
+          campaignId: null,
           adAccountId: account.id,
           campaign:
             input.name === undefined
@@ -676,6 +686,24 @@ export const campaignHandlers = [
       await openPage(context.row);
       saveMockDb();
       return answer(context);
+    }),
+  ),
+
+  http.post<DraftParams>(
+    `${DRAFT}/submit`,
+    withDraft('write', async (context, request) => {
+      const { auth, business, db, row } = context;
+      const { reason } = parseInput(submitCampaignDraftRequestSchema, await readBody(request));
+      // As the API does: the landing page is opened once more.
+      if (row.status === 'draft') await openPage(row);
+      return idempotent(request, auth, db, () => {
+        const campaign = submitMockDraft(db, auth, business, row, {
+          draft: toDraft(db, row, business),
+          limit: getMockSpendLimit(db, business.id, adAccountOf(row).externalId),
+          reason: reason ?? null,
+        });
+        return ok(campaignSchema, toMockCampaign(db, campaign), 202);
+      });
     }),
   ),
 

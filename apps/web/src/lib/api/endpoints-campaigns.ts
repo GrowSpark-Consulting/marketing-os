@@ -1,7 +1,8 @@
 /**
  * Campaign drafts, the wizard's steps and targeting search (contracts shared/campaign-drafts.ts;
- * D26), its AI help and checklist (campaign-ad-steps.ts, campaign-checklist.ts; D28). A draft lives
- * only in Marketing OS: nothing here creates a campaign on Facebook.
+ * D26), its AI help and checklist (campaign-ad-steps.ts, campaign-checklist.ts; D28), and submitted
+ * campaigns (campaigns.ts; D29). A draft lives only in Marketing OS; what a submitted campaign made on
+ * Facebook is the server's work, which its status tells.
  */
 import {
   adCopySchema,
@@ -10,15 +11,19 @@ import {
   audienceSuggestionsSchema,
   campaignDraftListSchema,
   campaignDraftSchema,
+  campaignListSchema,
+  campaignSchema,
   interestSearchResultSchema,
   locationSearchResultSchema,
   savedAudienceListSchema,
   type createCampaignDraftRequestSchema,
   type listCampaignDraftsQuerySchema,
+  type listCampaignsQuerySchema,
   type saveAdSetStepRequestSchema,
   type saveAdStepRequestSchema,
   type saveCampaignStepRequestSchema,
   type saveLeadCollectionStepRequestSchema,
+  type submitCampaignDraftRequestSchema,
   type writeAdCopyRequestSchema,
 } from '@marketing-os/contracts';
 import { apiRequest, type GetToken, type InputOf } from './client';
@@ -33,8 +38,12 @@ export type CampaignStepBodies = {
 };
 export type EditableStep = keyof CampaignStepBodies;
 export type WriteAdCopyBody = InputOf<typeof writeAdCopyRequestSchema>;
+export type SubmitCampaignBody = InputOf<typeof submitCampaignDraftRequestSchema>;
 type ListQuery = {
   [K in keyof InputOf<typeof listCampaignDraftsQuerySchema>]?: string | number | undefined;
+};
+type CampaignListQuery = {
+  [K in keyof InputOf<typeof listCampaignsQuerySchema>]?: string | number | undefined;
 };
 
 export function createCampaignsEndpoints(getToken: GetToken) {
@@ -42,6 +51,10 @@ export function createCampaignsEndpoints(getToken: GetToken) {
     `/businesses/${encodeURIComponent(businessId)}/campaign-drafts`;
   const draft = (businessId: string, draftId: string) =>
     `${drafts(businessId)}/${encodeURIComponent(draftId)}`;
+  const campaigns = (businessId: string) =>
+    `/businesses/${encodeURIComponent(businessId)}/campaigns`;
+  const campaign = (businessId: string, campaignId: string) =>
+    `${campaigns(businessId)}/${encodeURIComponent(campaignId)}`;
   const withSignal = (signal?: AbortSignal) => (signal ? { signal } : {});
 
   return {
@@ -163,6 +176,61 @@ export function createCampaignsEndpoints(getToken: GetToken) {
         method: 'POST',
         path: `${draft(businessId, draftId)}/checklist`,
         schema: campaignDraftSchema,
+      }),
+
+    /** Checks everything once more (up to about 10 seconds) and answers with the campaign. */
+    submitDraft: (businessId: string, draftId: string, body: SubmitCampaignBody, key: string) =>
+      apiRequest(getToken, {
+        method: 'POST',
+        path: `${draft(businessId, draftId)}/submit`,
+        body,
+        idempotencyKey: key,
+        schema: campaignSchema,
+      }),
+
+    // Submitted campaigns, newest first.
+
+    listCampaigns: (businessId: string, query: CampaignListQuery = {}, signal?: AbortSignal) =>
+      apiRequest(getToken, {
+        method: 'GET',
+        path: campaigns(businessId),
+        query,
+        schema: campaignListSchema,
+        ...withSignal(signal),
+      }),
+
+    getCampaign: (businessId: string, campaignId: string, signal?: AbortSignal) =>
+      apiRequest(getToken, {
+        method: 'GET',
+        path: campaign(businessId, campaignId),
+        schema: campaignSchema,
+        ...withSignal(signal),
+      }),
+
+    /** Goes on from the step where it stopped. */
+    retryCampaign: (businessId: string, campaignId: string, key: string) =>
+      apiRequest(getToken, {
+        method: 'POST',
+        path: `${campaign(businessId, campaignId)}/retry`,
+        idempotencyKey: key,
+        schema: campaignSchema,
+      }),
+
+    /** Deletes what was made on Facebook; the draft opens again. */
+    deleteCreated: (businessId: string, campaignId: string, key: string) =>
+      apiRequest(getToken, {
+        method: 'POST',
+        path: `${campaign(businessId, campaignId)}/delete-created`,
+        idempotencyKey: key,
+        schema: campaignSchema,
+      }),
+
+    /** Looks again for a payment method; when there is one, the publish goes on. */
+    recheckPayment: (businessId: string, campaignId: string) =>
+      apiRequest(getToken, {
+        method: 'POST',
+        path: `${campaign(businessId, campaignId)}/recheck-payment`,
+        schema: campaignSchema,
       }),
   };
 }
