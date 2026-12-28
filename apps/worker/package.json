@@ -10,7 +10,8 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "ai:resume": "tsx --conditions=@marketing-os/source --env-file-if-exists=../../.env scripts/ai-resume.ts"
+    "ai:resume": "tsx --conditions=@marketing-os/source --env-file-if-exists=../../.env scripts/ai-resume.ts",
+    "meta:publish": "tsx --conditions=@marketing-os/source --env-file-if-exists=../../.env scripts/meta-publish.ts"
   },
   "dependencies": {
     "@marketing-os/ai": "workspace:*",

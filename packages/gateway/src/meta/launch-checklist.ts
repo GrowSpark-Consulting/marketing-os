@@ -309,6 +309,13 @@ function adPolicy({ policyFlags }: ChecklistFacts): Outcome {
       );
 }
 
+/**
+ * What stops a submit (day 19). A missing payment method does not: the campaign is made, paused, and waits
+ * for it.
+ */
+export const blockingItems = (items: readonly ChecklistItem[]): ChecklistItem[] =>
+  items.filter((item) => item.status === 'fail' && item.key !== 'payment_method');
+
 export function launchChecklist(facts: ChecklistFacts): LaunchChecklist {
   const outcomes: Record<ChecklistItemKey, Outcome | null> = {
     steps_complete: stepsComplete(facts),
@@ -328,5 +335,9 @@ export function launchChecklist(facts: ChecklistFacts): LaunchChecklist {
     const outcome = outcomes[key];
     return outcome === null ? [] : [{ key, label: LABELS[key], ...outcome }];
   });
-  return { ready: items.every((item) => item.status !== 'fail'), items };
+  return {
+    ready: items.every((item) => item.status !== 'fail'),
+    canSubmit: blockingItems(items).length === 0,
+    items,
+  };
 }

@@ -82,6 +82,15 @@ const envSchema = z
         )
         .optional(),
     ),
+    // Publishing campaigns to Meta (day 19, D29), for the whole platform. A business also needs its
+    // feature flag `meta_publish`. Default off: nothing is created on Meta. The worker reads it.
+    META_PUBLISH_ENABLED: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .pipe(z.enum(['', 'true', 'false'], { error: 'Must be "true" or "false"' }))
+      .default('false')
+      .transform((value) => value === 'true'),
     // Vault master keys (D13): parsed and validated by parseVaultKeys below, which never reports a
     // value. Required in every environment, so the API and worker refuse to start without them.
     VAULT_MASTER_KEYS: z.string().optional(),
@@ -174,6 +183,8 @@ export type Config = Readonly<{
   emailProvider: 'log' | 'resend';
   /** Set when emailProvider is "resend". The key is a platform secret: never log or return it. */
   resend: Readonly<{ apiKey: string; from: string }> | undefined;
+  /** META_PUBLISH_ENABLED: campaigns may go to Meta (with the business's flag as well). */
+  metaPublishEnabled: boolean;
   /** OPENAI_API_KEY is set (the value itself is read only inside packages/ai). */
   openAiKeyConfigured: boolean;
   clerk: Readonly<{
@@ -226,6 +237,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       e.EMAIL_PROVIDER === 'resend' && e.RESEND_API_KEY !== undefined && e.EMAIL_FROM !== undefined
         ? Object.freeze({ apiKey: e.RESEND_API_KEY, from: e.EMAIL_FROM })
         : undefined,
+    metaPublishEnabled: e.META_PUBLISH_ENABLED,
     openAiKeyConfigured: e.OPENAI_API_KEY !== undefined,
     clerk: Object.freeze({
       secretKey: e.CLERK_SECRET_KEY,

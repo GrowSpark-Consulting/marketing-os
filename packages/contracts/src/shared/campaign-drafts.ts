@@ -9,6 +9,7 @@
  * GET    …/campaign-drafts/{draftId}                              → campaignDraftSchema        (any member)
  * PATCH  …/campaign-drafts/{draftId}/steps/{step}   the step's request schema → campaignDraftSchema (drafts.write)
  * DELETE …/campaign-drafts/{draftId}                              → 204                        (drafts.write)
+ * POST   …/campaign-drafts/{draftId}/submit         publish it (day 19: campaigns.ts) → 202 campaignSchema     (drafts.write)
  * POST   …/campaign-drafts/{draftId}/checklist      "check again" (day 18: campaign-checklist.ts) → campaignDraftSchema (drafts.write)
  * GET    …/campaign-drafts/{draftId}/targeting/locations       ?q&types&countryCode → locationSearchResultSchema (drafts.write)
  * GET    …/campaign-drafts/{draftId}/targeting/interests       ?q   → interestSearchResultSchema  (drafts.write)
@@ -528,6 +529,11 @@ export const campaignDraftSchema = z.strictObject({
   steps: campaignStepsSchema,
   /** What still stops this campaign (campaign-checklist.ts). Optional since day 18: always sent. */
   checklist: launchChecklistSchema.optional(),
+  /**
+   * The campaign made from this draft, while it is `submitted` (campaigns.ts). Optional since day 19: always
+   * sent.
+   */
+  campaignId: uuid.nullable().optional(),
   createdBy: activityActorSchema,
   createdAt: isoDate,
   updatedAt: isoDate,

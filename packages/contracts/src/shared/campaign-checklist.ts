@@ -7,8 +7,8 @@
  * POST …/campaign-drafts/{draftId}/checklist   no body → campaignDraftSchema (drafts.write)
  *   "Check again": opens the landing page once more and returns the draft. The other items never need it.
  *
- * - `ready` is false while one item is `fail`: the campaign cannot be submitted then (day 19). A `warning`
- *   is worth showing, and never stops anyone.
+ * - `ready` is false while one item is `fail`. A `warning` is worth showing, and never stops anyone.
+ * - `canSubmit` (day 19): the campaign can be submitted. Only a missing payment method may still fail then.
  * - Only items that apply are listed: `privacy_link` for an instant form, `landing_page` for a landing page,
  *   `pixel` once the way of collecting leads is chosen.
  * - Show `reason` and, when it is not a pass, `nextStep`: both are plain English. `fixIn` says where: a step
@@ -74,6 +74,11 @@ export type ChecklistItem = z.infer<typeof checklistItemSchema>;
 export const launchChecklistSchema = z.strictObject({
   /** No item is `fail`: the campaign can be submitted. */
   ready: z.boolean(),
+  /**
+   * Day 19: use this for the Submit button. As `ready`, but a missing payment method does not stop a submit
+   * (campaigns.ts). Optional since day 19: always sent.
+   */
+  canSubmit: z.boolean().optional(),
   /** In the order of CHECKLIST_ITEMS, each at most once. */
   items: z.array(checklistItemSchema),
 });

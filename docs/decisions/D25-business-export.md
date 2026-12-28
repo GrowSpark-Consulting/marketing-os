@@ -68,6 +68,10 @@ Owner = whose schema file.
 | 40  | `meta_leads`            | A     | Day 16. → contacts, lead_forms. Personal data, like contacts                                                                                                                                                             |
 | 41  | `meta_lead_payloads`    | A     | Day 16. → meta_leads. Raw answers kept 30 days (plan D18): exported with `expires_at` unchanged; the target's clean-up deletes them on time                                                                              |
 | 42  | `campaign_drafts`       | A     | Day 17. Holds Meta's ad account, location and interest IDs, no key to connected_assets                                                                                                                                   |
+| 43  | `campaigns`             | A     | Day 19. → campaign_drafts, approvals, scheduled_tasks. Restrict: history. `job_id` and the lease are not portable: cleared on import; one in progress becomes `failed` and is retried by a person                        |
+| 44  | `ad_sets`               | A     | Day 19. → campaigns                                                                                                                                                                                                      |
+| 45  | `ad_creatives`          | A     | Day 19. → campaigns                                                                                                                                                                                                      |
+| 46  | `ads`                   | A     | Day 19. → ad_sets, ad_creatives. `id` is the `utm_content` of landing pages: kept                                                                                                                                        |
 
 ### Not exported
 

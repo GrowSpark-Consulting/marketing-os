@@ -42,6 +42,7 @@ import {
   type Checked,
 } from './gateway.js';
 import { expireApproval } from './jobs/approval-expire.js';
+import { isChecklistConflict, releaseCampaign } from './meta/campaign-store.js';
 import { notifyUsers } from './notifications.js';
 import { roleOf } from './policy.js';
 import { GatewayRefusal, refusal } from './refusal.js';
@@ -301,7 +302,9 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
           'pending',
           error.refusal === 'spend_guardrail'
             ? `${error.error.message} Change the limit first, or reject this with a note.`
-            : 'This action is no longer allowed. Reject it with a note.',
+            : isChecklistConflict(error.error)
+              ? `${error.error.message} Fix it first, or reject this with a note.`
+              : 'This action is no longer allowed. Reject it with a note.',
         );
       };
       const checked: Checked = await recheck(row).catch(noLongerAllowed);
@@ -336,7 +339,7 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
             }),
             { jobId },
           );
-          await action.inTransaction(tx, input, jobId);
+          await action.inTransaction(tx, input, jobId, { approvalId: row.id });
           await recordActivity(
             'approval.approved',
             { type: 'approval', id: row.id },
@@ -390,6 +393,7 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
           { actionType: row.actionType },
           tx,
         );
+        await releaseCampaign(tx, row, 'rejected');
         await tellRequester(row, 'Request rejected', `"${row.title}" was rejected: ${note}`, tx);
         return true;
       });
@@ -428,6 +432,7 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
           { actionType: row.actionType },
           tx,
         );
+        await releaseCampaign(tx, row, 'cancelled');
         await tellRequester(row, 'Request cancelled', `"${row.title}" was cancelled.`, tx);
         return true;
       });

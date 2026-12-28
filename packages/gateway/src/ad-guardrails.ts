@@ -21,6 +21,7 @@ import { z } from 'zod';
 import {
   LIMIT_NOT_SET_TEXT,
   monthlyExcess,
+  mostSpentInAMonth,
   overLimitText,
   type PlannedBudget,
 } from './ad-spend.js';
@@ -129,6 +130,12 @@ export async function holdMonthlyLimit(
   await tx.businessSetting.updateMany({ where: { key }, data: { key } });
   await assertWithinMonthlyLimit(ad, now, tx);
 }
+
+/** For the business's Autopilot limit on spend: the most the action may spend in any one month. */
+export const adSpendOf = (ad: AdAction | undefined): { spend?: Money } =>
+  ad === undefined || ad.budget === null
+    ? {}
+    : { spend: { amountMinor: mostSpentInAMonth(ad.budget), currency: ad.currency } };
 
 /** Rule 2: changed by more than the set percentage since the day began (a rise or a cut). */
 async function changesTooMuch(ad: AdAction): Promise<boolean> {

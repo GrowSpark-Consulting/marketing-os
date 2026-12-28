@@ -42,10 +42,21 @@ describe('loadConfig', () => {
       webAppUrl: 'http://localhost:3000',
       emailProvider: 'log',
       resend: undefined,
+      metaPublishEnabled: false,
       openAiKeyConfigured: false,
       clerk: { secretKey: undefined, publishableKey: undefined, jwtKey: undefined },
       vaultKeyring: expect.objectContaining({ activeVersion: 'v1', versions: ['v1'] }) as unknown,
     });
+  });
+
+  it('publishes to Meta only when META_PUBLISH_ENABLED says "true"', () => {
+    const enabled = (value: string) =>
+      loadConfig({ ...validEnv, META_PUBLISH_ENABLED: value }).metaPublishEnabled;
+    expect(['true', ' TRUE ', 'false', ''].map(enabled)).toEqual([true, true, false, false]);
+    // A typo must not decide about money, in either direction.
+    expect(configErrorOf({ ...validEnv, META_PUBLISH_ENABLED: 'yes' }).problems).toEqual([
+      'META_PUBLISH_ENABLED: Must be "true" or "false"',
+    ]);
   });
 
   it('reads the Clerk keys and the web app URL; empty keys mean "not set"', () => {

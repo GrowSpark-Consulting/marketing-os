@@ -6,10 +6,14 @@ import { getContext, recordActivity } from '@marketing-os/core';
 import { defineJob } from '@marketing-os/queue';
 import { notifyRoles } from '../notifications.js';
 import type { AdImages } from './ad-images.js';
+import type { CampaignPublisher } from './campaign-publish.js';
 import type { MetaConnections } from './connections.js';
 import {
   metaAdImagesSendJob,
   metaAssetsSyncJob,
+  metaCampaignDeleteJob,
+  metaCampaignPublishJob,
+  metaCampaignStartJob,
   metaDataDeletionJob,
   metaTokenHealthJob,
 } from './jobs.js';
@@ -127,3 +131,25 @@ export function metaAdImagesSendHandler(images: AdImages) {
     return outcome;
   });
 }
+
+// ---- Day 19: publishing campaigns -----------------------------------------------------------------------
+
+/** Makes the campaign on Meta, paused, then switches it on (campaign-publish.ts). */
+export const metaCampaignPublishHandler = (publisher: CampaignPublisher) =>
+  defineJob(metaCampaignPublishJob, ({ payload, jobId, willRetry, logger }) =>
+    publisher.publish({ jobId: payload.forJobId ?? jobId, willRetry, logger }),
+  );
+
+/** Deletes on Meta what an unfinished publish made. */
+export const metaCampaignDeleteHandler = (publisher: CampaignPublisher) =>
+  defineJob(metaCampaignDeleteJob, ({ payload, jobId, willRetry, logger }) =>
+    publisher.remove({ jobId: payload.forJobId ?? jobId, willRetry, logger }),
+  );
+
+/** The scheduled start of a campaign. */
+export const metaCampaignStartHandler = (publisher: CampaignPublisher) =>
+  defineJob(metaCampaignStartJob, async ({ payload, jobId, willRetry, logger }) => {
+    const { campaignId, scheduledTaskId } = payload;
+    if (scheduledTaskId === undefined) return { outcome: 'not_current' as const };
+    return publisher.start({ campaignId, scheduledTaskId, jobId, willRetry, logger });
+  });

@@ -185,6 +185,10 @@ services:
         sync: false
       - key: META_LOGIN_CONFIG_ID
         sync: false
+      # Publishing campaigns to Meta (day 19, D29): off until the controlled test
+      # (docs/staging-runbook.md section 11). Set "true" by hand in the Environment tab.
+      - key: META_PUBLISH_ENABLED
+        sync: false
       # Object storage (D20): Cloudflare R2. Optional until the R2 account exists: without
       # STORAGE_ENDPOINT, file routes answer 503 (docs/staging-runbook.md section 10).
       - key: STORAGE_ENDPOINT

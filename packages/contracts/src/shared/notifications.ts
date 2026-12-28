@@ -55,6 +55,13 @@ export const NOTIFICATION_TYPES = [
    * data in the title or body; the link opens the contact. entity contact
    */
   'lead.new',
+  /**
+   * Day 19. To the member who submitted a campaign: it stopped (a step failed, no payment method, a check
+   * said no, publishing is switched off). entity campaign
+   */
+  'campaign.needs_attention',
+  /** Day 19. To the member who submitted a campaign: it is switched on. entity campaign */
+  'campaign.live',
 ] as const;
 
 export const notificationEntitySchema = z.strictObject({

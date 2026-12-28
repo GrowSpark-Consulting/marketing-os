@@ -98,6 +98,9 @@ export {
 } from './meta/connections.js';
 export {
   metaAdImagesSendHandler,
+  metaCampaignDeleteHandler,
+  metaCampaignPublishHandler,
+  metaCampaignStartHandler,
   metaAssetsSyncHandler,
   metaDataDeletionHandler,
   metaTokenHealthHandler,
@@ -113,6 +116,9 @@ export {
 export { createCampaignAi, type CampaignAi, type CampaignAiOptions } from './meta/campaign-ai.js';
 export {
   metaAdImagesSendJob,
+  metaCampaignDeleteJob,
+  metaCampaignPublishJob,
+  metaCampaignStartJob,
   metaAssetsSyncJob,
   metaDataDeletionJob,
   metaLeadProcessJob,
@@ -131,6 +137,26 @@ export {
   type CampaignDraftsOptions,
   type CampaignStepSave,
 } from './meta/campaign-drafts.js';
+export { campaignActions, type CampaignActionsOptions } from './meta/campaign-actions.js';
+export {
+  createCampaignPublisher,
+  type CampaignPublisher,
+  type CampaignPublisherOptions,
+  type CampaignRun,
+  type CampaignRunResult,
+} from './meta/campaign-publish.js';
+export { CAMPAIGN_STUCK_MS } from './meta/campaign-store.js';
+export {
+  createCampaigns,
+  type CampaignListQuery,
+  type Campaigns,
+  type CampaignsOptions,
+} from './meta/campaigns.js';
+export {
+  createPublishSwitch,
+  META_PUBLISH_FLAG,
+  type PublishSwitch,
+} from './meta/publish-switch.js';
 export { CAMPAIGN_GOAL_FLAGS } from './meta/campaign-goals.js';
 export { getAdSpendLimit, setAdSpendLimit } from './meta/spend-limits.js';
 export {

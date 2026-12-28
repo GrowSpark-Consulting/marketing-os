@@ -3,7 +3,7 @@
  * "rescheduling a start date runs the guardrails and approval rules again"). Built on day 15 with
  * the registry API (registry.ts).
  *
- * A task that needs approval has `approval_id`. Rescheduling it, running it now or retrying it goes
+ * A task that needs approval has `approval_id`, or starts a campaign (day 19). Rescheduling it, running it now or retrying it goes
  * through the gateway as the action `scheduled_task.change` (`gateway.authorize`, authorizeOnly):
  * - an Owner or Admin is self-approved and the change is applied at once (logged with
  *   `selfApproved`);
@@ -31,6 +31,9 @@ import {
 } from '@marketing-os/queue';
 import { z } from 'zod';
 import { defineAction } from '../actions.js';
+import { adSpendOf } from '../ad-guardrails.js';
+import { adActionOfStart, moveCampaignStart } from '../meta/campaign-schedule.js';
+import { metaCampaignStartJob } from '../meta/jobs.js';
 
 const isoDate = z.iso.datetime({ offset: false });
 
@@ -94,6 +97,14 @@ export function assertRescheduleInput(
     throw fieldError('pattern', 'not_repeating', 'This task does not repeat.');
   }
 }
+
+/**
+ * Changing when it runs needs the approval rules: the task carries out an approval, or it switches on a
+ * campaign (day 19). An Owner's own campaign has no approval, and moving its start is still a decision
+ * about money.
+ */
+export const needsApprovalRules = (row: Pick<TaskRow, 'approvalId' | 'kind'>): boolean =>
+  row.approvalId !== null || row.kind === metaCampaignStartJob.name;
 
 /** True while the task's reschedule or run now waits for approval. */
 export function hasPendingChange(row: TaskRow): boolean {
@@ -189,6 +200,9 @@ export async function applyChange(
     });
     if (changed.count === 0) return false;
     if (jobId !== null) await queueTaskRun(tx, row, runFor, jobId);
+    if (row.kind === metaCampaignStartJob.name && change !== 'retry') {
+      await moveCampaignStart(tx, row.id, runFor);
+    }
     await recordActivity(
       ACTIVITY[change],
       { type: 'scheduled_task', id: row.id },
@@ -291,10 +305,16 @@ export function scheduledTaskChangeAction(now: () => Date = () => new Date()) {
       ],
     }),
     // Same conservative measure as any live change: Autopilot needs `allowLiveChanges`.
-    limits: () => ({ changesLive: true }),
+    limits: (_input, ad) => ({ ...adSpendOf(ad), changesLive: true }),
+    /** The start of a campaign: its budget is checked against the monthly limit from the new start on. */
+    async adAction(input) {
+      const row = await loadTask(input.taskId);
+      if (row?.kind !== metaCampaignStartJob.name) return undefined;
+      return adActionOfStart(row.id, input.runAt === null ? null : new Date(input.runAt), now());
+    },
     async check(input) {
       const row = await loadTask(input.taskId);
-      if (row === null || row.approvalId === null || row.title !== input.taskTitle) {
+      if (row === null || !needsApprovalRules(row) || row.title !== input.taskTitle) {
         throw taskConflict('invalid_state', row?.status ?? 'unknown');
       }
       // On approve the pending change is this request itself: allowed.

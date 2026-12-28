@@ -85,6 +85,10 @@ model Business {
   webhookEvents        WebhookEvent[]
   campaignDrafts       CampaignDraft[]
   metaAdImages         MetaAdImage[]
+  campaigns            Campaign[]
+  adSets               AdSet[]
+  adCreatives          AdCreative[]
+  ads                  Ad[]
 
   @@map("businesses")
 }

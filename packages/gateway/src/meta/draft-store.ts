@@ -101,7 +101,8 @@ export function budgetOf(
 /**
  * The budgets of the ad account's submitted campaigns, `exceptDraftId` left out. Submitted counts from
  * the submit on, also while the campaign waits for approval, so two campaigns waiting at once cannot
- * both be promised the same money. Day 19 adds the published campaigns' own state here.
+ * both be promised the same money. A start that was moved, or a campaign that was switched on later, is
+ * the campaign's own (day 19); a draft that opened again (not approved, deleted) no longer counts.
  */
 export async function submittedBudgets(
   db: Pick<TenantTransaction, 'campaignDraft'>,
@@ -115,7 +116,17 @@ export async function submittedBudgets(
       deletedAt: null,
       ...(exceptDraftId === null ? {} : { id: { not: exceptDraftId } }),
     },
-    select: { steps: true, adAccountTimezone: true, updatedAt: true },
+    select: {
+      steps: true,
+      adAccountTimezone: true,
+      updatedAt: true,
+      campaigns: {
+        where: { status: { notIn: ['deleted', 'not_approved'] } },
+        select: { startsAt: true, activatedAt: true },
+        orderBy: { id: 'desc' },
+        take: 1,
+      },
+    },
   });
   return rows.flatMap((row) => {
     // A row that cannot be read must not make the sum too low: the parse error stops the action.
@@ -124,6 +135,8 @@ export async function submittedBudgets(
       row.adAccountTimezone,
       row.updatedAt,
     );
-    return budget === null ? [] : [budget];
+    if (budget === null) return [];
+    const start = row.campaigns[0]?.startsAt ?? row.campaigns[0]?.activatedAt ?? null;
+    return [start === null ? budget : { ...budget, start }];
   });
 }

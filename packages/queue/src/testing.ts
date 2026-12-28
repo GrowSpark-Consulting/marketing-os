@@ -17,6 +17,8 @@ export async function deliverOutbox(
   definitions: readonly JobDefinition<any>[],
   runtime: JobRuntime,
   now: () => Date = () => new Date(),
+  /** 1: a failure is final. More: a job that throws may be tried again by the next delivery. */
+  maxAttempts = 1,
 ): Promise<number> {
   const byName = definitionsByName(definitions);
   const rows = await runWithContext(
@@ -39,7 +41,7 @@ export async function deliverOutbox(
     if (row.runAt !== null && row.runAt > now()) continue;
     await runJob(
       definition,
-      { id: row.jobId, name: row.jobName, data: row.payload, attemptsMade: 0, maxAttempts: 1 },
+      { id: row.jobId, name: row.jobName, data: row.payload, attemptsMade: 0, maxAttempts },
       runtime,
     );
     await runWithContext(

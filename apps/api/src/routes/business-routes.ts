@@ -135,6 +135,7 @@ import {
 import { getJobHandler } from './jobs.js';
 import { getAdSpendLimitHandler, setAdSpendLimitHandler } from './ad-spend.js';
 import { campaignDraftHandlers } from './campaign-drafts.js';
+import { campaignHandlers } from './campaigns.js';
 import { leadFormHandlers } from './lead-forms.js';
 import { scheduledTaskHandlers } from './scheduled-tasks.js';
 import { listMembersHandler, removeMemberHandler, updateMemberHandler } from './members.js';
@@ -1070,6 +1071,48 @@ export const BUSINESS_ROUTES = [
     permission: 'drafts.write',
     idempotent: true,
   },
+  // Day 19: publishing (D29). Submit, retry and delete go through the action gateway: an Editor's submit
+  // waits in the Approvals inbox (V1 plan 9.7).
+  {
+    operation: 'submitCampaignDraft',
+    method: 'POST',
+    path: '/campaign-drafts/:draftId/submit',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { reason: 'Ready for the new season' },
+  },
+  {
+    operation: 'listCampaigns',
+    method: 'GET',
+    path: '/campaigns',
+    permission: 'business.read',
+  },
+  {
+    operation: 'getCampaign',
+    method: 'GET',
+    path: '/campaigns/:campaignId',
+    permission: 'business.read',
+  },
+  {
+    operation: 'retryCampaign',
+    method: 'POST',
+    path: '/campaigns/:campaignId/retry',
+    permission: 'drafts.write',
+    idempotent: true,
+  },
+  {
+    operation: 'deleteCreatedCampaign',
+    method: 'POST',
+    path: '/campaigns/:campaignId/delete-created',
+    permission: 'drafts.write',
+    idempotent: true,
+  },
+  {
+    operation: 'recheckCampaignPayment',
+    method: 'POST',
+    path: '/campaigns/:campaignId/recheck-payment',
+    permission: 'drafts.write',
+  },
   // Scheduled-task registry (day 15; V1 plan 3.7, Module 6): everyone sees it; Owner, Admin and
   // Editor change it. A task that needs approval keeps its approval rules (V1 plan 9.7).
   {
@@ -1157,6 +1200,8 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
   const leads = leadFormHandlers(deps);
   const metaLeadFormsLimit = rateLimit(deps.rateLimits, RATE_LIMITS.metaLeadForms);
   const drafts = campaignDraftHandlers(deps);
+  const campaigns = campaignHandlers(deps);
+  const publishLimit = rateLimit(deps.rateLimits, RATE_LIMITS.campaignPublish);
   const targetingLimit = rateLimit(deps.rateLimits, RATE_LIMITS.metaTargeting);
   return {
     getBusiness: [getBusinessHandler],
@@ -1316,6 +1361,12 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     writeAdCopy: [drafts.writeAdCopy],
     suggestAudiences: [targetingLimit, drafts.suggestAudiences],
     checkAdPolicy: [drafts.checkPolicy],
+    submitCampaignDraft: [publishLimit, campaigns.submit],
+    listCampaigns: [campaigns.list],
+    getCampaign: [campaigns.get],
+    retryCampaign: [publishLimit, campaigns.retry],
+    deleteCreatedCampaign: [publishLimit, campaigns.deleteCreated],
+    recheckCampaignPayment: [publishLimit, campaigns.recheckPayment],
     listScheduledTasks: [tasks.list],
     getScheduledTask: [tasks.get],
     pauseScheduledTask: [tasks.pause],

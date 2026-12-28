@@ -27,6 +27,7 @@ import {
   changeInputOf,
   hasPendingChange,
   loadTask,
+  needsApprovalRules,
   SCHEDULED_TASK_CHANGE_ACTION,
   TASK_INCLUDE,
   taskConflict,
@@ -199,7 +200,7 @@ export function createScheduledTasks(options: ScheduledTasksOptions): ScheduledT
     const at = now();
     assertChangeAllowed(row, kind, runAt, pattern, at);
     let meta = {};
-    if (row.approvalId !== null) {
+    if (needsApprovalRules(row)) {
       const decided = await options.gateway.authorize(
         {
           type: SCHEDULED_TASK_CHANGE_ACTION,
@@ -300,7 +301,7 @@ export function createScheduledTasks(options: ScheduledTasksOptions): ScheduledT
       const due = row.nextRunAt === null || row.nextRunAt.getTime() <= at.getTime();
       // The approved time passed while paused: running it now is a new time, so the approval
       // rules apply (a run now).
-      if (due && row.approvalId !== null) return change(row, 'run_now', null, null);
+      if (due && needsApprovalRules(row)) return change(row, 'run_now', null, null);
       const runAt = due || row.nextRunAt === null ? at : row.nextRunAt;
       const jobId = taskRunJobId(row.id);
       const changed = await getContext().db.$transaction(async (tx) => {

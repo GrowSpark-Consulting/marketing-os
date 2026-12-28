@@ -20,6 +20,7 @@ import {
   CAMPAIGN,
   codes,
   createCampaignHarness,
+  expectNoStoragePath,
   refusedCodes,
   TARGETING,
   warningCodes,
@@ -76,6 +77,40 @@ const answering = (...answers: Recorded[]) => {
   meta.setRoutes({ ...TARGETING, [UPLOAD]: answers });
 };
 const uploaded = fixture('ad-image-uploaded');
+
+describe('where a file is stored stays ours (day 19)', () => {
+  it('the guard on every answer of these tests catches a key, a path and a bucket', () => {
+    for (const leak of [
+      '{"storageKey":"x"}',
+      '{"url":"businesses/01950000-0000-7000-8000-000000000001/media/a.jpg"}',
+      '{"file":"media/1/original.jpg"}',
+      '{"bucket":"growspark-files-private"}',
+    ]) {
+      expect(() => {
+        expectNoStoragePath(leak);
+      }).toThrow();
+    }
+  });
+
+  it('drafts, lists, steps, the checklist and errors never name it', async () => {
+    const draft = await newDraft(main);
+    const mediaId = await image(main, { width: 100, height: 100 });
+    const path = `/campaign-drafts/${draft.id}`;
+    const answers = [
+      await main.call('patch', `${path}/steps/ad`, singleAd(mediaId)),
+      await main.call('get', path),
+      await main.call('get', '/campaign-drafts'),
+      await main.call('post', `${path}/checklist`),
+      await main.call('patch', `${path}/steps/ad`, { cards: [{ mediaId: randomUUID() }] }),
+    ];
+    expect(answers.map((res) => res.status)).toEqual([200, 200, 200, 200, 400]);
+    const row = await db(main).mediaAsset.findFirstOrThrow({ where: { id: mediaId } });
+    for (const res of answers) {
+      expectNoStoragePath(res.text);
+      expect(res.text).not.toContain(row.storageKey);
+    }
+  });
+});
 
 describe('step 3: the ad', () => {
   it('takes an image of the media library and the texts, and becomes valid', async () => {

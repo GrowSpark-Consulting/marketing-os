@@ -65,7 +65,8 @@ feed and carousel guides, lead ads guide (buttons), Advertising Standards.
 ## The pre-launch checklist
 
 Worked out again on every read of the draft (`checklist`). **One `fail` and the campaign cannot be
-submitted** (`ready: false`); a `warning` never stops anyone.
+submitted** (`ready: false`); a `warning` never stops anyone. **Changed on day 19 (D29):** a missing payment
+method no longer stops the submit; `canSubmit` says whether it is possible.
 
 | Item                  | Pass                                        | Warning                                               | Fail                                                                     |
 | --------------------- | ------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------ |
@@ -98,7 +99,7 @@ submitted** (`ready: false`); a `warning` never stops anyone.
 - Only the result, the address and the time are kept. Nothing from the page is stored, shown or logged.
 - A changed address needs a new check. "Check again" is logged as `campaign_draft.checked`.
 
-## For day 19 (submit)
+## For day 19 (submit): done, see D29
 
 1. Open the landing page again and refuse when the checklist is not `ready`.
 2. Wait for, or send, images that are still `waiting`.
