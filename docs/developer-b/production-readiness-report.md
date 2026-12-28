@@ -1,10 +1,10 @@
 # Production readiness, 28 Dec 2026
 
-**Decision: NO-GO for production.** The code up to day 18 is ready for review. It has not been proven on a
-deployed API, with real Meta accounts or on Cloudflare R2, the public legal text is not approved, and a
-campaign cannot be submitted yet.
+**Decision: NO-GO for production.** The code up to day 19 is ready for review. It has not been proven on a
+deployed API, with real Meta accounts or on Cloudflare R2, the public legal text is not approved, and
+publishing is switched off: a submitted campaign ends as `publishing_off`, with nothing on Facebook.
 
-**Decision needed from the team:** review #64 to #68, then clear blockers 8, 6 and 1 in that order
+**Decision needed from the team:** review #70 to #74, then clear blockers 8, 6 and 1 in that order
 ([external-blockers.md](external-blockers.md)); they unlock every check still open.
 
 **The statuses.** _Mock verified:_ component and browser tests against the mock API. _Locally verified:_ also
@@ -19,9 +19,12 @@ tested with a real PostgreSQL. Nothing is staging verified or verified with a re
 | AI policy check       | Mock verified            | #66, as above                                                                      | Same (8)                                       |
 | Campaign checklist    | Mock verified            | #66, as above                                                                      | Review; staging (8)                            |
 | Spend limit           | Mock verified            | #66: wizard and Connected accounts                                                 | Review; Raja confirms the numbers (9)          |
-| Campaign submission   | Waiting for Developer A  | No route or contract on `main` at 0a1d92a. Submit is disabled and says so          | Contract and API (10), then the screens        |
+| Campaign submission   | Mock verified            | #74: refusals, double click, lost answer, roles; browser at four widths            | Review; staging (8)                            |
+| Campaign status page  | Mock verified            | #71: all 12 statuses, polling, retry, delete; browser at four widths               | Review; a real campaign (11)                   |
+| Payment method        | Mock verified            | #71: the window is a stand-in in the tests                                         | Try with real Meta (12)                        |
+| Campaign from a visit | Locally verified         | #73: `utm_campaign` and `utm_content` back to our IDs, with PostgreSQL 18          | Review; used by the Week 4 forms               |
 | Media Library         | Locally verified         | On `main`; API and worker tests with PostgreSQL, Redis and MinIO in CI             | R2 (6), staging (8)                            |
-| Media module boundary | Locally verified         | #67: six tests with PostgreSQL 18                                                  | Review; Developer A switches the gateway to it |
+| Media module boundary | Locally verified         | On `main`; #72 adds the file size: ten tests with PostgreSQL 18                    | Review; Developer A switches the gateway to it |
 | Meta Connect          | Mock verified            | On `main`; component tests; browser                                                | Meta app (1), real account (2), staging (8)    |
 | Contacts              | Mock verified            | On `main`; component tests; Developer A's API tests in CI                          | Staging (8)                                    |
 | Import/Export         | Mock verified            | As above                                                                           | Wording (4), R2 (6), staging (8)               |
@@ -40,11 +43,11 @@ tested with a real PostgreSQL. Nothing is staging verified or verified with a re
 
 | Kind                       | What ran on 28 Dec 2026                                                  | Result                                                       |
 | -------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------ |
-| Unit, MSW and component    | `vitest run` in `apps/web`, on the branch of #68                         | 84 files, 765 tests pass                                     |
+| Unit, MSW and component    | `vitest run` in `apps/web`, on the branch of #74                         | 90 files, 859 tests pass                                     |
 | Static checks              | Type-check, ESLint and Prettier for `apps/web`                           | Pass                                                         |
-| Build                      | Production build of the web app, on #66                                  | Pass                                                         |
+| Build                      | Production build of the web app, on #74                                  | Pass                                                         |
 | Browser with mocks         | Wizard walk-through and all pages, in Chromium                           | Pass                                                         |
-| `packages/media`           | Integration tests, on Developer B's computer with a temporary PostgreSQL | 6 tests pass                                                 |
+| `packages/media`           | Integration tests, on Developer B's computer with a temporary PostgreSQL | 10 tests pass                                                |
 | API and worker integration | CI on #64, #65 and #66 (PostgreSQL, Redis, MinIO)                        | Pass; #65 on the second run                                  |
 | Staging, real Meta, R2     | Nothing                                                                  | **Not run.** Last staging run: 24 Dec, 10 passed, 12 skipped |
 
@@ -55,7 +58,7 @@ that do not touch that code: "two saves of the same phone at the same moment" (`
 
 ## Go when
 
-1. #64 to #68 are reviewed and merged, and `main` is fully green.
+1. #70 to #74 are reviewed and merged, and `main` is fully green.
 2. The staging API runs and the Playwright suite passes with no skipped test.
 3. The R2 checklist and a live Meta connection are recorded as passed.
 4. The legal text, consent wording, support address and ad spend numbers are approved.
