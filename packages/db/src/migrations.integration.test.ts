@@ -46,7 +46,7 @@ afterAll(async () => {
   await db?.end();
   await admin.query(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`);
   await admin.end();
-});
+}, 60_000);
 
 describe('migrations', () => {
   it('apply cleanly to an empty database', () => {

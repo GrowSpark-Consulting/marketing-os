@@ -314,6 +314,9 @@ async function writeErrorReport(
   );
 }
 
+/** All 50,000 rows are in by now: a stalled disk should not turn that into a failed import. */
+const FINISH_LIMITS = { maxWait: 10_000, timeout: 120_000 };
+
 async function finishImport(
   deps: ContactImportDependencies,
   ctx: ExecutionContext,
@@ -377,7 +380,7 @@ async function finishImport(
         title: 'Delete an import file',
       },
     );
-  });
+  }, FINISH_LIMITS);
 }
 
 export function contactImportRunHandler(deps: ContactImportDependencies) {

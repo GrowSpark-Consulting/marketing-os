@@ -19,6 +19,13 @@ export const SECRET_OMIT = {
   secret: { ciphertext: true, iv: true, authTag: true, wrappedKey: true },
 } as const;
 
+/**
+ * How long a transaction may wait for a free connection, and run, unless the call says otherwise. Prisma's own limits
+ * (2 s and 5 s) fail healthy work when the database's disk stalls for a moment: that was the import test that failed
+ * now and then (Week 5; a checkpoint forced by another suite held every write for up to 34 s).
+ */
+export const TRANSACTION_LIMITS = Object.freeze({ maxWait: 10_000, timeout: 15_000 });
+
 export interface PrismaClientOptions {
   connectionString: string;
   /** Maximum connections in the pool. Default 10 (node-postgres default). */
@@ -45,5 +52,5 @@ export function createPrismaClient(options: PrismaClientOptions): PrismaClient {
       onPoolError: () => undefined,
     },
   );
-  return new PrismaClient({ adapter, omit: SECRET_OMIT });
+  return new PrismaClient({ adapter, omit: SECRET_OMIT, transactionOptions: TRANSACTION_LIMITS });
 }

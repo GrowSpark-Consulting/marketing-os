@@ -61,7 +61,7 @@ afterAll(async () => {
   await db.end();
   await admin.query(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`);
   await admin.end();
-});
+}, 60_000);
 
 async function grantsToDataApiRoles(): Promise<string[]> {
   const result = await db.query<{ grant: string }>(
