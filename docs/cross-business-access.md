@@ -65,6 +65,7 @@ than one business; the last column says exactly which.
 | `identity`        | `createBusinessWithOwner`  | one    | the new business                       |
 | `identity`        | `findInvitationBusinessId` | across | the business ID of one invitation      |
 | `platform`        | `listAiTasks`              | none   | AI tasks and models                    |
+| `platform`        | `listActionPolicies`       | none   | what needs an approval                 |
 | `platform`        | `getSetting`               | none   | a platform setting                     |
 | `platform`        | `setSetting`               | none   | a platform setting                     |
 | `platform`        | `deleteSetting`            | none   | a platform setting                     |

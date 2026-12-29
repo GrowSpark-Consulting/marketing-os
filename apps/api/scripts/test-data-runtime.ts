@@ -74,8 +74,8 @@ export function openTestDataRuntime(): TestDataRuntime {
         database,
         identity: database.identity,
         directory: createClerkDirectory(config.clerk.secretKey),
-        gateway: createGateway({ actions }),
-        approvals: createApprovals({ database, actions }),
+        gateway: createGateway({ platform: database.platform, actions }),
+        approvals: createApprovals({ database, platform: database.platform, actions }),
       },
     };
   } catch (error) {

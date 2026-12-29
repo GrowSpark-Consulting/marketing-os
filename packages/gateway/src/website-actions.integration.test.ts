@@ -65,8 +65,8 @@ const website: WebsiteModule = {
   },
 };
 const actions = createActionRegistry(websiteActions(website));
-const gateway = createGateway({ actions });
-const approvals = createApprovals({ database, actions });
+const gateway = createGateway({ platform: database.platform, actions });
+const approvals = createApprovals({ database, platform: database.platform, actions });
 
 beforeAll(async () => {
   const business = await createTestBusiness(database, 'site');
@@ -410,7 +410,10 @@ it('another business gets 404 for both, and nothing is queued', async () => {
 });
 
 it('without the website module: 503, and nothing is queued', async () => {
-  const none = createGateway({ actions: createActionRegistry(websiteActions(undefined)) });
+  const none = createGateway({
+    platform: database.platform,
+    actions: createActionRegistry(websiteActions(undefined)),
+  });
   const before = (await jobsOf('site.publish')).length;
   for (const request of [PUBLISH, GO_LIVE]) {
     await refused(

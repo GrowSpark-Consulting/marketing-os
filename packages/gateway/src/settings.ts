@@ -5,6 +5,9 @@
  * - `gateway.autopilot_limits`: what Autopilot may do without approval. Not set → Autopilot behaves
  *   like Assist (every approval-class action needs approval).
  *     { maxSpend?: { amountMinor, currency }, maxPeopleReached?: int, allowLiveChanges?: boolean }
+ * - `gateway.approval_limits` (week 6, D39): { budgetChangePerDay: money | null, broadcastPeople: int | null }: up to
+ *   here no approval is needed. Missing or unreadable → ₹2,000 a day, and every broadcast needs one.
+ * - `approvals.material_changes` (week 6, D40): after which changes an item of an approved plan needs its own approval.
  * - `approvals.expiry_hours`: how long approvals wait, 1–720 hours, overriding each action's default.
  * - `ads.monthly_spend_cap:<ad account ID>`: { amountMinor, currency, setAt, setByUserId }, the most all
  *   campaigns of that ad account may plan to spend in a calendar month, in its currency (D27). Not set →
@@ -22,6 +25,11 @@
  *   and a running lead campaign got no lead for this long. Missing or unreadable → 24.
  * - `notifications.email_alerts` (jobs/email-alert.ts): false turns the approval emails off.
  */
+import {
+  autonomyLimitsSchema,
+  planItemChangeSchema,
+  type PlanItemChange,
+} from '@marketing-os/contracts';
 import { getContext } from '@marketing-os/core';
 import type { TenantTransaction } from '@marketing-os/db';
 import { z } from 'zod';
@@ -66,6 +74,39 @@ export const autopilotLimitsSchema = z.object({
   allowLiveChanges: z.boolean().optional(),
 });
 export type AutopilotLimits = z.infer<typeof autopilotLimitsSchema>;
+
+export const APPROVAL_LIMITS_SETTING = 'gateway.approval_limits';
+export const approvalLimitsSchema = autonomyLimitsSchema.pick({
+  budgetChangePerDay: true,
+  broadcastPeople: true,
+});
+export type ApprovalLimits = z.infer<typeof approvalLimitsSchema>;
+export const DEFAULT_APPROVAL_LIMITS: ApprovalLimits = {
+  budgetChangePerDay: { amountMinor: 200_000, currency: 'INR' },
+  broadcastPeople: null,
+};
+export const readApprovalLimits = async (
+  db?: Pick<TenantTransaction, 'businessSetting'>,
+): Promise<ApprovalLimits> =>
+  (await readSetting(APPROVAL_LIMITS_SETTING, approvalLimitsSchema, db)) ?? DEFAULT_APPROVAL_LIMITS;
+
+export const MATERIAL_CHANGES_SETTING = 'approvals.material_changes';
+export const materialChangesSchema = z.array(planItemChangeSchema);
+/** A corrected typo or another hour of the same plan is the same post; anything a customer would notice is not. */
+export const DEFAULT_MATERIAL_CHANGES: PlanItemChange[] = [
+  'text_rewritten',
+  'ai_regenerated',
+  'media_replaced',
+  'link_changed',
+  'offer_changed',
+  'channel_changed',
+];
+
+export const readMaterialChanges = async (
+  db?: Pick<TenantTransaction, 'businessSetting'>,
+): Promise<PlanItemChange[]> =>
+  (await readSetting(MATERIAL_CHANGES_SETTING, materialChangesSchema, db)) ??
+  DEFAULT_MATERIAL_CHANGES;
 
 export const approvalExpiryHoursSchema = z.int().min(1).max(720);
 

@@ -31,8 +31,8 @@ import {
 
 const database = testDatabase();
 const actions = createActionRegistry([testContactMessageAction]);
-const gateway = createGateway({ actions });
-const approvals = createApprovals({ database, actions });
+const gateway = createGateway({ platform: database.platform, actions });
+const approvals = createApprovals({ database, platform: database.platform, actions });
 
 afterAll(() => database.close());
 

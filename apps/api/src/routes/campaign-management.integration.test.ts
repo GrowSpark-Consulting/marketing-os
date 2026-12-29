@@ -15,6 +15,7 @@ import {
 import { fixture, type Recorded } from '@marketing-os/connector-meta/testing';
 import { getContext, runWithContext } from '@marketing-os/core';
 import {
+  APPROVAL_LIMITS_SETTING,
   createCampaigns,
   ensureCampaignSync,
   META_PUBLISH_FLAG,
@@ -629,6 +630,30 @@ describe('resume', () => {
 });
 
 describe('budget', () => {
+  /** Only the percentage rule of D27 (the amount of D39 switched off), or both again. */
+  async function amountLimit(on: boolean): Promise<void> {
+    const key = APPROVAL_LIMITS_SETTING;
+    await db().businessSetting.deleteMany({ where: { key } });
+    if (on) return;
+    const value = { budgetChangePerDay: null, broadcastPeople: null };
+    await db().businessSetting.create({ data: { businessId: b.id, key, value } });
+  }
+  beforeEach(() => amountLimit(false));
+
+  it('by default an Editor may raise a budget by up to ₹2,000 a day, whatever the percentage', async () => {
+    await amountLimit(true);
+    const c = await live();
+    expect(await ok(setBudget(c, 250_000))).toMatchObject({
+      change: { status: 'in_progress' },
+      pendingApproval: null,
+    });
+    const more = await live();
+    expect(await ok(setBudget(more, 250_100))).toMatchObject({
+      change: null,
+      pendingApproval: { change: 'budget' },
+    });
+  });
+
   it('up to 20 % a day goes straight through; steps of one day add up, the next day starts anew', async () => {
     const c = await live();
     const asked = await ok(setBudget(c, 57_500));

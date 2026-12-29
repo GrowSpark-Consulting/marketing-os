@@ -102,6 +102,7 @@ type GlobalDelegates =
   | 'user'
   | 'aiModelDefault'
   | 'aiFeatureTier'
+  | 'actionPolicy'
   | 'userIdempotencyKey'
   | 'metaDataDeletion'
   | 'businessDeletion';

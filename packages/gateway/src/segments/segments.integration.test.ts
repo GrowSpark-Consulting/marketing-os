@@ -859,8 +859,8 @@ describe('who a message reaches', () => {
       recipientSnapshot: { snapshotId: (i) => i.snapshotId, channel: (i) => i.channel },
     });
     const actions = createActionRegistry([action]);
-    const gateway = createGateway({ actions });
-    const approvals = createApprovals({ database, actions });
+    const gateway = createGateway({ platform: database.platform, actions });
+    const approvals = createApprovals({ database, platform: database.platform, actions });
 
     it('shows the snapshot’s count, and is refused once nobody on the list may be messaged', async () => {
       const { w, id } = await audience('segment-approval');

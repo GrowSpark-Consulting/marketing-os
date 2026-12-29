@@ -19,6 +19,7 @@ export {
 } from './identity.js';
 export {
   WRITABLE_PLATFORM_SETTINGS,
+  type ActionPolicyRow,
   type AiTaskConfig,
   type PlatformStore,
   type WritablePlatformSetting,

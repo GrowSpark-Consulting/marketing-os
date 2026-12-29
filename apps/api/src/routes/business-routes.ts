@@ -138,6 +138,7 @@ import {
 } from './contact-imports.js';
 import { getJobHandler } from './jobs.js';
 import { getAdSpendLimitHandler, setAdSpendLimitHandler } from './ad-spend.js';
+import { getAutonomyHandler, updateAutonomyHandler } from './autonomy.js';
 import { campaignDraftHandlers } from './campaign-drafts.js';
 import { campaignHandlers } from './campaigns.js';
 import { metaDashboardHandlers } from './meta-dashboard.js';
@@ -240,6 +241,15 @@ export const BUSINESS_ROUTES = [
     method: 'DELETE',
     path: '/invitations/:invitationId',
     permission: 'members.manage',
+  },
+  // Autonomy, approval limits and what needs an approval (week 6; V1 plan 9.7; D39).
+  { operation: 'getAutonomy', method: 'GET', path: '/autonomy', permission: 'business.read' },
+  {
+    operation: 'updateAutonomy',
+    method: 'PATCH',
+    path: '/autonomy',
+    permission: 'business.settings',
+    sampleBody: { autonomyLevel: 'assist' },
   },
   // AI (day 5; V1 plan 9.8): usage and estimates for every member, heavy-notice choices for those
   // who can create drafts, the AI test for Owner and Admin.
@@ -1384,6 +1394,8 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     ],
     listInvitations: [listInvitationsHandler(deps)],
     revokeInvitation: [revokeInvitationHandler(deps)],
+    getAutonomy: [getAutonomyHandler(deps)],
+    updateAutonomy: [updateAutonomyHandler(deps)],
     getAiUsage: [getAiUsageHandler(deps)],
     estimateAi: [estimateAiHandler(deps)],
     listAiReminders: [listAiRemindersHandler(deps)],

@@ -16,6 +16,7 @@ import { setAdSpendLimit } from './meta/spend-limits.js';
 import {
   AD_ASSIST_APPROVAL_SETTING,
   AD_BUDGET_CHANGE_SETTING,
+  APPROVAL_LIMITS_SETTING,
   AUTOPILOT_LIMITS_SETTING,
   monthlySpendLimitSetting,
 } from './settings.js';
@@ -103,8 +104,8 @@ const pause = defineAction({
 });
 const actions = createActionRegistry([publish, changeBudget, pause]);
 const now = () => NOW;
-const gateway = createGateway({ actions, now });
-const approvals = createApprovals({ database, actions, now });
+const gateway = createGateway({ platform: database.platform, actions, now });
+const approvals = createApprovals({ database, platform: database.platform, actions, now });
 
 interface Team extends TestBusiness {
   admin: Person;
@@ -333,9 +334,61 @@ describe('the monthly limit', () => {
   });
 });
 
-describe('a change to a live budget', () => {
+describe('a change to a live budget, by its amount', () => {
+  it('up to ₹2,000 a day needs no approval, however large a part of the budget; beyond it does', async () => {
+    const t = await team(10_000_000);
+    const by = (from: number, to: number, dayStart?: number) =>
+      as(t, t.editor, () => budgetEdit(from, to, dayStart));
+    expect(await by(100, 2100)).toMatchObject({ outcome: 'queued', selfApproved: false });
+    // 5 %, but more than the amount.
+    expect(await by(50_000, 52_001)).toMatchObject({ outcome: 'pending_approval' });
+    // Two raises on one day add up.
+    expect(await by(2000, 2101, 100)).toMatchObject({ outcome: 'pending_approval' });
+    // Less money: only when it is past both measures.
+    expect(await by(50_000, 47_000)).toMatchObject({ outcome: 'queued' });
+    expect(await by(5000, 2000)).toMatchObject({ outcome: 'pending_approval' });
+    expect(await as(t, t.owner, () => budgetEdit(100, 5000))).toMatchObject({ outcome: 'queued' });
+  });
+
+  it('is the business’s own limit; in another currency only the percentage counts', async () => {
+    const t = await team(10_000_000);
+    const edit = (to: number) => as(t, t.editor, () => budgetEdit(1000, to));
+    await setting(t, APPROVAL_LIMITS_SETTING, {
+      budgetChangePerDay: inr(100),
+      broadcastPeople: null,
+    });
+    expect(await edit(1100)).toMatchObject({ outcome: 'queued' });
+    expect(await edit(1101)).toMatchObject({ outcome: 'pending_approval' });
+    await setting(t, APPROVAL_LIMITS_SETTING, {
+      budgetChangePerDay: { amountMinor: 1, currency: 'USD' },
+      broadcastPeople: null,
+    });
+    expect(await edit(1200)).toMatchObject({ outcome: 'queued' });
+    expect(await edit(1201)).toMatchObject({ outcome: 'pending_approval' });
+  });
+
+  it('the AI on Autopilot stays within the amount and the percentage', async () => {
+    const t = await team(10_000_000);
+    await autonomy(t, 'autopilot');
+    await setting(t, AUTOPILOT_LIMITS_SETTING, {
+      maxSpend: inr(9_000_000),
+      allowLiveChanges: true,
+    });
+    const edit = (from: number, to: number) =>
+      asAi(database, t.businessId, t.owner, () => budgetEdit(from, to));
+    expect(await edit(20_000, 22_000)).toMatchObject({ outcome: 'queued' });
+    expect(await edit(20_000, 22_001)).toMatchObject({ outcome: 'pending_approval' });
+    expect(await edit(1000, 1300)).toMatchObject({ outcome: 'pending_approval' });
+  });
+});
+
+describe('a change to a live budget, by percentage (no amount set)', () => {
+  const byPercentage = (t: Team) =>
+    setting(t, APPROVAL_LIMITS_SETTING, { budgetChangePerDay: null, broadcastPeople: null });
+
   it('goes straight through within 20 % in a day; more needs an Owner or Admin', async () => {
     const t = await team(100_000);
+    await byPercentage(t);
     for (const to of [120, 80, 100]) {
       expect(await as(t, t.editor, () => budgetEdit(100, to))).toMatchObject({
         outcome: 'queued',
@@ -355,6 +408,7 @@ describe('a change to a live budget', () => {
 
   it('several small changes in one day add up', async () => {
     const t = await team(100_000);
+    await byPercentage(t);
     expect(await as(t, t.editor, () => budgetEdit(115, 125, 100))).toMatchObject({
       outcome: 'pending_approval',
     });
@@ -362,6 +416,7 @@ describe('a change to a live budget', () => {
 
   it('the percentage is a business setting; an unreadable one means 20', async () => {
     const t = await team(100_000);
+    await byPercentage(t);
     await setting(t, AD_BUDGET_CHANGE_SETTING, 50);
     expect(await as(t, t.editor, () => budgetEdit(100, 150))).toMatchObject({ outcome: 'queued' });
     await setting(t, AD_BUDGET_CHANGE_SETTING, 'any');

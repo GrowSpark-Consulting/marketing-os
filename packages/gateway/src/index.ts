@@ -23,6 +23,8 @@ export {
   type ApprovalsOptions,
   type ListApprovalsInput,
 } from './approvals.js';
+export { getAutonomy, updateAutonomy } from './autonomy.js';
+export { listPolicies, policyOf, type PolicySource } from './policy-table.js';
 export { contactEraseAction, contactEraseJob } from './contact-erase.js';
 export { contacts } from './contacts-service.js';
 export { type WebsiteFormOptions, type WebsiteFormResult } from './website-leads.js';
@@ -95,8 +97,10 @@ export {
   AD_ASSIST_APPROVAL_SETTING,
   AD_BUDGET_CHANGE_SETTING,
   APPROVAL_EXPIRY_SETTING,
+  APPROVAL_LIMITS_SETTING,
   AUTOPILOT_LIMITS_SETTING,
   autopilotLimitsSchema,
+  MATERIAL_CHANGES_SETTING,
   MONTHLY_LIMIT_ALERTS_SETTING,
   FATIGUE_WARNING_SETTING,
   NO_LEADS_ALERT_SETTING,

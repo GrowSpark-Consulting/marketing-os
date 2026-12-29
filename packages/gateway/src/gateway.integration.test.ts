@@ -116,8 +116,8 @@ const actions = createActionRegistry([
   checkedAction,
   authorizeOnlyAction,
 ]);
-const gateway = createGateway({ actions, now });
-const approvals = createApprovals({ database, actions, now });
+const gateway = createGateway({ platform: database.platform, actions, now });
+const approvals = createApprovals({ database, platform: database.platform, actions, now });
 const mail = outbox(database);
 const jobs = [
   testBroadcastHandler,

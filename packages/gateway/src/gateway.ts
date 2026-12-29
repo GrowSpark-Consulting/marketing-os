@@ -38,6 +38,7 @@ import { contactConsent, exclusionCounts, type ConsentFilter } from './consent.j
 import { approvalExpireJob } from './jobs/approval-expire.js';
 import { emailAlertJob } from './jobs/email-alert.js';
 import { APPROVER_ROLES, notifyRoles } from './notifications.js';
+import { policyOf, type PolicySource } from './policy-table.js';
 import { aiReason, assertMayRequest, route } from './policy.js';
 import { GatewayRefusal, refusal } from './refusal.js';
 import { addExclusions, segments, totalExcluded } from './segments/audience.js';
@@ -90,6 +91,8 @@ export interface AuthorizeOptions {
 
 export interface GatewayOptions {
   actions: ActionRegistry;
+  /** `database.platform`: the policy table (D39). */
+  platform: PolicySource;
   /** The consent filter; the real one on the current business's contacts unless a test swaps it. */
   consent?: ConsentFilter;
   now?: () => Date;
@@ -275,11 +278,12 @@ export function createGateway(options: GatewayOptions): Gateway {
       );
     }
     const reason = aiReason(request.reason);
-    await assertMayRequest(action);
+    const policy = await policyOf(options.platform, action);
+    await assertMayRequest(action, policy);
     const parsed = parseActionInput(action, request.input);
     // Consent first: the limits (people reached) and the approval see only the allowed contacts.
     const { input, recipients, ad } = await runChecks(action, parsed, consent, now());
-    const routed = await route(action, input, ad, recipients?.allowed);
+    const routed = await route(action, policy, input, ad, recipients?.allowed);
     let confirmed: string | undefined;
     if (routed.kind === 'run' && routed.selfApproved) {
       const current = await summaryToConfirm(action, input);

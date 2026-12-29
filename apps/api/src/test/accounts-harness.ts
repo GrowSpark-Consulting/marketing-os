@@ -358,6 +358,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     const sync = createCampaignSync({
       connections,
       gateway: createGateway({
+        platform: database.platform,
         actions: createActionRegistry(campaignChangeActions({ now: () => clock.now })),
         now: () => clock.now,
       }),
@@ -466,8 +467,13 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     ai,
     queues,
     storage,
-    gateway: createGateway({ actions, now: () => clock.now }),
-    approvals: createApprovals({ database, actions, now: () => clock.now }),
+    gateway: createGateway({ platform: database.platform, actions, now: () => clock.now }),
+    approvals: createApprovals({
+      database,
+      platform: database.platform,
+      actions,
+      now: () => clock.now,
+    }),
     notifications: createNotifications(() => clock.now),
     ...(meta === undefined
       ? {}

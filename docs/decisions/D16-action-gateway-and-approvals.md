@@ -1,5 +1,7 @@
 # D16: Action gateway and approval rules
 
+> **Week 6 (D39):** who may do what at which autonomy level is now data (`action_policies`). The rules below are the floors.
+
 **Status:** Decided, 16 Dec 2026 (day 6); confirmed in code and tests on 17 Dec. Applies to every
 important action from Week 2 (both developers): sending, publishing, spending, changing something
 live.

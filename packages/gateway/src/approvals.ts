@@ -23,6 +23,7 @@ import {
   type Approval as ApprovalView,
   type ApprovalConflictReason,
   type ApprovalStatus,
+  type Role,
 } from '@marketing-os/contracts';
 import {
   ConflictError,
@@ -53,13 +54,16 @@ import {
   releaseCampaign,
 } from './meta/campaign-store.js';
 import { notifyUsers } from './notifications.js';
-import { roleOf } from './policy.js';
+import { policyOf, type PolicySource } from './policy-table.js';
+import { assertPolicyAllows, roleOf } from './policy.js';
 import { GatewayRefusal, refusal } from './refusal.js';
 import { asSystem } from './system-context.js';
 
 export interface ApprovalsOptions {
   /** For work done as the system (an approval found expired while someone tries to decide). */
   database: TenantDatabase;
+  /** `database.platform`: the policy table (D39), read again on approve. */
+  platform: PolicySource;
   actions: ActionRegistry;
   /** The consent filter, run again on approve (consent may be withdrawn while it waits). */
   consent?: ConsentFilter;
@@ -209,13 +213,15 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
       throw refusal('unknown_action', new Error('unknown_action'));
     }
     const input = parseActionInput(action, row.payload);
+    let role: Role | undefined;
     if (row.requestedByUserId !== null) {
-      const role = await roleOf(row.requestedByUserId);
+      role = await roleOf(row.requestedByUserId);
       if (role === undefined) throw refusal('no_member', new Error('no_member'));
       if (!hasPermission(role, action.permission)) {
         throw refusal('role_not_allowed', new Error('role_not_allowed'));
       }
     }
+    await assertPolicyAllows(await policyOf(options.platform, action), row.requestedByType, role);
     return runChecks(action, input, consent, now());
   }
 

@@ -2329,6 +2329,996 @@
         }
       }
     },
+    "/businesses/{businessId}/autonomy": {
+      "get": {
+        "operationId": "getAutonomy",
+        "summary": "The autonomy level, the approval limits of this business, and what needs an approval",
+        "description": "Permission: `business.read`. Another business, or a row of another business: 404 NOT_FOUND with no data.",
+        "tags": [
+          "Other"
+        ],
+        "parameters": [
+          {
+            "name": "businessId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "autonomyLevel": {
+                      "type": "string",
+                      "enum": [
+                        "manual",
+                        "assist",
+                        "autopilot"
+                      ]
+                    },
+                    "limits": {
+                      "type": "object",
+                      "properties": {
+                        "budgetChangePerDay": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "amountMinor": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "currency": {
+                                  "type": "string",
+                                  "pattern": "^[A-Z]{3}$"
+                                }
+                              },
+                              "required": [
+                                "amountMinor",
+                                "currency"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "broadcastPeople": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 1000000
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "autopilotSpend": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "amountMinor": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "currency": {
+                                  "type": "string",
+                                  "pattern": "^[A-Z]{3}$"
+                                }
+                              },
+                              "required": [
+                                "amountMinor",
+                                "currency"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "autopilotPeople": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 1000000
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "autopilotLiveChanges": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "budgetChangePerDay",
+                        "broadcastPeople",
+                        "autopilotSpend",
+                        "autopilotPeople",
+                        "autopilotLiveChanges"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "approvalExpiryHours": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 720
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "materialChanges": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "typo_fixed",
+                          "text_rewritten",
+                          "ai_regenerated",
+                          "media_replaced",
+                          "link_changed",
+                          "offer_changed",
+                          "channel_changed",
+                          "time_moved"
+                        ]
+                      }
+                    },
+                    "policy": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "actionType": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "group": {
+                            "type": "string",
+                            "enum": [
+                              "ads",
+                              "broadcasts",
+                              "website",
+                              "content",
+                              "automations",
+                              "accounts",
+                              "data",
+                              "everyday"
+                            ]
+                          },
+                          "recentLogin": {
+                            "type": "boolean"
+                          },
+                          "rules": {
+                            "type": "object",
+                            "properties": {
+                              "manual": {
+                                "type": "object",
+                                "properties": {
+                                  "owner": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  },
+                                  "admin": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  },
+                                  "editor": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  },
+                                  "ai": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  },
+                                  "system": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "owner",
+                                  "admin",
+                                  "editor",
+                                  "ai",
+                                  "system"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "assist": {
+                                "type": "object",
+                                "properties": {
+                                  "owner": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  },
+                                  "admin": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  },
+                                  "editor": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  },
+                                  "ai": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  },
+                                  "system": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "owner",
+                                  "admin",
+                                  "editor",
+                                  "ai",
+                                  "system"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "autopilot": {
+                                "type": "object",
+                                "properties": {
+                                  "owner": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  },
+                                  "admin": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  },
+                                  "editor": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  },
+                                  "ai": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  },
+                                  "system": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "owner",
+                                  "admin",
+                                  "editor",
+                                  "ai",
+                                  "system"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "manual",
+                              "assist",
+                              "autopilot"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "actionType",
+                          "label",
+                          "group",
+                          "recentLogin",
+                          "rules"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "autonomyLevel",
+                    "limits",
+                    "approvalExpiryHours",
+                    "materialChanges",
+                    "policy"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateAutonomy",
+        "summary": "Change the autonomy level or limits (Owner, Admin): send only what changes, null turns a limit off",
+        "description": "Permission: `business.settings`. Another business, or a row of another business: 404 NOT_FOUND with no data.",
+        "tags": [
+          "Other"
+        ],
+        "parameters": [
+          {
+            "name": "businessId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "autonomyLevel": {
+                    "type": "string",
+                    "enum": [
+                      "manual",
+                      "assist",
+                      "autopilot"
+                    ]
+                  },
+                  "limits": {
+                    "type": "object",
+                    "properties": {
+                      "budgetChangePerDay": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "amountMinor": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "currency": {
+                                "type": "string",
+                                "pattern": "^[A-Z]{3}$"
+                              }
+                            },
+                            "required": [
+                              "amountMinor",
+                              "currency"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "broadcastPeople": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 1000000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "autopilotSpend": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "amountMinor": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "currency": {
+                                "type": "string",
+                                "pattern": "^[A-Z]{3}$"
+                              }
+                            },
+                            "required": [
+                              "amountMinor",
+                              "currency"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "autopilotPeople": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 1000000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "autopilotLiveChanges": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "approvalExpiryHours": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 720
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "materialChanges": {
+                    "maxItems": 8,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "typo_fixed",
+                        "text_rewritten",
+                        "ai_regenerated",
+                        "media_replaced",
+                        "link_changed",
+                        "offer_changed",
+                        "channel_changed",
+                        "time_moved"
+                      ]
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "autonomyLevel": {
+                      "type": "string",
+                      "enum": [
+                        "manual",
+                        "assist",
+                        "autopilot"
+                      ]
+                    },
+                    "limits": {
+                      "type": "object",
+                      "properties": {
+                        "budgetChangePerDay": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "amountMinor": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "currency": {
+                                  "type": "string",
+                                  "pattern": "^[A-Z]{3}$"
+                                }
+                              },
+                              "required": [
+                                "amountMinor",
+                                "currency"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "broadcastPeople": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 1000000
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "autopilotSpend": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "amountMinor": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "currency": {
+                                  "type": "string",
+                                  "pattern": "^[A-Z]{3}$"
+                                }
+                              },
+                              "required": [
+                                "amountMinor",
+                                "currency"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "autopilotPeople": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 1000000
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "autopilotLiveChanges": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "budgetChangePerDay",
+                        "broadcastPeople",
+                        "autopilotSpend",
+                        "autopilotPeople",
+                        "autopilotLiveChanges"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "approvalExpiryHours": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 720
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "materialChanges": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "typo_fixed",
+                          "text_rewritten",
+                          "ai_regenerated",
+                          "media_replaced",
+                          "link_changed",
+                          "offer_changed",
+                          "channel_changed",
+                          "time_moved"
+                        ]
+                      }
+                    },
+                    "policy": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "actionType": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "group": {
+                            "type": "string",
+                            "enum": [
+                              "ads",
+                              "broadcasts",
+                              "website",
+                              "content",
+                              "automations",
+                              "accounts",
+                              "data",
+                              "everyday"
+                            ]
+                          },
+                          "recentLogin": {
+                            "type": "boolean"
+                          },
+                          "rules": {
+                            "type": "object",
+                            "properties": {
+                              "manual": {
+                                "type": "object",
+                                "properties": {
+                                  "owner": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  },
+                                  "admin": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  },
+                                  "editor": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  },
+                                  "ai": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  },
+                                  "system": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "owner",
+                                  "admin",
+                                  "editor",
+                                  "ai",
+                                  "system"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "assist": {
+                                "type": "object",
+                                "properties": {
+                                  "owner": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  },
+                                  "admin": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  },
+                                  "editor": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  },
+                                  "ai": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  },
+                                  "system": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "owner",
+                                  "admin",
+                                  "editor",
+                                  "ai",
+                                  "system"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "autopilot": {
+                                "type": "object",
+                                "properties": {
+                                  "owner": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  },
+                                  "admin": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  },
+                                  "editor": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  },
+                                  "ai": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  },
+                                  "system": {
+                                    "type": "string",
+                                    "enum": [
+                                      "runs",
+                                      "confirm",
+                                      "within_limits",
+                                      "approval",
+                                      "never"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "owner",
+                                  "admin",
+                                  "editor",
+                                  "ai",
+                                  "system"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "manual",
+                              "assist",
+                              "autopilot"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "actionType",
+                          "label",
+                          "group",
+                          "recentLogin",
+                          "rules"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "autonomyLevel",
+                    "limits",
+                    "approvalExpiryHours",
+                    "materialChanges",
+                    "policy"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/businesses/{businessId}/ai/usage": {
       "get": {
         "operationId": "getAiUsage",

@@ -25,3 +25,22 @@ model BusinessDeletion {
 
   @@map("business_deletions")
 }
+
+/// What needs an approval (V1 plan 9.7; D39): one row per kind of action, the same for every business. Global. Changed by
+/// migrations only. `rules` = policyRulesSchema (packages/contracts): autonomy level → who asks → what happens. The gateway
+/// adds floors of its own that no row can lower (packages/gateway/src/policy.ts).
+model ActionPolicy {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  actionType  String   @unique @map("action_type") @db.VarChar(100)
+  label       String   @db.VarChar(120)
+  group       String   @db.VarChar(32)
+  /// The person must have signed in recently.
+  recentLogin Boolean  @default(false) @map("recent_login")
+  rules       Json
+  /// Order on the screen.
+  position    Int
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("action_policies")
+}

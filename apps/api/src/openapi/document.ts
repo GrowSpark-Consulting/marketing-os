@@ -21,6 +21,7 @@ import {
   aiTestRequestSchema,
   aiTestResponseSchema,
   aiUsageSchema,
+  autonomySchema,
   apiErrorSchema,
   approvalListSchema,
   approvalSchema,
@@ -106,6 +107,7 @@ import {
   REQUEST_ID_HEADER,
   unreadCountSchema,
   updateBusinessRequestSchema,
+  updateAutonomyRequestSchema,
   updateMemberRequestSchema,
   brochureSchema,
   confirmFoundItemsRequestSchema,
@@ -282,6 +284,18 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
     response: invitationListSchema,
   },
   revokeInvitation: { summary: 'Cancel an invitation (idempotent)', status: 204 },
+  getAutonomy: {
+    summary: 'The autonomy level, the approval limits of this business, and what needs an approval',
+    status: 200,
+    response: autonomySchema,
+  },
+  updateAutonomy: {
+    summary:
+      'Change the autonomy level or limits (Owner, Admin): send only what changes, null turns a limit off',
+    body: updateAutonomyRequestSchema,
+    status: 200,
+    response: autonomySchema,
+  },
   getAiUsage: { summary: 'AI credits used this month', status: 200, response: aiUsageSchema },
   estimateAi: {
     summary: 'Estimate the credits of an AI task',

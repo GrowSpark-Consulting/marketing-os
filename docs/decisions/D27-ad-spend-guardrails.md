@@ -1,5 +1,8 @@
 # D27: Ad spend guardrails: the settings and their defaults
 
+> **Week 6 (D39):** a business also has an amount per day (default ₹2,000). An Editor may raise a live budget up to it
+> whatever the percentage; the 20 % rule below still holds for the AI, for cuts, and when the amount is off.
+
 **Status:** Decided, 27 Dec 2026 (Week 3, day 17, Developer A); enforced by the gateway since day 18.
 **The numbers wait for Raja's confirmation.** This is the Week 3 Backend Plan's decision "D15" (the repo
 already used that number). Implements V1 plan 3.1 and 9.7.

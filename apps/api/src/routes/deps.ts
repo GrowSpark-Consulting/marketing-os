@@ -33,8 +33,8 @@ export interface AccountDependencies {
   /** Undefined when sign-in is not configured (no Clerk keys locally): routes answer 503. */
   signIn: SignInAdapter | undefined;
   identity: IdentityStore;
-  /** Platform settings (read only here). */
-  platform: Pick<PlatformStore, 'getSetting'>;
+  /** Platform settings and the approval rules (read only here). */
+  platform: Pick<PlatformStore, 'getSetting' | 'listActionPolicies'>;
   /** The counts of the consent audit (D37), one business at a time. */
   consentAudit: ConsentAuditStore;
   /** Idempotency-Key storage for POST /businesses and POST /invitations/accept (D15). */

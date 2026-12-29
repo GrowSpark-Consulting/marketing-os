@@ -157,8 +157,8 @@ const actions = apiActionRegistry({
   lockHooks: [],
   now: () => new Date(),
 });
-const gateway = createGateway({ actions });
-const approvals = createApprovals({ database, actions });
+const gateway = createGateway({ platform: database.platform, actions });
+const approvals = createApprovals({ database, platform: database.platform, actions });
 const notifications = createNotifications();
 
 function readVerifyToken(): string | null {

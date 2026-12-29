@@ -84,17 +84,17 @@ before every table that points at it. Owner = whose schema file.
 
 ### Not exported
 
-| What                                                                        | Why                                                                             |
-| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `idempotency_keys`, `user_idempotency_keys`                                 | Request replay protection for 24 hours; meaningless on another instance (D15)   |
-| `meta_connect_states`                                                       | One-time sign-in states, valid 10 minutes                                       |
-| `outbox_events`                                                             | Transient. The export waits until the business has no unsent row (see "Freeze") |
-| files-temp (`imports/`, `import-reports/`, `exports/`)                      | Temporary by design (D20 update): deleted after 1 or 7 days anyway              |
-| `media-incoming` objects                                                    | Unchecked uploads in progress                                                   |
-| Global tables: `platform_settings`, `ai_model_defaults`, `ai_feature_tiers` | The target has its own (seeded by migrations)                                   |
-| `meta_data_deletions`                                                       | Global, per Meta user, not per business (D23)                                   |
-| `meta_metric_explanations` (day 21)                                         | AI answers kept for 24 hours (D31)                                              |
-| `webhook_events` (day 16)                                                   | 30-day record of Meta's webhook calls, to ignore retries; local to the instance |
+| What                                                                                           | Why                                                                             |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `idempotency_keys`, `user_idempotency_keys`                                                    | Request replay protection for 24 hours; meaningless on another instance (D15)   |
+| `meta_connect_states`                                                                          | One-time sign-in states, valid 10 minutes                                       |
+| `outbox_events`                                                                                | Transient. The export waits until the business has no unsent row (see "Freeze") |
+| files-temp (`imports/`, `import-reports/`, `exports/`)                                         | Temporary by design (D20 update): deleted after 1 or 7 days anyway              |
+| `media-incoming` objects                                                                       | Unchecked uploads in progress                                                   |
+| Global tables: `platform_settings`, `ai_model_defaults`, `ai_feature_tiers`, `action_policies` | The target has its own (seeded by migrations)                                   |
+| `meta_data_deletions`                                                                          | Global, per Meta user, not per business (D23)                                   |
+| `meta_metric_explanations` (day 21)                                                            | AI answers kept for 24 hours (D31)                                              |
+| `webhook_events` (day 16)                                                                      | 30-day record of Meta's webhook calls, to ignore retries; local to the instance |
 
 ### Users (global)
 

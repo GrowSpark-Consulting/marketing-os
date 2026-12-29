@@ -141,7 +141,10 @@ describe('a business that is deleted, or kept', () => {
       now: () => new Date(),
       lockHooks: hooks,
     });
-  const gateway = createGateway({ actions: createActionRegistry(actions([hook])) });
+  const gateway = createGateway({
+    platform: database.platform,
+    actions: createActionRegistry(actions([hook])),
+  });
   const act = (b: TestBusiness, type: string) => as(b, () => gateway.execute({ type, input: {} }));
   beforeEach(() => {
     calls = [];

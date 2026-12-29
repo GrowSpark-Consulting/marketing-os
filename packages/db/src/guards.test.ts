@@ -77,6 +77,7 @@ describe('schema guard', () => {
         'forwarder_nonces',
         'business_deletions',
         'domain_claims',
+        'action_policies',
       ]),
     );
   });
