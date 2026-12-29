@@ -291,6 +291,14 @@ export const ACTIVITY_ACTIONS = [
   'scheduled_task.cancelled',
   'scheduled_task.run_now',
   'scheduled_task.retried',
+  // ---- Web addresses (Week 6, D38). entity domain_claim; metadata { domain, siteId }
+  'domain.claimed',
+  /** System: visitors see the website on it from now on. */
+  'domain.live',
+  /** metadata + { cause: 'released' | 'business_deletion' } */
+  'domain.released',
+  /** An Owner kept the business: it has the address again. metadata + { live } */
+  'domain.restored',
 ] as const;
 
 export const activityEntitySchema = z.strictObject({

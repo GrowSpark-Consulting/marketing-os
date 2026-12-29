@@ -21,6 +21,7 @@ export * from './shared/connections.js';
 export * from './shared/contacts.js';
 export * from './shared/context.js';
 export * from './shared/dashboard.js';
+export * from './shared/domain-claims.js';
 export * from './shared/events.js';
 export * from './shared/health.js';
 export * from './shared/idempotency.js';
