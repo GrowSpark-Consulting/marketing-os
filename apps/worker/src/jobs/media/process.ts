@@ -10,9 +10,14 @@
  * 5. Deletes the `media-incoming` objects once the asset is ready or failed.
  *
  * A file that cannot be decoded fails at once with a reason; an outage is retried, and the last
- * attempt marks the asset failed, so nothing stays in `processing`. Logs and the activity log hold
- * IDs, types and counts only, never the file name (docs/api/storage-conventions.md §8).
+ * attempt marks the asset failed. A worker that crashes twice cannot do that: cleanup.ts does, a day later.
+ * Two runs may overlap (a worker that lost its lock goes on): each has its own copy, and only the first to
+ * end changes the asset.
+ *
+ * Logs and the activity log hold IDs, types and counts only, never the file name
+ * (docs/api/storage-conventions.md §8).
  */
+import { randomUUID } from 'node:crypto';
 import { MEDIA_FILE_TYPES } from '@marketing-os/contracts';
 import { recordActivity, ServiceUnavailableError, type ExecutionContext } from '@marketing-os/core';
 import { defineJob, mediaProcessJob } from '@marketing-os/queue';
@@ -121,17 +126,19 @@ function oneVideoAtATime<T>(work: () => Promise<T>): Promise<T> {
   return mine;
 }
 
-async function failAsset(
+/** False when the asset is no longer processing: then nothing is changed. */
+export async function failAsset(
   ctx: ExecutionContext,
-  asset: StoredAsset,
+  asset: Pick<StoredAsset, 'id' | 'contentType'>,
   failure: MediaFailure,
   detected: string | null = null,
-): Promise<void> {
-  await ctx.db.$transaction(async (tx) => {
-    await tx.mediaAsset.update({
-      where: { id: asset.id },
+): Promise<boolean> {
+  return ctx.db.$transaction(async (tx) => {
+    const { count } = await tx.mediaAsset.updateMany({
+      where: { id: asset.id, status: 'processing' },
       data: { status: 'failed', failureReason: MEDIA_FAILURES[failure] },
     });
+    if (count === 0) return false;
     await recordActivity(
       'media.failed',
       { type: 'media_asset', id: asset.id },
@@ -139,6 +146,7 @@ async function failAsset(
       { reason: failure, declared: asset.contentType, detected },
       tx,
     );
+    return true;
   });
 }
 
@@ -152,27 +160,30 @@ export function mediaProcessHandler(deps: { storage: Storage & RangeStorage }) {
     }
     const incomingKey = assertKeyInBusiness(asset.storageKey, ctx.requireBusinessId());
     const name = `original.${EXT_BY_MIME[asset.contentType] ?? 'bin'}`;
-    // Left behind only when storage is down: the scheduled clean-up removes it (cleanup.ts).
+    /** This run's private copy of a video. */
+    let copyKey: StorageKey | undefined;
+    // The upload and every copy, once the asset has ended: no other run needs them then. Left behind only when
+    // storage is down: the scheduled clean-up removes them (cleanup.ts).
     const deleteIncoming = () =>
       deps.storage.deleteObject('media-incoming', asset.id).catch(() => undefined);
 
     async function fail(failure: MediaFailure, detected?: string | null) {
-      await failAsset(ctx, asset as StoredAsset, failure, detected ?? null);
+      const failed = await failAsset(ctx, asset as StoredAsset, failure, detected ?? null);
       await deleteIncoming();
-      return { status: 'failed' as const };
+      return { status: failed ? ('failed' as const) : ('skipped' as const) };
     }
 
     try {
       // A video is read several times, and the signed link can still replace the upload meanwhile: what is
       // checked and published is a private copy that no link can write.
-      const sourceKey =
-        asset.kind === 'video'
-          ? await deps.storage.copy(incomingKey, {
-              area: 'media-incoming',
-              objectId: asset.id,
-              name: 'checked',
-            })
-          : incomingKey;
+      if (asset.kind === 'video') {
+        copyKey = await deps.storage.copy(incomingKey, {
+          area: 'media-incoming',
+          objectId: asset.id,
+          name: `checked-${randomUUID()}`,
+        });
+      }
+      const sourceKey = copyKey ?? incomingKey;
       const head = await deps.storage.readHead(sourceKey, HEAD_BYTES);
       const detected = await fileTypeFromBuffer(head);
       const allowed = MEDIA_FILE_TYPES.some((rule) => rule.contentType === asset.contentType);
@@ -221,11 +232,12 @@ export function mediaProcessHandler(deps: { storage: Storage & RangeStorage }) {
         ready = { storageKey: key, thumbnailKey: null };
       }
 
-      await ctx.db.$transaction(async (tx) => {
-        await tx.mediaAsset.update({
-          where: { id: asset.id },
+      const saved = await ctx.db.$transaction(async (tx) => {
+        const { count } = await tx.mediaAsset.updateMany({
+          where: { id: asset.id, status: 'processing' },
           data: { status: 'ready', failureReason: null, ...ready },
         });
+        if (count === 0) return false;
         await recordActivity(
           'media.processed',
           { type: 'media_asset', id: asset.id },
@@ -233,12 +245,15 @@ export function mediaProcessHandler(deps: { storage: Storage & RangeStorage }) {
           { kind: asset.kind, contentType: asset.contentType },
           tx,
         );
+        return true;
       });
       await deleteIncoming();
-      return { status: 'ready' as const };
+      return { status: saved ? ('ready' as const) : ('skipped' as const) };
     } catch (error) {
       // The first error is the one to report, also when saying so fails too.
       if (!willRetry(error)) await fail('not_processed').catch(() => undefined);
+      // The next try makes its own copy.
+      else if (copyKey !== undefined) await deps.storage.delete(copyKey).catch(() => undefined);
       throw error;
     }
   });
