@@ -125,7 +125,7 @@ const answer = await gateway.isCoveredByApprovedPlan(
 
 `GET …/autonomy` (any member) and `PATCH …/autonomy` (Owner, Admin): `autonomyLevel`, `limits`, `approvalExpiryHours`,
 `materialChanges`, and `policy`: the rules, one row per action with a label, for a "what needs approval" screen. Send only what
-changes; `null` turns a limit off. The autonomy level in `PATCH /businesses/{id}` still works.
+changes; `null` turns a limit off. `GET /businesses/{id}` still shows the level; it is changed only here.
 
 **Changed behaviour:** an Editor may now raise a live budget by up to ₹2,000 a day without approval, whatever the percentage.
 
