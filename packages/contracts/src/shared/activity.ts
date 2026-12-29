@@ -299,6 +299,14 @@ export const ACTIVITY_ACTIONS = [
   'domain.released',
   /** An Owner kept the business: it has the address again. metadata + { live } */
   'domain.restored',
+  // ---- Approvals and autonomy (Week 6, D39, D40).
+  /** entity business; metadata { changes: { <field>: { from, to } } }: autonomyLevel, limits, expiry, material changes */
+  'autonomy.changed',
+  /** A plan was approved in one go. entity approved_plan; metadata { kind, planId, version, startsOn, endsOn, maxItems } */
+  'plan.approved',
+  /** An Owner paused or resumed all AI of this business. entity business; metadata {} or { since } */
+  'ai.paused_by_owner',
+  'ai.resumed_by_owner',
 ] as const;
 
 export const activityEntitySchema = z.strictObject({
