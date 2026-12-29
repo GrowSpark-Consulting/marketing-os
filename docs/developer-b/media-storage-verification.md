@@ -51,5 +51,6 @@ Record: date, environment, commit, who ran it, and the result of each step.
 - An action camera can record positions as a data track between the video samples (GPMF, CAMM). V1 has no
   `ffmpeg` (D22), so these are not removed. The metadata boxes phones write are.
 - Videos are cleaned in pieces of 5 MB, one video at a time per worker process; a video is never held whole.
+  They are checked and published from a private copy, so replacing the upload meanwhile changes nothing.
   Photos still are (up to 10 MB).
 - There is no route to rename or delete a folder, and none to restore a deleted item.

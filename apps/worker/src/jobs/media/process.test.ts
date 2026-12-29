@@ -57,7 +57,12 @@ function memoryStorage(files: Map<string, Uint8Array>): FileStorage {
       files.delete(key);
       return Promise.resolve();
     },
-    deleteObject: vi.fn(),
+    deleteObject: (area, objectId) => {
+      for (const key of files.keys()) {
+        if (key.startsWith(`businesses/${BUSINESS_ID}/${area}/${objectId}/`)) files.delete(key);
+      }
+      return Promise.resolve();
+    },
   };
 }
 
@@ -271,6 +276,33 @@ describe('mediaProcessHandler', () => {
     expect(seen.end).not.toContain('+12.9716');
   });
 
+  it('publishes the video it checked, also when the upload is replaced meanwhile', async () => {
+    // The signed link still works for a while. Same size, but the place is somewhere else in the file.
+    const [ftyp, moov, mdat] = [
+      box('ftyp', Buffer.from('isom\0\0\0\0isom')),
+      box('moov', box('udta', Buffer.from('+12.9716+077.5946/'))),
+      box('mdat', Buffer.from('samples')),
+    ];
+    const other = Buffer.concat([ftyp, mdat, moov]);
+    const files = new Map<string, Uint8Array>([[INCOMING_KEY, phoneVideo()]]);
+    const storage = memoryStorage(files);
+    const { value } = await process(phoneVideo(), 'video/mp4', {
+      storage: {
+        ...storage,
+        readRange: async (key, start, length) => {
+          const bytes = await storage.readRange(key, start, length);
+          files.set(INCOMING_KEY, other);
+          return bytes;
+        },
+      },
+    });
+    expect(value).toEqual({ status: 'ready' });
+    const stored = Buffer.from(fileAt(files, publicKey('original.mp4'))).toString('latin1');
+    expect(stored).not.toContain('+12.9716');
+    expect(stored.endsWith('samples')).toBe(true);
+    expect([...files.keys()]).toEqual([publicKey('original.mp4')]);
+  });
+
   it('fails a damaged video at once: nothing public, the upload deleted', async () => {
     const { value, files, saved } = await process(phoneVideo().subarray(0, 50), 'video/mp4');
     expect(value).toEqual({ status: 'failed' });
@@ -284,7 +316,9 @@ describe('mediaProcessHandler', () => {
     });
     expect(error).toMatchObject({ message: 'SERVICE_UNAVAILABLE' });
     expect(saved).toBeUndefined();
-    expect([...files.keys()]).toEqual([INCOMING_KEY]);
+    // Kept for the next try, and nothing public.
+    expect(files.has(INCOMING_KEY)).toBe(true);
+    expect([...files.keys()].filter((key) => key.includes('/media/'))).toEqual([]);
   });
 
   it('fails a PDF renamed to PNG: nothing public, the upload deleted, no file name logged', async () => {
