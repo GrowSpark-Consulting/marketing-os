@@ -25,7 +25,7 @@ import {
   type saveAdStepRequestSchema,
   type saveCampaignStepRequestSchema,
   type saveLeadCollectionStepRequestSchema,
-  type submitCampaignDraftRequestSchema,
+  type submitCampaignDraftServerSchema,
   type updateCampaignBudgetRequestSchema,
   type writeAdCopyRequestSchema,
 } from '@marketing-os/contracts';
@@ -41,7 +41,8 @@ export type CampaignStepBodies = {
 };
 export type EditableStep = keyof CampaignStepBodies;
 export type WriteAdCopyBody = InputOf<typeof writeAdCopyRequestSchema>;
-export type SubmitCampaignBody = InputOf<typeof submitCampaignDraftRequestSchema>;
+/** With `version`: the server refuses a submit without it. */
+export type SubmitCampaignBody = InputOf<typeof submitCampaignDraftServerSchema>;
 export type CampaignBudgetBody = InputOf<typeof updateCampaignBudgetRequestSchema>;
 /** Days (`2027-01-14`) in the ad account's timezone, both included: which days the numbers count. */
 export type ResultDays = { from?: string | undefined; to?: string | undefined };

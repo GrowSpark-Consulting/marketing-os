@@ -24,7 +24,7 @@ import {
   saveCampaignStepRequestSchema,
   saveLeadCollectionStepRequestSchema,
   savedAudienceListSchema,
-  submitCampaignDraftRequestSchema,
+  submitCampaignDraftServerSchema,
   searchInterestsQuerySchema,
   searchLocationsQuerySchema,
   writeAdCopyRequestSchema,
@@ -699,13 +699,13 @@ export const campaignHandlers = [
     withDraft('write', async (context, request) => {
       const { auth, business, db, row } = context;
       const { reason, version } = parseInput(
-        submitCampaignDraftRequestSchema,
+        submitCampaignDraftServerSchema,
         await readBody(request),
       );
       // As the API does: the landing page is opened once more.
       if (row.status === 'draft') await openPage(row);
       return idempotent(request, auth, db, () => {
-        if (version !== undefined && version !== row.version) {
+        if (version !== row.version) {
           throw conflict(
             'draft_changed',
             'This campaign was changed since you opened it. Load it again, check it, then submit it.',
