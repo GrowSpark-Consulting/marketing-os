@@ -5,21 +5,27 @@
  * 3. For images: turns the picture upright (the EXIF orientation is dropped with the rest), strips
  *    EXIF/GPS metadata (sharp default without withMetadata()), writes the clean original + a 320 px
  *    WebP thumbnail to `media` (public).
- * 4. For MP4 videos: clears the metadata boxes (mp4-metadata.ts) and writes the file to `media`
- *    (public); V1 has no ffmpeg, so thumbnailKey stays null.
- * 5. Deletes the `media-incoming` object once the asset is ready or failed.
+ * 4. For MP4 videos: copies the file to `media` (public) piece by piece, clearing the metadata boxes on
+ *    the way (mp4-metadata.ts); V1 has no ffmpeg, so thumbnailKey stays null.
+ * 5. Deletes the `media-incoming` objects once the asset is ready or failed.
  *
  * A file that cannot be decoded fails at once with a reason; an outage is retried, and the last
  * attempt marks the asset failed, so nothing stays in `processing`. Logs and the activity log hold
  * IDs, types and counts only, never the file name (docs/api/storage-conventions.md §8).
  */
 import { MEDIA_FILE_TYPES } from '@marketing-os/contracts';
-import { recordActivity, type ExecutionContext } from '@marketing-os/core';
+import { recordActivity, ServiceUnavailableError, type ExecutionContext } from '@marketing-os/core';
 import { defineJob, mediaProcessJob } from '@marketing-os/queue';
-import { assertKeyInBusiness, type Storage, type StorageKey } from '@marketing-os/storage';
+import {
+  assertKeyInBusiness,
+  WRITE_PIECE_BYTES,
+  type RangeStorage,
+  type Storage,
+  type StorageKey,
+} from '@marketing-os/storage';
 import { fileTypeFromBuffer } from 'file-type';
 import sharp from 'sharp';
-import { clearMp4Metadata } from './mp4-metadata.js';
+import { clearBoxes, findMp4Metadata, type MetadataBox, type ReadExactly } from './mp4-metadata.js';
 
 const HEAD_BYTES = 4100;
 const THUMB_WIDTH = 320;
@@ -94,7 +100,20 @@ async function cleanImage(raw: Uint8Array, contentType: string): Promise<CleanIm
   }
 }
 
-/** Videos are held in memory while they are cleaned (up to 200 MB): one at a time per worker. */
+/** The video without its metadata, one piece in memory at a time. */
+async function* cleanPieces(
+  read: ReadExactly,
+  sizeBytes: number,
+  metadata: readonly MetadataBox[],
+): AsyncGenerator<Uint8Array> {
+  for (let at = 0; at < sizeBytes; at += WRITE_PIECE_BYTES) {
+    const piece = await read(at, Math.min(WRITE_PIECE_BYTES, sizeBytes - at));
+    clearBoxes(piece, at, metadata);
+    yield piece;
+  }
+}
+
+/** One at a time per worker, so that several uploads together do not add up in memory. */
 let videoTurn: Promise<unknown> = Promise.resolve();
 function oneVideoAtATime<T>(work: () => Promise<T>): Promise<T> {
   const mine = videoTurn.then(work, work);
@@ -123,7 +142,7 @@ async function failAsset(
   });
 }
 
-export function mediaProcessHandler(deps: { storage: Storage }) {
+export function mediaProcessHandler(deps: { storage: Storage & RangeStorage }) {
   return defineJob(mediaProcessJob, async ({ payload, ctx, willRetry }) => {
     const asset = await ctx.db.mediaAsset.findFirst({
       where: { id: payload.mediaId, deletedAt: null },
@@ -134,7 +153,8 @@ export function mediaProcessHandler(deps: { storage: Storage }) {
     const incomingKey = assertKeyInBusiness(asset.storageKey, ctx.requireBusinessId());
     const name = `original.${EXT_BY_MIME[asset.contentType] ?? 'bin'}`;
     // Left behind only when storage is down: the scheduled clean-up removes it (cleanup.ts).
-    const deleteIncoming = () => deps.storage.delete(incomingKey).catch(() => undefined);
+    const deleteIncoming = () =>
+      deps.storage.deleteObject('media-incoming', asset.id).catch(() => undefined);
 
     async function fail(failure: MediaFailure, detected?: string | null) {
       await failAsset(ctx, asset as StoredAsset, failure, detected ?? null);
@@ -143,7 +163,17 @@ export function mediaProcessHandler(deps: { storage: Storage }) {
     }
 
     try {
-      const head = await deps.storage.readHead(incomingKey, HEAD_BYTES);
+      // A video is read several times, and the signed link can still replace the upload meanwhile: what is
+      // checked and published is a private copy that no link can write.
+      const sourceKey =
+        asset.kind === 'video'
+          ? await deps.storage.copy(incomingKey, {
+              area: 'media-incoming',
+              objectId: asset.id,
+              name: 'checked',
+            })
+          : incomingKey;
+      const head = await deps.storage.readHead(sourceKey, HEAD_BYTES);
       const detected = await fileTypeFromBuffer(head);
       const allowed = MEDIA_FILE_TYPES.some((rule) => rule.contentType === asset.contentType);
       if (!allowed || detected?.mime !== asset.contentType) {
@@ -157,7 +187,7 @@ export function mediaProcessHandler(deps: { storage: Storage }) {
         height?: number;
       };
       if (asset.kind === 'image') {
-        const image = await cleanImage(await deps.storage.read(incomingKey), asset.contentType);
+        const image = await cleanImage(await deps.storage.read(sourceKey), asset.contentType);
         if (image === null) return await fail('unreadable', detected.mime);
         const target = { area: 'media' as const, objectId: asset.id };
         ready = {
@@ -174,11 +204,17 @@ export function mediaProcessHandler(deps: { storage: Storage }) {
         };
       } else {
         const key = await oneVideoAtATime(async () => {
-          const video = await deps.storage.read(incomingKey);
-          if (!clearMp4Metadata(video)) return null;
-          return deps.storage.write(
+          const read: ReadExactly = async (start, length) => {
+            const bytes = await deps.storage.readRange(sourceKey, start, length);
+            // A short answer would shift everything after it.
+            if (bytes.byteLength !== length) throw new ServiceUnavailableError();
+            return bytes;
+          };
+          const metadata = await findMp4Metadata(read, asset.sizeBytes);
+          if (metadata === null) return null;
+          return deps.storage.writePieces(
             { area: 'media', objectId: asset.id, name, contentType: asset.contentType },
-            video,
+            cleanPieces(read, asset.sizeBytes, metadata),
           );
         });
         if (key === null) return await fail('unreadable', detected.mime);

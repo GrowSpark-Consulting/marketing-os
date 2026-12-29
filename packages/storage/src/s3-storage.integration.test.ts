@@ -25,7 +25,12 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { storageConfigFromEnv, type StorageConfig } from './config.js';
 import { buildObjectKey, businessPrefixes } from './keys.js';
 import { ensureLocalBuckets } from './local-setup.js';
-import { contentDisposition, createS3Storage, createUnavailableStorage } from './s3-storage.js';
+import {
+  contentDisposition,
+  createS3Storage,
+  createUnavailableStorage,
+  WRITE_PIECE_BYTES,
+} from './s3-storage.js';
 import type { BusinessFilesStorage, RangeStorage, Storage } from './storage.js';
 
 const config: StorageConfig | undefined = storageConfigFromEnv(process.env);
@@ -126,6 +131,32 @@ describe('signed uploads (D20)', () => {
     ] as const) {
       await expect(read(start, length)).rejects.toBeInstanceOf(InternalError);
     }
+  });
+
+  it('writes a large file piece by piece, with its type', async () => {
+    const objectId = randomUUID();
+    const whole = new Uint8Array(2 * WRITE_PIECE_BYTES + 7).map((_, i) => i % 251);
+    // eslint-disable-next-line @typescript-eslint/require-await -- a source of pieces is async by contract
+    async function* pieces() {
+      for (let at = 0; at < whole.length; at += WRITE_PIECE_BYTES) {
+        yield whole.subarray(at, at + WRITE_PIECE_BYTES);
+      }
+    }
+    const key = await as(BUSINESS_A, () =>
+      storage.writePieces(
+        { area: 'media', objectId, name: 'original.mp4', contentType: 'video/mp4' },
+        pieces(),
+      ),
+    );
+    expect(key).toBe(`businesses/${BUSINESS_A}/media/${objectId}/original.mp4`);
+    expect(await as(BUSINESS_A, () => storage.head(key))).toMatchObject({
+      bucket: 'public',
+      sizeBytes: whole.length,
+      contentType: 'video/mp4',
+    });
+    const stored = await as(BUSINESS_A, () => storage.read(key));
+    expect(Buffer.compare(stored, whole)).toBe(0);
+    await as(BUSINESS_A, () => storage.delete(key));
   });
 
   it('refuses a file of another size or another type than declared', async () => {

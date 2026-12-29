@@ -78,6 +78,8 @@ files stay in files-private; media stays as D22 describes.
 - Public media: `storage.publicUrl(key)`, a full URL built by the server.
 - Files the worker writes: `storage.write({ area, objectId, name, contentType }, bytes)` returns the
   key to store.
+- Large files (videos) are never held whole: read with `storage.readRange(key, start, length)`, write with
+  `storage.writePieces({ area, objectId, name, contentType }, pieces)` in pieces of `WRITE_PIECE_BYTES`.
 
 ## 6. Deleting
 
