@@ -6,7 +6,12 @@ import type { RangeStorage, Storage } from './storage.js';
 export * from './keys.js';
 export type * from './storage.js';
 export { StorageConfigError, storageConfigFromEnv, type StorageConfig } from './config.js';
-export { createS3Storage, createUnavailableStorage, type S3StorageOptions } from './s3-storage.js';
+export {
+  createS3Storage,
+  createUnavailableStorage,
+  WRITE_PIECE_BYTES,
+  type S3StorageOptions,
+} from './s3-storage.js';
 
 /**
  * The storage the API and worker use: S3-compatible storage from the STORAGE_* variables, or, when

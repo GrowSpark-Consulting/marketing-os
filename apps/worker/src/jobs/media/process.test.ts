@@ -1,7 +1,7 @@
 import { createLogger, type TenantDatabase } from '@marketing-os/core';
 import type { TenantClient } from '@marketing-os/db';
 import { runJob } from '@marketing-os/queue';
-import type { Storage, StorageKey } from '@marketing-os/storage';
+import type { RangeStorage, Storage, StorageKey } from '@marketing-os/storage';
 import sharp from 'sharp';
 import { describe, expect, it, vi } from 'vitest';
 import { MEDIA_FAILURES, mediaProcessHandler } from './process.js';
@@ -10,7 +10,9 @@ const BUSINESS_ID = '01950000-0000-7000-8000-000000000001';
 const MEDIA_ID = '01950000-0000-7000-8000-000000000002';
 const INCOMING_KEY = `businesses/${BUSINESS_ID}/media-incoming/${MEDIA_ID}/incoming` as StorageKey;
 
-function memoryStorage(files: Map<string, Uint8Array>): Storage {
+type FileStorage = Storage & RangeStorage;
+
+function memoryStorage(files: Map<string, Uint8Array>): FileStorage {
   return {
     createUpload: vi.fn(),
     confirmUpload: vi.fn(),
@@ -31,6 +33,18 @@ function memoryStorage(files: Map<string, Uint8Array>): Storage {
       const key = `businesses/${BUSINESS_ID}/${area}/${objectId}/${name}` as StorageKey;
       files.set(key, body);
       return Promise.resolve(key);
+    },
+    readRange: (key, start, length) => {
+      const data = files.get(key);
+      if (!data) return Promise.reject(new Error(`missing ${key}`));
+      return Promise.resolve(data.slice(start, start + length));
+    },
+    writePieces: async ({ area, objectId, name }, pieces) => {
+      const key = `businesses/${BUSINESS_ID}/${area}/${objectId}/${name}` as StorageKey;
+      const parts: Uint8Array[] = [];
+      for await (const piece of pieces) parts.push(piece);
+      files.set(key, Buffer.concat(parts));
+      return key;
     },
     copy: (from, to) => {
       const data = files.get(from);
@@ -75,7 +89,7 @@ const pixels = (width: number, height: number) =>
 async function process(
   file: Uint8Array,
   contentType: string,
-  options: { attemptsMade?: number; storage?: Partial<Storage> } = {},
+  options: { attemptsMade?: number; storage?: Partial<FileStorage>; sizeBytes?: number } = {},
 ) {
   const files = new Map<string, Uint8Array>([[INCOMING_KEY, file]]);
   const { database, update, create } = fakeDatabase({
@@ -85,6 +99,7 @@ async function process(
     status: 'processing',
     fileName: 'asha at home.jpg',
     contentType,
+    sizeBytes: options.sizeBytes ?? file.byteLength,
     storageKey: INCOMING_KEY,
   });
   const result = runJob(
@@ -109,6 +124,19 @@ async function process(
   const saved = update.mock.calls.at(-1)?.[0] as { data: Record<string, unknown> } | undefined;
   return { ...settled, files, saved: saved?.data, activity: JSON.stringify(create.mock.calls) };
 }
+
+const box = (type: string, body: Buffer) => {
+  const header = Buffer.alloc(8);
+  header.writeUInt32BE(body.length + 8, 0);
+  header.write(type, 4, 'latin1');
+  return Buffer.concat([header, body]);
+};
+const phoneVideo = () =>
+  Buffer.concat([
+    box('ftyp', Buffer.from('isom\0\0\0\0isom')),
+    box('moov', box('udta', Buffer.from('+12.9716+077.5946/'))),
+    box('mdat', Buffer.from('samples')),
+  ]);
 
 const fileAt = (files: Map<string, Uint8Array>, key: string): Uint8Array => {
   const data = files.get(key);
@@ -185,23 +213,78 @@ describe('mediaProcessHandler', () => {
   });
 
   it('clears the metadata of an MP4 and leaves it without a thumbnail', async () => {
-    const box = (type: string, body: Buffer) => {
-      const header = Buffer.alloc(8);
-      header.writeUInt32BE(body.length + 8, 0);
-      header.write(type, 4, 'latin1');
-      return Buffer.concat([header, body]);
-    };
-    const video = Buffer.concat([
-      box('ftyp', Buffer.from('isom\0\0\0\0isom')),
-      box('moov', box('udta', Buffer.from('+12.9716+077.5946/'))),
-      box('mdat', Buffer.from('samples')),
-    ]);
+    const video = phoneVideo();
     const { value, files, saved } = await process(video, 'video/mp4');
     expect(value).toEqual({ status: 'ready' });
     expect(saved).toMatchObject({ status: 'ready', thumbnailKey: null });
     const stored = Buffer.from(fileAt(files, publicKey('original.mp4'))).toString('latin1');
     expect(stored).not.toContain('+12.9716');
     expect(stored).toContain('samples');
+  });
+
+  it('cleans a 200 MB video without ever holding it whole', async () => {
+    const MB = 1024 * 1024;
+    const SIZE = 200 * MB;
+    // Phones write the index with the place at the end. The film in between is made as it is read.
+    const ftyp = box('ftyp', Buffer.from('isom\0\0\0\0isom'));
+    const moov = box('moov', box('udta', Buffer.from('+12.9716+077.5946/')));
+    const film = Buffer.alloc(8);
+    film.writeUInt32BE(SIZE - ftyp.length - moov.length, 0);
+    film.write('mdat', 4, 'latin1');
+    const start = Buffer.concat([ftyp, film]);
+    const part = (from: number, length: number) => {
+      const bytes = Buffer.alloc(Math.min(length, SIZE - from), 1);
+      if (from < start.length) start.copy(bytes, 0, from);
+      const moovAt = SIZE - moov.length;
+      if (from + bytes.length > moovAt) {
+        moov.copy(bytes, Math.max(moovAt - from, 0), Math.max(from - moovAt, 0));
+      }
+      return bytes;
+    };
+    // Read but not written yet, not the memory of the process: that depends on the garbage collector.
+    const seen = { held: 0, mostHeld: 0, written: 0, end: '' };
+    const hold = (bytes: Buffer) => {
+      seen.held += bytes.length;
+      seen.mostHeld = Math.max(seen.mostHeld, seen.held);
+      return Promise.resolve(bytes);
+    };
+    const { value } = await process(start, 'video/mp4', {
+      sizeBytes: SIZE,
+      storage: {
+        read: () => hold(part(0, SIZE)),
+        write: () => Promise.resolve(publicKey('original.mp4') as StorageKey),
+        readRange: (_key, from, length) => hold(part(from, length)),
+        writePieces: async (_input, pieces) => {
+          for await (const piece of pieces) {
+            seen.held -= piece.byteLength;
+            seen.written += piece.byteLength;
+            seen.end = Buffer.from(piece.subarray(-60)).toString('latin1');
+          }
+          return publicKey('original.mp4') as StorageKey;
+        },
+      },
+    });
+    expect(value).toEqual({ status: 'ready' });
+    expect(seen.mostHeld).toBeLessThan(8 * MB);
+    expect(seen.written).toBe(SIZE);
+    expect(seen.end).toContain('moov');
+    expect(seen.end).not.toContain('+12.9716');
+  });
+
+  it('fails a damaged video at once: nothing public, the upload deleted', async () => {
+    const { value, files, saved } = await process(phoneVideo().subarray(0, 50), 'video/mp4');
+    expect(value).toEqual({ status: 'failed' });
+    expect(files.size).toBe(0);
+    expect(saved).toMatchObject({ status: 'failed', failureReason: MEDIA_FAILURES.unreadable });
+  });
+
+  it('retries when storage sends less of a video than asked for', async () => {
+    const { error, files, saved } = await process(phoneVideo(), 'video/mp4', {
+      storage: { readRange: () => Promise.resolve(new Uint8Array(3)) },
+    });
+    expect(error).toMatchObject({ message: 'SERVICE_UNAVAILABLE' });
+    expect(saved).toBeUndefined();
+    expect([...files.keys()]).toEqual([INCOMING_KEY]);
   });
 
   it('fails a PDF renamed to PNG: nothing public, the upload deleted, no file name logged', async () => {

@@ -13,13 +13,18 @@
  *   unexpected (e.g. wrong credentials) is INTERNAL. Messages never carry keys or credentials.
  */
 import {
+  AbortMultipartUploadCommand,
+  CompleteMultipartUploadCommand,
   CopyObjectCommand,
+  CreateMultipartUploadCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
+  UploadPartCommand,
+  type CompletedPart,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { SIGNED_LINK_TTL_SECONDS, type FileTypeRule } from '@marketing-os/contracts';
@@ -47,6 +52,8 @@ import type { CreateUploadInput, ObjectInfo, RangeStorage, Storage } from './sto
 const MAX_LINK_SECONDS = 60 * 60;
 /** One `readRange` holds at most this much in memory. */
 const MAX_RANGE_BYTES = 8 * 1024 * 1024;
+/** One piece of `writePieces`: the smallest S3 takes. R2 wants all but the last the same size. */
+export const WRITE_PIECE_BYTES = 5 * 1024 * 1024;
 
 export interface S3StorageOptions {
   config: StorageConfig;
@@ -328,6 +335,51 @@ export function createS3Storage(options: S3StorageOptions): Storage & RangeStora
       return key;
     },
 
+    async writePieces(input, pieces) {
+      const key = newKey(input);
+      const object = { Bucket: bucketName(bucketOf(key)), Key: key };
+      const { UploadId } = await send(() =>
+        client.send(
+          new CreateMultipartUploadCommand({ ...object, ContentType: input.contentType }),
+        ),
+      );
+      const upload = { ...object, UploadId };
+      try {
+        const parts: CompletedPart[] = [];
+        let ended = false;
+        for await (const piece of pieces) {
+          const length = piece.byteLength;
+          if (ended || length < 1 || length > WRITE_PIECE_BYTES) {
+            throw new InternalError(undefined, {
+              cause: new Error('writePieces takes pieces of 5 MB, only the last may be shorter'),
+            });
+          }
+          ended = length < WRITE_PIECE_BYTES;
+          const PartNumber = parts.length + 1;
+          const { ETag } = await send(() =>
+            client.send(
+              new UploadPartCommand({ ...upload, PartNumber, Body: piece, ContentLength: length }),
+            ),
+          );
+          parts.push({ ETag, PartNumber });
+        }
+        if (parts.length === 0) {
+          throw new InternalError(undefined, { cause: new Error('writePieces got no pieces') });
+        }
+        await send(() =>
+          client.send(
+            new CompleteMultipartUploadCommand({ ...upload, MultipartUpload: { Parts: parts } }),
+          ),
+        );
+        return key;
+      } catch (error) {
+        // The first error is the one to report. Pieces left behind are not readable, and R2 drops them
+        // after 7 days.
+        await client.send(new AbortMultipartUploadCommand(upload)).catch(() => undefined);
+        throw error;
+      }
+    },
+
     async copy(from, to) {
       const source = own(from);
       const target = newKey(to);
@@ -388,6 +440,7 @@ export function createUnavailableStorage(): Storage & RangeStorage {
     read: () => Promise.reject(new ServiceUnavailableError()),
     readRange: () => Promise.reject(new ServiceUnavailableError()),
     write: () => Promise.reject(new ServiceUnavailableError()),
+    writePieces: () => Promise.reject(new ServiceUnavailableError()),
     copy: () => Promise.reject(new ServiceUnavailableError()),
     delete: () => Promise.reject(new ServiceUnavailableError()),
     deleteObject: () => Promise.reject(new ServiceUnavailableError()),

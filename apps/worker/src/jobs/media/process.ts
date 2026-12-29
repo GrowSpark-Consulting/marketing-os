@@ -5,8 +5,8 @@
  * 3. For images: turns the picture upright (the EXIF orientation is dropped with the rest), strips
  *    EXIF/GPS metadata (sharp default without withMetadata()), writes the clean original + a 320 px
  *    WebP thumbnail to `media` (public).
- * 4. For MP4 videos: clears the metadata boxes (mp4-metadata.ts) and writes the file to `media`
- *    (public); V1 has no ffmpeg, so thumbnailKey stays null.
+ * 4. For MP4 videos: copies the file to `media` (public) piece by piece, clearing the metadata boxes on
+ *    the way (mp4-metadata.ts); V1 has no ffmpeg, so thumbnailKey stays null.
  * 5. Deletes the `media-incoming` object once the asset is ready or failed.
  *
  * A file that cannot be decoded fails at once with a reason; an outage is retried, and the last
@@ -14,12 +14,18 @@
  * IDs, types and counts only, never the file name (docs/api/storage-conventions.md §8).
  */
 import { MEDIA_FILE_TYPES } from '@marketing-os/contracts';
-import { recordActivity, type ExecutionContext } from '@marketing-os/core';
+import { recordActivity, ServiceUnavailableError, type ExecutionContext } from '@marketing-os/core';
 import { defineJob, mediaProcessJob } from '@marketing-os/queue';
-import { assertKeyInBusiness, type Storage, type StorageKey } from '@marketing-os/storage';
+import {
+  assertKeyInBusiness,
+  WRITE_PIECE_BYTES,
+  type RangeStorage,
+  type Storage,
+  type StorageKey,
+} from '@marketing-os/storage';
 import { fileTypeFromBuffer } from 'file-type';
 import sharp from 'sharp';
-import { clearMp4Metadata } from './mp4-metadata.js';
+import { clearBoxes, findMp4Metadata, type MetadataBox, type ReadExactly } from './mp4-metadata.js';
 
 const HEAD_BYTES = 4100;
 const THUMB_WIDTH = 320;
@@ -94,7 +100,20 @@ async function cleanImage(raw: Uint8Array, contentType: string): Promise<CleanIm
   }
 }
 
-/** Videos are held in memory while they are cleaned (up to 200 MB): one at a time per worker. */
+/** The video without its metadata, one piece in memory at a time. */
+async function* cleanPieces(
+  read: ReadExactly,
+  sizeBytes: number,
+  metadata: readonly MetadataBox[],
+): AsyncGenerator<Uint8Array> {
+  for (let at = 0; at < sizeBytes; at += WRITE_PIECE_BYTES) {
+    const piece = await read(at, Math.min(WRITE_PIECE_BYTES, sizeBytes - at));
+    clearBoxes(piece, at, metadata);
+    yield piece;
+  }
+}
+
+/** One at a time per worker, so that several uploads together do not add up in memory. */
 let videoTurn: Promise<unknown> = Promise.resolve();
 function oneVideoAtATime<T>(work: () => Promise<T>): Promise<T> {
   const mine = videoTurn.then(work, work);
@@ -123,7 +142,7 @@ async function failAsset(
   });
 }
 
-export function mediaProcessHandler(deps: { storage: Storage }) {
+export function mediaProcessHandler(deps: { storage: Storage & RangeStorage }) {
   return defineJob(mediaProcessJob, async ({ payload, ctx, willRetry }) => {
     const asset = await ctx.db.mediaAsset.findFirst({
       where: { id: payload.mediaId, deletedAt: null },
@@ -174,11 +193,17 @@ export function mediaProcessHandler(deps: { storage: Storage }) {
         };
       } else {
         const key = await oneVideoAtATime(async () => {
-          const video = await deps.storage.read(incomingKey);
-          if (!clearMp4Metadata(video)) return null;
-          return deps.storage.write(
+          const read: ReadExactly = async (start, length) => {
+            const bytes = await deps.storage.readRange(incomingKey, start, length);
+            // A short answer would shift everything after it.
+            if (bytes.byteLength !== length) throw new ServiceUnavailableError();
+            return bytes;
+          };
+          const metadata = await findMp4Metadata(read, asset.sizeBytes);
+          if (metadata === null) return null;
+          return deps.storage.writePieces(
             { area: 'media', objectId: asset.id, name, contentType: asset.contentType },
-            video,
+            cleanPieces(read, asset.sizeBytes, metadata),
           );
         });
         if (key === null) return await fail('unreadable', detected.mime);

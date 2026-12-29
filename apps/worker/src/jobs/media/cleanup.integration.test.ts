@@ -10,6 +10,8 @@ import { MEDIA_DELETED_FILES_KEPT_MS } from '@marketing-os/queue';
 import {
   createS3Storage,
   storageConfigFromEnv,
+  WRITE_PIECE_BYTES,
+  type RangeStorage,
   type Storage,
   type StorageKey,
 } from '@marketing-os/storage';
@@ -22,7 +24,7 @@ import { mediaProcessHandler } from './process.js';
 const { database, createBusiness, as, run, base } = createBrainHarness('media');
 const config = storageConfigFromEnv(process.env);
 if (config === undefined) throw new Error('STORAGE_ENDPOINT is not set (pnpm infra:up).');
-const storage: Storage = createS3Storage({ config });
+const storage: Storage & RangeStorage = createS3Storage({ config });
 
 afterAll(async () => {
   await database.close();
@@ -91,6 +93,21 @@ async function phonePhoto() {
     .toBuffer();
 }
 
+/** Two pieces and a bit; the place is at the end, as phones write it. */
+function phoneVideo() {
+  const box = (type: string, body: Buffer) => {
+    const header = Buffer.alloc(8);
+    header.writeUInt32BE(body.length + 8, 0);
+    header.write(type, 4, 'latin1');
+    return Buffer.concat([header, body]);
+  };
+  return Buffer.concat([
+    box('ftyp', Buffer.from('isom\0\0\0\0isom')),
+    box('mdat', Buffer.alloc(2 * WRITE_PIECE_BYTES, 'film')),
+    box('moov', box('udta', Buffer.from('+12.9716+077.5946/'))),
+  ]);
+}
+
 describe('media.process with object storage', () => {
   it('publishes an upright photo without EXIF or GPS and removes the private upload', async () => {
     const business = await createBusiness('photo');
@@ -114,6 +131,27 @@ describe('media.process with object storage', () => {
       format: 'webp',
       width: 320,
     });
+  });
+
+  it('publishes a video without the place it was taken, otherwise unchanged', async () => {
+    const business = await createBusiness('video');
+    const video = phoneVideo();
+    const { id, incoming } = await upload(business, video, 'video/mp4');
+
+    expect(await run(mediaProcessHandler({ storage }), { ...base(business), mediaId: id })).toEqual(
+      { status: 'ready' },
+    );
+
+    const asset = await find(business, id);
+    expect(asset).toMatchObject({ status: 'ready', thumbnailKey: null, failureReason: null });
+    expect(await exists(business, incoming)).toBe(false);
+    const response = await openPublic(business, asset.storageKey);
+    expect(response.headers.get('content-type')).toBe('video/mp4');
+    const published = Buffer.from(await response.arrayBuffer());
+    expect(published.length).toBe(video.length);
+    expect(published.includes('+12.9716')).toBe(false);
+    const filmEnds = video.indexOf('moov');
+    expect(published.subarray(0, filmEnds).equals(video.subarray(0, filmEnds))).toBe(true);
   });
 
   it('never publishes a file whose real type differs', async () => {
