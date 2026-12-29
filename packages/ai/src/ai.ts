@@ -9,6 +9,8 @@
  *    override the model per task (business setting `ai.model_overrides`).
  * 2. AI must not be paused for the deployment (platform setting `ai.paused`, set when OpenAI refuses
  *    our account): 503 with reason ai_paused.
+ *    Nor by an Owner for this business (owner-pause.ts, D41): 409 with reason ai_paused_by_owner, except for
+ *    the few tasks a customer waits for.
  * 3. The monthly allowance (business setting `ai.monthly_allowance_credits`, else the platform
  *    default), counted in the business's timezone: at 100% a heavy task is refused with 402
  *    AI_ALLOWANCE_REACHED. Light and medium tasks and revenue-critical work (instant lead replies)
@@ -53,6 +55,7 @@ import {
   aiPausedError,
   AiProviderError,
 } from './errors.js';
+import { aiPausedByOwnerError, isStoppedByOwner, readOwnerPause } from './owner-pause.js';
 import { daysSoFar, monthPeriod, type Period } from './period.js';
 import type { AiProvider, JsonOutputSchema, ProviderUsage } from './provider.js';
 
@@ -227,7 +230,7 @@ export interface Ai {
   /** Show the notice again. Idempotent. */
   unmuteReminder(task: string): Promise<void>;
 
-  /** True while AI is paused for the deployment. */
+  /** True while AI is paused for the deployment (not: by the Owner of a business, owner-pause.ts). */
   isPaused(): Promise<boolean>;
 }
 
@@ -317,6 +320,12 @@ export function createAi(options: AiOptions): Ai {
   async function paused(): Promise<boolean> {
     const value = await database.platform.getSetting(PLATFORM_SETTING.paused);
     return pausedSchema.safeParse(value).success;
+  }
+
+  /** First the Owner's switch: it ends a queued job, where our own pause would let it wait. */
+  async function assertNotPaused(task: string): Promise<void> {
+    if (await isStoppedByOwner(database.platform, { task })) throw aiPausedByOwnerError();
+    if (await paused()) throw aiPausedError();
   }
 
   async function allowanceState(ctx: ExecutionContext): Promise<AllowanceState> {
@@ -560,7 +569,7 @@ export function createAi(options: AiOptions): Ai {
       });
     }
     checkUnits(config, units);
-    if (await paused()) throw aiPausedError();
+    await assertNotPaused(task);
     const before = await allowanceState(ctx);
     assertAllowed(config, before);
     if (ctx.actorType === 'user') await checkUserRate(ctx);
@@ -728,7 +737,7 @@ export function createAi(options: AiOptions): Ai {
       const ctx = getContext();
       const businessId = ctx.requireBusinessId();
       const state = await allowanceState(ctx);
-      const [byTask, daily, taskMap, isPaused] = await Promise.all([
+      const [byTask, daily, taskMap, isPaused, ownerPause] = await Promise.all([
         ctx.db.aiUsage.groupBy({
           by: ['task'],
           where: { createdAt: { gte: state.period.start, lt: state.period.end } },
@@ -742,6 +751,7 @@ export function createAi(options: AiOptions): Ai {
         ),
         tasks(),
         paused(),
+        readOwnerPause(),
       ]);
       const dailyMap = new Map(daily.map((d) => [d.date, d.credits]));
       const byFeature = byTask
@@ -761,6 +771,7 @@ export function createAi(options: AiOptions): Ai {
         percentUsed: state.percentUsed,
         level: state.level,
         aiPaused: isPaused,
+        aiPausedByOwner: ownerPause !== null,
         byFeature,
         byDay: daysSoFar(state.period, now(), state.timezone).map((date) => ({
           date,
@@ -775,7 +786,7 @@ export function createAi(options: AiOptions): Ai {
 
     async admit({ task, units = 1, confirmed = false }) {
       const ctx = getContext();
-      if (await paused()) throw aiPausedError();
+      await assertNotPaused(task);
       const { estimate, config, state } = await estimateIn(ctx, task, units);
       assertAllowed(config, state);
       if (estimate.requiresConfirmation && !confirmed) throw new AiConfirmRequiredError(estimate);

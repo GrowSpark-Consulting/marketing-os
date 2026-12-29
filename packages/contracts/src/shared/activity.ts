@@ -302,7 +302,7 @@ export const ACTIVITY_ACTIONS = [
   // ---- Approvals and autonomy (Week 6, D39, D40).
   /** entity business; metadata { changes: { <field>: { from, to } } }: autonomyLevel, limits, expiry, material changes */
   'autonomy.changed',
-  /** A plan was approved in one go. entity approved_plan; metadata { kind, planId, version, startsOn, endsOn, maxItems } */
+  /** A plan was approved in one go. entity plan (the module's ID); metadata { kind, version, startsOn, endsOn, maxItems, approvalId } */
   'plan.approved',
   /** An Owner paused or resumed all AI of this business. entity business; metadata {} or { since } */
   'ai.paused_by_owner',

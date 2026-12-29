@@ -99,6 +99,7 @@ model Business {
   segmentSnapshotRecipients SegmentSnapshotRecipient[]
   webhookEvents        WebhookEvent[]
   domainClaims         DomainClaim[]
+  notificationPreferences NotificationPreference[]
   approvedPlans        ApprovedPlan[]
   approvedPlanItems    ApprovedPlanItem[]
   campaignDrafts       CampaignDraft[]

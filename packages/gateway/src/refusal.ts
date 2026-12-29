@@ -4,6 +4,8 @@ export type Refusal =
   | 'invalid_input'
   | 'ai_reason_required'
   | 'ai_owner_action'
+  /** Week 6: an Owner paused the AI of this business (D41). */
+  | 'ai_paused_by_owner'
   | 'no_member'
   | 'role_not_allowed'
   /** Week 5: an Owner's action without a recent sign-in. */

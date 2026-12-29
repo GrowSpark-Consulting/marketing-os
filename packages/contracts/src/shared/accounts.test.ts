@@ -30,6 +30,7 @@ describe('permission map (D2)', () => {
     });
     expect(hasPermission('viewer', 'drafts.write')).toBe(false);
     expect(hasPermission('admin', 'business.owner')).toBe(false);
+    expect(hasPermission('admin', 'ai.pause')).toBe(false);
     expect(hasPermission('owner', 'business.owner')).toBe(true);
     for (const permission of ['contacts.delete', 'contacts.export', 'media.delete'] as const) {
       expect(hasPermission('admin', permission)).toBe(true);

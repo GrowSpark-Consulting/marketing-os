@@ -58,9 +58,11 @@ Precedence when sources disagree: (1) V1 Project Plan and the decisions in `docs
 20. Every AI call goes through packages/ai: our platform key from the environment, model from settings, the business's AI allowance and per-user rate-limit check, usage record in credits. Each AI task has a cost tier (light, medium, heavy) in settings; a heavy task runs only after the user has seen its cost estimate. Modules never import the OpenAI SDK directly.
 
 - Call a task through `createAi(...)` from `@marketing-os/ai` (`generateText('content.everyday', …)`); before queueing AI work for a user, call `ai.admit(...)` (allowance, heavy-task confirmation, rate limit). Only packages/ai may import `openai` (ESLint) (D14).
+- While an Owner has paused AI (D41) every task answers 409 `ai_paused_by_owner`, except the list in `ai.owner_pause_keeps_running`.
 - Users see credits only, never tokens, models or our cost. Our cost is stored in micro-USD (D14, the one exception to rule 16).
 
 21. AI never acts directly. Every action goes through the action gateway (permissions, autonomy level, spend limits, consent, approvals).
+    - What needs an approval is data: `action_policies` (D39), one row per action, autonomy level and actor. A new action needs a row (migration); a test fails while it has none.
     - Register each important action with `defineAction(...)` (permission, approval rule, Zod input, job) and run it only through `gateway.execute(...)` from `@marketing-os/gateway` (D16). Owner and Admin actions are self-approved; the AI's and Editors' approval-class actions wait in the Approvals inbox.
 
 ## Code quality
@@ -81,6 +83,7 @@ Precedence when sources disagree: (1) V1 Project Plan and the decisions in `docs
 | Invite and remove members, change roles below Owner       | ✓                 | ✓     |        |        |
 | Business settings, limits and autonomy level              | ✓                 | ✓     |        |        |
 | Connected accounts, delete business, transfer ownership   | ✓ (with re-login) |       |        |        |
+| Pause and resume all AI of the business (D41)             | ✓                 |       |        |        |
 | Delete contacts, export contacts, delete media (D19, D22) | ✓                 | ✓     |        |        |
 
 ## Repository and ownership

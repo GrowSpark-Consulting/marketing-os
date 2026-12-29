@@ -52,7 +52,7 @@ import {
   isOnHoldConflict,
   releaseCampaign,
 } from './meta/campaign-store.js';
-import { notifyUsers } from './notifications.js';
+import { approvedType, notifyUsers } from './notifications.js';
 import { policyOf, type PolicySource } from './policy-table.js';
 import { assertPolicyAllows, roleOf } from './policy.js';
 import { GatewayRefusal, refusal } from './refusal.js';
@@ -241,12 +241,13 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
     title: string,
     body: string,
     tx: Parameters<typeof notifyUsers>[2],
+    type = 'approval.decided',
   ): Promise<void> {
     if (row.requestedByUserId === null || row.requestedByUserId === getContext().userId) return;
     await notifyUsers(
       [row.requestedByUserId],
       {
-        type: 'approval.decided',
+        type,
         title,
         body,
         path: `/approvals?approvalId=${row.id}`,
@@ -426,7 +427,13 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
             },
             tx,
           );
-          await tellRequester(row, 'Request approved', `"${row.title}" was approved.`, tx);
+          await tellRequester(
+            row,
+            'Request approved',
+            `"${row.title}" was approved.`,
+            tx,
+            approvedType(row.actionType),
+          );
           return true;
         })
         .catch(noLongerAllowed);

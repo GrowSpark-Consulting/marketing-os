@@ -5,6 +5,7 @@
  * `recordApprovedPlan` runs with the approval (module-actions.ts). `isCoveredByApprovedPlan` is what a module asks right
  * before it publishes or schedules an item.
  */
+import { isStoppedByOwner } from '@marketing-os/ai';
 import type {
   PlanApproveInput,
   PlanItemChange,
@@ -105,7 +106,12 @@ export async function isCoveredByApprovedPlan(
     select: { timezone: true, autonomyLevel: true },
   });
   if (business === null) return no('plan_not_approved');
-  const policy = await policyOf(platform, { type: ITEM_ACTION[plan.kind], needsApproval: true });
+  const action = ITEM_ACTION[plan.kind];
+  // While an Owner has paused AI, the AI publishes nothing; our own jobs and people go on with what was approved.
+  if (ctx.actorType === 'ai' && (await isStoppedByOwner(platform, { action }))) {
+    return no('needs_approval');
+  }
+  const policy = await policyOf(platform, { type: action, needsApproval: true });
   const role = ctx.actorType === 'user' ? await roleOf(ctx.userId) : undefined;
   const actor = actorOf(ctx.actorType, role);
   if (actor === undefined || outcomeOf(policy, business.autonomyLevel, actor) !== 'runs') {

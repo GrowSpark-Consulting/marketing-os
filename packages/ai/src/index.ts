@@ -41,6 +41,15 @@ export {
   type FakeProvider,
 } from './fake-provider.js';
 export { mapOpenAiError, OPENAI_PROVIDER, openAiKeyConfigured } from './openai-provider.js';
+export {
+  aiPausedByOwnerError,
+  isStoppedByOwner,
+  OWNER_PAUSE_KEEPS_RUNNING_SETTING,
+  OWNER_PAUSE_SETTING,
+  readKeepsRunning,
+  readOwnerPause,
+  type OwnerPause,
+} from './owner-pause.js';
 export { daysSoFar, localDate, monthPeriod, zonedMidnight, type Period } from './period.js';
 export type { AiProvider, JsonOutputSchema, ProviderUsage } from './provider.js';
 export {

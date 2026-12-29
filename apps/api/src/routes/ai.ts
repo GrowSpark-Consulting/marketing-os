@@ -7,18 +7,23 @@
  * GET    …/ai/reminders        any member (their own choices)
  * PUT    …/ai/reminders/{task} drafts.write: "don't remind me for this task"
  * DELETE …/ai/reminders/{task} drafts.write: remind me again
+ * GET    …/ai/pause            any member (week 6, D41)
+ * PUT    …/ai/pause            ai.pause (Owner): stop or start all AI of this business
  * POST   …/ai/test             business.settings (Owner, Admin): one short generation through the
  *                              action gateway (test.ai_generation, day 6) → 202 { jobId }
  */
 import {
   aiEstimateRequestSchema,
   aiEstimateSchema,
+  aiPauseSchema,
   aiReminderListSchema,
   aiTaskNameSchema,
   aiTestRequestSchema,
   aiTestResponseSchema,
   aiUsageSchema,
+  updateAiPauseRequestSchema,
 } from '@marketing-os/contracts';
+import { getAiPause, setAiPause } from '@marketing-os/gateway';
 import type { Request, RequestHandler } from 'express';
 import { parseInput, sendJson, sendNoContent } from '../http.js';
 import type { RouteDependencies } from './deps.js';
@@ -57,6 +62,19 @@ export function unmuteAiReminderHandler(deps: RouteDependencies): RequestHandler
   return async (req, res) => {
     await deps.ai.unmuteReminder(taskParam(req));
     sendNoContent(res);
+  };
+}
+
+export function getAiPauseHandler(deps: RouteDependencies): RequestHandler {
+  return async (_req, res) => {
+    sendJson(res, aiPauseSchema, await getAiPause(deps));
+  };
+}
+
+export function updateAiPauseHandler(deps: RouteDependencies): RequestHandler {
+  return async (req, res) => {
+    const { paused } = parseInput(updateAiPauseRequestSchema, req.body);
+    sendJson(res, aiPauseSchema, await setAiPause(deps, paused));
   };
 }
 

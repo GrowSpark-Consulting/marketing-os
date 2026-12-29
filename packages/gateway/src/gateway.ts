@@ -5,6 +5,7 @@
  *   const result = await gateway.execute({ type: 'test.broadcast', input: { recipients: 40 }, reason });
  *
  * In this order (policy.ts):
+ * 0. Is the AI asking, while an Owner has paused AI (D41)? 409 `ai_paused_by_owner`.
  * 1. Permission: may this actor's role do this action? An AI action without a reason is refused.
  * 2. Autonomy level and 3. limits: run now, or ask for approval.
  * 4. Consent (day 11): an action that messages contacts keeps only those who may be messaged; the
@@ -22,6 +23,7 @@
  * leaves no approval, job or log entry behind; a refusal is logged on its own and then thrown.
  */
 import { createHash } from 'node:crypto';
+import { aiPausedByOwnerError, isStoppedByOwner } from '@marketing-os/ai';
 import type { ConsentChannel } from '@marketing-os/contracts';
 import {
   ConflictError,
@@ -45,7 +47,7 @@ import {
 } from './approved-plans.js';
 import { approvalExpireJob } from './jobs/approval-expire.js';
 import { emailAlertJob } from './jobs/email-alert.js';
-import { APPROVER_ROLES, notifyRoles } from './notifications.js';
+import { APPROVER_ROLES, notifyRoles, requestedType } from './notifications.js';
 import { policyOf, type PolicySource } from './policy-table.js';
 import { aiReason, assertMayRequest, route } from './policy.js';
 import { GatewayRefusal, refusal } from './refusal.js';
@@ -297,6 +299,12 @@ export function createGateway(options: GatewayOptions): Gateway {
       );
     }
     const reason = aiReason(request.reason);
+    if (
+      getContext().actorType === 'ai' &&
+      (await isStoppedByOwner(options.platform, { action: action.type }))
+    ) {
+      throw refusal('ai_paused_by_owner', aiPausedByOwnerError());
+    }
     const policy = await policyOf(options.platform, action);
     await assertMayRequest(action, policy);
     const parsed = parseActionInput(action, request.input);
@@ -425,7 +433,7 @@ export function createGateway(options: GatewayOptions): Gateway {
       await notifyRoles(
         APPROVER_ROLES,
         {
-          type: 'approval.requested',
+          type: requestedType(action.type),
           title: 'Approval needed',
           body: description.title,
           path: `/approvals?approvalId=${approval.id}`,

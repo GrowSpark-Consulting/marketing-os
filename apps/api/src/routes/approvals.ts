@@ -7,7 +7,8 @@
  * GET  …/approvals, …/approvals/{approvalId}    any member
  * POST …/approvals/{approvalId}/approve|reject  approvals.decide (Owner, Admin)
  * POST …/approvals/{approvalId}/cancel          drafts.write (the requester, or Owner/Admin)
- * GET  …/notifications, …/notifications/unread-count, POST …/{notificationId}/read, …/read-all
+ * GET  …/notifications, …/notifications/unread-count, POST …/{notificationId}/read, …/read-all,
+ * GET, PATCH …/notifications/preferences
  *                                               any member, their own notifications only
  */
 import {
@@ -19,9 +20,12 @@ import {
   listApprovalsQuerySchema,
   listNotificationsQuerySchema,
   notificationListSchema,
+  notificationPreferencesSchema,
   rejectRequestSchema,
   unreadCountSchema,
+  updateNotificationPreferencesRequestSchema,
 } from '@marketing-os/contracts';
+import { getNotificationPreferences, updateNotificationPreferences } from '@marketing-os/gateway';
 import type { RequestHandler } from 'express';
 import { parseInput, sendJson, sendNoContent } from '../http.js';
 import type { RouteDependencies } from './deps.js';
@@ -132,3 +136,12 @@ export function markAllNotificationsReadHandler(deps: RouteDependencies): Reques
     sendNoContent(res);
   };
 }
+
+export const getNotificationPreferencesHandler: RequestHandler = async (_req, res) => {
+  sendJson(res, notificationPreferencesSchema, await getNotificationPreferences());
+};
+
+export const updateNotificationPreferencesHandler: RequestHandler = async (req, res) => {
+  const input = parseInput(updateNotificationPreferencesRequestSchema, req.body);
+  sendJson(res, notificationPreferencesSchema, await updateNotificationPreferences(input));
+};

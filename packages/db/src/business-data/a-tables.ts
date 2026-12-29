@@ -15,6 +15,7 @@ export const A_TABLES: readonly BusinessTable[] = [
   a('invitations'),
   a('ai_notice_preferences'),
   a('notifications'),
+  a('notification_preferences'),
   a('secrets'),
   a('business_brain'),
   a('brain_services'),

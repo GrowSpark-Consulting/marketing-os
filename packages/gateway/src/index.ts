@@ -31,6 +31,12 @@ export {
   type ActionModule,
   type ActionModules,
 } from './module-actions.js';
+export { notifyFailure } from './notify-failure.js';
+export { getAiPause, setAiPause, type AiPauseDependencies } from './ai-pause.js';
+export {
+  getNotificationPreferences,
+  updateNotificationPreferences,
+} from './notification-preferences.js';
 export { getAutonomy, updateAutonomy } from './autonomy.js';
 export { listPolicies, policyOf, type PolicySource } from './policy-table.js';
 export { contactEraseAction, contactEraseJob } from './contact-erase.js';

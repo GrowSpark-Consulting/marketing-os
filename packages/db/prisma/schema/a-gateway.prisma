@@ -97,6 +97,25 @@ model Notification {
   @@map("notifications")
 }
 
+/// Which emails a member wants from a business (Week 6, D41). No row: the default of that email.
+model NotificationPreference {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  businessId   String   @map("business_id") @db.Uuid
+  membershipId String   @map("membership_id") @db.Uuid
+  /// An email alert, e.g. approvals_pending (packages/gateway, jobs/email-alert.ts).
+  alert        String   @db.VarChar(64)
+  enabled      Boolean
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): a preference means nothing without its business or its member; no history.
+  business   Business   @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  membership Membership @relation(fields: [businessId, membershipId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([businessId, membershipId, alert])
+  @@map("notification_preferences")
+}
+
 /// Idempotency-Key on business routes (create and send requests): the stored response is returned
 /// for 24 hours; the same key with a different request is a CONFLICT. Keys are per user.
 model IdempotencyKey {

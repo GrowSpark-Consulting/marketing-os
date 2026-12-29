@@ -7,7 +7,14 @@
  * - Links are paths inside the web app (`/b/{businessId}/…`); a CHECK refuses anything else.
  * - createNotifications(): the API's list, unread count and mark read, for the signed-in member only.
  */
-import type { Role } from '@marketing-os/contracts';
+import {
+  BLOG_PLAN_APPROVE_ACTION,
+  EMAIL_BROADCAST_ACTION,
+  SOCIAL_PLAN_APPROVE_ACTION,
+  WHATSAPP_BROADCAST_ACTION,
+  type NOTIFICATION_TYPES,
+  type Role,
+} from '@marketing-os/contracts';
 import { getContext, NotFoundError } from '@marketing-os/core';
 import type { TenantTransaction } from '@marketing-os/db';
 
@@ -25,6 +32,22 @@ export interface NewNotification {
 
 /** Owners and Admins: who approves and who looks after limits and settings (D2). */
 export const APPROVER_ROLES: readonly Role[] = ['owner', 'admin'];
+
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
+const isBroadcast = (actionType: string) =>
+  actionType === WHATSAPP_BROADCAST_ACTION || actionType === EMAIL_BROADCAST_ACTION;
+const isPlan = (actionType: string) =>
+  actionType === SOCIAL_PLAN_APPROVE_ACTION || actionType === BLOG_PLAN_APPROVE_ACTION;
+
+/** Broadcasts and plans have types of their own (D41), so the bell can show them as what they are. */
+export const requestedType = (actionType: string): NotificationType =>
+  isBroadcast(actionType) ? 'broadcast.waiting' : 'approval.requested';
+export const approvedType = (actionType: string): NotificationType =>
+  isBroadcast(actionType)
+    ? 'broadcast.approved'
+    : isPlan(actionType)
+      ? 'plan.approved'
+      : 'approval.decided';
 
 export function appPath(businessId: string, path: string): string {
   return `/b/${businessId}${path}`;
@@ -114,7 +137,7 @@ export interface NotificationsService {
 }
 
 /** The signed-in member's membership ID in the current business. */
-async function currentMembershipId(): Promise<string> {
+export async function currentMembershipId(): Promise<string> {
   const ctx = getContext();
   if (ctx.userId === undefined) throw new NotFoundError();
   const membership = await ctx.db.membership.findFirst({

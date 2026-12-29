@@ -28,10 +28,12 @@ import { listActivityHandler } from './activity.js';
 import {
   aiTestHandler,
   estimateAiHandler,
+  getAiPauseHandler,
   getAiUsageHandler,
   listAiRemindersHandler,
   muteAiReminderHandler,
   unmuteAiReminderHandler,
+  updateAiPauseHandler,
 } from './ai.js';
 import {
   approveHandler,
@@ -40,7 +42,9 @@ import {
   getApprovalHandler,
   listApprovalsHandler,
   listNotificationsHandler,
+  getNotificationPreferencesHandler,
   markAllNotificationsReadHandler,
+  updateNotificationPreferencesHandler,
   markNotificationReadHandler,
   rejectHandler,
   unreadCountHandler,
@@ -261,6 +265,14 @@ export const BUSINESS_ROUTES = [
     permission: 'business.read',
     sampleBody: { task: 'content.website', units: 5 },
   },
+  { operation: 'getAiPause', method: 'GET', path: '/ai/pause', permission: 'business.read' },
+  {
+    operation: 'updateAiPause',
+    method: 'PUT',
+    path: '/ai/pause',
+    permission: 'ai.pause',
+    sampleBody: { paused: false },
+  },
   {
     operation: 'listAiReminders',
     method: 'GET',
@@ -344,6 +356,19 @@ export const BUSINESS_ROUTES = [
     method: 'GET',
     path: '/notifications/unread-count',
     permission: 'business.read',
+  },
+  {
+    operation: 'getNotificationPreferences',
+    method: 'GET',
+    path: '/notifications/preferences',
+    permission: 'business.read',
+  },
+  {
+    operation: 'updateNotificationPreferences',
+    method: 'PATCH',
+    path: '/notifications/preferences',
+    permission: 'business.read',
+    sampleBody: { email: { failures: true } },
   },
   {
     operation: 'markAllNotificationsRead',
@@ -1412,6 +1437,10 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     cancelApproval: [cancelApprovalHandler(deps)],
     listNotifications: [listNotificationsHandler(deps)],
     getUnreadNotificationCount: [unreadCountHandler(deps)],
+    getNotificationPreferences: [getNotificationPreferencesHandler],
+    updateNotificationPreferences: [updateNotificationPreferencesHandler],
+    getAiPause: [getAiPauseHandler(deps)],
+    updateAiPause: [updateAiPauseHandler(deps)],
     markAllNotificationsRead: [markAllNotificationsReadHandler(deps)],
     markNotificationRead: [markNotificationReadHandler(deps)],
     getBrain: [getBrainHandler],
