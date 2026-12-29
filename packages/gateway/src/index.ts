@@ -14,6 +14,7 @@ export {
   type ActionSpec,
   type ApprovalDescription,
   type Money,
+  type RecipientSnapshotSpec,
   type RecipientSpec,
 } from './actions.js';
 export {
@@ -23,12 +24,16 @@ export {
   type ListApprovalsInput,
 } from './approvals.js';
 export { contactEraseAction, contactEraseJob } from './contact-erase.js';
-export { contacts, type WebsiteFormOptions, type WebsiteFormResult } from './website-leads.js';
+export { contacts } from './contacts-service.js';
+export { type WebsiteFormOptions, type WebsiteFormResult } from './website-leads.js';
+export { type ChannelContactOptions, type ChannelContactResult } from './channel-contacts.js';
 export {
   domainGoLiveJob,
   sitePublishJob,
   websiteActions,
   type DomainGoLiveFacts,
+  type LiveDomain,
+  type SitePage,
   type SitePublishFacts,
   type WebsiteAction,
   type WebsiteModule,
@@ -98,6 +103,19 @@ export {
   monthlySpendLimitSetting,
   type AutopilotLimits,
 } from './settings.js';
+export {
+  segments,
+  type BatchOptions,
+  type RecipientBatch,
+  type ResolveOptions,
+  type SegmentSnapshot,
+} from './segments/audience.js';
+export {
+  createSegments,
+  SEGMENT_COUNT_CACHE_MS,
+  type SegmentRow,
+  type Segments,
+} from './segments/service.js';
 export { asSystem, asSystemIn } from './system-context.js';
 export {
   AI_TEST_TASK,

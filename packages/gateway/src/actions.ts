@@ -25,7 +25,9 @@
  * - `onApprovalRequested` (day 19): the same for an action that has to wait: runs in the transaction that
  *   creates the approval, e.g. to mark the campaign that waits for it.
  * - `alwaysAsk` (day 23, D33): an approval-class action that waits in the inbox whoever asks and whatever the
- *   autonomy level, e.g. the first publish of a website. An Owner or Admin decides, also on their own request.
+ *   autonomy level, e.g. a website the AI wants to publish.
+ * - `confirmation` (day 29, D33): an Owner or Admin who runs the action at once must first have seen what it does:
+ *   the gateway answers 409 `confirmation_required` with this summary until the request confirms its version.
  * - `expiresInHours`: how long an approval waits (default 72; business setting
  *   `approvals.expiry_hours` overrides).
  * - `authorizeOnly` (day 15): requested only through `gateway.authorize` by the module that owns it
@@ -35,6 +37,10 @@
  *   gateway keeps only those who may be messaged (consent.ts) and goes on with them; it refuses
  *   (409 `no_eligible_recipients`) only when nobody is left. The same filter runs again on approve,
  *   and the job checks again right before sending.
+ * - `recipientSnapshot` (week 5, D35): an action that messages a segment names its snapshot instead (`segments.snapshot`).
+ *   The approval shows the snapshot's count and it counts for the Autopilot limits; refused (409
+ *   `no_eligible_recipients`) when nobody on the list may be messaged, also on approve. The job sends to
+ *   `segments.snapshotRecipients`, which leaves out who withdrew consent since.
  */
 import type { ConsentChannel, Permission } from '@marketing-os/contracts';
 import type { TenantTransaction } from '@marketing-os/db';
@@ -70,6 +76,13 @@ export interface RecipientSpec<I> {
   withContactIds(input: I, contactIds: string[]): I;
 }
 
+/** The stored list of an action that messages a segment. */
+export interface RecipientSnapshotSpec<I> {
+  snapshotId(input: I): string;
+  /** Must be the snapshot's own channel: its consent was checked for that one. */
+  channel(input: I): ConsentChannel;
+}
+
 /** What every job payload of an action gets: the base fields and, after approval, its ID. */
 export interface ActionJobBase extends JobPayloadBase {
   approvalId?: string;
@@ -87,6 +100,8 @@ export interface ActionSpec<I, S extends JobPayloadSchema> {
   permission: Permission;
   needsApproval: boolean;
   alwaysAsk?(input: I): boolean | Promise<boolean>;
+  /** Everything a person must see before they confirm. `version` is added by the gateway. */
+  confirmation?(input: I): Promise<Record<string, unknown>>;
   input: z.ZodType<I>;
   job: JobType<S>;
   toJobPayload(input: I, base: ActionJobBase): z.input<S>;
@@ -104,6 +119,7 @@ export interface ActionSpec<I, S extends JobPayloadSchema> {
   ): Promise<void>;
   expiresInHours?: number;
   recipients?: RecipientSpec<I>;
+  recipientSnapshot?: RecipientSnapshotSpec<I>;
   authorizeOnly?: boolean;
 }
 
@@ -116,6 +132,8 @@ export interface ActionDefinition {
   readonly job: JobType;
   readonly expiresInHours: number;
   alwaysAsk(input: unknown): Promise<boolean>;
+  /** Undefined: this action needs no confirmation. */
+  confirmation(input: unknown): Promise<Record<string, unknown> | undefined>;
   toJobPayload(input: unknown, base: ActionJobBase): JobPayloadBase;
   describe(input: unknown): Promise<ApprovalDescription>;
   limits(input: unknown, ad?: AdAction): ActionLimits | undefined;
@@ -133,6 +151,7 @@ export interface ActionDefinition {
     approval: { approvalId: string; reason: string | null },
   ): Promise<void>;
   readonly recipients: RecipientSpec<unknown> | undefined;
+  readonly recipientSnapshot: RecipientSnapshotSpec<unknown> | undefined;
   readonly authorizeOnly: boolean;
 }
 
@@ -153,8 +172,14 @@ export function defineAction<I, S extends JobPayloadSchema>(
   if (spec.alwaysAsk !== undefined && !spec.needsApproval) {
     throw new Error(`Action ${spec.type}: alwaysAsk is for an action with needsApproval.`);
   }
+  if (spec.confirmation !== undefined && !spec.needsApproval) {
+    throw new Error(`Action ${spec.type}: confirmation is for an action with needsApproval.`);
+  }
   const hours = spec.expiresInHours ?? DEFAULT_APPROVAL_EXPIRY_HOURS;
-  const recipients = spec.recipients;
+  const { recipients, recipientSnapshot } = spec;
+  if (recipients !== undefined && recipientSnapshot !== undefined) {
+    throw new Error(`Action ${spec.type}: declare recipients or recipientSnapshot, not both.`);
+  }
   if (!Number.isInteger(hours) || hours < 1) {
     throw new Error(`Action ${spec.type}: expiresInHours must be a positive integer.`);
   }
@@ -168,6 +193,7 @@ export function defineAction<I, S extends JobPayloadSchema>(
     expiresInHours: hours,
     authorizeOnly: spec.authorizeOnly ?? false,
     alwaysAsk: async (input: unknown) => (await spec.alwaysAsk?.(input as I)) ?? false,
+    confirmation: async (input: unknown) => spec.confirmation?.(input as I),
     toJobPayload: (input: unknown, base: ActionJobBase) =>
       spec.toJobPayload(input as I, base) as JobPayloadBase,
     describe: async (input: unknown) => spec.describe(input as I),
@@ -191,6 +217,13 @@ export function defineAction<I, S extends JobPayloadSchema>(
     ) => {
       await spec.onApprovalRequested?.(tx, input as I, approval);
     },
+    recipientSnapshot:
+      recipientSnapshot === undefined
+        ? undefined
+        : {
+            snapshotId: (input: unknown) => recipientSnapshot.snapshotId(input as I),
+            channel: (input: unknown) => recipientSnapshot.channel(input as I),
+          },
     recipients:
       recipients === undefined
         ? undefined

@@ -4,6 +4,7 @@
  * businesses that start out identical: once as an import batch, once as an enquiry. Real PostgreSQL.
  */
 import { randomUUIDv7 } from 'node:crypto';
+import { contactTouchSchema } from '@marketing-os/contracts';
 import {
   findOrCreateContact,
   getContext,
@@ -11,6 +12,7 @@ import {
   type FindOrCreateContactResult,
 } from '@marketing-os/core';
 import { runSerializable } from '@marketing-os/db';
+import { contacts } from '@marketing-os/gateway';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createBrainHarness, type TestBusiness } from '../../test/brain-harness.js';
 import { writeImportBatch } from './import-batch.js';
@@ -114,7 +116,12 @@ function enquire(
     business,
     () =>
       runSerializable(getContext().db, (tx) =>
-        findOrCreateContact(tx, { ...person, source: 'ad_lead', ...extra }),
+        findOrCreateContact(tx, {
+          ...person,
+          source: 'ad_lead',
+          touch: { source: 'meta_lead_ad', ref: `lead:${randomUUIDv7()}`, occurredAt: new Date() },
+          ...extra,
+        }),
       ),
     'system',
   );
@@ -124,12 +131,12 @@ function enquire(
 async function state(business: TestBusiness) {
   return as(business, async () => {
     const db = getContext().db;
-    const contacts = await db.contact.findMany({ orderBy: { id: 'asc' } });
-    const index = new Map(contacts.map((contact, i) => [contact.id, i]));
+    const rows = await db.contact.findMany({ orderBy: { id: 'asc' } });
+    const index = new Map(rows.map((contact, i) => [contact.id, i]));
     const flags = await db.contactDuplicate.findMany({ orderBy: { id: 'asc' } });
     const events = await db.contactEvent.findMany({ where: { type: 'duplicate.flagged' } });
     return {
-      contacts: contacts.map((c) => ({
+      contacts: rows.map((c) => ({
         name: c.name,
         phone: c.phone,
         email: c.email,
@@ -341,5 +348,139 @@ describe('what differs by design', () => {
     const results = await Promise.all(Array.from({ length: 10 }, () => enquire(business, ASHA)));
     expect(results.filter((r) => r.outcome === 'created')).toHaveLength(1);
     expect((await state(business)).contacts).toHaveLength(1);
+  });
+});
+
+describe('where people came from (D34)', () => {
+  const touchesOf = (business: TestBusiness) =>
+    as(business, async () => {
+      const [contact, ...others] = await getContext().db.contact.findMany({
+        include: {
+          firstTouch: true,
+          lastTouch: true,
+          touches: { orderBy: { occurredAt: 'asc' } },
+          events: { orderBy: { id: 'asc' } },
+        },
+      });
+      expect(others).toEqual([]);
+      if (contact === undefined) throw new Error('no contact');
+      return contact;
+    });
+  const byForm = (business: TestBusiness, person: Person) =>
+    as(
+      business,
+      () =>
+        contacts.fromWebsiteForm(getContext(), {
+          submissionId: randomUUIDv7(),
+          siteId: randomUUIDv7(),
+          formId: randomUUIDv7(),
+          formName: 'Contact',
+          pagePath: '/',
+          fields: [
+            { label: 'Phone', value: person.phone ?? '', contactField: 'phone' },
+            { label: 'Email', value: person.email ?? '', contactField: 'email' },
+          ],
+          consents: [],
+          utm: null,
+          ip: null,
+          userAgent: null,
+        }),
+      'system',
+    );
+  const byChannel = (business: TestBusiness, channel: 'whatsapp' | 'manual', person: Person) =>
+    as(
+      business,
+      () =>
+        contacts.fromChannel(getContext(), {
+          channel,
+          identifiers: { phone: person.phone, email: person.email },
+          source: channel,
+          touch: { ref: randomUUIDv7(), occurredAt: new Date().toISOString() },
+        }),
+      'system',
+    );
+  const SOURCES: Record<string, (business: TestBusiness, person: Person) => Promise<unknown>> = {
+    'Meta lead': (b, person) => enquire(b, person),
+    'website form': byForm,
+    import: (b, person) => importRow(b, person),
+    WhatsApp: (b, person) => byChannel(b, 'whatsapp', person),
+    'by hand': (b, person) => byChannel(b, 'manual', person),
+  };
+  const names = Object.keys(SOURCES);
+
+  // Every source once as the first one, then all others.
+  it.each(names)('%s first, then every other source: one contact, five touches', async (first) => {
+    const business = await seed('sources', []);
+    const order = [first, ...names.filter((name) => name !== first)];
+    // The phone in every way people write it.
+    const written = ['+919840011111', '098400 11111', '98400-11111', '919840011111', '9840011111'];
+    for (const [i, name] of order.entries()) {
+      // WhatsApp always gives the number in full.
+      const phone = name === 'WhatsApp' ? '919840011111' : (written[i] ?? '');
+      await SOURCES[name]?.(business, { phone, email: 'Asha@Example.com' });
+    }
+    const contact = await touchesOf(business);
+    expect(contact.phone).toBe('+919840011111');
+    expect(contact.touches.map((t) => t.source).sort()).toEqual([
+      'import',
+      'manual',
+      'meta_lead_ad',
+      'website_form',
+      'whatsapp',
+    ]);
+    expect(contact.firstTouchId).toBe(contact.touches[0]?.id);
+    expect(contact.lastTouchId).toBe(contact.touches.at(-1)?.id);
+    expect((await state(business)).flags).toEqual([]);
+  });
+
+  it.each(names)('%s: phone of one contact, email of another → one flagged pair', async (name) => {
+    const business = await seed('pair', [
+      ASHA,
+      { name: 'Ravi', phone: '+919840022222', email: 'ravi@example.com' },
+    ]);
+    await SOURCES[name]?.(business, { phone: '919840011111', email: 'ravi@example.com' });
+    const { contacts: left, flags } = await state(business);
+    expect(left).toHaveLength(2);
+    expect(flags).toEqual([
+      { pair: [0, 1], matchedPhone: null, matchedEmail: 'ravi@example.com', status: 'open' },
+    ]);
+  });
+
+  it('an import is a touch in the timeline like any other, stored once per import', async () => {
+    const business = await seed('import-touch', []);
+    await importRow(business, ASHA);
+    const contact = await touchesOf(business);
+    const touches = contact.events.flatMap((e) => {
+      const { touch } = e.data as { touch?: unknown };
+      return touch === undefined ? [] : [[e.type, contactTouchSchema.parse(touch)] as const];
+    });
+    expect(touches).toEqual([
+      ['contact.imported', expect.objectContaining({ id: contact.firstTouchId, source: 'import' })],
+    ]);
+    // Never a lead (D24).
+    expect(contact.leadStatus).toBe('new');
+    expect(contact.events.map((e) => e.type)).not.toContain('ad_lead.received');
+  });
+
+  it('an earlier touch that arrives late becomes the first, never the last', async () => {
+    const business = await seed('late', []);
+    const at = (occurredAt: string, ref: string) =>
+      enquire(business, ASHA, {
+        touch: { source: 'meta_lead_ad', ref, occurredAt: new Date(occurredAt) },
+      });
+    const middle = await at('2026-12-10T00:00:00Z', 'a');
+    const early = await at('2026-12-01T00:00:00Z', 'b');
+    const late = await at('2026-12-20T00:00:00Z', 'c');
+    const between = await at('2026-12-15T00:00:00Z', 'd');
+    // The same event again is the same touch.
+    expect((await at('2026-12-20T00:00:00Z', 'c')).touchId).toBe(late.touchId);
+    const contact = await touchesOf(business);
+    expect([contact.firstTouchId, contact.lastTouchId]).toEqual([early.touchId, late.touchId]);
+    expect(contact.touches.map((t) => t.id)).toEqual([
+      early.touchId,
+      middle.touchId,
+      between.touchId,
+      late.touchId,
+    ]);
   });
 });

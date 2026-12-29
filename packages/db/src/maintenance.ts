@@ -7,7 +7,7 @@
  *
  * - `eraseContact`: "delete my data" for one contact (an Owner-only job). In one transaction, in a
  *   fixed order: tag links, duplicate flags, consent proof and the timeline (both append-only through
- *   the tenant client), its Meta leads with their raw payloads (day 16), the business's idempotency
+ *   the tenant client), its Meta leads with their raw payloads (day 16), its touches (week 5), the business's idempotency
  *   records whose stored response holds the contact or one of its consent, timeline, duplicate or
  *   lead IDs, then the contact. Only a contact whose erase
  *   was requested (`erase_requested_at`) is removed. Returns counts only, never personal data.
@@ -28,6 +28,8 @@ export interface ContactErasureCounts {
   metaLeads: number;
   /** Day 23: leads from website forms. The website module's own submissions are not here. */
   websiteLeads: number;
+  /** Week 5: how the person reached the business (D34). */
+  touches: number;
   idempotencyRecords: number;
 }
 
@@ -68,16 +70,18 @@ export function createMaintenanceStore(database: Database): MaintenanceStore {
         const owned = { businessId, contactId };
 
         // IDs that responses about this contact carry, collected before the rows go.
-        const [consentIds, eventIds, duplicateIds, leadIds, websiteLeadIds] = await Promise.all([
-          tx.contactConsent.findMany({ where: owned, select: { id: true } }),
-          tx.contactEvent.findMany({ where: owned, select: { id: true } }),
-          tx.contactDuplicate.findMany({
-            where: { businessId, OR: [{ contactAId: contactId }, { contactBId: contactId }] },
-            select: { id: true },
-          }),
-          tx.metaLead.findMany({ where: owned, select: { id: true } }),
-          tx.websiteLead.findMany({ where: owned, select: { id: true } }),
-        ]);
+        const [consentIds, eventIds, duplicateIds, leadIds, websiteLeadIds, touchIds] =
+          await Promise.all([
+            tx.contactConsent.findMany({ where: owned, select: { id: true } }),
+            tx.contactEvent.findMany({ where: owned, select: { id: true } }),
+            tx.contactDuplicate.findMany({
+              where: { businessId, OR: [{ contactAId: contactId }, { contactBId: contactId }] },
+              select: { id: true },
+            }),
+            tx.metaLead.findMany({ where: owned, select: { id: true } }),
+            tx.websiteLead.findMany({ where: owned, select: { id: true } }),
+            tx.contactTouch.findMany({ where: owned, select: { id: true } }),
+          ]);
 
         const tagLinks = await tx.contactTagLink.deleteMany({ where: owned });
         const duplicates = await tx.contactDuplicate.deleteMany({
@@ -88,6 +92,17 @@ export function createMaintenanceStore(database: Database): MaintenanceStore {
         // The lead's raw payload goes with it (ON DELETE CASCADE from its lead).
         const leads = await tx.metaLead.deleteMany({ where: owned });
         const websiteLeads = await tx.websiteLead.deleteMany({ where: owned });
+        // The contact points at its touches: let go of them first.
+        await tx.contact.update({
+          where: { id: contactId, businessId },
+          data: {
+            firstTouchId: null,
+            lastTouchId: null,
+            customerFirstTouchId: null,
+            customerLastTouchId: null,
+          },
+        });
+        const touches = await tx.contactTouch.deleteMany({ where: owned });
 
         // A replayable response (D15, up to 24 hours) may hold the contact's details: remove every
         // stored response of this business that mentions one of its IDs.
@@ -98,6 +113,7 @@ export function createMaintenanceStore(database: Database): MaintenanceStore {
           ...duplicateIds.map((row) => row.id),
           ...leadIds.map((row) => row.id),
           ...websiteLeadIds.map((row) => row.id),
+          ...touchIds.map((row) => row.id),
         ]);
         const idempotencyRecords = await tx.$executeRaw`
           DELETE FROM "idempotency_keys"
@@ -113,6 +129,7 @@ export function createMaintenanceStore(database: Database): MaintenanceStore {
           timelineEvents: events.count,
           metaLeads: leads.count,
           websiteLeads: websiteLeads.count,
+          touches: touches.count,
           idempotencyRecords,
         };
       });

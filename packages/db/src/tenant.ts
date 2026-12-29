@@ -28,6 +28,7 @@
  * A request for another business's row simply finds nothing, which the API turns into 404 (rule 4).
  */
 import type { PrismaClient } from './client.js';
+import { Prisma } from './generated/prisma/client.js';
 import { buildModelRegistry, type ModelInfo, type ModelRegistry } from './datamodel.js';
 
 export class TenantIsolationError extends Error {
@@ -118,6 +119,8 @@ export const APPEND_ONLY_MODELS: ReadonlySet<string> = new Set([
   // Consent proof and the contact timeline (day 11, D19): the erase store deletes them deliberately.
   'ContactConsent',
   'ContactEvent',
+  // Where contacts came from (week 5, D34): removed only with the contact, by the erase store.
+  'ContactTouch',
 ]);
 
 /** Operations and nested-write keys that change or remove existing rows. */
@@ -498,6 +501,18 @@ function registryFor(prisma: PrismaClient): ModelRegistry {
   return registry;
 }
 
+/**
+ * The one raw statement a tenant client lets through: it holds no data and ends with its transaction. INTERNAL: used by
+ * `readWithoutJit` (transactions.ts).
+ */
+export const JIT_OFF = Prisma.sql`SET LOCAL jit = off`;
+
+function isJitOff(operation: string, args: unknown): boolean {
+  if (operation !== '$executeRaw') return false;
+  const { sql, values } = args as Partial<Prisma.Sql>;
+  return sql === JIT_OFF.sql && values?.length === 0;
+}
+
 function extendForBusiness(prisma: PrismaClient, businessId: string, allowSealed: boolean) {
   const guard = new TenantGuard(registryFor(prisma), businessId, allowSealed);
   return prisma.$extends({
@@ -506,6 +521,7 @@ function extendForBusiness(prisma: PrismaClient, businessId: string, allowSealed
       // Top-level $allOperations also receives raw-SQL operations (model is undefined).
       $allOperations({ model, operation, args, query }) {
         if (model === undefined) {
+          if (isJitOff(operation, args)) return query(args);
           throw new TenantIsolationError(
             `${operation} is not available on the tenant client. Raw SQL on business tables lives in packages/db (queryRawForBusiness).`,
           );

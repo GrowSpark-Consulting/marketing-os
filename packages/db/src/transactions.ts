@@ -17,7 +17,7 @@
  */
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isTransactionConflict } from './errors.js';
-import type { TenantClient } from './tenant.js';
+import { JIT_OFF, type TenantClient } from './tenant.js';
 
 type TransactionCallback = Parameters<TenantClient['$transaction']>[0];
 /** The client inside a tenant transaction: same tenant scoping, no nested $transaction. */
@@ -25,11 +25,21 @@ export type TenantTransaction = Parameters<
   Extract<TransactionCallback, (...args: never[]) => unknown>
 >[0];
 
-/** Attempts in all (the first one and the retries). */
-export const SERIALIZABLE_ATTEMPTS = 8;
+/**
+ * Attempts in all (the first one and the retries). Of transactions that all conflict, at least one commits per round:
+ * ten enquiries of one new person at the same moment can need ten. With 8 (until week 5) one of them was lost now and
+ * then on a busy machine.
+ */
+export const SERIALIZABLE_ATTEMPTS = 12;
 /** Longest wait before the first retry; doubled for each later retry, up to the cap. */
 export const SERIALIZABLE_RETRY_BASE_MS = 15;
 export const SERIALIZABLE_RETRY_CAP_MS = 1000;
+
+/**
+ * How long an attempt waits for a free connection (Prisma's default is 2 s). Week 5: a burst of enquiries of one
+ * person holds connections while each waits its turn; the later ones should wait too, not fail.
+ */
+export const SERIALIZABLE_MAX_WAIT_MS = 10_000;
 
 export interface SerializableRetryOptions {
   /** Waits before a retry (tests replace it). */
@@ -41,6 +51,30 @@ export interface SerializableRetryOptions {
    * may need longer.
    */
   timeoutMs?: number;
+}
+
+/** Longest run of one `readWithoutJit`: a count right after a very large import can be slow (D35). */
+export const READ_TIMEOUT_MS = 60_000;
+
+/**
+ * Runs one read with PostgreSQL's JIT compiler off (D35: it adds 200 to 300 ms to a segment query that itself takes
+ * 100). Only for this read: `SET LOCAL` ends with the transaction. That is also what makes it safe behind Supabase's
+ * transaction pooler, which keeps one server connection for a whole transaction and none between two.
+ */
+export function readWithoutJit<T>(
+  db: TenantClient,
+  read: (tx: TenantTransaction) => Promise<T>,
+): Promise<T> {
+  return db.$transaction(
+    async (tx) => {
+      // The tenant client's type hides raw SQL; it lets exactly this statement through (tenant.ts).
+      await (tx as unknown as { $executeRaw(sql: typeof JIT_OFF): Promise<number> }).$executeRaw(
+        JIT_OFF,
+      );
+      return read(tx);
+    },
+    { maxWait: SERIALIZABLE_MAX_WAIT_MS, timeout: READ_TIMEOUT_MS },
+  );
 }
 
 /** How long to wait before retry number `retry` (1 for the first retry): full jitter. */
@@ -66,6 +100,7 @@ export async function runSerializable<T>(
     try {
       return await db.$transaction(fn, {
         isolationLevel: 'Serializable',
+        maxWait: SERIALIZABLE_MAX_WAIT_MS,
         ...(options.timeoutMs === undefined ? {} : { timeout: options.timeoutMs }),
       });
     } catch (error) {

@@ -17,6 +17,7 @@ import {
   connectedAssetSchema,
   connectedAssetsSchema,
   consentHistorySchema,
+  contactSchema,
   contactTimelineSchema,
   leadFormListSchema,
   leadFormSchema,
@@ -666,6 +667,11 @@ describe('the webhook (POST) and lead processing', () => {
       via: 'webhook',
       consentGiven: { whatsapp: true, email: false },
     });
+    // Week 5: the touch, in the timeline as on the contact.
+    const { firstTouch, lastTouch } = contactSchema.parse(contact.body);
+    expect(firstTouch).toMatchObject({ source: 'meta_lead_ad', utm: {} });
+    expect(lastTouch).toEqual(firstTouch);
+    expect(timeline.find((e) => e.type === 'ad_lead.received')?.data.touch).toEqual(firstTouch);
     // Consent: WhatsApp only (ticked), with the exact wording; the email alone is not consent.
     const consents = consentHistorySchema.parse(
       (await b.get(`/contacts/${contactId}/consents`)).body,

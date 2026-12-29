@@ -10,6 +10,8 @@ import {
   databaseGuardRules,
   MAINTENANCE_FILES,
   outboxRelayDatabaseGuardRules,
+  TESTING_FILES,
+  testingDatabaseGuardRules,
   VAULT_STORE_FILES,
   vaultDatabaseGuardRules,
   workerDatabaseGuardRules,
@@ -121,6 +123,16 @@ export default defineConfig([
       ...workerDatabaseGuardRules,
       'no-restricted-imports': withStorageGuard(
         withAiGuard(withSignInGuard(workerDatabaseGuardRules['no-restricted-imports'])),
+      ),
+    },
+  },
+  // Week 5: two large tests alone may import @marketing-os/db/testing (a throwaway database).
+  {
+    files: TESTING_FILES,
+    rules: {
+      ...testingDatabaseGuardRules,
+      'no-restricted-imports': withStorageGuard(
+        withAiGuard(withSignInGuard(testingDatabaseGuardRules['no-restricted-imports'])),
       ),
     },
   },

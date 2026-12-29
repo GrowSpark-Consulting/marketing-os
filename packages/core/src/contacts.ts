@@ -433,7 +433,7 @@ export interface ContactFilterInput {
 }
 
 /** Escapes LIKE wildcards: a search for `50%` means the text "50%". */
-function literal(text: string): string {
+export function likeLiteral(text: string): string {
   return text.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
@@ -455,8 +455,8 @@ export function contactFilterConditions(
   if (query.q !== undefined) {
     const q = query.q;
     const or: object[] = [
-      { name: { contains: literal(q), mode: 'insensitive' } },
-      { email: { contains: literal(q.toLowerCase()) } },
+      { name: { contains: likeLiteral(q), mode: 'insensitive' } },
+      { email: { contains: likeLiteral(q.toLowerCase()) } },
     ];
     if (/^[+0-9 ().-]+$/.test(q)) {
       const full = normalizePhone(q, facts.country);

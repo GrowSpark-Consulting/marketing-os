@@ -16,16 +16,11 @@
  * asked for, again on approve, and again in the job right before sending (it may be withdrawn while
  * an approval waits). Reads only the current business (tenant client).
  */
-import type { ConsentChannel } from '@marketing-os/contracts';
+import { SEGMENT_EXCLUSION_REASONS, type ConsentChannel } from '@marketing-os/contracts';
 import { getContext } from '@marketing-os/core';
 
-export const EXCLUSION_REASONS = [
-  'not_found',
-  'no_phone',
-  'no_email',
-  'no_consent',
-  'withdrawn',
-] as const;
+/** The contract's list (segments show the same reasons). */
+export const EXCLUSION_REASONS = SEGMENT_EXCLUSION_REASONS;
 export type ExclusionReason = (typeof EXCLUSION_REASONS)[number];
 
 export interface Eligibility {

@@ -15,6 +15,7 @@
  * with backoff), so two saves of the same phone at once still produce one duplicate flag. Every
  * write adds a timeline event (with values) and an activity entry (IDs and field names only).
  */
+import { randomUUIDv7 } from 'node:crypto';
 import {
   addContactNoteRequestSchema,
   contactListSchema,
@@ -27,7 +28,15 @@ import {
   setLeadStatusRequestSchema,
   updateContactRequestSchema,
 } from '@marketing-os/contracts';
-import { ConflictError, getContext, NotFoundError, recordActivity } from '@marketing-os/core';
+import {
+  ConflictError,
+  getContext,
+  NotFoundError,
+  recordActivity,
+  touchData,
+  touchRow,
+  type TouchFacts,
+} from '@marketing-os/core';
 import { runSerializable, type Contact, type TenantTransaction } from '@marketing-os/db';
 import type { RequestHandler } from 'express';
 import { parseInput, sendJson, sendNoContent } from '../http.js';
@@ -92,18 +101,29 @@ export const listContactsHandler: RequestHandler = async (req, res) => {
 
 // ---- Create ------------------------------------------------------------------------------------------
 
-export function createContactHandler(): RequestHandler {
+export function createContactHandler(deps: RouteDependencies): RequestHandler {
   return async (req, res) => {
     const body = parseInput(createContactRequestSchema, req.body);
     const ctx = getContext();
     const facts = await businessFacts(ctx.db);
     const phone = body.phone === undefined ? null : contactPhone(body.phone, facts.country);
     const email = body.email ?? null;
+    const businessId = ctx.requireBusinessId();
     const row = await runSerializable(ctx.db, async (tx) => {
       const { values } = await applyCustomValues(tx, {}, body.customFields ?? {});
+      const contactId = randomUUIDv7();
+      const touchId = randomUUIDv7();
+      const touch: TouchFacts = {
+        source: 'manual',
+        ref: `contact:${contactId}`,
+        occurredAt: deps.now(),
+      };
       const contact = await tx.contact.create({
         data: {
-          businessId: ctx.requireBusinessId(),
+          id: contactId,
+          businessId,
+          firstTouchId: touchId,
+          lastTouchId: touchId,
           name: body.name ?? null,
           phone,
           email,
@@ -114,7 +134,11 @@ export function createContactHandler(): RequestHandler {
           createdByUserId: ctx.userId ?? null,
         },
       });
-      await addEvent(tx, contact.id, 'contact.created', { source: 'manual' });
+      await tx.contactTouch.create({ data: touchRow(businessId, contactId, touchId, touch) });
+      await addEvent(tx, contact.id, 'contact.created', {
+        source: 'manual',
+        touch: touchData(touchId, touch),
+      });
       const tags = await resolveTags(tx, body.tags ?? []);
       for (const tag of tags.values()) {
         await tx.contactTagLink.create({
@@ -305,6 +329,15 @@ export function setLeadStatusHandler(deps: RouteDependencies): RequestHandler<Co
           customerValueCurrency: value === undefined ? null : value.currency,
           customerSince:
             body.status !== 'customer' ? null : becomesCustomer ? deps.now() : before.customerSince,
+          // The sale's value counts for these two (V1 plan 3.6); a later touch does not move it.
+          ...(body.status !== 'customer'
+            ? { customerFirstTouchId: null, customerLastTouchId: null }
+            : becomesCustomer
+              ? {
+                  customerFirstTouchId: before.firstTouchId,
+                  customerLastTouchId: before.lastTouchId,
+                }
+              : {}),
         },
       });
       await addEvent(tx, contact.id, 'lead_status.changed', {

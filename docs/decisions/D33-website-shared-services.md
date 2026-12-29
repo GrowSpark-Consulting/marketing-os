@@ -28,18 +28,21 @@ came later. Personal data: `Restrict`, deleted by the contact's erase.
 
 Two gateway actions, `site.publish` and `domain.go_live` (permission `drafts.write`):
 
-| Who asks       | First publish of a site | Later publish or rollback | A domain goes live |
-| -------------- | ----------------------- | ------------------------- | ------------------ |
-| Owner or Admin | inbox                   | at once                   | inbox              |
-| Editor         | inbox                   | inbox                     | inbox              |
-| AI             | inbox                   | inbox                     | inbox              |
+| Who asks       | Publish, roll back, or a domain goes live                            |
+| -------------- | -------------------------------------------------------------------- |
+| Owner or Admin | 409 `confirmation_required` with a summary; at once after confirming |
+| Editor         | inbox                                                                |
+| AI             | inbox, always                                                        |
 
-- **"Inbox" also for an Owner's or Admin's own request.** This differs from D16 item 2, where they approve themselves at the click.
-  They may decide on their own request, but it is a second, deliberate step: these two put something in front of the
-  public for the first time. The action registry has a new rule for it, `alwaysAsk`.
-- **The AI always waits,** also on Autopilot with live changes allowed.
+- **Changed on day 29 (28 Dec 2026).** Until then the first publish and every domain waited in the inbox, also for an Owner or Admin.
+  Now D16 item 2 holds here as well: they approve themselves at the click, but only after an explicit confirmation.
+- **The summary is exactly what goes live:** the pages, the version of the snapshot, the domains with how they are connected, and
+  whether it is the first publish. `summaryVersion` is a hash of the request and all of that, so a confirmation holds only for what the
+  person saw; if anything changed, they are asked again with the new summary. Asking logs nothing; the run is logged with
+  `confirmed` and the `summaryVersion`.
+- **The AI always waits,** also on Autopilot with live changes allowed, and also if it sends a confirmation (`alwaysAsk`).
 - **Checked again on approve.** A draft that changed closes the approval (409 `draft_changed`) and the person who asked is told.
-- **The website module gives the facts** (`WebsiteModule`: was it published before, the draft's version, is the domain verified) and
+- **The website module gives the facts** (`WebsiteModule`: the pages, was it published before, the draft's version, is the domain verified) and
   attaches its handlers to `sitePublishJob` and `domainGoLiveJob`. Until it is connected both actions answer 503, so nothing is
   queued that nobody handles.
 - They cannot be started through `POST …/actions`, only through the module's own routes.

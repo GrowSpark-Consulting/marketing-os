@@ -12,13 +12,17 @@
  *    `no_eligible_recipients`.
  * 5. Ads (day 18, ad-guardrails.ts): an action on ads that would pass the ad account's monthly spend
  *    limit is refused (409); it is checked once more in the transaction that queues the job.
- * 6. Needs approval → a pending approval, Owners and Admins notified (in-app, and an optional email
+ * 6. Confirmation (day 29, D33): an Owner's or Admin's own run of an action with a `confirmation` goes on only with
+ *    `confirm` and the version of the summary they saw; else 409 `confirmation_required` with the summary.
+ * 7. Needs approval → a pending approval, Owners and Admins notified (in-app, and an optional email
  *    that only links to the inbox), its expiry scheduled. Otherwise → the job, through the outbox.
- * 7. The result is logged: `approval.requested`, `action.queued`, or `action.refused`.
+ * 8. The result is logged: `approval.requested`, `action.queued`, or `action.refused`.
  *
- * Steps 6 and 7 happen in one transaction with the data they belong to, so a rolled-back request
+ * Steps 7 and 8 happen in one transaction with the data they belong to, so a rolled-back request
  * leaves no approval, job or log entry behind; a refusal is logged on its own and then thrown.
  */
+import { createHash } from 'node:crypto';
+import type { ConsentChannel } from '@marketing-os/contracts';
 import {
   ConflictError,
   getContext,
@@ -36,6 +40,7 @@ import { emailAlertJob } from './jobs/email-alert.js';
 import { APPROVER_ROLES, notifyRoles } from './notifications.js';
 import { aiReason, assertMayRequest, route } from './policy.js';
 import { GatewayRefusal, refusal } from './refusal.js';
+import { addExclusions, segments, totalExcluded } from './segments/audience.js';
 import { APPROVAL_EXPIRY_SETTING, approvalExpiryHoursSchema, readSetting } from './settings.js';
 
 export interface ExecuteRequest {
@@ -43,6 +48,9 @@ export interface ExecuteRequest {
   input: unknown;
   /** Why. Required for the AI (CLAUDE.md rule 18); optional for members. */
   reason?: string | null;
+  /** The person saw the summary with this version and confirmed it (actions with a `confirmation`). */
+  confirm?: boolean | undefined;
+  summaryVersion?: string | undefined;
 }
 
 /** How many of an action's contacts it goes on with (only for actions that message contacts). */
@@ -134,6 +142,35 @@ export interface Checked {
   ad?: AdAction;
 }
 
+/** The counts of a segment's snapshot, when somebody on it may still be messaged. */
+async function snapshotCounts(
+  snapshotId: string,
+  channel: ConsentChannel,
+): Promise<RecipientCounts> {
+  const ctx = getContext();
+  const snapshot = await segments.getSnapshot(ctx, snapshotId);
+  if (snapshot.channel !== channel) {
+    throw new Error(`The snapshot is for ${snapshot.channel}, the action sends on ${channel}.`);
+  }
+  let { excluded } = snapshot;
+  for await (const batch of segments.snapshotRecipients(ctx, snapshotId)) {
+    if (batch.contactIds.length > 0) {
+      return { allowed: snapshot.recipients, excluded: totalExcluded(snapshot.excluded) };
+    }
+    excluded = addExclusions(excluded, batch.excluded);
+  }
+  throw refusal(
+    'consent',
+    new ConflictError('None of these contacts may be messaged on this channel.', {
+      details: {
+        reason: 'no_eligible_recipients',
+        excluded: totalExcluded(excluded),
+        excludedByReason: excluded,
+      },
+    }),
+  );
+}
+
 /**
  * Consent, the action's own check, then the monthly ad spend limit; throws a refusal. An action that messages contacts goes on
  * with the allowed contacts only; nobody allowed → 409 `no_eligible_recipients` with the counts per
@@ -166,6 +203,15 @@ export async function runChecks(
     checked = {
       input: action.recipients.withContactIds(parsed, eligibility.allowed),
       recipients: { allowed: eligibility.allowed.length, excluded: eligibility.excluded.length },
+    };
+  }
+  if (action.recipientSnapshot !== undefined) {
+    checked = {
+      input: parsed,
+      recipients: await snapshotCounts(
+        action.recipientSnapshot.snapshotId(parsed),
+        action.recipientSnapshot.channel(parsed),
+      ),
     };
   }
   let ad: AdAction | undefined;
@@ -202,6 +248,20 @@ export function withRecipientDetail(
   return { ...description, details: [...description.details, { label: 'Will be sent to', value }] };
 }
 
+/**
+ * The summary of an action that must be confirmed, with its version: a hash of the action, its input and all that is
+ * shown. So a confirmation holds only for exactly what the person saw.
+ */
+async function summaryToConfirm(action: ActionDefinition, input: unknown) {
+  const summary = await action.confirmation(input);
+  if (summary === undefined) return undefined;
+  const version = createHash('sha256')
+    .update(JSON.stringify([action.type, input, summary]))
+    .digest('hex')
+    .slice(0, 32);
+  return { version, summary };
+}
+
 export function createGateway(options: GatewayOptions): Gateway {
   const consent = options.consent ?? contactConsent;
   const now = options.now ?? (() => new Date());
@@ -219,8 +279,25 @@ export function createGateway(options: GatewayOptions): Gateway {
     const parsed = parseActionInput(action, request.input);
     // Consent first: the limits (people reached) and the approval see only the allowed contacts.
     const { input, recipients, ad } = await runChecks(action, parsed, consent, now());
-    const routed = await route(action, input, ad);
-    return { action, input, reason, routed, recipients, ad };
+    const routed = await route(action, input, ad, recipients?.allowed);
+    let confirmed: string | undefined;
+    if (routed.kind === 'run' && routed.selfApproved) {
+      const current = await summaryToConfirm(action, input);
+      if (
+        current !== undefined &&
+        (request.confirm !== true || request.summaryVersion !== current.version)
+      ) {
+        // A question, not a refusal: nothing is logged.
+        throw new ConflictError('Check what goes live, then confirm it.', {
+          details: {
+            reason: 'confirmation_required',
+            summary: { version: current.version, ...current.summary },
+          },
+        });
+      }
+      confirmed = current?.version;
+    }
+    return { action, input, reason, routed, recipients, ad, confirmed };
   }
 
   async function queueNow(
@@ -231,6 +308,7 @@ export function createGateway(options: GatewayOptions): Gateway {
     autopilot: boolean,
     recipients: RecipientCounts | undefined,
     ad: AdAction | undefined,
+    confirmed: string | undefined,
   ): Promise<ExecuteResult> {
     const ctx = getContext();
     return ctx.db.$transaction(async (tx) => {
@@ -258,6 +336,7 @@ export function createGateway(options: GatewayOptions): Gateway {
           actionType: action.type,
           selfApproved,
           ...(autopilot ? { autopilot } : {}),
+          ...(confirmed === undefined ? {} : { confirmed: true, summaryVersion: confirmed }),
           ...recipientMetadata(recipients),
         },
         tx,
@@ -380,9 +459,18 @@ export function createGateway(options: GatewayOptions): Gateway {
         );
       }
       return loggingRefusals(request, async () => {
-        const { action, input, reason, routed, recipients, ad } = await decide(request);
+        const { action, input, reason, routed, recipients, ad, confirmed } = await decide(request);
         return routed.kind === 'run'
-          ? queueNow(action, input, reason, routed.selfApproved, routed.autopilot, recipients, ad)
+          ? queueNow(
+              action,
+              input,
+              reason,
+              routed.selfApproved,
+              routed.autopilot,
+              recipients,
+              ad,
+              confirmed,
+            )
           : requestApproval(action, input, reason, recipients);
       });
     },

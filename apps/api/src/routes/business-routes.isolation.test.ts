@@ -14,7 +14,7 @@
  *   user has elsewhere, also with a valid body;
  * - an unknown and a malformed business ID → 404;
  * - for routes with an ID below the business (member, invitation, job, approval, notification, Brain
- *   service, offer, audience, brochure, contact, tag, custom field, duplicate flag, scheduled task,
+ *   service, offer, audience, brochure, contact, segment, tag, custom field, duplicate flag, scheduled task,
  *   Facebook Page, ad account, lead form, lead, campaign draft, campaign): the ID of another business's row → 404, and that
  *   row is unchanged. (`:task` names an AI task, `:fieldKey` a Brain field, `:questionId` an
  *   onboarding question and `:step` a step of the campaign wizard, not rows.)
@@ -164,6 +164,16 @@ beforeAll(async () => {
     .get(`/api/v1/businesses/${businessB}/contacts/tags`)
     .set('Authorization', `Bearer ${ownerB.token}`);
   rowsOfB.tagId = (tagsB.body as { data: { id: string }[] }).data[0]?.id ?? '';
+  // Week 5: a segment in B.
+  const segmentB = await request(h.app)
+    .post(`/api/v1/businesses/${businessB}/contacts/segments`)
+    .set('Authorization', `Bearer ${ownerB.token}`)
+    .send({
+      name: 'B segment',
+      rules: { match: 'all', items: [{ field: 'lead_status', op: 'is', values: ['new'] }] },
+    });
+  expect(segmentB.status, JSON.stringify(segmentB.body)).toBe(201);
+  rowsOfB.segmentId = (segmentB.body as { id: string }).id;
   const fieldB = await request(h.app)
     .post(`/api/v1/businesses/${businessB}/contacts/fields`)
     .set('Authorization', `Bearer ${ownerB.token}`)

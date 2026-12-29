@@ -24,7 +24,9 @@ import {
   getContext,
   grantConsents,
   resolveTags,
+  touchData,
   type MatchedContact,
+  type TouchFacts,
 } from '@marketing-os/core';
 import { runSerializable, type TenantTransaction } from '@marketing-os/db';
 import type { ImportRecord, RowIssue } from './import-values.js';
@@ -104,7 +106,14 @@ async function writeBatch(
     });
     return new Set(rows.map((row) => row.contactId));
   };
+  // An import is a touch, never a lead (D24, D34).
+  const touch: TouchFacts = {
+    source: 'import',
+    ref: `import:${input.importId}`,
+    occurredAt: input.now,
+  };
   const results = await findOrCreateContacts(tx, ok, {
+    touch,
     source: 'import',
     matchRule: input.matchRule,
     alwaysFill: madeByThisImport,
@@ -182,6 +191,7 @@ async function writeBatch(
           fileName: input.fileName,
           ...(contact.isNew ? {} : { filled: [...contact.filled] }),
           tags: [...rowTags, input.importTagName],
+          ...(contact.touchId === null ? {} : { touch: touchData(contact.touchId, touch) }),
         },
         occurredAt: input.now,
       })),

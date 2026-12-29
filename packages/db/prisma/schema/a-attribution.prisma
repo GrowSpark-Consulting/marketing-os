@@ -1,0 +1,130 @@
+// Developer A: where contacts came from (acquisition touches, D34) and segments (D35). Week 5.
+// Contracts: packages/contracts/src/shared/contact-touches.ts, segments.ts.
+//
+// Delete rules (D11, D12): a touch is history of a person, so RESTRICT; only the erase job removes it, with its
+// contact. A segment is soft-deleted, because snapshots say what was sent to whom. The recipients of a snapshot go with
+// the snapshot or with the contact.
+
+/// How a person reached the business (contracts TOUCH_SOURCES).
+enum TouchSource {
+  meta_lead_ad
+  website_form
+  import
+  whatsapp
+  email
+  manual
+
+  @@map("touch_source")
+}
+
+/// One time a person reached the business, or was added to it. Append-only (tenant client and trigger).
+model ContactTouch {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  businessId     String      @map("business_id") @db.Uuid
+  contactId      String      @map("contact_id") @db.Uuid
+  source         TouchSource
+  /// What happened, unique per source and contact: `lead:<id>`, `import:<id>`, a conversation.
+  ref            String      @db.VarChar(200)
+  occurredAt     DateTime    @map("occurred_at") @db.Timestamptz(3)
+  /// This business's own campaign and ad.
+  campaignId     String?     @map("campaign_id") @db.Uuid
+  adId           String?     @map("ad_id") @db.Uuid
+  metaCampaignId String?     @map("meta_campaign_id") @db.VarChar(32)
+  metaAdsetId    String?     @map("meta_adset_id") @db.VarChar(32)
+  metaAdId       String?     @map("meta_ad_id") @db.VarChar(32)
+  /// { source, medium, campaign, content, term }, each a text or left out.
+  utm            Json        @default("{}")
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Never changes (UPDATE is refused by a trigger); kept for the base-column convention.
+  updatedAt      DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business        Business  @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  contact         Contact   @relation("ContactTouches", fields: [businessId, contactId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  campaign        Campaign? @relation(fields: [businessId, campaignId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  ad              Ad?       @relation(fields: [businessId, adId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  firstOf         Contact[] @relation("ContactFirstTouch")
+  lastOf          Contact[] @relation("ContactLastTouch")
+  customerFirstOf Contact[] @relation("ContactCustomerFirstTouch")
+  customerLastOf  Contact[] @relation("ContactCustomerLastTouch")
+
+  @@unique([businessId, id])
+  // The same event is one touch; also finds a repeat by its ref.
+  @@unique([businessId, source, ref, contactId])
+  @@index([businessId, contactId, occurredAt])
+  @@index([businessId, campaignId])
+  @@index([businessId, adId])
+  @@map("contact_touches")
+}
+
+/// A saved filter on contacts. The rules are data, checked by contracts segmentRulesSchema on every read and write.
+model ContactSegment {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  businessId      String    @map("business_id") @db.Uuid
+  name            String    @db.VarChar(100)
+  /// lower(name): unique among the segments that are not deleted (checked in a serializable transaction).
+  nameKey         String    @map("name_key") @db.VarChar(100)
+  rules           Json
+  /// One of the ready segments of a new business (platform setting `contacts.segment_presets`).
+  presetKey       String?   @map("preset_key") @db.VarChar(50)
+  createdByType   ActorType @map("created_by_type")
+  /// Not a foreign key (D11).
+  createdByUserId String?   @map("created_by_user_id") @db.Uuid
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): configuration.
+  business  Business          @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  snapshots SegmentSnapshot[]
+
+  @@unique([businessId, id])
+  @@index([businessId, deletedAt, nameKey])
+  @@map("contact_segments")
+}
+
+/// The recipients of one message to a segment, as they were when it was asked for: what an approval is about.
+model SegmentSnapshot {
+  id              String         @id @default(uuid(7)) @db.Uuid
+  businessId      String         @map("business_id") @db.Uuid
+  segmentId       String         @map("segment_id") @db.Uuid
+  /// The segment's name and rules at that moment.
+  segmentName     String         @map("segment_name") @db.VarChar(100)
+  rules           Json
+  channel         ConsentChannel
+  matchedCount    Int            @map("matched_count")
+  recipientCount  Int            @map("recipient_count")
+  /// Counts per reason (contracts segmentExclusionsSchema).
+  excluded        Json           @default("{}")
+  createdByType   ActorType      @map("created_by_type")
+  /// Not a foreign key (D11).
+  createdByUserId String?        @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE RESTRICT (D11 item 5): history of what was sent.
+  business   Business                   @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  segment    ContactSegment             @relation(fields: [businessId, segmentId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  recipients SegmentSnapshotRecipient[]
+
+  @@unique([businessId, id])
+  @@index([businessId, segmentId, id(sort: Desc)])
+  @@map("segment_snapshots")
+}
+
+/// One contact of a snapshot. An erased contact disappears from it; the counts stay.
+model SegmentSnapshotRecipient {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  snapshotId String   @map("snapshot_id") @db.Uuid
+  contactId  String   @map("contact_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business Business        @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  snapshot SegmentSnapshot @relation(fields: [businessId, snapshotId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+  contact  Contact         @relation(fields: [businessId, contactId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([businessId, snapshotId, contactId])
+  @@index([businessId, contactId])
+  @@map("segment_snapshot_recipients")
+}

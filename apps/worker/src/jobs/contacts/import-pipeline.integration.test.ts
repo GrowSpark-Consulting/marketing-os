@@ -6,6 +6,7 @@
 import { randomUUIDv7 } from 'node:crypto';
 import type { ContactImportMatchRule, ImportFieldId } from '@marketing-os/contracts';
 import { getContext } from '@marketing-os/core';
+import { createTemporaryDatabase } from '@marketing-os/db/testing';
 import { createS3Storage, storageConfigFromEnv, type Storage } from '@marketing-os/storage';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { createBrainHarness, type TestBusiness } from '../../test/brain-harness.js';
@@ -16,7 +17,12 @@ import {
   contactImportRunHandler,
 } from './import.js';
 
-const { database, provider, ai, createBusiness, as, run, base } = createBrainHarness('import');
+// 50,000 contacts per run would stay in the shared local database for good.
+const temporary = await createTemporaryDatabase(process.env.DATABASE_URL, 'import');
+const { database, provider, ai, createBusiness, as, run, base } = createBrainHarness(
+  'import',
+  temporary.connectionString,
+);
 
 const config = storageConfigFromEnv(process.env);
 if (config === undefined) {
@@ -33,7 +39,8 @@ afterEach(() => {
 });
 afterAll(async () => {
   await database.close();
-});
+  await temporary.drop();
+}, 60_000);
 
 const CSV = 'text/csv';
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';

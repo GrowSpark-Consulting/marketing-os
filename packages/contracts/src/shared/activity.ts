@@ -69,7 +69,7 @@ export const ACTIVITY_ACTIONS = [
   'approval.cancelled',
   /** System. entity approval; metadata { actionType } */
   'approval.expired',
-  /** entity job; metadata { actionType, approvalId?, selfApproved? } */
+  /** entity job; metadata { actionType, approvalId?, selfApproved?, confirmed?, summaryVersion? (day 29) } */
   'action.queued',
   /** metadata { actionType, reason } (refused by the gateway: permission, consent, …) */
   'action.refused',
@@ -106,6 +106,17 @@ export const ACTIVITY_ACTIONS = [
   // note or consent wording): only IDs and field names. The values are on the contact's timeline.
   /** entity contact; metadata { source } */
   'contact.created',
+  /** System or member (Week 5). entity contact; metadata { channel, source, contactOutcome, touchId } */
+  'contact.channel_received',
+  // Segments (Week 5; D35): the segment's name, IDs and counts, never its rules.
+  /** entity contact_segment; metadata { name } */
+  'segment.created',
+  /** entity contact_segment; metadata { name, nameChanged, rulesChanged } */
+  'segment.updated',
+  /** entity contact_segment; metadata { name } */
+  'segment.deleted',
+  /** entity contact_segment; metadata { snapshotId, channel, recipients, excluded } */
+  'segment.snapshot_created',
   /** entity contact; metadata { fields: [name…, custom field ID…], tagsChanged } */
   'contact.updated',
   /** entity contact; metadata {} */

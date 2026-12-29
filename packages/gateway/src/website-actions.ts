@@ -3,18 +3,21 @@
  * Approvals inbox. What a publish does belongs to the website module: it gives the facts to decide on
  * (`WebsiteModule`), and attaches its handlers to the two jobs with `defineJob(sitePublishJob, …)`.
  *
- * Waiting, whoever asks and whatever the autonomy level: the first publish of a site, every publish by the AI, and
- * every domain. An Owner or Admin decides in the inbox, also on their own request. Everything is checked again on
- * approve: a draft that changed closes the approval (409 `draft_changed`), as for campaigns.
+ * An Owner or Admin approves their own request at the click, after confirming exactly what goes live (409
+ * `confirmation_required` with the summary until then). An Editor's request waits in the inbox; the AI's always does,
+ * also on Autopilot. Everything is checked again on approve: a draft that changed closes the approval (409
+ * `draft_changed`), as for campaigns.
  *
  * Until the website module is connected both actions answer 503, so nothing is queued that nobody handles.
  */
 import {
   DOMAIN_GO_LIVE_ACTION,
   domainGoLiveInputSchema,
+  GO_LIVE_SUMMARY_PAGES,
   SITE_PUBLISH_ACTION,
   sitePublishInputSchema,
   type DomainGoLiveInput,
+  type GoLiveSummary,
   type SitePublishInput,
   type WebsiteConflictReason,
 } from '@marketing-os/contracts';
@@ -52,8 +55,27 @@ export const domainGoLiveJob = jobType({
   }),
 });
 
+/** A page as visitors see it. */
+export interface SitePage {
+  /** `/` or `/offers/check-up`. */
+  path: string;
+  title: string;
+}
+
+export interface LiveDomain {
+  domain: string;
+  /** In words, for the person who decides: "We host the whole website". */
+  modeLabel: string;
+  /** Folder mode: the client's own server, shown to the person who decides. */
+  originAddress: string | null;
+}
+
 export interface SitePublishFacts {
   siteName: string;
+  /** Every page of what goes live: of the draft, or of the version to publish again. */
+  pages: SitePage[];
+  /** The site's domains that are live now. */
+  domains: LiveDomain[];
   /** A version of this site was live before. False: this is the first publish. */
   publishedBefore: boolean;
   /** The draft's version now; it goes up with every change. */
@@ -62,15 +84,12 @@ export interface SitePublishFacts {
   rollbackToNumber?: number | null;
 }
 
-export interface DomainGoLiveFacts {
-  domain: string;
+export interface DomainGoLiveFacts extends LiveDomain {
   siteName: string;
-  /** In words, for the person who approves: "We host the whole website". */
-  modeLabel: string;
-  /** Folder mode: the client's own server, shown to the approver. */
-  originAddress: string | null;
-  /** The site has a published version. */
-  sitePublished: boolean;
+  /** The number of the site's published version; null: nothing is published yet. */
+  publishedVersion: number | null;
+  /** Every page of that version. */
+  pages: SitePage[];
   /** Null: ownership and DNS are verified. Else what is missing, in a sentence for the person who asked. */
   notReadyReason: string | null;
 }
@@ -100,6 +119,24 @@ export interface WebsiteModule {
 
 const conflict = (reason: WebsiteConflictReason, message: string) =>
   new ConflictError(message, { details: { reason } });
+const siteNotPublished = () =>
+  conflict('site_not_published', 'Publish the website first, then put its domain live.');
+
+const byAi = () => getContext().actorType === 'ai';
+
+/** The order of the module's lists does not matter: the same facts always give the same summary. */
+const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+/** A change on a page that is not listed also changes the draft's or the published version's number. */
+function pagesShown(pages: readonly SitePage[]) {
+  const sorted = pages
+    .map(({ path, title }) => ({ path, title }))
+    .sort((a, b) => compare(a.path, b.path));
+  return { pages: sorted.slice(0, GO_LIVE_SUMMARY_PAGES), pageCount: sorted.length };
+}
+const domainsShown = (domains: readonly LiveDomain[]) =>
+  domains
+    .map(({ domain, modeLabel, originAddress }) => ({ domain, modeLabel, originAddress }))
+    .sort((a, b) => compare(a.domain, b.domain));
 
 export function websiteActions(website: WebsiteModule | undefined): ActionDefinition[] {
   const module = (): WebsiteModule => {
@@ -130,8 +167,22 @@ export function websiteActions(website: WebsiteModule | undefined): ActionDefini
       input: sitePublishInputSchema,
       job: sitePublishJob,
       toJobPayload: (input, base) => ({ ...base, ...input }),
-      alwaysAsk: async (input) =>
-        getContext().actorType === 'ai' || !(await siteFacts(input)).publishedBefore,
+      alwaysAsk: byAi,
+      confirmation: async (input): Promise<Omit<GoLiveSummary, 'version'>> => {
+        const facts = await siteFacts(input);
+        const back = facts.rollbackToNumber ?? null;
+        return {
+          action: SITE_PUBLISH_ACTION,
+          siteName: facts.siteName,
+          ...pagesShown(facts.pages),
+          snapshot:
+            input.rollbackToVersionId !== undefined && back !== null
+              ? { kind: 'published_version', version: back }
+              : { kind: 'draft', version: facts.draftVersion },
+          firstPublish: !facts.publishedBefore,
+          domains: domainsShown(facts.domains),
+        };
+      },
       limits: () => ({ changesLive: true }),
       check: async (input) => {
         const facts = await siteFacts(input);
@@ -142,7 +193,8 @@ export function websiteActions(website: WebsiteModule | undefined): ActionDefini
         }
       },
       describe: async (input) => {
-        const { siteName, publishedBefore, rollbackToNumber } = await siteFacts(input);
+        const { siteName, publishedBefore, rollbackToNumber, pages, domains } =
+          await siteFacts(input);
         const back = input.rollbackToVersionId !== undefined;
         return {
           title: `${back ? 'Go back to an earlier version of' : 'Publish'} the website “${siteName.slice(0, 120)}”`,
@@ -154,6 +206,8 @@ export function websiteActions(website: WebsiteModule | undefined): ActionDefini
             back
               ? { label: 'Goes back to', value: `Version ${String(rollbackToNumber)}` }
               : { label: 'Draft', value: `Version ${String(input.draftVersion)}` },
+            { label: 'Pages', value: String(pages.length) },
+            ...domainsShown(domains).map(({ domain }) => ({ label: 'Live on', value: domain })),
             { label: 'First publish', value: publishedBefore ? 'No' : 'Yes' },
           ],
         };
@@ -170,26 +224,37 @@ export function websiteActions(website: WebsiteModule | undefined): ActionDefini
       input: domainGoLiveInputSchema,
       job: domainGoLiveJob,
       toJobPayload: (input, base) => ({ ...base, ...input }),
-      alwaysAsk: () => true,
+      alwaysAsk: byAi,
+      confirmation: async (input): Promise<Omit<GoLiveSummary, 'version'>> => {
+        const facts = await domainFacts(input);
+        // `check` refused a site without a published version before this.
+        if (facts.publishedVersion === null) throw siteNotPublished();
+        return {
+          action: DOMAIN_GO_LIVE_ACTION,
+          siteName: facts.siteName,
+          ...pagesShown(facts.pages),
+          snapshot: { kind: 'published_version', version: facts.publishedVersion },
+          firstPublish: false,
+          domains: domainsShown([facts]),
+        };
+      },
       limits: () => ({ changesLive: true }),
       check: async (input) => {
         const facts = await domainFacts(input);
-        if (!facts.sitePublished) {
-          throw conflict(
-            'site_not_published',
-            'Publish the website first, then put its domain live.',
-          );
-        }
+        if (facts.publishedVersion === null) throw siteNotPublished();
         if (facts.notReadyReason !== null) throw conflict('domain_not_ready', facts.notReadyReason);
       },
       describe: async (input) => {
-        const { domain, siteName, modeLabel, originAddress } = await domainFacts(input);
+        const { domain, siteName, modeLabel, originAddress, pages, publishedVersion } =
+          await domainFacts(input);
         return {
           title: `Put ${domain.slice(0, 150)} live`,
           summary: `Visitors of ${domain} see the website “${siteName}” from then on.`,
           details: [
             { label: 'Domain', value: domain },
             { label: 'Website', value: siteName },
+            { label: 'Published version', value: `Version ${String(publishedVersion)}` },
+            { label: 'Pages', value: String(pages.length) },
             { label: 'How', value: modeLabel },
             ...(originAddress === null
               ? []

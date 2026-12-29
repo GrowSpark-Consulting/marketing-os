@@ -19,8 +19,9 @@ where the Autopilot limits live, how long approvals wait, and what the AI and th
    Drafts are not approval-class.
 2. **Self-approval.** Only the AI's and Editors' approval-class actions need approval. An Owner's or
    Admin's own approval-class action runs at once and is logged `action.queued` with
-   `selfApproved: true`. **Exception (day 23, D33):** an action with `alwaysAsk` waits in the inbox whoever asks: the first
-   publish of a website and a domain going live. An Owner or Admin may decide there on their own request.
+   `selfApproved: true`. **Confirmation (day 29, D33):** an action with a `confirmation` (publishing a website, a domain
+   going live) first answers 409 `confirmation_required` with a summary of exactly what happens; it runs once the request
+   confirms that summary. This replaces the day 23 exception, where these two waited in the inbox also for an Owner or Admin.
 3. **Autonomy levels (the AI only).**
    - Manual and Assist: every approval-class action of the AI becomes a pending approval; drafts run.
    - Autopilot: an approval-class action runs without approval only when all of its measures are
