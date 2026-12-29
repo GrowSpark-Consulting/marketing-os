@@ -103,7 +103,8 @@ type GlobalDelegates =
   | 'aiModelDefault'
   | 'aiFeatureTier'
   | 'userIdempotencyKey'
-  | 'metaDataDeletion';
+  | 'metaDataDeletion'
+  | 'businessDeletion';
 /** Sealed models: only packages/vault reaches them, through the vault store (D13). */
 type SealedDelegates = 'secret';
 

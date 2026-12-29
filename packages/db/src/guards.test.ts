@@ -74,6 +74,7 @@ describe('schema guard', () => {
         'forwarder_pages',
         'forwarder_deliveries',
         'forwarder_nonces',
+        'business_deletions',
       ]),
     );
   });
@@ -275,9 +276,7 @@ describe('import guard', async () => {
     const module = guard[key];
     expect(guard.ALLOWED_SUBPATH_IMPORTERS[module]).toEqual(folders);
     const importPattern = new RegExp(subpathSource(module));
-    const importers = files
-      .filter((file) => importPattern.test(readFileSync(file, 'utf8')))
-      .map(relativePath);
+    const importers = files.filter((file) => importPattern.test(textOf(file))).map(relativePath);
     expect(importers.length).toBeGreaterThan(0);
     expect(importers.filter((file) => !folders.some((f) => file.startsWith(f)))).toEqual([]);
     expect(forbidden.some(([, p]) => p.test(`import { x } from '${module}';`))).toBe(true);
@@ -286,6 +285,10 @@ describe('import guard', async () => {
   const files = ['apps', 'packages']
     .flatMap((top) => sourceFiles(join(repoRoot, top)))
     .filter((file) => !relative(repoRoot, file).replace(/\\/g, '/').startsWith('packages/db/'));
+
+  // Read once: about a thousand files, and every case looks at all of them.
+  const texts = new Map(files.map((file) => [file, readFileSync(file, 'utf8')]));
+  const textOf = (file: string) => texts.get(file) ?? '';
 
   it('scans the API, the web apps and every package except packages/db', () => {
     const relativeFiles = files.map((f) => relative(repoRoot, f).replace(/\\/g, '/'));
@@ -296,7 +299,7 @@ describe('import guard', async () => {
   it('no file outside packages/db uses Prisma, node-postgres or raw SQL', () => {
     const violations: string[] = [];
     for (const file of files) {
-      const text = withoutAllowedSubpathImports(file, readFileSync(file, 'utf8'));
+      const text = withoutAllowedSubpathImports(file, textOf(file));
       for (const [what, pattern] of forbidden) {
         if (pattern.test(text)) violations.push(`${relative(repoRoot, file)}: ${what}`);
       }
