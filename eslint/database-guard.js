@@ -74,6 +74,7 @@ export const TESTING_MODULE = '@marketing-os/db/testing';
 export const TESTING_FILES = [
   'packages/gateway/src/segments/segments.perf.integration.test.ts',
   'apps/worker/src/jobs/contacts/import-pipeline.integration.test.ts',
+  'apps/api/src/routes/contacts.perf.integration.test.ts',
 ];
 
 /** Subpath → folders (repo-relative, with a trailing slash) allowed to import it. */

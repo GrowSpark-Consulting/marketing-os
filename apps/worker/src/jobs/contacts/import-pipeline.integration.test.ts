@@ -465,6 +465,8 @@ describe('import run', () => {
       }
     }
     const seconds = (Date.now() - started) / 1000;
+    // eslint-disable-next-line no-console -- the measured time, for docs/ops/performance.md
+    console.info(`import of 50,000 rows: ${seconds.toFixed(0)} s`);
     const done = await as(business, () =>
       getContext().db.contactImport.findFirstOrThrow({ where: { id: row.id } }),
     );

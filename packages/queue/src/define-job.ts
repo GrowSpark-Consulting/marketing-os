@@ -222,7 +222,7 @@ export async function runJob<S extends JobPayloadSchema, R>(
   }
   if (business === null) return fail(new JobRefusedError('business_not_found'));
   if (business.status === 'suspended') return fail(new JobRefusedError('business_suspended'));
-  if (business.deletionDueAt !== null && type.whileLocked !== true) {
+  if (business.deletionDueAt instanceof Date && type.whileLocked !== true) {
     logger.info({ outcome: 'postponed' }, 'job waits: the business is locked');
     throw new JobPostponedError('business_locked');
   }

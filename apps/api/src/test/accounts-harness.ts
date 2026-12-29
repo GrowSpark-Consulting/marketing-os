@@ -198,6 +198,8 @@ export interface HarnessOptions {
   /** Keeps every log line (level trace) in `logs` and every error sent to Sentry in `reported`. */
   capture?: boolean;
   rateLimits?: RateLimitStore;
+  /** Another database, for a test that writes a lot (@marketing-os/db/testing). Default: DATABASE_URL. */
+  connectionString?: string;
   /**
    * General limits by IP and user (day 7). Default: high enough that no test suite reaches them
    * (every request in a test comes from one IP); the rate-limit tests set small ones.
@@ -231,7 +233,9 @@ export function testStorage(): Storage & RangeStorage {
 }
 
 export function createHarness(options: HarnessOptions = {}): Harness {
-  const database = createDatabase({ connectionString: requireEnv('DATABASE_URL') });
+  const database = createDatabase({
+    connectionString: options.connectionString ?? requireEnv('DATABASE_URL'),
+  });
   const signIn = createTestSignIn();
   const emails: EmailMessage[] = [];
   const clock = { now: new Date() };

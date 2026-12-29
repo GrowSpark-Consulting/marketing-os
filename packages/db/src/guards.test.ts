@@ -270,6 +270,7 @@ describe('import guard', async () => {
       [
         'packages/gateway/src/segments/segments.perf.integration.test.ts',
         'apps/worker/src/jobs/contacts/import-pipeline.integration.test.ts',
+        'apps/api/src/routes/contacts.perf.integration.test.ts',
       ],
     ],
   ] as const)('only the allowed folders may import %s', (_what, key, folders) => {
