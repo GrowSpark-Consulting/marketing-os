@@ -181,7 +181,13 @@ describe('listBusinessesForUser', () => {
     });
     try {
       expect(await store.listBusinessesForUser(user.id)).toEqual([
-        { businessId: active.id, name: 'Mine', slug: `mine-${run}`, role: 'owner' },
+        {
+          businessId: active.id,
+          name: 'Mine',
+          slug: `mine-${run}`,
+          role: 'owner',
+          deletionDueAt: null,
+        },
       ]);
       expect(await store.listBusinessesForUser('nope')).toEqual([]);
     } finally {
