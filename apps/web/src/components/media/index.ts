@@ -5,6 +5,7 @@ export {
   checkMediaFile,
   hasActiveFilter,
   MEDIA_LIMITS,
+  MP4_FORMAT,
   parseTags,
   validateMediaEdit,
   type MediaAsset,

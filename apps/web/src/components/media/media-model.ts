@@ -45,6 +45,15 @@ export type MediaFormat = {
   maxBytes: number;
 };
 
+/** The one kind of video the library takes; ads use the same (AD_STEP_LIMITS.video). */
+export const MP4_FORMAT: MediaFormat = {
+  label: 'MP4',
+  extension: '.mp4',
+  mimeType: 'video/mp4',
+  kind: 'video',
+  maxBytes: CONTRACT_LIMITS.videoMaxBytes,
+};
+
 export type MediaFilters = {
   /** null: every folder. */
   folderId: string | null;
