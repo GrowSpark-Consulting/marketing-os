@@ -18,9 +18,10 @@
 ### 2. Submit a campaign: `version` is required now
 
 `POST …/campaign-drafts/{draftId}/submit` without `version` is 400 since day 23. Your #80 sends it, so nothing changes for the
-screen. In the shared type `submitCampaignDraftRequestSchema` it is still optional, because `submit-campaign.tsx:130` and
-`campaign-submit.test.tsx` (calls with `{}`) do not compile otherwise. Please: make `version` required in your `submitDraft` calls and
-tests, use `submitCampaignDraftServerSchema` in your mock, and tell me. Then I make the shared type required too.
+screen. Since your #83 (29 Dec 2026) `version` is required in the shared `submitCampaignDraftRequestSchema` too;
+`submitCampaignDraftServerSchema` is now the same schema under the name you import. In `campaignDraftSchema` it is still optional
+(always sent): `campaign-submit.test.tsx`, "submits nothing without the version of the server", feeds the screen a draft without it.
+Please change that test and the `undefined` branch in `submit-campaign.tsx`, and tell me. Then I make it required there too.
 
 ### 3. A form becomes a contact
 

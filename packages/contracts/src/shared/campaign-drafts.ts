@@ -534,8 +534,8 @@ export const campaignDraftSchema = z.strictObject({
   status: campaignDraftStatusSchema,
   schemaVersion: z.int().positive(),
   /**
-   * Goes up with every saved change, not with a new check. Send it with …/submit (campaigns.ts). Optional
-   * since day 21: always sent.
+   * Goes up with every saved change, not with a new check. Send it with …/submit (campaigns.ts). Always sent.
+   * Optional only in this type, until the web test for a draft without it (campaign-submit.test.tsx) is changed.
    */
   version: z.int().positive().optional(),
   adAccount: draftAdAccountSchema,

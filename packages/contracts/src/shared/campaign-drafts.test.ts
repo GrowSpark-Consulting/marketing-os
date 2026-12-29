@@ -16,12 +16,14 @@ import {
   saveAdStepRequestSchema,
   saveLeadCollectionStepRequestSchema,
 } from './campaign-ad-steps.js';
+import { submitCampaignDraftRequestSchema } from './campaigns.js';
 
 const step = { status: 'not_started', issues: [], warnings: [], savedAt: null };
 const draft = {
   id: '01a2b6b7-9fab-717e-b72a-bc4607293f88',
   status: 'draft',
   schemaVersion: 1,
+  version: 1,
   adAccount: {
     assetId: null,
     externalId: '1001001001',
@@ -115,6 +117,16 @@ describe('campaign drafts', () => {
     };
     expect(campaignDraftSchema.safeParse(full).error).toBeUndefined();
     expect(campaignDraftSchema.safeParse({ ...draft, extra: 1 }).success).toBe(false);
+  });
+
+  it('is submitted only with its version', () => {
+    const { version } = draft;
+    const submit = (body: unknown) => submitCampaignDraftRequestSchema.safeParse(body).success;
+    expect(submit({ version })).toBe(true);
+    expect(submit({ version, reason: 'New season' })).toBe(true);
+    for (const body of [{}, { reason: 'New season' }, { version: 0 }, { version: '1' }]) {
+      expect(submit(body)).toBe(false);
+    }
   });
 
   it('creates from nothing, a name or an ad account', () => {
