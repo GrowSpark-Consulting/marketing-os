@@ -66,8 +66,9 @@ function memoryStorage(files: Map<string, Uint8Array>): FileStorage {
   };
 }
 
-function fakeDatabase(asset: Record<string, unknown> | null) {
-  const update = vi.fn().mockResolvedValue({});
+/** `saved: 0`: another run, or the clean-up, has already ended the item. */
+function fakeDatabase(asset: Record<string, unknown> | null, saved = 1) {
+  const update = vi.fn().mockResolvedValue({ count: saved });
   const create = vi.fn().mockResolvedValue({});
   const db = {
     business: {
@@ -75,7 +76,7 @@ function fakeDatabase(asset: Record<string, unknown> | null) {
     },
     mediaAsset: {
       findFirst: vi.fn().mockResolvedValue(asset),
-      update,
+      updateMany: update,
     },
     activityLog: { create },
     $transaction: (fn: (tx: unknown) => Promise<unknown>) => fn(db),
@@ -94,19 +95,27 @@ const pixels = (width: number, height: number) =>
 async function process(
   file: Uint8Array,
   contentType: string,
-  options: { attemptsMade?: number; storage?: Partial<FileStorage>; sizeBytes?: number } = {},
+  options: {
+    attemptsMade?: number;
+    storage?: Partial<FileStorage>;
+    sizeBytes?: number;
+    saved?: number;
+  } = {},
 ) {
   const files = new Map<string, Uint8Array>([[INCOMING_KEY, file]]);
-  const { database, update, create } = fakeDatabase({
-    id: MEDIA_ID,
-    businessId: BUSINESS_ID,
-    kind: contentType.startsWith('video/') ? 'video' : 'image',
-    status: 'processing',
-    fileName: 'asha at home.jpg',
-    contentType,
-    sizeBytes: options.sizeBytes ?? file.byteLength,
-    storageKey: INCOMING_KEY,
-  });
+  const { database, update, create } = fakeDatabase(
+    {
+      id: MEDIA_ID,
+      businessId: BUSINESS_ID,
+      kind: contentType.startsWith('video/') ? 'video' : 'image',
+      status: 'processing',
+      fileName: 'asha at home.jpg',
+      contentType,
+      sizeBytes: options.sizeBytes ?? file.byteLength,
+      storageKey: INCOMING_KEY,
+    },
+    options.saved,
+  );
   const result = runJob(
     mediaProcessHandler({ storage: { ...memoryStorage(files), ...options.storage } }),
     {
@@ -126,7 +135,10 @@ async function process(
     (value: unknown) => ({ value, error: undefined }),
     (error: unknown) => ({ value: undefined, error }),
   );
-  const saved = update.mock.calls.at(-1)?.[0] as { data: Record<string, unknown> } | undefined;
+  const saved = update.mock.calls.at(-1)?.[0] as
+    { where: Record<string, unknown>; data: Record<string, unknown> } | undefined;
+  // Never over what another run or the clean-up has decided.
+  if (saved !== undefined) expect(saved.where).toEqual({ id: MEDIA_ID, status: 'processing' });
   return { ...settled, files, saved: saved?.data, activity: JSON.stringify(create.mock.calls) };
 }
 
@@ -303,6 +315,41 @@ describe('mediaProcessHandler', () => {
     expect([...files.keys()]).toEqual([publicKey('original.mp4')]);
   });
 
+  it('gives every run its own copy, so that two runs cannot disturb each other', async () => {
+    const copies: string[] = [];
+    for (let run = 0; run < 2; run += 1) {
+      const files = new Map<string, Uint8Array>([[INCOMING_KEY, phoneVideo()]]);
+      const storage = memoryStorage(files);
+      await process(phoneVideo(), 'video/mp4', {
+        storage: {
+          ...storage,
+          copy: (from, to) => {
+            copies.push(to.name);
+            return storage.copy(from, to);
+          },
+        },
+      });
+    }
+    expect(copies).toHaveLength(2);
+    expect(new Set(copies).size).toBe(2);
+    for (const name of copies) expect(name).toMatch(/^checked-[0-9a-f-]{36}$/);
+  });
+
+  it('changes nothing when another run was first', async () => {
+    const ready = await process(phoneVideo(), 'video/mp4', { saved: 0 });
+    expect(ready.value).toEqual({ status: 'skipped' });
+    expect(ready.activity).toBe('[]');
+
+    // The first run has deleted the files this one still needs.
+    const gone = await process(phoneVideo(), 'video/mp4', {
+      saved: 0,
+      attemptsMade: 2,
+      storage: { readRange: () => Promise.reject(new Error('not found')) },
+    });
+    expect(gone.error).toBeInstanceOf(Error);
+    expect(gone.activity).toBe('[]');
+  });
+
   it('fails a damaged video at once: nothing public, the upload deleted', async () => {
     const { value, files, saved } = await process(phoneVideo().subarray(0, 50), 'video/mp4');
     expect(value).toEqual({ status: 'failed' });
@@ -316,9 +363,8 @@ describe('mediaProcessHandler', () => {
     });
     expect(error).toMatchObject({ message: 'SERVICE_UNAVAILABLE' });
     expect(saved).toBeUndefined();
-    // Kept for the next try, and nothing public.
-    expect(files.has(INCOMING_KEY)).toBe(true);
-    expect([...files.keys()].filter((key) => key.includes('/media/'))).toEqual([]);
+    // Kept for the next try, without this run's copy; nothing public.
+    expect([...files.keys()]).toEqual([INCOMING_KEY]);
   });
 
   it('fails a PDF renamed to PNG: nothing public, the upload deleted, no file name logged', async () => {

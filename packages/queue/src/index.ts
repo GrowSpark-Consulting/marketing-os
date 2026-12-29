@@ -59,6 +59,7 @@ export {
 } from './jobs/contacts-io.js';
 export {
   MEDIA_DELETED_FILES_KEPT_MS,
+  MEDIA_STUCK_AFTER_MS,
   MEDIA_UPLOAD_EXPIRY_MS,
   mediaCleanupJob,
   mediaProcessJob,

@@ -19,7 +19,7 @@ import sharp from 'sharp';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createBrainHarness, type TestBusiness } from '../../test/brain-harness.js';
 import { mediaCleanupHandler } from './cleanup.js';
-import { mediaProcessHandler } from './process.js';
+import { MEDIA_FAILURES, mediaProcessHandler } from './process.js';
 
 const { database, createBusiness, as, run, base } = createBrainHarness('media');
 const config = storageConfigFromEnv(process.env);
@@ -108,6 +108,20 @@ function phoneVideo() {
   ]);
 }
 
+/** The real storage, noting the private copies made in it. */
+function watchCopies() {
+  const copies: string[] = [];
+  const watched: Storage & RangeStorage = {
+    ...storage,
+    copy: async (from, to) => {
+      const key = await storage.copy(from, to);
+      copies.push(key);
+      return key;
+    },
+  };
+  return { copies, watched };
+}
+
 describe('media.process with object storage', () => {
   it('publishes an upright photo without EXIF or GPS and removes the private upload', async () => {
     const business = await createBusiness('photo');
@@ -137,14 +151,17 @@ describe('media.process with object storage', () => {
     const business = await createBusiness('video');
     const video = phoneVideo();
     const { id, incoming } = await upload(business, video, 'video/mp4');
+    const { copies, watched } = watchCopies();
 
-    expect(await run(mediaProcessHandler({ storage }), { ...base(business), mediaId: id })).toEqual(
-      { status: 'ready' },
-    );
+    expect(
+      await run(mediaProcessHandler({ storage: watched }), { ...base(business), mediaId: id }),
+    ).toEqual({ status: 'ready' });
 
     const asset = await find(business, id);
     expect(asset).toMatchObject({ status: 'ready', thumbnailKey: null, failureReason: null });
     expect(await exists(business, incoming)).toBe(false);
+    expect(copies).toHaveLength(1);
+    expect(await exists(business, copies[0] ?? '')).toBe(false);
     const response = await openPublic(business, asset.storageKey);
     expect(response.headers.get('content-type')).toBe('video/mp4');
     const published = Buffer.from(await response.arrayBuffer());
@@ -152,6 +169,19 @@ describe('media.process with object storage', () => {
     expect(published.includes('+12.9716')).toBe(false);
     const filmEnds = video.indexOf('moov');
     expect(published.subarray(0, filmEnds).equals(video.subarray(0, filmEnds))).toBe(true);
+  });
+
+  it('removes the upload and its private copy when a video is damaged', async () => {
+    const business = await createBusiness('damaged');
+    const video = phoneVideo();
+    const { id, incoming } = await upload(business, video.subarray(0, -5), 'video/mp4');
+    const { copies, watched } = watchCopies();
+    expect(
+      await run(mediaProcessHandler({ storage: watched }), { ...base(business), mediaId: id }),
+    ).toEqual({ status: 'failed' });
+    expect(await find(business, id)).toMatchObject({ status: 'failed' });
+    expect(copies).toHaveLength(1);
+    for (const key of [incoming, ...copies]) expect(await exists(business, key)).toBe(false);
   });
 
   it('never publishes a file whose real type differs', async () => {
@@ -197,6 +227,45 @@ describe('media.cleanup', () => {
       }),
     ).toEqual({ outcome: 'kept' });
     expect(await exists(business, incoming)).toBe(true);
+  });
+
+  it('a day after the upload, fails an item that is still processing and removes both copies', async () => {
+    const business = await createBusiness('stuck');
+    const { id, incoming } = await upload(business, phoneVideo(), 'video/mp4');
+    // As a worker that crashed twice leaves it.
+    const copy = await as(business, () =>
+      storage.copy(incoming, { area: 'media-incoming', objectId: id, name: 'checked-1' }),
+    );
+    const job = { ...base(business), mediaId: id, stage: 'stuck' };
+    expect(await run(mediaCleanupHandler({ storage }), job)).toEqual({ outcome: 'failed' });
+    expect(await find(business, id)).toMatchObject({
+      status: 'failed',
+      failureReason: MEDIA_FAILURES.not_processed,
+    });
+    for (const key of [incoming, copy]) expect(await exists(business, key)).toBe(false);
+
+    // Again after a crash: nothing more to do, no second activity entry.
+    expect(await run(mediaCleanupHandler({ storage }), job)).toEqual({ outcome: 'kept' });
+    const entries = await as(business, () =>
+      getContext().db.activityLog.findMany({ where: { entityId: id } }),
+    );
+    expect(entries.map((entry) => entry.action)).toEqual(['media.failed']);
+  });
+
+  it('a day after the upload, leaves an item that became ready as it is', async () => {
+    const business = await createBusiness('ready');
+    const { id } = await upload(business, await phonePhoto(), 'image/jpeg');
+    await run(mediaProcessHandler({ storage }), { ...base(business), mediaId: id });
+    const before = await find(business, id);
+    expect(
+      await run(mediaCleanupHandler({ storage }), {
+        ...base(business),
+        mediaId: id,
+        stage: 'stuck',
+      }),
+    ).toEqual({ outcome: 'kept' });
+    expect(await find(business, id)).toEqual(before);
+    expect((await openPublic(business, before.storageKey)).status).toBe(200);
   });
 
   it('removes the public files 30 days after a delete, not before, and only for this business', async () => {

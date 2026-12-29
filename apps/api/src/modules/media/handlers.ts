@@ -25,6 +25,7 @@ import { ConflictError, NotFoundError, getContext, recordActivity } from '@marke
 import { runSerializable } from '@marketing-os/db';
 import {
   MEDIA_DELETED_FILES_KEPT_MS,
+  MEDIA_STUCK_AFTER_MS,
   MEDIA_UPLOAD_EXPIRY_MS,
   enqueueInTransaction,
   mediaCleanupJob,
@@ -230,6 +231,19 @@ export function completeMediaUploadHandler(deps: RouteDependencies): RequestHand
         ...jobPayloadBase(),
         mediaId: existing.id,
       });
+      // If the worker crashes twice, the queue gives up without telling anyone. Hidden: nobody may cancel it
+      // or run it early, on an item that is really being processed.
+      await scheduleTask(
+        tx,
+        mediaCleanupJob,
+        { ...jobPayloadBase(), mediaId: existing.id, stage: 'stuck' },
+        {
+          runAt: new Date(deps.now().getTime() + MEDIA_STUCK_AFTER_MS),
+          module: 'media',
+          title: 'Check that a media item was processed',
+          hidden: true,
+        },
+      );
       await recordActivity(
         'media.upload_completed',
         entity(existing.id),
