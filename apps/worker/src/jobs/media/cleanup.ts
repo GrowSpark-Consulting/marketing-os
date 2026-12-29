@@ -3,13 +3,16 @@
  * scheduleTask so it shows in Module 6:
  * - `stage: upload`, an hour after the upload link: an upload never completed leaves the library and its
  *   object is removed. For a processed file it removes what storage would not delete at the time.
+ * - `stage: stuck`, a day after the upload was completed: an item still processing has failed. The queue gives
+ *   up on a job whose worker crashed twice without calling its handler, and nothing else would end it.
  * - `stage: files`, 30 days after a delete: the public original and thumbnail are removed.
  */
 import { recordActivity } from '@marketing-os/core';
 import { MEDIA_DELETED_FILES_KEPT_MS, defineJob, mediaCleanupJob } from '@marketing-os/queue';
 import type { Storage } from '@marketing-os/storage';
+import { failAsset } from './process.js';
 
-export type MediaCleanupResult = { outcome: 'expired' | 'deleted' | 'kept' | 'gone' };
+export type MediaCleanupResult = { outcome: 'expired' | 'failed' | 'deleted' | 'kept' | 'gone' };
 
 export function mediaCleanupHandler(deps: {
   storage: Pick<Storage, 'deleteObject'>;
@@ -48,6 +51,13 @@ export function mediaCleanupHandler(deps: {
       }
       await deps.storage.deleteObject('media-incoming', asset.id);
       return { outcome: 'expired' };
+    }
+
+    if (payload.stage === 'stuck') {
+      const failed = await failAsset(ctx, asset, 'not_processed');
+      // Always: a retry after a storage outage finds the item failed already, and the files still there.
+      await deps.storage.deleteObject('media-incoming', asset.id);
+      return { outcome: failed ? 'failed' : 'kept' };
     }
 
     // A minute of slack: the task may start slightly early on another machine's clock.

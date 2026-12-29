@@ -13,7 +13,11 @@ import type {
   MediaListResponse,
 } from '@marketing-os/contracts';
 import { getContext, runWithContext } from '@marketing-os/core';
-import { MEDIA_DELETED_FILES_KEPT_MS, MEDIA_UPLOAD_EXPIRY_MS } from '@marketing-os/queue';
+import {
+  MEDIA_DELETED_FILES_KEPT_MS,
+  MEDIA_STUCK_AFTER_MS,
+  MEDIA_UPLOAD_EXPIRY_MS,
+} from '@marketing-os/queue';
 import { createUnavailableStorage } from '@marketing-os/storage';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -207,6 +211,15 @@ describe('complete', () => {
     expect(jobs.map((job) => job.payload)).toEqual([
       expect.objectContaining({ businessId, mediaId: media.id }),
     ]);
+    // In case the worker never finishes it: once, and not for the team to cancel or run early.
+    const checks = await inBusiness(() =>
+      getContext().db.scheduledTask.findMany({
+        where: { queueJobId: `media-cleanup-stuck-${media.id}` },
+      }),
+    );
+    expect(checks).toHaveLength(1);
+    expect(checks[0]).toMatchObject({ kind: 'media.cleanup', module: 'media', hidden: true });
+    expect(checks[0]?.runAt.getTime()).toBe(h.clock.now.getTime() + MEDIA_STUCK_AFTER_MS);
     expect(JSON.stringify(await activityOf(media.id))).not.toContain('Asha');
   });
 
