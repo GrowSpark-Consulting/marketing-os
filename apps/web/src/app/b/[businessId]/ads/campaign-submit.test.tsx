@@ -5,6 +5,7 @@ import { delay, http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiUsageProvider } from '@/components/ai';
+import { API_BASE_URL } from '@/lib/api/client';
 import { createCampaignsEndpoints } from '@/lib/api/endpoints-campaigns';
 import { createConnectionsEndpoints } from '@/lib/api/endpoints-connections';
 import { aiHandlers } from '@/mocks/ai';
@@ -117,6 +118,12 @@ async function fullDraft(budgetMinor = 50_000): Promise<string> {
   });
   return id;
 }
+/** Submits the draft as it is now, without the page. */
+async function submitNow(id: string) {
+  const { version } = await api.getDraft(businessId, id);
+  if (version === undefined) throw new Error('The draft has no version');
+  return api.submitDraft(businessId, id, { version }, crypto.randomUUID());
+}
 const open = (id: string) =>
   renderInBusiness(
     db,
@@ -221,14 +228,14 @@ describe('submitting', () => {
     expect(await screen.findByRole('list', { name: 'Checklist' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Submit|Send for approval/ })).toBeNull();
     // The server refuses it as well.
-    await expect(api.submitDraft(businessId, id, {}, crypto.randomUUID())).rejects.toMatchObject({
+    await expect(submitNow(id)).rejects.toMatchObject({
       status: 403,
     });
   });
 
   it('locks the draft and leads from it to the campaign', async () => {
     const id = await fullDraft();
-    const campaign = await api.submitDraft(businessId, id, {}, crypto.randomUUID());
+    const campaign = await submitNow(id);
     open(id);
     const link = await screen.findByRole('link', { name: 'See how it is going' });
     expect(link.getAttribute('href')).toBe(campaignPath(campaign.id));
@@ -373,6 +380,28 @@ describe('when the server refuses', () => {
     expect(submits[1]?.key).not.toBe(submits[0]?.key);
   });
 
+  it('submits nothing without the version of the server, and says so', async () => {
+    const user = setup();
+    const id = await fullDraft();
+    const { version: _missing, ...rest } = await api.getDraft(businessId, id);
+    server.use(http.get('*/campaign-drafts/:draftId', () => HttpResponse.json(rest)));
+    open(id);
+    await user.click(await submitButton());
+    expect(await screen.findByText(/could not check which version/)).toBeTruthy();
+    expect(submits).toHaveLength(0);
+    expect(getMockCampaigns(db)).toHaveLength(0);
+    expect(router.push).not.toHaveBeenCalled();
+    // Once the server sends it again: this press shows that version, the next one submits it.
+    server.resetHandlers();
+    await user.click(await submitButton());
+    expect(await screen.findByText(/could not check which version/)).toBeTruthy();
+    expect(submits).toHaveLength(0);
+    await user.click(await submitButton());
+    await waitFor(() => {
+      expect(submits[0]?.body).toEqual({ version: 5 });
+    });
+  });
+
   it('submits nothing when the draft cannot be read again', async () => {
     const user = setup();
     open(await fullDraft());
@@ -389,7 +418,7 @@ describe('when the server refuses', () => {
     const id = await fullDraft();
     open(id);
     const button = await submitButton();
-    const campaign = await api.submitDraft(businessId, id, {}, crypto.randomUUID());
+    const campaign = await submitNow(id);
     refuse('draft_submitted', 'This campaign was submitted at the same moment.');
     await user.click(button);
     await waitFor(() => {
@@ -416,16 +445,31 @@ describe('when the server refuses', () => {
 });
 
 describe('the mock API', () => {
+  it('refuses a submit without a version, as the server does', async () => {
+    const id = await fullDraft();
+    const path = `/api/v1/businesses/${businessId}/campaign-drafts/${id}/submit`;
+    const response = await fetch(`${API_BASE_URL}${path}`, {
+      method: 'POST',
+      headers: {
+        ...{ Authorization: 'Bearer mock-token', 'Content-Type': 'application/json' },
+        'Idempotency-Key': crypto.randomUUID(),
+      },
+      body: '{}',
+    });
+    expect(response.status).toBe(400);
+    expect(getMockCampaigns(db)).toHaveLength(0);
+  });
+
   it('gives the same campaign to a second submit', async () => {
     const id = await fullDraft();
-    const first = await api.submitDraft(businessId, id, {}, crypto.randomUUID());
-    const second = await api.submitDraft(businessId, id, {}, crypto.randomUUID());
+    const first = await submitNow(id);
+    const second = await submitNow(id);
     expect(second.id).toBe(first.id);
     expect(getMockCampaigns(db)).toHaveLength(1);
   });
 
   it('ends as publishing_off, tells the requester, and made nothing on Facebook', async () => {
-    const { id } = await api.submitDraft(businessId, await fullDraft(), {}, crypto.randomUUID());
+    const { id } = await submitNow(await fullDraft());
     const [row] = getMockCampaigns(db);
     if (row?.working) row.working.since -= 60_000;
     const campaign = await api.getCampaign(businessId, id);
@@ -443,7 +487,7 @@ describe('the mock API', () => {
   it('opens the draft again when the approval is rejected', async () => {
     signInAs(db, 'arjun@example.com');
     const id = await fullDraft();
-    const campaign = await api.submitDraft(businessId, id, {}, crypto.randomUUID());
+    const campaign = await submitNow(id);
     const approval = getMockApprovals(db).find(({ id: own }) => own === campaign.approval?.id);
     if (approval === undefined) throw new Error('No approval');
     approval.status = 'rejected';
@@ -453,18 +497,18 @@ describe('the mock API', () => {
       status: 'draft',
       campaignId: null,
     });
-    const again = await api.submitDraft(businessId, id, {}, crypto.randomUUID());
+    const again = await submitNow(id);
     expect(again.id).not.toBe(campaign.id);
   });
 
   it('refuses a budget over the limit, and a draft of another business', async () => {
     const over = await fullDraft(1_000_000);
-    await expect(api.submitDraft(businessId, over, {}, crypto.randomUUID())).rejects.toMatchObject({
+    await expect(submitNow(over)).rejects.toMatchObject({
       status: 409,
       details: { reason: 'monthly_spend_limit_exceeded' },
     });
     await expect(
-      api.submitDraft(businessOf(db, 'Green Leaf Café').id, over, {}, uuidv7()),
+      api.submitDraft(businessOf(db, 'Green Leaf Café').id, over, { version: 5 }, uuidv7()),
     ).rejects.toMatchObject({ status: 404 });
   });
 });

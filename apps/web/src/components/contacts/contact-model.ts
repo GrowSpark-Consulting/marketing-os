@@ -127,6 +127,8 @@ export type TimelineEvent = {
   /** One sentence the server or adapter writes, e.g. "Lead status changed to Customer". */
   summary: string;
   detail?: string | undefined;
+  /** What the person answered in a form, in the form's order. */
+  answers?: readonly { question: string; answer: string }[] | undefined;
   /** "Priya", "AI" or "System". */
   actorLabel?: string | undefined;
   /** ISO 8601 timestamp from the server. */

@@ -70,6 +70,38 @@ it.each([
   expect(router.push).toHaveBeenCalledExactlyOnceWith(link);
 });
 
+it('leads.none_received says which Page, what to check, and opens the lead forms', async () => {
+  const user = userEvent.setup({ delay: null });
+  // As packages/gateway/src/meta/no-leads.ts writes it.
+  const title = 'No leads from Sunrise Dental in 24 hours — check the form and the connection';
+  const body =
+    'The campaign “Implants in Chennai” is running, but no lead has arrived. Send yourself a test lead from the form, and check in Settings that Facebook is still connected.';
+  const link = `/b/${businessId}/ads/lead-forms`;
+  getMockNotifications(db).push({
+    id: uuidv7(),
+    businessId,
+    userId: db.currentUserId,
+    type: 'leads.none_received',
+    title,
+    body,
+    link,
+    entity: { type: 'connected_asset', id: uuidv7() },
+    readAt: null,
+    createdAt: new Date().toISOString(),
+  });
+  renderInBusiness(
+    db,
+    'Sunrise Dental',
+    <ToastProvider>
+      <ShellNotifications businessId={businessId} />
+    </ToastProvider>,
+  );
+  await user.click(await screen.findByRole('button', { name: /^Notifications/ }));
+  expect(await screen.findByText(body)).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: title }));
+  expect(router.push).toHaveBeenCalledExactlyOnceWith(link);
+});
+
 describe('safeNotificationLink', () => {
   it.each([
     'https://evil.example/b/1/ads',

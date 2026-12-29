@@ -365,12 +365,33 @@ function moneyIn(data: Record<string, unknown>): { amountMinor: number; currency
     : null;
 }
 
+/** `data.answers` of a website form: only whole pairs of text. */
+function answersIn(data: Record<string, unknown>): TimelineEvent['answers'] {
+  if (!Array.isArray(data.answers)) return undefined;
+  const answers = data.answers.flatMap((entry: unknown) => {
+    if (typeof entry !== 'object' || entry === null) return [];
+    const { question, answer } = entry as Record<string, unknown>;
+    return typeof question === 'string' && typeof answer === 'string' && answer !== ''
+      ? [{ question, answer }]
+      : [];
+  });
+  return answers.length > 0 ? answers : undefined;
+}
+
+/** Where the person had written, for someone a team member added by hand (`data.touch`, D34). */
+function wroteWhere(data: Record<string, unknown>): string | undefined {
+  const touch = data.touch;
+  if (typeof touch !== 'object' || touch === null || !('source' in touch)) return undefined;
+  if (touch.source === 'whatsapp') return 'They wrote on WhatsApp';
+  return touch.source === 'email' ? 'They wrote by email' : undefined;
+}
+
 /** One sentence per event type; unknown types (from later modules) get a plain fallback. */
 function describeEvent(
   event: ContactTimelineEvent,
   fields: readonly CustomField[],
   locale: string,
-): Pick<TimelineEvent, 'kind' | 'summary' | 'detail'> {
+): Pick<TimelineEvent, 'kind' | 'summary' | 'detail' | 'answers'> {
   const data = event.data;
   switch (event.type) {
     case 'contact.created': {
@@ -440,8 +461,29 @@ function describeEvent(
       return { kind: 'updated', summary: 'Contact deleted' };
     case 'contact.restored':
       return { kind: 'updated', summary: 'Contact restored' };
+    case 'form.submitted': {
+      const name = text(data, 'formName');
+      const page = text(data, 'pagePath');
+      return {
+        kind: 'form',
+        summary: name ? `Sent the form “${name}”` : 'Sent a form',
+        detail: page ? `On the page ${page}` : undefined,
+        answers: answersIn(data),
+      };
+    }
+    case 'channel.received':
+      switch (text(data, 'channel')) {
+        case 'whatsapp':
+          return { kind: 'message', summary: 'Came in on WhatsApp' };
+        case 'email':
+          return { kind: 'message', summary: 'Came in by email' };
+        case 'manual':
+          return { kind: 'created', summary: 'Added by hand', detail: wroteWhere(data) };
+        default:
+          return { kind: 'message', summary: 'Got in touch' };
+      }
     default: {
-      // Never hide an event: "form.submitted" → "Form submitted".
+      // Never hide an event: "appointment.booked" → "Appointment booked".
       const words = event.type.replace(/[._]+/g, ' ').trim();
       return { kind: 'updated', summary: words.charAt(0).toUpperCase() + words.slice(1) };
     }

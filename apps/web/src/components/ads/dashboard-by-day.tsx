@@ -53,7 +53,7 @@ export function DashboardByDay({ days, currency }: { days: Days; currency: strin
                 <TableHead align="end">Leads</TableHead>
                 <TableHead align="end">Cost per lead</TableHead>
                 <TableHead align="end">Impressions</TableHead>
-                <TableHead align="end">Clicks</TableHead>
+                <TableHead align="end">Link clicks</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

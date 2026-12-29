@@ -2,7 +2,6 @@
 
 import { useAuth } from '@clerk/nextjs';
 import {
-  MEDIA_FILE_TYPES,
   MEDIA_LIMITS,
   hasPermission,
   type MediaAsset as ContractMediaAsset,
@@ -14,6 +13,7 @@ import { useBusiness } from '@/components/business/business-context';
 import { PageHeader } from '@/components/ui/page-header';
 import {
   ALL_MEDIA,
+  MP4_FORMAT,
   MediaLibrary,
   type MediaAsset,
   type MediaEdit,
@@ -24,9 +24,7 @@ import {
 } from '@/components/media';
 import { createMediaEndpoints } from '@/lib/api/endpoints-media';
 import { describeError } from '@/lib/api/errors';
-import { newIdempotencyKey } from '@/lib/api/hooks';
-import { putSignedUpload } from '@/lib/api/upload';
-import { declaredContentType } from '@/lib/file-types';
+import { uploadMediaFile } from '@/lib/api/media-upload';
 
 const PAGE_SIZE = 20;
 /** The API's largest page. */
@@ -69,13 +67,7 @@ const MEDIA_FORMATS: readonly MediaFormat[] = [
     kind: 'image',
     maxBytes: MEDIA_LIMITS.imageMaxBytes,
   },
-  {
-    label: 'MP4',
-    extension: '.mp4',
-    mimeType: 'video/mp4',
-    kind: 'video',
-    maxBytes: MEDIA_LIMITS.videoMaxBytes,
-  },
+  MP4_FORMAT,
 ];
 
 function toViewAsset(item: ContractMediaAsset): MediaAsset | null {
@@ -259,25 +251,10 @@ export function MediaPage() {
 
   const handleUpload = useCallback(
     async (file: File, progress: UploadProgress) => {
-      const contentType = declaredContentType(file, MEDIA_FILE_TYPES);
-      // The picker refuses these already (checkMediaFile).
-      if (contentType === null) throw new Error('Unsupported file type');
-      const { media, upload } = await api.createUpload(
-        businessId,
-        {
-          fileName: file.name,
-          contentType,
-          sizeBytes: file.size,
-          folderId: filters.folderId,
-        },
-        newIdempotencyKey(),
-        progress.signal,
-      );
-      await putSignedUpload(upload, file, {
-        onProgress: progress.onProgress,
-        signal: progress.signal,
+      const completed = await uploadMediaFile(api, businessId, file, {
+        folderId: filters.folderId,
+        ...progress,
       });
-      const completed = await api.completeUpload(businessId, media.id, progress.signal);
       const view = toViewAsset(completed);
       if (view !== null && matches(view, currentFilters.current)) {
         // A list still loading, or that failed, is not replaced by one item.

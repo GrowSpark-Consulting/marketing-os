@@ -69,15 +69,35 @@ export function AdImage({
   className?: string;
 }) {
   const asset = assetOf(media);
-  const src = full
-    ? (asset?.url ?? asset?.thumbnailUrl)
-    : (asset?.thumbnailUrl ?? asset?.url ?? null);
+  // The file of a video is no picture, and may be 200 MB.
+  const file = asset?.kind === 'image' ? asset.url : null;
+  const small = asset?.thumbnailUrl ?? null;
+  return (
+    <Picture
+      src={full ? (file ?? small) : (small ?? file)}
+      alt={asset?.altText ?? ''}
+      {...(className === undefined ? {} : { className })}
+    />
+  );
+}
+
+/** A picture by its address, for example one that Facebook made from a video. */
+export function Picture({
+  src,
+  alt = '',
+  className,
+}: {
+  src: string | null;
+  alt?: string;
+  className?: string;
+}) {
   return (
     <span className={cx('block overflow-hidden bg-placeholder', className)}>
       {src ? (
-        // R2's public media address (D10, not set up yet) is not a configured Next image host.
+        // R2's public media address (D10, not set up yet) is not a configured Next image host, and
+        // Facebook's addresses expire.
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt={asset?.altText ?? ''} className="size-full object-cover" />
+        <img src={src} alt={alt} className="size-full object-cover" />
       ) : (
         <span className="grid size-full place-items-center text-fg-muted [&_svg]:size-6">
           <ImageIcon />

@@ -45,8 +45,13 @@ function toRefusal(error: unknown): Refusal {
   };
 }
 
-/** What says that a draft is another one now: the server's count of saved changes (day 21). */
-const versionOf = ({ version, updatedAt }: CampaignDraft) => version ?? updatedAt;
+/** Nothing was sent, and the draft on the screen is the newest one now. */
+const notSent = (message: string): Refusal => ({
+  message,
+  items: [],
+  overLimit: false,
+  unsure: false,
+});
 
 export type SubmitCampaignProps = {
   businessId: string;
@@ -84,35 +89,46 @@ export function SubmitCampaign({
   const openCampaign = (campaignId: string) => {
     router.push(`/b/${businessId}/ads/campaigns/${campaignId}` as Route);
   };
-  /** Someone who submits may be approving: only what they have seen on this screen. */
-  const isAsSeen = async (): Promise<boolean> => {
+  /**
+   * Someone who submits may be approving: only what they have seen on this screen. Its version, as the
+   * server counts it; null when nothing may be sent.
+   */
+  const versionAsSeen = async (): Promise<number | null> => {
     let now: CampaignDraft;
     try {
       now = await onReread();
     } catch (error) {
       setRefusal({ ...toRefusal(error), unsure: false });
-      return false;
+      return null;
     }
     if (now.status === 'submitted' && typeof now.campaignId === 'string') {
       openCampaign(now.campaignId);
-      return false;
+      return null;
     }
-    if (versionOf(now) === versionOf(draft)) return true;
-    setRefusal({
-      message:
+    // Always sent by the server, though its type does not promise it. Never guessed here.
+    if (draft.version === undefined || now.version === undefined) {
+      setRefusal(
+        notSent(
+          'We could not check which version of the campaign this is, so nothing was submitted. Try again, or reload the page.',
+        ),
+      );
+      return null;
+    }
+    if (now.version === draft.version) return draft.version;
+    setRefusal(
+      notSent(
         'This campaign was changed a moment ago, and nothing was submitted. You see the new version now: check it, then submit again.',
-      items: [],
-      overLimit: false,
-      unsure: false,
-    });
-    return false;
+      ),
+    );
+    return null;
   };
   const submit = async () => {
     if (inFlight.current) return;
     inFlight.current = true;
     setSending(true);
     setRefusal(null);
-    if (!(await isAsSeen())) {
+    const version = await versionAsSeen();
+    if (version === null) {
       inFlight.current = false;
       setSending(false);
       return;
@@ -121,15 +137,10 @@ export function SubmitCampaign({
     const body = {
       ...(needsApproval && note !== '' ? { reason: note } : {}),
       // The one on this screen: the server refuses it when the draft was changed since.
-      ...(draft.version === undefined ? {} : { version: draft.version }),
+      version,
     };
     try {
-      const campaign = await api.submitDraft(
-        businessId,
-        draft.id,
-        body,
-        keyFor([draft.id, versionOf(draft), body]),
-      );
+      const campaign = await api.submitDraft(businessId, draft.id, body, keyFor([draft.id, body]));
       // Stays "submitting" until the next page is there.
       openCampaign(campaign.id);
     } catch (error) {

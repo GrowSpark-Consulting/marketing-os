@@ -10,6 +10,7 @@ import {
   CAMPAIGN_GOALS,
   adCopySchema,
   adPolicyCheckSchema,
+  adVideoThumbnailListSchema,
   audienceEstimateSchema,
   audienceSuggestionsSchema,
   campaignDraftListSchema,
@@ -24,18 +25,20 @@ import {
   saveCampaignStepRequestSchema,
   saveLeadCollectionStepRequestSchema,
   savedAudienceListSchema,
-  submitCampaignDraftRequestSchema,
+  submitCampaignDraftServerSchema,
   searchInterestsQuerySchema,
   searchLocationsQuerySchema,
   writeAdCopyRequestSchema,
   type AdCard,
   type AdPolicyCheckResult,
+  type AdVideoThumbnailList,
   type CampaignDraft,
   type CampaignDraftSummary,
   type CampaignStepData,
   type ConnectedAsset,
   type DraftLocation,
   type LocationSearchResult,
+  type SaveAdStepRequest,
 } from '@marketing-os/contracts';
 import { delay, http } from 'msw';
 import { API_BASE_URL } from '@/lib/api/client';
@@ -57,6 +60,7 @@ import {
   type LandingPageResult,
   type StoredAd,
   type StoredLeadCollection,
+  type VideoFacts,
 } from './campaign-ad-rules';
 import { settleCampaigns, submitMockDraft, toMockCampaign } from './campaign-publishing';
 import {
@@ -101,6 +105,10 @@ export type MockCampaignDraft = {
   leadCollection: Saved<StoredLeadCollection> | null;
   /** Images Facebook answered about; one not here is sent a few seconds after the save. */
   images: Record<string, AdCard['imageStatus']>;
+  /** When the video was last sent; worked out from it: waiting, then processing, then ready. */
+  videoSentAt?: string;
+  /** What Facebook said about the video, in place of the time (for tests). */
+  videoFacts?: VideoFacts;
   landingPage: { url: string; result: LandingPageResult } | null;
   policy: (AdPolicyCheckResult & { texts: string }) | null;
   createdBy: CampaignDraft['createdBy'];
@@ -138,6 +146,7 @@ const EMPTY_AD_SET: StoredAdSet = {
 const EMPTY_AD: StoredAd = {
   format: null,
   cards: [],
+  video: null,
   primaryText: null,
   headline: null,
   description: null,
@@ -150,6 +159,9 @@ const EMPTY_LEAD_COLLECTION: StoredLeadCollection = {
 };
 /** How long an image takes to reach Facebook. */
 const IMAGE_SENT_MS = 4_000;
+/** How long a video takes to reach Facebook, and until it is prepared. */
+const VIDEO_SENT_MS = 4_000;
+const VIDEO_READY_MS = 12_000;
 
 // ---- What Facebook would find ------------------------------------------------------------------------
 
@@ -208,15 +220,35 @@ const imageStatusOf =
     (row.ad !== null && Date.now() - Date.parse(row.ad.savedAt) > IMAGE_SENT_MS
       ? 'sent'
       : 'waiting');
+function videoFactsOf(row: MockCampaignDraft): VideoFacts | null {
+  if (!row.ad?.data.video) return null;
+  if (row.videoFacts !== undefined) return row.videoFacts;
+  const age = row.videoSentAt === undefined ? 0 : Date.now() - Date.parse(row.videoSentAt);
+  return {
+    videoStatus: age < VIDEO_SENT_MS ? 'waiting' : age < VIDEO_READY_MS ? 'processing' : 'ready',
+    reason: null,
+  };
+}
+/** The pictures Facebook would make from a video. */
+export const MOCK_THUMBNAILS: AdVideoThumbnailList['data'] = [0, 1, 2].map((index) => ({
+  id: String(9_000_000_001 + index),
+  url: `https://media.example.test/facebook/still-${String(index + 1)}.jpg`,
+  width: 1280,
+  height: 720,
+  preferred: index === 0,
+}));
 const formOf = (db: MockDb, row: MockCampaignDraft) =>
   getMockLeadForms(db, row.businessId).find(({ id }) => id === row.leadCollection?.data.leadFormId);
 /** What the policy check read: the check only counts while this stays the same. */
-const textsOf = ({ primaryText, headline, description, cards }: StoredAd) =>
+const textsOf = ({ primaryText, headline, description, cards, format }: StoredAd) =>
   JSON.stringify([
     primaryText,
     headline,
     description,
-    cards.flatMap((card) => [card.headline, card.description].filter((text) => text !== null)),
+    // A video ad does not show the cards.
+    (format === 'single_video' ? [] : cards).flatMap((card) =>
+      [card.headline, card.description].filter((text) => text !== null),
+    ),
   ]);
 
 function checksOf(db: MockDb, row: MockCampaignDraft, account: AdAccount) {
@@ -237,7 +269,7 @@ function checksOf(db: MockDb, row: MockCampaignDraft, account: AdAccount) {
     ad:
       row.ad === null
         ? NOT_STARTED
-        : checkAd(row.ad.data, buttons, getMockMedia, imageStatusOf(row)),
+        : checkAd(row.ad.data, buttons, getMockMedia, imageStatusOf(row), videoFactsOf(row)),
     leadCollection:
       row.leadCollection === null
         ? NOT_STARTED
@@ -295,6 +327,11 @@ function toDraft(db: MockDb, row: MockCampaignDraft, business: MockBusiness): Ca
             ...card,
             imageStatus: imageStatusOf(row)(card.mediaId),
           })),
+          video: ad.video && {
+            ...ad.video,
+            ...(videoFactsOf(row) ?? { videoStatus: 'waiting', reason: null }),
+            ...{ durationMs: null, width: null, height: null },
+          },
         },
         callToActions: buttonsFor(lead.method),
         policyCheck: policy === null ? null : { checkedAt: policy.checkedAt, flags: policy.flags },
@@ -329,6 +366,7 @@ function toDraft(db: MockDb, row: MockCampaignDraft, business: MockBusiness): Ca
       steps: checks,
       campaign,
       ad,
+      video: videoFactsOf(row),
       method: lead.method,
       form,
       account,
@@ -428,8 +466,42 @@ function saveAdSet(db: MockDb, row: MockCampaignDraft, body: unknown, savedAt: s
   row.adSet = { data, savedAt };
 }
 
+/** A thumbnail left out stays; another video clears it. */
+function mergeVideo(
+  row: MockCampaignDraft,
+  { mediaId, thumbnail }: NonNullable<SaveAdStepRequest['video']>,
+): NonNullable<StoredAd['video']> {
+  const saved = row.ad?.data.video;
+  const before = saved?.mediaId === mediaId ? saved : null;
+  const unknownMedia = (path: string, what: string) =>
+    refuse(path, 'unknown_media', `This ${what} is not in your media library. Choose another one.`);
+  if (before === null && getMockMedia(mediaId) === undefined) {
+    throw unknownMedia('video.mediaId', 'video');
+  }
+  if (thumbnail === undefined) return { mediaId, thumbnail: before?.thumbnail ?? null };
+  if (thumbnail === null || JSON.stringify(thumbnail) === JSON.stringify(before?.thumbnail)) {
+    return { mediaId, thumbnail };
+  }
+  if (thumbnail.source === 'media') {
+    if (getMockMedia(thumbnail.mediaId) === undefined) {
+      throw unknownMedia('video.thumbnail.mediaId', 'image');
+    }
+  } else if (
+    before === null ||
+    videoFactsOf(row)?.videoStatus !== 'ready' ||
+    !MOCK_THUMBNAILS.some(({ id }) => id === thumbnail.id)
+  ) {
+    throw refuse(
+      'video.thumbnail.id',
+      'unknown_thumbnail',
+      'Facebook does not offer this picture for the video. Load the list again.',
+    );
+  }
+  return { mediaId, thumbnail };
+}
+
 function saveAd(row: MockCampaignDraft, body: unknown, savedAt: string): void {
-  const { cards, ...input } = parseInput(saveAdStepRequestSchema, body);
+  const { cards, video, ...input } = parseInput(saveAdStepRequestSchema, body);
   const data = merge(row.ad?.data ?? EMPTY_AD, input);
   if (cards !== undefined) {
     data.cards = (cards ?? []).map((card, index) => {
@@ -444,6 +516,17 @@ function saveAd(row: MockCampaignDraft, body: unknown, savedAt: string): void {
     });
     // Saving the images again tries the refused ones once more.
     row.images = {};
+  }
+  if (video !== undefined) {
+    data.video = video && mergeVideo(row, video);
+    // The same video sent again tries a failed one once more; one that works is not sent twice.
+    if (
+      row.ad?.data.video?.mediaId !== video?.mediaId ||
+      row.videoFacts?.videoStatus === 'failed'
+    ) {
+      delete row.videoFacts;
+      row.videoSentAt = savedAt;
+    }
   }
   row.ad = { data, savedAt };
 }
@@ -685,6 +768,21 @@ export const campaignHandlers = [
     })(info),
   ),
 
+  http.get<DraftParams>(
+    `${DRAFT}/video-thumbnails`,
+    withDraft('write', ({ row }) => {
+      if (videoFactsOf(row)?.videoStatus !== 'ready') {
+        throw conflict(
+          'video_not_ready',
+          row.ad?.data.video
+            ? 'Facebook is still preparing the video. Its pictures are here as soon as it is ready.'
+            : 'Choose a video first.',
+        );
+      }
+      return ok(adVideoThumbnailListSchema, { data: [...MOCK_THUMBNAILS], nextCursor: null });
+    }),
+  ),
+
   http.post<DraftParams>(
     `${DRAFT}/checklist`,
     withDraft('write', async (context) => {
@@ -699,13 +797,13 @@ export const campaignHandlers = [
     withDraft('write', async (context, request) => {
       const { auth, business, db, row } = context;
       const { reason, version } = parseInput(
-        submitCampaignDraftRequestSchema,
+        submitCampaignDraftServerSchema,
         await readBody(request),
       );
       // As the API does: the landing page is opened once more.
       if (row.status === 'draft') await openPage(row);
       return idempotent(request, auth, db, () => {
-        if (version !== undefined && version !== row.version) {
+        if (version !== row.version) {
           throw conflict(
             'draft_changed',
             'This campaign was changed since you opened it. Load it again, check it, then submit it.',
