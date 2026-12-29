@@ -33,6 +33,31 @@ function card(title: string) {
 }
 
 describe('ContactDetail', () => {
+  it('lists the answers of a form on the timeline', () => {
+    renderDetail({
+      state: {
+        status: 'success',
+        contact: {
+          ...PRIYA_DETAIL,
+          timeline: [
+            {
+              id: 'form-1',
+              kind: 'form',
+              summary: 'Sent the form “Book a visit”',
+              detail: 'On the page /implants',
+              answers: [{ question: 'When?', answer: 'Morning' }],
+              occurredAt: '2026-12-20T05:00:00.000Z',
+            },
+          ],
+        },
+      },
+    });
+    const timeline = card('Timeline');
+    expect(timeline.getByText('On the page /implants')).toBeTruthy();
+    expect(timeline.getByRole('term').textContent).toBe('When?');
+    expect(timeline.getByRole('definition').textContent).toBe('Morning');
+  });
+
   it('shows details, consent and the timeline', () => {
     renderDetail();
     expect(screen.getByRole('heading', { level: 1, name: 'Priya Sharma' })).toBeTruthy();

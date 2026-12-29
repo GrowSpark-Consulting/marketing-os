@@ -185,7 +185,7 @@ describe('contacts adapter', () => {
     });
     const future = toTimelineEvent(
       {
-        ...event('form.submitted'),
+        ...event('appointment.booked'),
         actor: { type: 'ai', userId: null, name: null },
         reason: 'Matched by phone',
       },
@@ -193,10 +193,73 @@ describe('contacts adapter', () => {
       'en-IN',
     );
     expect(future).toMatchObject({
-      summary: 'Form submitted',
+      summary: 'Appointment booked',
       detail: 'Matched by phone',
       actorLabel: 'AI',
     });
+  });
+});
+
+describe('timeline: a form of the website', () => {
+  const shownAs = (data: ContactTimelineEvent['data']) =>
+    toTimelineEvent(event('form.submitted', data), [], 'en-IN');
+
+  it('names the form and the page, and lists the answers', () => {
+    expect(
+      shownAs({
+        formName: 'Book a visit',
+        pagePath: '/implants',
+        outcome: 'created',
+        answers: [
+          { question: 'Your name', answer: 'Priya' },
+          { question: 'When?', answer: 'Morning' },
+        ],
+      }),
+    ).toMatchObject({
+      kind: 'form',
+      summary: 'Sent the form “Book a visit”',
+      detail: 'On the page /implants',
+      answers: [
+        { question: 'Your name', answer: 'Priya' },
+        { question: 'When?', answer: 'Morning' },
+      ],
+    });
+  });
+
+  it('leaves out what is missing or not text', () => {
+    const shown = shownAs({ answers: [{ question: 'Your name' }, null, 'x'] });
+    expect(shown.summary).toBe('Sent a form');
+    expect(shown.detail).toBeUndefined();
+    expect(shown.answers).toBeUndefined();
+  });
+});
+
+describe('timeline: a person who came in on a channel', () => {
+  const shownAs = (data: ContactTimelineEvent['data']) =>
+    toTimelineEvent(event('channel.received', data), [], 'en-IN');
+
+  it.each([
+    ['whatsapp', 'message', 'Came in on WhatsApp'],
+    ['email', 'message', 'Came in by email'],
+    ['manual', 'created', 'Added by hand'],
+  ])('%s', (channel, kind, summary) => {
+    const shown = shownAs({ channel, touch: { source: channel } });
+    expect(shown).toMatchObject({ kind, summary });
+    expect(shown.detail).toBeUndefined();
+  });
+
+  it('says where a person added by hand had written', () => {
+    expect(shownAs({ channel: 'manual', touch: { source: 'whatsapp' } }).detail).toBe(
+      'They wrote on WhatsApp',
+    );
+    expect(shownAs({ channel: 'manual', touch: { source: 'email' } }).detail).toBe(
+      'They wrote by email',
+    );
+  });
+
+  it('stays true for a channel it does not know', () => {
+    expect(shownAs({ channel: 'sms' }).summary).toBe('Got in touch');
+    expect(shownAs({}).summary).toBe('Got in touch');
   });
 });
 

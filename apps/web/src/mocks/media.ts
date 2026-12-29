@@ -59,6 +59,26 @@ export const MOCK_IMAGES = {
   poster: '01950000-0000-7000-8000-000000000205',
 } as const;
 
+function video(id: string, fileName: string, part: Partial<MediaAsset> = {}): MediaAsset {
+  return {
+    ...image(id, fileName, [1280, 720], '#242424'),
+    kind: 'video',
+    contentType: 'video/mp4',
+    sizeBytes: 24_000_000,
+    ...{ width: null, height: null, thumbnailUrl: null },
+    url: `https://media.example.test/businesses/demo/media/${id}/original.mp4`,
+    ...part,
+  };
+}
+
+/** For a video ad: two that work, one still being prepared and one that was refused. */
+export const MOCK_VIDEOS = {
+  tour: '01950000-0000-7000-8000-000000000301',
+  welcome: '01950000-0000-7000-8000-000000000302',
+  fresh: '01950000-0000-7000-8000-000000000303',
+  broken: '01950000-0000-7000-8000-000000000304',
+} as const;
+
 const SEED: readonly MediaAsset[] = [
   image(MOCK_IMAGES.clinic, 'clinic.jpg', [1080, 1080], '#0f6cbd'),
   image(MOCK_IMAGES.smile, 'smile.png', [1080, 1080], '#0e700e'),
@@ -84,8 +104,27 @@ const SEED: readonly MediaAsset[] = [
     createdAt: '2026-12-12T10:00:00Z',
     updatedAt: '2026-12-12T10:01:00Z',
   },
+  video(MOCK_VIDEOS.tour, 'clinic-tour.mp4'),
+  video(MOCK_VIDEOS.welcome, 'welcome.mp4'),
+  video(MOCK_VIDEOS.fresh, 'fresh.mp4', { status: 'processing', url: null }),
+  video(MOCK_VIDEOS.broken, 'broken.mp4', {
+    ...{ status: 'failed', url: null },
+    failureReason: 'This file is not a video we can read.',
+  }),
 ];
 let assets: MediaAsset[] = [...SEED];
+/** How long the worker takes with an uploaded video. */
+const VIDEO_PREPARED_MS = 2_000;
+/** Uploaded videos the worker is busy with, and since when. */
+const preparing = new Map<string, number>();
+function settleVideos(): void {
+  for (const [id, since] of preparing) {
+    if (Date.now() - since < VIDEO_PREPARED_MS) continue;
+    preparing.delete(id);
+    const url = `https://media.example.test/businesses/demo/media/${id}/original.mp4`;
+    setMockMedia(id, { status: 'ready', url, updatedAt: new Date().toISOString() });
+  }
+}
 
 export const getMockMedia = (id: string): MediaAsset | undefined =>
   assets.find((asset) => asset.id === id);
@@ -94,6 +133,7 @@ export function setMockMedia(id: string, part: Partial<MediaAsset>): void {
 }
 export function resetMockMedia(): void {
   assets = [...SEED];
+  preparing.clear();
 }
 
 export const mediaHandlers = [
@@ -130,6 +170,7 @@ export const mediaHandlers = [
   }),
 
   http.get(BASE, ({ request }) => {
+    settleVideos();
     const url = new URL(request.url);
     const folderId = url.searchParams.get('folderId');
     const kind = url.searchParams.get('kind');
@@ -144,6 +185,7 @@ export const mediaHandlers = [
   }),
 
   http.get(`${BASE}/:mediaId`, ({ params }) => {
+    settleVideos();
     const found = getMockMedia(String(params.mediaId));
     return found === undefined
       ? HttpResponse.json(
@@ -205,16 +247,18 @@ export const mediaHandlers = [
         { status: 404 },
       );
     }
-    const updated: MediaAsset = {
-      ...existing,
-      status: 'ready',
-      url: `https://media.example.test/businesses/demo/media/${id}/original.png`,
-      thumbnailUrl:
-        existing.kind === 'image'
-          ? `https://media.example.test/businesses/demo/media/${id}/thumb-320.webp`
-          : null,
-      updatedAt: new Date().toISOString(),
-    };
+    const updatedAt = new Date().toISOString();
+    const updated: MediaAsset =
+      existing.kind === 'video'
+        ? { ...existing, status: 'processing', updatedAt }
+        : {
+            ...existing,
+            status: 'ready',
+            url: `https://media.example.test/businesses/demo/media/${id}/original.png`,
+            thumbnailUrl: `https://media.example.test/businesses/demo/media/${id}/thumb-320.webp`,
+            updatedAt,
+          };
+    if (updated.kind === 'video') preparing.set(id, Date.now());
     assets = assets.map((a) => (a.id === id ? updated : a));
     return HttpResponse.json(updated);
   }),

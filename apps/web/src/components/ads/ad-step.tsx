@@ -18,6 +18,7 @@ import { TextField } from '@/components/ui/text-field';
 import { AdCopyPanel } from './ad-copy-panel';
 import { AdImage, AdMediaPicker, assetOf, useAdMedia, type AdMediaMap } from './ad-media';
 import { AdPreview, buttonLabel } from './ad-preview';
+import { AdVideoFields, useVideoStatus, useVideoThumbnails } from './ad-video';
 import { adView, textLength, toCardInputs, type CardEdit } from './campaign-model';
 import { warningOr } from './field-warning';
 import { PolicyCheck } from './policy-check';
@@ -36,16 +37,19 @@ export type AdStepProps = StepProps<'ad'> & {
   onRefresh: () => Promise<void>;
 };
 
-/** Step 3: the images, texts and button of the ad. */
+/** Step 3: the images or the video, the texts and the button of the ad. */
 export function AdStep(props: AdStepProps) {
   const { draft, edits, onEdit, problems, readOnly, onRefresh } = props;
   const { business } = useBusiness();
   const view = adView(draft, edits);
-  const { media, remember } = useAdMedia(
-    business.id,
-    view.cards.map(({ mediaId }) => mediaId),
-  );
+  const { media, remember } = useAdMedia(business.id, [
+    ...view.cards.map(({ mediaId }) => mediaId),
+    ...(view.video === null ? [] : [view.video.mediaId]),
+    ...(view.video?.thumbnail?.source === 'media' ? [view.video.thumbnail.mediaId] : []),
+  ]);
   useImageStatus(props);
+  useVideoStatus(draft, onRefresh);
+  const thumbnails = useVideoThumbnails(draft.id, view, readOnly);
   const recommended = LIMITS.recommended[view.format ?? 'single_image'];
   const allowed = draft.steps.ad?.callToActions ?? [];
   const textsChanged = ['primaryText', 'headline', 'description', 'cards'].some(
@@ -65,7 +69,7 @@ export function AdStep(props: AdStepProps) {
             }}
           />
         )}
-        <ImagesCard {...props} media={media} onPicked={remember} />
+        <ContentCard {...props} media={media} onPicked={remember} thumbnails={thumbnails} />
 
         <Card className="flex flex-col gap-4">
           <CardHeader className="mb-0" title="Texts and button" />
@@ -135,7 +139,12 @@ export function AdStep(props: AdStepProps) {
         />
       </div>
       <div className="min-w-0 xl:sticky xl:top-16">
-        <AdPreview view={view} media={media} name={business.name} />
+        <AdPreview
+          view={view}
+          media={media}
+          suggested={thumbnails.chosenUrl}
+          name={business.name}
+        />
       </div>
     </div>
   );
@@ -145,7 +154,9 @@ export function AdStep(props: AdStepProps) {
 function useImageStatus({ draft, onRefresh }: Pick<AdStepProps, 'draft' | 'onRefresh'>) {
   const ad = draft.steps.ad;
   const savedAt = ad?.savedAt ?? null;
-  const waiting = (ad?.data.cards ?? []).some(
+  // A video ad keeps its images, but does not send them.
+  const cards = ad?.data.format === 'single_video' ? [] : (ad?.data.cards ?? []);
+  const waiting = cards.some(
     (card, index) =>
       card.imageStatus === 'waiting' &&
       ad?.issues.every(({ path }) => path !== `cards.${String(index)}.mediaId`) === true,
@@ -203,7 +214,49 @@ function ButtonOptions({
   );
 }
 
-// ---- Images ----------------------------------------------------------------------------------------
+// ---- What the ad shows -------------------------------------------------------------------------------
+
+type ContentProps = AdStepProps & {
+  media: AdMediaMap;
+  onPicked: ReturnType<typeof useAdMedia>['remember'];
+};
+
+function ContentCard({
+  thumbnails,
+  ...props
+}: ContentProps & { thumbnails: ReturnType<typeof useVideoThumbnails> }) {
+  const { format, video } = adView(props.draft, props.edits);
+  return (
+    <Card className="flex flex-col gap-4">
+      <RadioGroup
+        legend="What does the ad show?"
+        value={format}
+        error={props.problems.format}
+        options={[
+          { value: 'single_image', label: 'One image' },
+          {
+            value: 'carousel',
+            label: 'A carousel',
+            description: `${String(LIMITS.carouselCardsMin)} to ${String(LIMITS.carouselCardsMax)} images people swipe through. Square images look best.`,
+          },
+          {
+            value: 'single_video',
+            label: 'A video',
+            description: 'One MP4 video, with a picture that is shown before it plays.',
+          },
+        ]}
+        onChange={(value) => {
+          props.onEdit({ format: value });
+        }}
+      />
+      {format === 'single_video' ? (
+        <AdVideoFields {...props} video={video} thumbnails={thumbnails} />
+      ) : (
+        <ImageFields {...props} />
+      )}
+    </Card>
+  );
+}
 
 const IMAGE_STATUSES: Readonly<
   Record<NonNullable<CardEdit['imageStatus']>, { label: string; tone: BadgeTone }>
@@ -215,7 +268,7 @@ const IMAGE_STATUSES: Readonly<
 
 const NEW_CARD = { headline: '', description: '', imageStatus: null } as const;
 
-function ImagesCard({
+function ImageFields({
   draft,
   edits,
   onEdit,
@@ -226,10 +279,7 @@ function ImagesCard({
   onSaveNow,
   media,
   onPicked,
-}: AdStepProps & {
-  media: AdMediaMap;
-  onPicked: ReturnType<typeof useAdMedia>['remember'];
-}) {
+}: ContentProps) {
   const { business } = useBusiness();
   const { format, cards } = adView(draft, edits);
   /** The card whose image is being replaced, or `add`; null: the picker is closed. */
@@ -250,23 +300,7 @@ function ImagesCard({
   };
 
   return (
-    <Card className="flex flex-col gap-4">
-      <RadioGroup
-        legend="What does the ad show?"
-        value={format}
-        error={problems.format}
-        options={[
-          { value: 'single_image', label: 'One image' },
-          {
-            value: 'carousel',
-            label: 'A carousel',
-            description: `${String(LIMITS.carouselCardsMin)} to ${String(LIMITS.carouselCardsMax)} images people swipe through. Square images look best.`,
-          },
-        ]}
-        onChange={(value) => {
-          onEdit({ format: value });
-        }}
-      />
+    <>
       <div className="flex flex-col gap-3">
         <h3 className="text-body font-semibold text-fg">{carousel ? 'Images' : 'Image'}</h3>
         {cards.length > 0 && (
@@ -338,7 +372,7 @@ function ImagesCard({
           setPicking(null);
         }}
       />
-    </Card>
+    </>
   );
 }
 

@@ -91,6 +91,17 @@ describe('toStepBody', () => {
     expect(saveAdStepRequestSchema.safeParse(body).success).toBe(true);
   });
 
+  it('sends a video by its ID with its thumbnail, and never its status', () => {
+    const mediaId = '01950000-0000-7000-8000-000000000301';
+    const video = { mediaId, thumbnail: { source: 'suggested' as const, id: '9000000001' } };
+    const { body } = toStepBody('ad', { ...NO_EDITS, ad: { video } }, DRAFT);
+    expect(body).toEqual({ video });
+    expect(saveAdStepRequestSchema.safeParse(body).success).toBe(true);
+    expect(toStepBody('ad', { ...NO_EDITS, ad: { video: null } }, DRAFT).body).toEqual({
+      video: null,
+    });
+  });
+
   it('sends a form by its ID and only a public web address', () => {
     const lead = (edits: StepEdits['lead_collection']) =>
       toStepBody('lead_collection', { ...NO_EDITS, lead_collection: edits }, DRAFT);

@@ -20,7 +20,7 @@ export const CAMPAIGN_BADGES: Readonly<Record<CampaignStatus, { label: string; t
   {
     waiting_for_approval: { label: 'Waiting for approval', tone: 'warning' },
     publishing: { label: 'Publishing', tone: 'brand' },
-    waiting_for_images: { label: 'Sending images', tone: 'brand' },
+    waiting_for_images: { label: 'Sending images or video', tone: 'brand' },
     publishing_off: { label: 'Publishing is off', tone: 'warning' },
     failed: { label: 'Stopped', tone: 'danger' },
     needs_payment_method: { label: 'Needs a payment method', tone: 'warning' },
@@ -49,7 +49,8 @@ export const WHAT_NEXT: Readonly<Record<CampaignStatus, string>> = {
     'An Owner or Admin decides in the Approvals inbox. Nothing is on Facebook yet, and nothing is spent.',
   publishing:
     'You can leave this page: it goes on by itself. Nobody sees the ad before the last step is done.',
-  waiting_for_images: 'You can leave this page: it goes on by itself once Facebook has the images.',
+  waiting_for_images:
+    'You can leave this page: it goes on by itself once Facebook has the images or the video.',
   publishing_off:
     'Campaigns from this workspace do not go to Facebook at the moment. Your campaign is kept, and nothing is spent.',
   // Whether everything is paused is the server's to say (`statusText`, `problem`).
@@ -80,7 +81,7 @@ export const showsProgress = ({ status, progress, activatedAt }: Campaign): bool
     progress.some((step) => step.status !== 'waiting'));
 
 export const PUBLISH_STEP_LABELS: Readonly<Record<CampaignPublishStep, string>> = {
-  images: 'Send the images',
+  images: 'Send the images or video',
   campaign: 'Create the campaign, paused',
   ad_set: 'Create the audience and budget',
   creative: 'Create the look of the ad',

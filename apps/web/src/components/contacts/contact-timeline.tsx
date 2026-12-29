@@ -46,6 +46,17 @@ export function ContactTimeline({
           >
             <p className="text-body text-fg">{event.summary}</p>
             {event.detail && <p className="mt-0.5 text-small text-fg-muted">{event.detail}</p>}
+            {event.answers !== undefined && (
+              <dl className="mt-1 flex flex-col gap-1 text-small">
+                {event.answers.map(({ question, answer }, index) => (
+                  // Two questions of a form may have the same text.
+                  <div key={index}>
+                    <dt className="text-fg-subtle">{question}</dt>
+                    <dd className="wrap-anywhere whitespace-pre-line text-fg">{answer}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
             <p className="mt-0.5 text-caption text-fg-subtle">
               <time dateTime={event.occurredAt}>{formatDateTime(event.occurredAt, business)}</time>
               {event.actorLabel && <> · {event.actorLabel}</>}

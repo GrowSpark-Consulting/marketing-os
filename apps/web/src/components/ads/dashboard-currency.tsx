@@ -169,8 +169,8 @@ function Campaigns({ businessId, part }: { businessId: string; part: MetaDashboa
             <TableHead align="end">Leads</TableHead>
             <TableHead align="end">Cost per lead</TableHead>
             <TableHead align="end">Impressions</TableHead>
-            <TableHead align="end">Clicks</TableHead>
-            <TableHead align="end">Click rate</TableHead>
+            <TableHead align="end">Link clicks</TableHead>
+            <TableHead align="end">Link CTR</TableHead>
             <TableHead>Spending since the start</TableHead>
             <TableHead align="end">Frequency, 7 days</TableHead>
           </TableRow>

@@ -9,6 +9,8 @@ import {
   type AdCard,
   type AdSetStepData,
   type AdStepData,
+  type AdVideo,
+  type AdVideoThumbnail,
   type CampaignDraft,
   type CampaignDraftSummary,
   type CampaignStepData,
@@ -62,6 +64,14 @@ export type CardEdit = {
   imageStatus: AdCard['imageStatus'] | null;
 };
 
+/** The video of the ad and the picture shown before it plays, as chosen. */
+export type VideoEdit = { mediaId: string; thumbnail: AdVideoThumbnail | null };
+/** The same with where the video is on its way to Facebook; `videoStatus` null: not sent yet. */
+export type VideoView = VideoEdit &
+  Pick<AdVideo, 'reason' | 'durationMs' | 'width' | 'height'> & {
+    videoStatus: AdVideo['videoStatus'] | null;
+  };
+
 /** Only the fields touched since the last save, as shown on screen. */
 export type StepEdits = {
   campaign: Partial<Omit<CampaignStepData, 'name'> & { name: string }>;
@@ -74,6 +84,7 @@ export type StepEdits = {
   ad: Partial<
     Pick<AdStepData, 'format' | 'callToAction'> & {
       cards: readonly CardEdit[];
+      video: VideoEdit | null;
       primaryText: string;
       headline: string;
       description: string;
@@ -147,9 +158,10 @@ export function toCardInputs(cards: readonly CardEdit[]) {
 }
 
 function toAdBody(edits: StepEdits['ad']): Outgoing<'ad'> {
-  const { cards, primaryText, headline, description, ...rest } = edits;
+  const { cards, video, primaryText, headline, description, ...rest } = edits;
   const body: CampaignStepBodies['ad'] = { ...rest };
   if (cards !== undefined) body.cards = toCardInputs(cards);
+  if (video !== undefined) body.video = video;
   if (primaryText !== undefined) body.primaryText = orNull(primaryText);
   if (headline !== undefined) body.headline = orNull(headline);
   if (description !== undefined) body.description = orNull(description);
@@ -208,8 +220,29 @@ export function adSetView(draft: CampaignDraft, edits: StepEdits['ad_set']) {
   };
 }
 
+/** What is chosen now, with the server's status as long as it is about the same video. */
+function videoView(data: AdStepData | undefined, edit: VideoEdit | null | undefined) {
+  const saved = data?.video ?? null;
+  const chosen = edit === undefined ? saved : edit;
+  if (chosen === null) return null;
+  const { mediaId, thumbnail } = chosen;
+  const same = saved?.mediaId === mediaId ? saved : null;
+  // A video is sent only for a video ad: until that is saved, it is not on its way.
+  const sent = data?.format === 'single_video' || same?.videoStatus !== 'waiting';
+  const view: VideoView = {
+    mediaId,
+    thumbnail,
+    videoStatus: same !== null && sent ? same.videoStatus : null,
+    reason: same?.reason ?? null,
+    durationMs: same?.durationMs ?? null,
+    width: same?.width ?? null,
+    height: same?.height ?? null,
+  };
+  return view;
+}
+
 /** Step 3 as shown. */
-export function adView(draft: CampaignDraft, edits: StepEdits['ad']) {
+export function adView(draft: CampaignDraft, { video, ...edits }: StepEdits['ad']) {
   const data = draft.steps.ad?.data;
   return {
     format: data?.format ?? null,
@@ -223,6 +256,7 @@ export function adView(draft: CampaignDraft, edits: StepEdits['ad']) {
     description: data?.description ?? '',
     callToAction: data?.callToAction ?? null,
     ...edits,
+    video: videoView(data, video),
   };
 }
 
