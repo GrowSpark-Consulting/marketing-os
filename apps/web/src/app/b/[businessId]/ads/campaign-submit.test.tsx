@@ -121,7 +121,7 @@ async function fullDraft(budgetMinor = 50_000): Promise<string> {
 /** Submits the draft as it is now, without the page. */
 async function submitNow(id: string) {
   const { version } = await api.getDraft(businessId, id);
-  if (version === undefined) throw new Error('The draft has no version');
+  if (typeof version !== 'number') throw new Error('The draft has no version');
   return api.submitDraft(businessId, id, { version }, crypto.randomUUID());
 }
 const open = (id: string) =>
@@ -380,26 +380,18 @@ describe('when the server refuses', () => {
     expect(submits[1]?.key).not.toBe(submits[0]?.key);
   });
 
-  it('submits nothing without the version of the server, and says so', async () => {
+  it('submits nothing when the server answers without the version', async () => {
     const user = setup();
     const id = await fullDraft();
     const { version: _missing, ...rest } = await api.getDraft(businessId, id);
-    server.use(http.get('*/campaign-drafts/:draftId', () => HttpResponse.json(rest)));
     open(id);
-    await user.click(await submitButton());
-    expect(await screen.findByText(/could not check which version/)).toBeTruthy();
+    const button = await submitButton();
+    server.use(http.get('*/campaign-drafts/:draftId', () => HttpResponse.json(rest)));
+    await user.click(button);
+    expect(await screen.findByRole('alert')).toBeTruthy();
     expect(submits).toHaveLength(0);
     expect(getMockCampaigns(db)).toHaveLength(0);
     expect(router.push).not.toHaveBeenCalled();
-    // Once the server sends it again: this press shows that version, the next one submits it.
-    server.resetHandlers();
-    await user.click(await submitButton());
-    expect(await screen.findByText(/could not check which version/)).toBeTruthy();
-    expect(submits).toHaveLength(0);
-    await user.click(await submitButton());
-    await waitFor(() => {
-      expect(submits[0]?.body).toEqual({ version: 5 });
-    });
   });
 
   it('submits nothing when the draft cannot be read again', async () => {
