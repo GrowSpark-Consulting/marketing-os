@@ -4454,6 +4454,31 @@
             }
           },
           {
+            "name": "module",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "business",
+                "team",
+                "connections",
+                "ai",
+                "approvals",
+                "brain",
+                "contacts",
+                "meta_ads",
+                "website",
+                "messaging",
+                "social",
+                "blog",
+                "automation",
+                "media",
+                "scheduled_tasks"
+              ]
+            }
+          },
+          {
             "name": "actorType",
             "in": "query",
             "required": false,

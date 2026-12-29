@@ -5,6 +5,7 @@
  * - GET …/activity: newest first, cursor pagination, filters, every role may read it (there is no
  *   wrong role: D2 "see everything"), invalid filters → 400, another business → 404 with no data.
  */
+import { randomUUID } from 'node:crypto';
 import type { ActivityEntry, ActivityList, InvitationResponse } from '@marketing-os/contracts';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -160,6 +161,51 @@ describe('GET …/activity', () => {
     ).toHaveLength((await all()).length);
   });
 
+  it('filters by part of the app, with its approvals, together with the other filters and page by page', async () => {
+    const id = (await h.createBusiness(owner, 'Modules Co')).id;
+    const entry = (action: string, actorType: 'system' | 'user', actionType?: string) =>
+      h.database.forBusiness(id).activityLog.create({
+        data: {
+          businessId: id,
+          action,
+          actorType,
+          actorUserId: actorType === 'user' ? randomUUID() : null,
+          metadata: actionType === undefined ? {} : { actionType },
+          requestId: 'req-modules',
+          correlationId: 'corr-modules',
+        },
+      });
+    await entry('campaign.activated', 'system');
+    await entry('meta.lead_received', 'system');
+    await entry('meta.connected', 'user');
+    await entry('approval.requested', 'user', 'meta.campaign.publish');
+    await entry('action.refused', 'user', 'whatsapp.broadcast');
+    await entry('ads.spend_limit_changed', 'user');
+    const actions = async (query: string) => {
+      const res = await list(owner, `?${query}`, id);
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      return (res.body as ActivityList).data.map(({ action }) => action);
+    };
+    const ads = ['ads.spend_limit_changed', 'approval.requested', 'campaign.activated'];
+    expect(await actions('module=meta_ads')).toEqual(ads);
+    expect(await actions('module=meta_ads&actorType=system')).toEqual(['campaign.activated']);
+    expect(await actions('module=contacts')).toEqual(['meta.lead_received']);
+    expect(await actions('module=connections')).toEqual(['meta.connected']);
+    expect(await actions('module=messaging')).toEqual(['action.refused']);
+    expect(await actions('module=approvals')).toEqual(['action.refused', 'approval.requested']);
+    expect(await actions('module=blog')).toEqual([]);
+    const paged: string[] = [];
+    let cursor: string | null = '';
+    while (cursor !== null) {
+      const page = (
+        await list(owner, `?module=meta_ads&limit=1${cursor === '' ? '' : `&cursor=${cursor}`}`, id)
+      ).body as ActivityList;
+      paged.push(...page.data.map(({ action }) => action));
+      cursor = page.nextCursor;
+    }
+    expect(paged).toEqual(ads);
+  });
+
   it('every role can read it (D2: see everything); a Viewer sees the same entries', async () => {
     const asViewer = await list(viewer, '?limit=100');
     expect(asViewer.status).toBe(200);
@@ -172,6 +218,7 @@ describe('GET …/activity', () => {
       '?limit=101',
       '?cursor=not-a-uuid',
       '?actorType=robot',
+      '?module=everything',
       '?action=Member%20Invited',
       '?entityId=abc',
       '?from=yesterday',
