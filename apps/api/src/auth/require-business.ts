@@ -9,6 +9,7 @@ import type { Role } from '@marketing-os/contracts';
 import { ContextError, getContext, NotFoundError, type TenantDatabase } from '@marketing-os/core';
 import type { RequestHandler } from 'express';
 import { authOf } from './auth-state.js';
+import { rememberLock } from './refuse-while-locked.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -20,10 +21,11 @@ export function requireBusiness(database: TenantDatabase): RequestHandler<{ busi
     const db = database.forBusiness(businessId);
     const [membership, business] = await Promise.all([
       db.membership.findFirst({ where: { userId, status: 'active' }, select: { role: true } }),
-      db.business.findFirst({ where: { deletedAt: null }, select: { id: true } }),
+      db.business.findFirst({ where: { deletedAt: null }, select: { deletionDueAt: true } }),
     ]);
     if (membership === null || business === null) throw new NotFoundError();
     getContext().setBusiness({ businessId, role: membership.role });
+    rememberLock(business.deletionDueAt);
     next();
   };
 }

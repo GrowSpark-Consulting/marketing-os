@@ -5,6 +5,7 @@
 import type { Ai } from '@marketing-os/ai';
 import {
   approvalExpireHandler,
+  businessDeletionEmailHandler,
   campaignChangeActions,
   createActionRegistry,
   createAdImages,
@@ -17,6 +18,8 @@ import {
   createPublishSwitch,
   emailAlertHandler,
   leadReceivedHandler,
+  metaBusinessEraser,
+  type BusinessEraser,
   metaAdImagesSendHandler,
   metaAdVideoHandler,
   metaAssetsSyncHandler,
@@ -37,11 +40,19 @@ import {
   type MetaLeads,
 } from '@marketing-os/gateway';
 import type { BrainMemoryStore } from '@marketing-os/db';
-import type { MaintenanceStore } from '@marketing-os/db/maintenance';
+import type { BusinessErasureStore, MaintenanceStore } from '@marketing-os/db/maintenance';
 import type { SafeFetcher } from '@marketing-os/core/fetch';
 import { invitationEmailHandler, type InvitationEmailDependencies } from '@marketing-os/queue';
 import { getContext } from '@marketing-os/core';
-import { assertKeyInBusiness, type RangeStorage, type Storage } from '@marketing-os/storage';
+import {
+  assertKeyInBusiness,
+  type BusinessFilesStorage,
+  type RangeStorage,
+  type Storage,
+} from '@marketing-os/storage';
+import type { Vault } from '@marketing-os/vault';
+import { businessEraseHandler } from './jobs/business-deletion/erase.js';
+import { businessDeletionStopHandler } from './jobs/business-deletion/stop.js';
 import { aiTestHandler } from './jobs/ai-test.js';
 import { brainChangedHandler } from './jobs/brain-changed.js';
 import {
@@ -52,7 +63,11 @@ import { brainDraftHandler } from './jobs/brain/draft.js';
 import { brainWebsiteScanHandler } from './jobs/brain/website-scan.js';
 import { brainWriteHandler } from './jobs/brain/write.js';
 import { contactEraseHandler } from './jobs/contacts/erase.js';
-import { contactExportCleanupHandler, contactExportRunHandler } from './jobs/contacts/export.js';
+import {
+  contactExportCleanupHandler,
+  contactExportRunHandler,
+  contactFileCleanupHandler,
+} from './jobs/contacts/export.js';
 import {
   contactImportCleanupHandler,
   contactImportPreviewHandler,
@@ -69,9 +84,12 @@ export interface WorkerDependencies extends InvitationEmailDependencies {
   /** The safe website reader's fetcher (packages/core/fetch), for the website scan (day 9). */
   fetcher: SafeFetcher;
   /** Object storage (packages/storage): brochures (day 9) and media processing (day 12). */
-  storage: Storage & RangeStorage;
+  storage: Storage & RangeStorage & BusinessFilesStorage;
   /** The maintenance store (day 11): the contact erase job. */
   maintenance: Pick<MaintenanceStore, 'eraseContact'>;
+  /** Week 5 (D36): deleting a whole business. */
+  businessErasure: BusinessErasureStore;
+  vault: Pick<Vault, 'list' | 'revoke'>;
   /** Connect with Facebook (day 13): asset sync and the daily token check. */
   metaConnections: MetaConnections;
   /** Meta's callbacks (day 13): the request's count of businesses left. */
@@ -120,7 +138,20 @@ export function jobDefinitions(deps: WorkerDependencies) {
       actions: createActionRegistry(campaignChangeActions({ now: () => new Date() })),
     }),
   });
+  // Week 5 (D36): what each module takes down when its business is deleted. Developer B's modules are added here
+  // (docs/api/business-deletion.md).
+  const erasers: readonly BusinessEraser[] = [
+    metaBusinessEraser({ connections: deps.metaConnections }),
+  ];
   return [
+    businessDeletionStopHandler({ erasers, vault: deps.vault }),
+    businessEraseHandler({
+      erasers,
+      store: deps.businessErasure,
+      storage: deps.storage,
+      email: deps.email,
+    }),
+    businessDeletionEmailHandler({ email: deps.email, webAppUrl: deps.webAppUrl }),
     invitationEmailHandler({ email: deps.email, webAppUrl: deps.webAppUrl }),
     aiTestHandler(deps.ai),
     emailAlertHandler({ email: deps.email, webAppUrl: deps.webAppUrl }),
@@ -140,6 +171,7 @@ export function jobDefinitions(deps: WorkerDependencies) {
     contactImportCleanupHandler({ storage: deps.storage }),
     contactExportRunHandler({ storage: deps.storage }),
     contactExportCleanupHandler({ storage: deps.storage }),
+    contactFileCleanupHandler({ storage: deps.storage }),
     metaAssetsSyncHandler(deps.metaConnections),
     metaTokenHealthHandler(deps.metaConnections),
     metaDataDeletionHandler(deps.metaConnections, deps.metaCallbacks),

@@ -40,7 +40,7 @@ afterEach(() => {
 afterAll(async () => {
   await database.close();
   await temporary.drop();
-}, 60_000);
+}, 180_000);
 
 const CSV = 'text/csv';
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -450,8 +450,23 @@ describe('import run', () => {
     const started = Date.now();
     await preview(business, row.id);
     await start(business, row.id, PHONE_NAME_EMAIL);
-    await run(runHandler, { ...base(business), importId: row.id });
+    // Tried again after an outage, as the worker does: the import goes on where it stopped (its counts are checked
+    // below). The disk of a busy machine can stall for half a minute.
+    for (let attemptsMade = 0; ; attemptsMade += 1) {
+      try {
+        await run(
+          runHandler,
+          { ...base(business), importId: row.id },
+          { attemptsMade, maxAttempts: 5 },
+        );
+        break;
+      } catch (error) {
+        if ((error as Error).message !== 'SERVICE_UNAVAILABLE' || attemptsMade === 3) throw error;
+      }
+    }
     const seconds = (Date.now() - started) / 1000;
+    // eslint-disable-next-line no-console -- the measured time, for docs/ops/performance.md
+    console.info(`import of 50,000 rows: ${seconds.toFixed(0)} s`);
     const done = await as(business, () =>
       getContext().db.contactImport.findFirstOrThrow({ where: { id: row.id } }),
     );

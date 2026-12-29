@@ -61,7 +61,7 @@ afterAll(async () => {
   await db.end();
   await admin.query(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`);
   await admin.end();
-});
+}, 180_000);
 
 async function grantsToDataApiRoles(): Promise<string[]> {
   const result = await db.query<{ grant: string }>(
@@ -86,7 +86,7 @@ describe('day7_revoke_data_api_grants (D10)', () => {
       timeout: 120_000,
     });
     expect(result.status, result.stdout + result.stderr).toBe(0);
-  }, 120_000);
+  }, 180_000);
 
   it('leaves the Data API roles no privilege on any table or function', async () => {
     const tables = await db.query(

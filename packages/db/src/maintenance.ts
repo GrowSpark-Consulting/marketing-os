@@ -14,7 +14,11 @@
  * - `deleteExpiredIdempotencyKeys`: the hourly clean-up of stored responses past their 24 hours,
  *   for every business (and the global user-route table). It deletes only expired rows and reads
  *   nothing.
+ * - Day 33 (D36): `createBusinessErasureStore` (business-erasure.ts) removes a whole business, after its grace period.
  */
+export { createBusinessErasureStore, type BusinessErasureStore } from './business-erasure.js';
+export { BUSINESS_TABLES, type BusinessTable } from './business-data/index.js';
+
 import { databaseClientOf, type Database } from './database.js';
 import { normaliseBusinessId } from './tenant.js';
 

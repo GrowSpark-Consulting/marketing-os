@@ -181,7 +181,13 @@ describe('listBusinessesForUser', () => {
     });
     try {
       expect(await store.listBusinessesForUser(user.id)).toEqual([
-        { businessId: active.id, name: 'Mine', slug: `mine-${run}`, role: 'owner' },
+        {
+          businessId: active.id,
+          name: 'Mine',
+          slug: `mine-${run}`,
+          role: 'owner',
+          deletionDueAt: null,
+        },
       ]);
       expect(await store.listBusinessesForUser('nope')).toEqual([]);
     } finally {
@@ -281,16 +287,22 @@ describe('classifyDatabaseError: overload and adapter errors', () => {
     const small = createPrismaClient({
       connectionString: requireEnv('DATABASE_URL'),
       poolMax: 1,
-      connectionTimeoutMs: 200,
+      // Also for the first connection, which takes a while on a busy machine.
+      connectionTimeoutMs: 1_500,
     });
-    const hold = small.$transaction(async (tx) => {
-      await tx.platformSetting.findFirst();
-      await new Promise((resolve) => setTimeout(resolve, 800));
-    });
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    const [held, free] = [Promise.withResolvers<undefined>(), Promise.withResolvers<undefined>()];
+    const hold = small
+      .$transaction(async (tx) => {
+        await tx.platformSetting.findFirst();
+        held.resolve(undefined);
+        await free.promise;
+      })
+      .catch(held.reject);
+    await held.promise;
     const error = await small.user.findFirst().catch((e: unknown) => e);
+    free.resolve(undefined);
     expect(classifyDatabaseError(error)).toBe('unavailable');
-    await hold.catch(() => undefined);
+    await hold;
     await small.$disconnect();
   });
 

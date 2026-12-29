@@ -35,6 +35,16 @@ model Business {
   autonomyLevel AutonomyLevel  @default(assist) @map("autonomy_level")
   /// Soft delete for undo (CLAUDE.md rule 19). The hard-delete path is an explicit job (D11).
   deletedAt     DateTime?      @map("deleted_at") @db.Timestamptz(3)
+  /// Deletion of the whole business (D36). Locked while `deletion_due_at` is set: only its Owners see that it exists,
+  /// and no job runs but those of the deletion. The first two are set together (CHECK).
+  deletionRequestedAt       DateTime? @map("deletion_requested_at") @db.Timestamptz(3)
+  deletionDueAt             DateTime? @map("deletion_due_at") @db.Timestamptz(3)
+  /// Not a foreign key: who asked, also when that person is no longer a user.
+  deletionRequestedByUserId String?   @map("deletion_requested_by_user_id") @db.Uuid
+  /// Its connections are cut and its secrets destroyed.
+  deletionStoppedAt         DateTime? @map("deletion_stopped_at") @db.Timestamptz(3)
+  /// Its data is being removed: it can no longer be cancelled, and activity_log lets its rows go.
+  eraseStartedAt            DateTime? @map("erase_started_at") @db.Timestamptz(3)
   createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 

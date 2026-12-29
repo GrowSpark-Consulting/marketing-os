@@ -43,7 +43,7 @@ them as worked examples:
 | `<instance>-<env>-files-private`      | `media-incoming`, `brochures`          | Only through signed links, 15 minutes                 | none (durable private files)                            |
 | `<instance>-<env>-files-temp`         | `imports`, `import-reports`, `exports` | Only through signed links, 15 minutes                 | `exports/` 1 day; `imports/`, `import-reports/` 7 days  |
 
-The area decides the bucket; you never choose a bucket. Our clean-up jobs (`contacts.export_cleanup`
+The area decides the bucket; you never choose a bucket. Our clean-up jobs (`contacts.export_cleanup`, `contacts.file_cleanup`
 after 1 day, `contacts.import_cleanup` after 7 days, both through `scheduleTask`) stay the first line;
 the lifecycle rules only catch what a stopped job would leave behind. Locally the rules are applied by
 `pnpm infra:up` / `pnpm storage:setup`; on R2 by the instance runbook (`infra/new-instance.md`).

@@ -222,7 +222,8 @@ export function acceptInvitationHandler(deps: RouteDependencies): RequestHandler
         });
       }
       const business = await tx.business.findFirst({
-        where: { deletedAt: null },
+        // Nobody joins a business that is being deleted (D36); after a cancel the invitation works again.
+        where: { deletedAt: null, deletionDueAt: null },
         select: { id: true, name: true, slug: true },
       });
       if (business === null) throw notFound();

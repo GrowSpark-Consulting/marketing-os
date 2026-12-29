@@ -38,6 +38,8 @@ export interface UserBusiness {
   name: string;
   slug: string;
   role: MembershipRole;
+  /** Its deletion is scheduled for then (D36); such a business is listed for its Owners only. */
+  deletionDueAt: Date | null;
 }
 
 /** Where a business creation came from, for its activity entry (CLAUDE.md rule 18). */
@@ -168,10 +170,16 @@ export function createIdentityStore(prisma: PrismaClient): IdentityStore {
     async listBusinessesForUser(userId) {
       if (!UUID_PATTERN.test(userId)) return [];
       const memberships = await prisma.membership.findMany({
-        where: { userId, status: 'active', business: { deletedAt: null } },
+        where: {
+          userId,
+          status: 'active',
+          business: { deletedAt: null },
+          // A business that is being deleted (D36) is there for its Owners only: they can still cancel.
+          OR: [{ role: 'owner' }, { business: { deletionDueAt: null } }],
+        },
         select: {
           role: true,
-          business: { select: { id: true, name: true, slug: true } },
+          business: { select: { id: true, name: true, slug: true, deletionDueAt: true } },
         },
         orderBy: { createdAt: 'asc' },
       });
@@ -180,6 +188,7 @@ export function createIdentityStore(prisma: PrismaClient): IdentityStore {
         name: m.business.name,
         slug: m.business.slug,
         role: m.role,
+        deletionDueAt: m.business.deletionDueAt,
       }));
     },
 

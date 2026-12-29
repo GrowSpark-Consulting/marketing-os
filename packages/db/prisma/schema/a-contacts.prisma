@@ -152,6 +152,9 @@ model Contact {
   @@index([businessId, lastActivityAt])
   @@index([businessId, firstTouchId])
   @@index([businessId, lastTouchId])
+  // For the foreign keys: without them, deleting many touches reads every contact of the business each time (D36).
+  @@index([businessId, customerFirstTouchId])
+  @@index([businessId, customerLastTouchId])
   // Search (ILIKE '%q%'): trigram GIN indexes, business_id first (rule 2) through btree_gin. The
   // operator classes are written as Prisma introspects them (no schema), so CI's drift check passes;
   // the migration SQL names the schema (extensions.uuid_ops, extensions.gin_trgm_ops). If Prisma

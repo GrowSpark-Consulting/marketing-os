@@ -7,7 +7,7 @@
  * pages of 1,000, to one CSV in the private bucket (`businesses/{businessId}/exports/{id}/contacts.csv`).
  * Columns: CONTACT_EXPORT_COLUMNS, then one per active custom field (header = its label; a choice is
  * written as its label). Dates in the business's timezone; the customer value in major units with
- * the currency's decimals. UTF-8 with BOM; formula cells neutralised (csv-write.ts). More than
+ * the currency's decimals. UTF-8 with BOM; formula cells neutralised (core csv.ts). More than
  * CONTACT_EXPORT_MAX_ROWS rows fails as `too_many_rows`. The file is kept 24 hours; the clean-up job
  * is scheduled for then (Module 6 Scheduled Tasks).
  */
@@ -23,8 +23,10 @@ import {
   businessFacts,
   choicesOf,
   contactFilterConditions,
+  CsvBuilder,
   latestConsentsOf,
   localDateTime,
+  majorUnits,
   recordActivity,
   storedValues,
   tagsOf,
@@ -36,11 +38,11 @@ import {
   CONTACT_EXPORT_FILE_KEPT_MS,
   contactExportCleanupJob,
   contactExportRunJob,
+  contactFileCleanupJob,
   defineJob,
   scheduleTask,
 } from '@marketing-os/queue';
 import type { Storage } from '@marketing-os/storage';
-import { CsvBuilder } from './csv-write.js';
 
 export interface ContactExportDependencies {
   storage: Pick<Storage, 'write' | 'deleteObject'>;
@@ -51,16 +53,6 @@ export interface ContactExportDependencies {
 
 const PAGE = 1_000;
 const entity = (id: string) => ({ type: 'contact_export', id });
-
-/** 150000 minor units of INR → "1500.00". */
-export function majorUnits(minor: bigint, digits: number): string {
-  const negative = minor < 0n;
-  const abs = negative ? -minor : minor;
-  const base = 10n ** BigInt(digits);
-  const whole = (abs / base).toString();
-  const fraction = digits === 0 ? '' : `.${(abs % base).toString().padStart(digits, '0')}`;
-  return `${negative ? '-' : ''}${whole}${fraction}`;
-}
 
 async function failExport(
   ctx: ExecutionContext,
@@ -215,6 +207,14 @@ export function contactExportRunHandler(deps: ContactExportDependencies) {
       if (!willRetry(error)) await failExport(ctx, row.id, 'export_failed', now());
       throw error;
     }
+  });
+}
+
+/** The file about one contact (D37). Its ID says nothing, so nothing is looked up. */
+export function contactFileCleanupHandler(deps: Pick<ContactExportDependencies, 'storage'>) {
+  return defineJob(contactFileCleanupJob, async ({ payload }) => {
+    await deps.storage.deleteObject('exports', payload.fileId);
+    return { outcome: 'deleted' as const };
   });
 }
 

@@ -5,7 +5,12 @@
 import type { KeyObject } from 'node:crypto';
 import type { Ai } from '@marketing-os/ai';
 import type { Logger, SignInAdapter, TenantDatabase } from '@marketing-os/core';
-import type { IdentityStore, UserIdempotencyStore } from '@marketing-os/db';
+import type {
+  ConsentAuditStore,
+  IdentityStore,
+  PlatformStore,
+  UserIdempotencyStore,
+} from '@marketing-os/db';
 import type { MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
 import type { MetaForwarderStore } from '@marketing-os/db/meta-forwarder';
 import type { MetaWebhookStore } from '@marketing-os/db/meta-webhooks';
@@ -27,6 +32,10 @@ export interface AccountDependencies {
   /** Undefined when sign-in is not configured (no Clerk keys locally): routes answer 503. */
   signIn: SignInAdapter | undefined;
   identity: IdentityStore;
+  /** Platform settings (read only here). */
+  platform: Pick<PlatformStore, 'getSetting'>;
+  /** The counts of the consent audit (D37), one business at a time. */
+  consentAudit: ConsentAuditStore;
   /** Idempotency-Key storage for POST /businesses and POST /invitations/accept (D15). */
   userIdempotency: UserIdempotencyStore;
   rateLimits: RateLimitStore;

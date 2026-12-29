@@ -52,6 +52,11 @@ export interface JobType<S extends JobPayloadSchema = JobPayloadSchema> {
    * sets one, e.g. BACKGROUND_PRIORITY.
    */
   readonly priority?: number;
+  /**
+   * True: also runs while the deletion of the business is scheduled (D36). Only for what a deletion itself needs;
+   * every other job waits, and goes on when the deletion is cancelled.
+   */
+  readonly whileLocked?: boolean;
 }
 
 /** The priority of background jobs that a person is not waiting on. */

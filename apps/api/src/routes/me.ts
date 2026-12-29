@@ -27,6 +27,7 @@ export function meRouter(deps: RouteDependencies): Router {
         name: b.name,
         slug: b.slug,
         role: b.role,
+        ...(b.deletionDueAt === null ? {} : { deletion: { dueAt: b.deletionDueAt.toISOString() } }),
       })),
     });
   });

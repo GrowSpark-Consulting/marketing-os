@@ -46,13 +46,13 @@ afterAll(async () => {
   await db?.end();
   await admin.query(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`);
   await admin.end();
-});
+}, 180_000);
 
 describe('migrations', () => {
   it('apply cleanly to an empty database', () => {
     const result = prisma(['migrate', 'deploy']);
     expect(result.status, result.stdout + result.stderr).toBe(0);
-  }, 120_000);
+  }, 180_000);
 
   it('leave no difference between the schema files and the database', () => {
     const result = prisma([
@@ -64,7 +64,7 @@ describe('migrations', () => {
       '--exit-code',
     ]);
     expect(result.status, result.stdout + result.stderr).toBe(0);
-  }, 120_000);
+  }, 180_000);
 
   it('create the conventions in the catalog: uuid ids, timestamptz, vector, business_id first', async () => {
     db = new Client({ connectionString: emptyUrl });

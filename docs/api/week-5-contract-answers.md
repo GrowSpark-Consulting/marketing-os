@@ -173,3 +173,46 @@ for await (const { contactIds, excluded } of segments.snapshotRecipients(getCont
 - `segments.getSnapshot(ctx, snapshotId)` gives the numbers again.
 - In a long job, check consent again right before each message, as for every send: `consent.filterEligible(contactIds, channel)`.
 - Store `snapshotId` on your broadcast. Do not copy the list.
+
+# Part 2 (days 33 to 35)
+
+Branch `week-5-part-2-data-rights`, 29 Dec 2026. Everything is additive; no screen breaks today.
+
+## 6. Contacts are version 1
+
+`docs/api/contacts-v1.md` is now the one guide for contacts: ways in, consent, segments, events, errors, values, and what never to do.
+From now on the contract only grows; CI checks it.
+
+## 7. New values
+
+| Where                                    | New                                                                                                                                            | What to do                                               |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| 403 `details.reason`, any business route | `business_deletion_scheduled` (with `dueAt`)                                                                                                   | Go to the list of businesses; Owners see "being deleted" |
+| 409 `details.reason`                     | `deletion_already_scheduled`, `deletion_not_scheduled`, `deletion_started`                                                                     | Show `message`                                           |
+| `GET /me`, each business                 | `deletion: { dueAt }`, optional; there only while it is being deleted, and only Owners see such a business                                     | "Will be deleted on …", with "Keep this business"        |
+| Activity log actions                     | `business.deletion_scheduled`, `business.deletion_cancelled`, `business.deletion_stopped`, `contact.data_exported`, `contact.consent_exported` | Labels, if you list them                                 |
+
+## 8. New endpoints
+
+Base `/api/v1/businesses/{businessId}`.
+
+| Call                                         | Answer                                                   | Who                   |
+| -------------------------------------------- | -------------------------------------------------------- | --------------------- |
+| `GET /deletion`                              | `businessDeletionSchema`: `status`, `dueAt`, `graceDays` | everyone              |
+| `POST /deletion` (Idempotency-Key, no body)  | 202, the same                                            | Owner, recent sign-in |
+| `POST /deletion/cancel` (no body)            | the same                                                 | Owner, recent sign-in |
+| `GET /contacts/consent-audit`                | `consentAuditSchema`: per channel, by source, by month   | Owner, Admin          |
+| `POST /contacts/{contactId}/export`          | `signedDownloadSchema`: "export my data" as CSV          | Owner, Admin          |
+| `POST /contacts/{contactId}/consents/export` | `signedDownloadSchema`: the consent proof as CSV         | Owner, Admin          |
+
+- The two files are ready at once. Open `url` straight away; it works 15 minutes. For a new one, call again.
+- Delete business: show `graceDays` and what happens first (locked now, ads paused, Facebook disconnected). Ask for the name of the business.
+  After a cancel, say that the ads are still paused and Facebook must be connected again.
+
+## 9. Your modules and the deletion of a business
+
+`docs/api/business-deletion.md`. In short:
+
+- **Every new table of yours: one line in `packages/db/src/business-data/b-tables.ts`** and one in the table of D25. CI tells you when it is missing.
+- Website and domains: write a `BusinessEraser` that takes the site offline. WhatsApp: one that gives up the number.
+- Public pages, forms and webhooks must answer 404 while `business.deletionDueAt` is set.

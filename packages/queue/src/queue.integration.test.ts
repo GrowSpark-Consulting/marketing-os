@@ -146,6 +146,28 @@ describe('workers', () => {
     expect(job?.returnvalue).toEqual({ attempt: 3 });
   });
 
+  it('put a job of a locked business (D36) back for later, without using up an attempt', async () => {
+    const { businessId: locked } = await createTestBusiness(database, 'locked-queue');
+    const lock = (at: Date | null) =>
+      database
+        .forBusiness(locked)
+        .business.updateMany({ data: { deletionRequestedAt: at, deletionDueAt: at } });
+    await lock(new Date());
+    const key = randomUUID();
+    const { jobId } = await addJob(queues, countedJob, { ...base(), businessId: locked, key });
+    await waitFor('delay', async () => ((await stateOf(jobId)) === 'delayed' ? true : undefined));
+    const job = await queues.get('default').getJob(jobId);
+    expect(job?.attemptsMade).toBe(0);
+    expect(attempts.get(key)).toBeUndefined();
+    // The deletion was cancelled: the job runs as if nothing had happened.
+    await lock(null);
+    await job?.promote();
+    await waitFor('completion', async () =>
+      (await stateOf(jobId)) === 'completed' ? true : undefined,
+    );
+    expect(attempts.get(key)).toHaveLength(1);
+  });
+
   it('keep a job that failed 5 times as failed, with only an error code as reason', async () => {
     const key = randomUUID();
     const { jobId } = await addJob(queues, countedJob, { ...base(), key, failTimes: 99 });

@@ -119,42 +119,13 @@ async function reasonGiven(tx: TenantTransaction, allowed: Allowed): Promise<str
   return approval?.reason ?? null;
 }
 
-export function campaignChangeActions({ now }: { now: () => Date }): ActionDefinition[] {
+/** Pausing, for the actions below and for the deletion of a business (D36). */
+function campaignPausing(now: () => Date) {
   async function found(campaignId: string, tx?: TenantTransaction): Promise<CampaignRow> {
     const row = await loadCampaign(campaignId, tx);
     if (row === null) throw new NotFoundError();
     return row;
   }
-  const pauses = (
-    row: Pick<CampaignRow, 'adAccountExternalId' | 'currency' | 'draftId'>,
-  ): AdAction => ({
-    adAccountExternalId: row.adAccountExternalId,
-    currency: row.currency,
-    budget: null,
-    campaignDraftId: row.draftId,
-    pausesLive: true,
-  });
-
-  /** Marks the campaign that waits for the approval. One at a time. */
-  async function waitFor(
-    tx: TenantTransaction,
-    { campaignId }: { campaignId: string },
-    { approvalId }: { approvalId: string },
-  ): Promise<void> {
-    const row = await found(campaignId, tx);
-    const marked =
-      !changeWaits(row) &&
-      (
-        await tx.campaign.updateMany({
-          where: { id: row.id, pendingApprovalId: row.pendingApprovalId },
-          data: { pendingApprovalId: approvalId },
-        })
-      ).count === 1;
-    if (!marked) {
-      throw conflict('change_pending', 'A change of this campaign already waits for approval.');
-    }
-  }
-
   /**
    * Gives the campaign to the pause job, whatever is under way. Never refused because something changed at
    * the same moment: it looks again. Answers until when an older job may still have a call on its way.
@@ -263,6 +234,137 @@ export function campaignChangeActions({ now }: { now: () => Date }): ActionDefin
 
   const causeOf = (type: 'user' | 'ai' | 'system'): CampaignPauseReason =>
     type === 'ai' ? 'ai' : type === 'system' ? 'monthly_limit' : 'person';
+
+  /** Every campaign that runs or is about to, of one ad account or (null) of all. */
+  async function pauseAllOf(
+    tx: TenantTransaction,
+    {
+      adAccountExternalId,
+      jobId,
+      by,
+      allowed,
+    }: {
+      adAccountExternalId: string | null;
+      jobId: string;
+      by: { type: 'user' | 'ai' | 'system'; userId: string | null };
+      allowed: Allowed;
+    },
+  ): Promise<number> {
+    // The monthly limit pauses what runs. What is still being made meets the limit in its last checks.
+    const everything = by.type !== 'system';
+    const rows = await tx.campaign.findMany({
+      where: {
+        ...(adAccountExternalId === null ? {} : { adAccountExternalId }),
+        OR: [
+          { status: 'active' },
+          { metaState: 'active' },
+          { changeStatus: 'in_progress' },
+          ...(everything
+            ? [
+                {
+                  status: {
+                    in: [
+                      'publishing' as const,
+                      'waiting_for_images' as const,
+                      'scheduled' as const,
+                    ],
+                  },
+                },
+              ]
+            : []),
+        ],
+      },
+      include: CAMPAIGN_INCLUDE,
+    });
+    let until: Date | null = null;
+    let count = 0;
+    for (const row of rows) {
+      const left = await takeForPause(
+        tx,
+        row.id,
+        jobId,
+        causeOf(by.type),
+        by,
+        allowed,
+        everything,
+        everything ? 'pause_all' : 'monthly_limit',
+      );
+      if (left === 'nothing') continue;
+      count += 1;
+      if (left !== null && (until === null || left > until)) until = left;
+    }
+    await pauseOnceMore(tx, jobId, until);
+    await recordActivity(
+      'campaign.pause_all_requested',
+      null,
+      reasonOf(allowed),
+      { adAccountExternalId, campaigns: count },
+      tx,
+    );
+    return count;
+  }
+
+  return { found, takeForPause, pauseOnceMore, pauseAllOf, causeOf };
+}
+
+/**
+ * Pauses everything because the business is being deleted (D36), as the Owner who asked for it. In the caller's
+ * transaction, with its own job. The number of campaigns it had to pause.
+ */
+export async function pauseForDeletion(
+  tx: TenantTransaction,
+  { userId, now }: { userId: string | null; now: () => Date },
+): Promise<number> {
+  const ctx = getContext();
+  const { jobId } = await enqueueInTransaction(tx, metaCampaignPauseJob, {
+    businessId: ctx.requireBusinessId(),
+    correlationId: ctx.correlationId,
+    ...(userId === null ? {} : { userId }),
+  });
+  return campaignPausing(now).pauseAllOf(tx, {
+    adAccountExternalId: null,
+    jobId,
+    by: { type: 'user', userId },
+    allowed: {
+      approvalId: null,
+      selfApproved: true,
+      autopilot: false,
+      reason: 'The business is being deleted.',
+    },
+  });
+}
+
+export function campaignChangeActions({ now }: { now: () => Date }): ActionDefinition[] {
+  const { found, takeForPause, pauseOnceMore, pauseAllOf, causeOf } = campaignPausing(now);
+  const pauses = (
+    row: Pick<CampaignRow, 'adAccountExternalId' | 'currency' | 'draftId'>,
+  ): AdAction => ({
+    adAccountExternalId: row.adAccountExternalId,
+    currency: row.currency,
+    budget: null,
+    campaignDraftId: row.draftId,
+    pausesLive: true,
+  });
+
+  /** Marks the campaign that waits for the approval. One at a time. */
+  async function waitFor(
+    tx: TenantTransaction,
+    { campaignId }: { campaignId: string },
+    { approvalId }: { approvalId: string },
+  ): Promise<void> {
+    const row = await found(campaignId, tx);
+    const marked =
+      !changeWaits(row) &&
+      (
+        await tx.campaign.updateMany({
+          where: { id: row.id, pendingApprovalId: row.pendingApprovalId },
+          data: { pendingApprovalId: approvalId },
+        })
+      ).count === 1;
+    if (!marked) {
+      throw conflict('change_pending', 'A change of this campaign already waits for approval.');
+    }
+  }
 
   const pause = defineAction({
     type: CAMPAIGN_PAUSE_ACTION,
@@ -490,57 +592,7 @@ export function campaignChangeActions({ now }: { now: () => Date }): ActionDefin
     },
     async inTransaction(tx, { adAccountExternalId }, jobId, allowed) {
       const by = await requesterOf(tx, allowed);
-      // The monthly limit pauses what runs. What is still being made meets the limit in its last checks.
-      const everything = by.type !== 'system';
-      const rows = await tx.campaign.findMany({
-        where: {
-          ...(adAccountExternalId === null ? {} : { adAccountExternalId }),
-          OR: [
-            { status: 'active' },
-            { metaState: 'active' },
-            { changeStatus: 'in_progress' },
-            ...(everything
-              ? [
-                  {
-                    status: {
-                      in: [
-                        'publishing' as const,
-                        'waiting_for_images' as const,
-                        'scheduled' as const,
-                      ],
-                    },
-                  },
-                ]
-              : []),
-          ],
-        },
-        include: CAMPAIGN_INCLUDE,
-      });
-      let until: Date | null = null;
-      let count = 0;
-      for (const row of rows) {
-        const left = await takeForPause(
-          tx,
-          row.id,
-          jobId,
-          causeOf(by.type),
-          by,
-          allowed,
-          everything,
-          everything ? 'pause_all' : 'monthly_limit',
-        );
-        if (left === 'nothing') continue;
-        count += 1;
-        if (left !== null && (until === null || left > until)) until = left;
-      }
-      await pauseOnceMore(tx, jobId, until);
-      await recordActivity(
-        'campaign.pause_all_requested',
-        null,
-        reasonOf(allowed),
-        { adAccountExternalId, campaigns: count },
-        tx,
-      );
+      await pauseAllOf(tx, { adAccountExternalId, jobId, by, allowed });
     },
   });
 

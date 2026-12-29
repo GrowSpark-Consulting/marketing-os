@@ -125,6 +125,11 @@ export const myBusinessSchema = z.strictObject({
   name: z.string(),
   slug: z.string(),
   role: roleSchema,
+  /**
+   * Week 5: its deletion is scheduled (business-deletion.ts). Only Owners still see such a business; every route of it
+   * but …/deletion answers 403. Absent otherwise.
+   */
+  deletion: z.strictObject({ dueAt: isoDate }).optional(),
 });
 export type MyBusiness = z.infer<typeof myBusinessSchema>;
 

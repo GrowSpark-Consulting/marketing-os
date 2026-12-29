@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createPrismaClient } from './client.js';
-import { isTransactionConflict } from './errors.js';
+import { classifyDatabaseError, isTransactionConflict } from './errors.js';
 import { BUSINESS_A, seedTestBusinesses } from './seed-businesses.js';
 import { forBusiness, TenantIsolationError, type TenantClient } from './tenant.js';
 import { readWithoutJit, runSerializable, SERIALIZABLE_ATTEMPTS } from './transactions.js';
@@ -120,4 +120,30 @@ describe('readWithoutJit', () => {
       ).rejects.toThrow(TenantIsolationError);
     }
   });
+});
+
+describe('the limits of a transaction (Week 5: a stalled disk failed the import test)', () => {
+  it('outlives a stall of more than 5 seconds; out of time is an outage, to try again', async () => {
+    const [survived, error] = await Promise.all([
+      prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT pg_sleep(6)::text`;
+        return tx.featureFlag.count({ where: { key: 'none' } });
+      }),
+      prisma
+        .$transaction(
+          async (tx) => {
+            await tx.$queryRaw`SELECT pg_sleep(0.3)::text`;
+            await tx.featureFlag.count();
+          },
+          { timeout: 100 },
+        )
+        .then(
+          () => undefined,
+          (thrown: unknown) => thrown,
+        ),
+    ]);
+    expect(survived).toBe(0);
+    expect(error).toMatchObject({ code: 'P2028' });
+    expect(classifyDatabaseError(error)).toBe('unavailable');
+  }, 20_000);
 });

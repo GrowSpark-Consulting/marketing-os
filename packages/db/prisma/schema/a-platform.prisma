@@ -11,3 +11,17 @@ model PlatformSetting {
 
   @@map("platform_settings")
 }
+
+/// The one thing kept of a business that was deleted (D36): its ID, when, and which user asked. No personal data and
+/// no foreign keys: neither the business nor, perhaps, the user is there any more.
+model BusinessDeletion {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  deletedBusinessId String   @unique @map("deleted_business_id") @db.Uuid
+  requestedByUserId String?  @map("requested_by_user_id") @db.Uuid
+  requestedAt       DateTime @map("requested_at") @db.Timestamptz(3)
+  deletedAt         DateTime @map("deleted_at") @db.Timestamptz(3)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("business_deletions")
+}

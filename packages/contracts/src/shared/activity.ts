@@ -38,6 +38,12 @@ export const ACTIVITY_ACTIONS = [
   'business.updated',
   /** System (staging cleanup, day 7): soft-deleted. metadata { source } */
   'business.deleted',
+  /** An Owner asked to delete the business (week 5, D36). metadata { dueAt } */
+  'business.deletion_scheduled',
+  /** An Owner changed their mind. metadata {} */
+  'business.deletion_cancelled',
+  /** System: connections cut, tokens destroyed. metadata { stillRunning }: campaigns it could not pause */
+  'business.deletion_stopped',
   /** entity invitation; metadata { email, role } */
   'member.invited',
   /** System (staging seed, day 7). entity membership; metadata { userId, role, source } */
@@ -132,6 +138,9 @@ export const ACTIVITY_ACTIONS = [
   'contact.erase_requested',
   /** System (the erase job). entity contact; metadata: counts of what was removed */
   'contact.erased',
+  /** A file about one person was made (week 5, D37). entity contact; metadata {} */
+  'contact.data_exported',
+  'contact.consent_exported',
   /** entity contact_duplicate; metadata { contactIds, matchedOn } */
   'contact.duplicate_dismissed',
   /** entity contact_tag; metadata { from, to } (tag names) */

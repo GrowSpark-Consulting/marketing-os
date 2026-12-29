@@ -26,6 +26,7 @@ import {
 import {
   businessFacts,
   choicesOf,
+  CsvBuilder,
   localDayLabel,
   recordActivity,
   type ExecutionContext,
@@ -43,7 +44,6 @@ import {
   type ContactImportRunResult,
 } from '@marketing-os/queue';
 import { assertKeyInBusiness, type Storage } from '@marketing-os/storage';
-import { CsvBuilder } from './csv-write.js';
 import { BatchAlreadyWrittenError, writeImportBatch, type ConsentPlan } from './import-batch.js';
 import {
   readImportFile,
@@ -314,6 +314,9 @@ async function writeErrorReport(
   );
 }
 
+/** All 50,000 rows are in by now: a stalled disk should not turn that into a failed import. */
+const FINISH_LIMITS = { maxWait: 10_000, timeout: 120_000 };
+
 async function finishImport(
   deps: ContactImportDependencies,
   ctx: ExecutionContext,
@@ -377,7 +380,7 @@ async function finishImport(
         title: 'Delete an import file',
       },
     );
-  });
+  }, FINISH_LIMITS);
 }
 
 export function contactImportRunHandler(deps: ContactImportDependencies) {

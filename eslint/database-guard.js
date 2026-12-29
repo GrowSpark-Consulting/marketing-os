@@ -17,7 +17,8 @@
  *   documented place that reads across businesses (the outbox relay).
  * - Day 11: apps/worker alone may import `@marketing-os/db/maintenance`: the contact erase (deletes
  *   append-only consent proof and timeline rows of one contact) and the expired idempotency-key
- *   clean-up (deletes expired rows across businesses).
+ *   clean-up (deletes expired rows across businesses), and since day 33 deleting a whole
+ *   business (D36; reads the IDs of deletions that stand still across businesses).
  * - Day 13: apps/api and apps/worker may import `@marketing-os/db/meta-callbacks`: Meta's
  *   deauthorise and data-deletion callbacks name a Meta user, not a business, so finding the
  *   affected connections reads `(business_id, id)` of Meta connections across businesses (D23).
@@ -73,6 +74,7 @@ export const TESTING_MODULE = '@marketing-os/db/testing';
 export const TESTING_FILES = [
   'packages/gateway/src/segments/segments.perf.integration.test.ts',
   'apps/worker/src/jobs/contacts/import-pipeline.integration.test.ts',
+  'apps/api/src/routes/contacts.perf.integration.test.ts',
 ];
 
 /** Subpath → folders (repo-relative, with a trailing slash) allowed to import it. */

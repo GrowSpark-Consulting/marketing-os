@@ -40,9 +40,10 @@ import {
   vaultChangeRecorder,
 } from '@marketing-os/gateway';
 import { createVault } from '@marketing-os/vault';
-import { createMaintenanceStore } from '@marketing-os/db/maintenance';
+import { createBusinessErasureStore, createMaintenanceStore } from '@marketing-os/db/maintenance';
 import { createMetaCallbackStore } from '@marketing-os/db/meta-callbacks';
 import { createMetaForwarderStore } from '@marketing-os/db/meta-forwarder';
+import { resumeOverdueDeletions } from './jobs/business-deletion/overdue.js';
 import { createOutboxRelayStore } from '@marketing-os/db/outbox-relay';
 import {
   createOutboxRelay,
@@ -155,6 +156,7 @@ const metaLeads = createMetaLeads({ vault, meta: metaClient });
 
 const fetcher = createSafeFetcher();
 const maintenanceStore = createMaintenanceStore(database);
+const businessErasure = createBusinessErasureStore(database);
 const definitions = jobDefinitions({
   email: createEmailSender({
     provider: config.emailProvider,
@@ -171,6 +173,8 @@ const definitions = jobDefinitions({
   storage: createStorageFromEnv(logger),
   // Day 11: the contact erase job ("delete my data").
   maintenance: maintenanceStore,
+  businessErasure,
+  vault,
   metaConnections,
   metaCallbacks: createMetaCallbackStore(database),
   metaLeads,
@@ -184,7 +188,13 @@ const relay = createOutboxRelay({
 });
 relay.start();
 // Day 11: hourly clean-up of expired idempotency records (stored responses may hold contact details).
-const maintenance = createMaintenance({ store: maintenanceStore, logger });
+const maintenance = createMaintenance({
+  store: maintenanceStore,
+  logger,
+  // Week 5 (D36): deletions of a business that an outage stopped.
+  resumeDeletions: (now) =>
+    resumeOverdueDeletions({ store: businessErasure, database, logger, now }),
+});
 maintenance.start();
 forwarderTimer?.start();
 logger.info(

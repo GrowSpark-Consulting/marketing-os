@@ -76,18 +76,38 @@ export function createBrainHarness(label: string, connectionString = requireEnv(
     );
   }
 
-  /** One run of a job (attempt 1 of 5 by default), as the worker would make it. */
-  function run<R>(
+  /**
+   * One run of a job (attempt 1 of 5 by default), as the worker would make it. runJob rethrows only an error code
+   * (nothing else may reach Redis); a test also needs to see why, so the real error is kept as its `cause`.
+   */
+  async function run<R>(
     definition: JobDefinition,
     data: Record<string, unknown>,
     attempt = { attemptsMade: 0, maxAttempts: 5 },
     id = `job-${randomUUID()}`,
   ): Promise<R> {
-    return runJob(
-      definition,
-      { id, name: definition.type.name, data, ...attempt },
-      runtime,
-    ) as Promise<R>;
+    let real: unknown;
+    const observed: JobDefinition = {
+      ...definition,
+      handler: async (args) => {
+        try {
+          return await definition.handler(args);
+        } catch (error) {
+          real = error;
+          throw error;
+        }
+      },
+    };
+    try {
+      return (await runJob(
+        observed,
+        { id, name: definition.type.name, data, ...attempt },
+        runtime,
+      )) as R;
+    } catch (error) {
+      if (error instanceof Error && real !== undefined) error.cause = real;
+      throw error;
+    }
   }
 
   function base(business: TestBusiness) {

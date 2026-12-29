@@ -7,7 +7,7 @@
  * - conflict:    P2002 (unique constraint), P2034 (transaction write conflict or serialization failure:
  *                the client may retry).
  * - unavailable: the database cannot be reached (connection refused, timeout, full pool, too many
- *                connections), from Prisma, the pg driver adapter or node-postgres itself.
+ *                connections, a transaction out of time), from Prisma, the pg driver adapter or node-postgres itself.
  *                Reported as 503 SERVICE_UNAVAILABLE (D9).
  */
 import { Prisma } from './generated/prisma/client.js';
@@ -16,8 +16,11 @@ export type DatabaseErrorKind = 'not_found' | 'conflict' | 'unavailable';
 
 const NOT_FOUND_CODES = new Set(['P2025', 'P2017']);
 const CONFLICT_CODES = new Set(['P2002', 'P2034']);
-/** Connection and pool problems (Prisma error reference: P1001, P1002, P1008, P1017, P2024). */
-const UNAVAILABLE_CODES = new Set(['P1001', 'P1002', 'P1008', 'P1017', 'P2024']);
+/**
+ * Connection and pool problems (Prisma error reference: P1001, P1002, P1008, P1017, P2024), and P2028: a transaction
+ * got no connection in time or ran out of time and was rolled back. A slow database, so: try again later.
+ */
+const UNAVAILABLE_CODES = new Set(['P1001', 'P1002', 'P1008', 'P1017', 'P2024', 'P2028']);
 
 /** DriverAdapterError kinds (pg adapter) that mean "the database cannot be used right now". */
 const UNAVAILABLE_ADAPTER_KINDS = new Set([

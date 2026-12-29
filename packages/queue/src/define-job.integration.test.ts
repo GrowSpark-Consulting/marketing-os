@@ -13,7 +13,7 @@ import {
 import { UnrecoverableError } from 'bullmq';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { defineJob, runJob, type JobRun } from './define-job.js';
+import { defineJob, JobPostponedError, runJob, type JobRun } from './define-job.js';
 import { jobPayloadBaseSchema, jobType } from './job-type.js';
 import {
   asSystem,
@@ -123,6 +123,43 @@ describe('runJob: refusals (never retried)', () => {
     await expect(run(payload({ businessId: suspended }))).rejects.toThrow('business_suspended');
     await expect(run(payload({ businessId: deleted }))).rejects.toThrow('business_not_found');
     expect(seen).toHaveLength(0);
+  });
+
+  it('a business whose deletion is scheduled is locked: the job waits, unless it is part of the deletion', async () => {
+    const { businessId: locked } = await createTestBusiness(database, 'locked');
+    const lock = (at: Date | null) =>
+      asSystem(database, locked, () =>
+        getContext().db.business.update({
+          where: { id: locked },
+          data: { deletionRequestedAt: at, deletionDueAt: at },
+        }),
+      );
+    await lock(new Date());
+    const { seen, run } = setup();
+    await expect(run(payload({ businessId: locked }))).rejects.toBeInstanceOf(JobPostponedError);
+    expect(seen).toHaveLength(0);
+    const type = jobType({
+      name: 'test.while_locked',
+      queue: 'default',
+      actor: 'system',
+      whileLocked: true,
+      schema: jobPayloadBaseSchema,
+    });
+    const ran = await runJob(
+      defineJob(type, () => Promise.resolve('ran')),
+      {
+        id: 'job-x',
+        name: type.name,
+        data: { businessId: locked, correlationId: 'c' },
+        attemptsMade: 0,
+        maxAttempts: 1,
+      },
+      { database, logger: captureLogs().logger, errorReporter: recordingReporter() },
+    );
+    expect(ran).toBe('ran');
+    await lock(null);
+    await run(payload({ businessId: locked }));
+    expect(seen).toHaveLength(1);
   });
 });
 

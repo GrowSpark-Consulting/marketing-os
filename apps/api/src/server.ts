@@ -147,7 +147,13 @@ const fetcher = createSafeFetcher();
 const campaignDrafts = createCampaignDrafts({ connections: metaConnections, pages: fetcher });
 
 // The action gateway (day 6): every important action, then the Approvals inbox and notifications.
-const actions = apiActionRegistry({ ai, queues, campaignDrafts, now: () => new Date() });
+const actions = apiActionRegistry({
+  ai,
+  queues,
+  campaignDrafts,
+  platform: database.platform,
+  now: () => new Date(),
+});
 const gateway = createGateway({ actions });
 const approvals = createApprovals({ database, actions });
 const notifications = createNotifications();
@@ -209,6 +215,8 @@ const app = createApp({
   accounts: {
     signIn,
     identity: database.identity,
+    platform: database.platform,
+    consentAudit: database.consentAudit,
     userIdempotency: database.userIdempotency,
     rateLimits,
     ai,
