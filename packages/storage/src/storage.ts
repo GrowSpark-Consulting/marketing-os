@@ -77,10 +77,18 @@ export interface Storage {
   deleteObject(area: StorageArea, objectId: string): Promise<void>;
 }
 
-/** Day 22: reads a large file piece by piece, so that it is never held whole. Same rules as Storage. */
+/** Large files piece by piece, so that they are never held whole (day 22). Same rules as Storage. */
 export interface RangeStorage {
   /** `length` bytes from `start` on: at most 8 MB, fewer at the end of the file. */
   readRange(key: StorageKey, start: number, length: number): Promise<Uint8Array>;
+  /**
+   * `write` for a large file: every piece is WRITE_PIECE_BYTES long, only the last may be shorter. The file
+   * appears when all pieces are there; if one fails, or `pieces` throws, nothing is written.
+   */
+  writePieces(
+    input: { area: StorageArea; objectId: string; name: string; contentType: string },
+    pieces: AsyncIterable<Uint8Array>,
+  ): Promise<StorageKey>;
 }
 
 // Removing everything under `businesses/{businessId}/` in both buckets is not on this interface: it belongs
