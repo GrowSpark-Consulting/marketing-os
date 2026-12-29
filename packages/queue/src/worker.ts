@@ -4,8 +4,14 @@
  * same payload check, business check, context, logging and Sentry reporting.
  */
 import type { Logger } from '@marketing-os/core';
-import { UnrecoverableError, Worker } from 'bullmq';
-import { runJob, type JobDefinition, type JobRuntime } from './define-job.js';
+import { DelayedError, UnrecoverableError, Worker } from 'bullmq';
+import {
+  JobPostponedError,
+  LOCKED_JOB_DELAY_MS,
+  runJob,
+  type JobDefinition,
+  type JobRuntime,
+} from './define-job.js';
 import type { QueueName } from './job-type.js';
 import { workerConnection } from './queues.js';
 
@@ -47,23 +53,30 @@ export function startWorkers(options: WorkersOptions): Workers {
   const workers = queueNames.map((queue) => {
     const worker = new Worker(
       queue,
-      async (job) => {
+      async (job, token) => {
         const definition = byName.get(job.name);
         if (definition === undefined || definition.type.queue !== queue) {
           logger.error({ jobId: job.id, jobName: job.name, queue }, 'unknown job name');
           throw new UnrecoverableError('unknown_job');
         }
-        return runJob(
-          definition,
-          {
-            id: job.id ?? '',
-            name: job.name,
-            data: job.data,
-            attemptsMade: job.attemptsMade,
-            maxAttempts: job.opts.attempts ?? 1,
-          },
-          options.runtime,
-        );
+        try {
+          return await runJob(
+            definition,
+            {
+              id: job.id ?? '',
+              name: job.name,
+              data: job.data,
+              attemptsMade: job.attemptsMade,
+              maxAttempts: job.opts.attempts ?? 1,
+            },
+            options.runtime,
+          );
+        } catch (error) {
+          if (!(error instanceof JobPostponedError)) throw error;
+          // Back into the queue for later; BullMQ counts no attempt for a DelayedError.
+          await job.moveToDelayed(Date.now() + LOCKED_JOB_DELAY_MS, token);
+          throw new DelayedError();
+        }
       },
       {
         connection: workerConnection(options.redisUrl),

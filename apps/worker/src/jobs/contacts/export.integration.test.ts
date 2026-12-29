@@ -3,11 +3,15 @@
  * UTF-8 BOM, the row cap and the clean-up. Real PostgreSQL and MinIO.
  */
 import { randomUUIDv7 } from 'node:crypto';
-import { getContext } from '@marketing-os/core';
+import { getContext, majorUnits } from '@marketing-os/core';
 import { createS3Storage, storageConfigFromEnv, type Storage } from '@marketing-os/storage';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createBrainHarness, type TestBusiness } from '../../test/brain-harness.js';
-import { contactExportCleanupHandler, contactExportRunHandler, majorUnits } from './export.js';
+import {
+  contactExportCleanupHandler,
+  contactExportRunHandler,
+  contactFileCleanupHandler,
+} from './export.js';
 
 const { database, createBusiness, as, run, base } = createBrainHarness('export');
 const config = storageConfigFromEnv(process.env);
@@ -189,4 +193,24 @@ describe('contact export', () => {
     expect(majorUnits(5n, 2)).toBe('0.05');
     expect(majorUnits(1500n, 0)).toBe('1500');
   });
+});
+
+it('deletes the file about one contact, and is safe to run again (D37)', async () => {
+  const business = await createBusiness('contact-file');
+  const fileId = randomUUIDv7();
+  const other = randomUUIDv7();
+  const write = (objectId: string) =>
+    as(business, () =>
+      storage.write(
+        { area: 'exports', objectId, name: 'contact-data.csv', contentType: 'text/csv' },
+        new TextEncoder().encode('Section'),
+      ),
+    );
+  const [key, kept] = [await write(fileId), await write(other)];
+  for (let i = 0; i < 2; i += 1) {
+    await run(contactFileCleanupHandler({ storage }), { ...base(business), fileId });
+  }
+  expect(await as(business, () => storage.head(key))).toBeNull();
+  expect(await as(business, () => storage.head(kept))).not.toBeNull();
+  await as(business, () => storage.delete(kept));
 });

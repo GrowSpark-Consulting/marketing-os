@@ -132,7 +132,7 @@ export interface MetaConnections {
    */
   disconnectBySystem(
     connectionId: string,
-    reason: 'access_removed' | 'data_deletion',
+    reason: 'access_removed' | 'data_deletion' | 'business_deletion',
   ): Promise<void>;
 }
 
@@ -803,7 +803,7 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
     async disconnectBySystem(connectionId, reason) {
       const row = await db().connectedAccount.findFirst({ where: { id: connectionId } });
       if (row === null || row.status === 'disconnected') return;
-      if (reason === 'data_deletion') {
+      if (reason !== 'access_removed') {
         await removeConnectionData(row, { type: 'system', userId: null }, reason);
         return;
       }

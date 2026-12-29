@@ -26,6 +26,7 @@ import {
 import {
   businessFacts,
   choicesOf,
+  CsvBuilder,
   localDayLabel,
   recordActivity,
   type ExecutionContext,
@@ -43,7 +44,6 @@ import {
   type ContactImportRunResult,
 } from '@marketing-os/queue';
 import { assertKeyInBusiness, type Storage } from '@marketing-os/storage';
-import { CsvBuilder } from './csv-write.js';
 import { BatchAlreadyWrittenError, writeImportBatch, type ConsentPlan } from './import-batch.js';
 import {
   readImportFile,

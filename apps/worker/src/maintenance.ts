@@ -15,6 +15,8 @@ export const MAINTENANCE_INTERVAL_MS = 60 * 60 * 1000;
 export interface MaintenanceOptions {
   store: Pick<MaintenanceStore, 'deleteExpiredIdempotencyKeys'>;
   logger: Logger;
+  /** Queues the deletions of businesses that stand still again (D36); how many. */
+  resumeDeletions?: (now: Date) => Promise<number>;
   now?: () => Date;
   intervalMs?: number;
 }
@@ -40,6 +42,12 @@ export function createMaintenance(options: MaintenanceOptions): Maintenance {
       options.logger.info(counts, 'expired idempotency records deleted');
     } catch (error) {
       options.logger.warn({ err: error }, 'idempotency clean-up failed; retried next hour');
+    }
+    try {
+      const resumed = (await options.resumeDeletions?.(now())) ?? 0;
+      if (resumed > 0) options.logger.warn({ resumed }, 'business deletions resumed');
+    } catch (error) {
+      options.logger.warn({ err: error }, 'business deletions not checked; retried next hour');
     }
   }
 

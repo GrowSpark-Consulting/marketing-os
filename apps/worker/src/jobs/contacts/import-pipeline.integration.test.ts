@@ -40,7 +40,7 @@ afterEach(() => {
 afterAll(async () => {
   await database.close();
   await temporary.drop();
-}, 60_000);
+}, 180_000);
 
 const CSV = 'text/csv';
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';

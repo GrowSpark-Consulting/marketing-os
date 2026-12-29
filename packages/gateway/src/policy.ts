@@ -48,6 +48,13 @@ export async function assertMayRequest(action: ActionDefinition): Promise<void> 
       new ForbiddenError(undefined, { details: { reason: 'role_not_allowed' } }),
     );
   }
+  // The routes ask for it too (requireRecentLogin): a route that forgets it still cannot get through here.
+  if (action.permission === 'business.owner' && !ctx.recentLoginVerified) {
+    throw refusal(
+      'reauth_required',
+      new ForbiddenError('Sign in again to do this.', { details: { reason: 'reauth_required' } }),
+    );
+  }
   const role = await roleOf(ctx.userId);
   if (role === undefined) {
     throw refusal(

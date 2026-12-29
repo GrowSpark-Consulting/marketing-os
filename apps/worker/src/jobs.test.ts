@@ -1,10 +1,11 @@
 import type { Ai } from '@marketing-os/ai';
 import type { BrainMemoryStore } from '@marketing-os/db';
-import type { MaintenanceStore } from '@marketing-os/db/maintenance';
+import type { BusinessErasureStore, MaintenanceStore } from '@marketing-os/db/maintenance';
 import type { SafeFetcher } from '@marketing-os/core/fetch';
 import type { MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
 import type { MetaConnections, MetaLeads } from '@marketing-os/gateway';
-import type { RangeStorage, Storage } from '@marketing-os/storage';
+import type { BusinessFilesStorage, RangeStorage, Storage } from '@marketing-os/storage';
+import type { Vault } from '@marketing-os/vault';
 import { createLogEmailSender, createLogger } from '@marketing-os/core';
 import { definitionsByName } from '@marketing-os/queue';
 import { describe, expect, it } from 'vitest';
@@ -17,8 +18,10 @@ describe('worker job definitions', () => {
     ai: {} as Ai,
     brainMemory: {} as BrainMemoryStore,
     fetcher: {} as SafeFetcher,
-    storage: {} as Storage & RangeStorage,
+    storage: {} as Storage & RangeStorage & BusinessFilesStorage,
     maintenance: {} as MaintenanceStore,
+    businessErasure: {} as BusinessErasureStore,
+    vault: {} as Vault,
     metaConnections: {} as MetaConnections,
     metaCallbacks: {} as MetaCallbackStore,
     metaLeads: {} as MetaLeads,
@@ -28,6 +31,10 @@ describe('worker job definitions', () => {
   it('registers every job once, on a known queue', () => {
     const byName = definitionsByName(definitions);
     expect([...byName.keys()]).toEqual([
+      // Week 5 (D36): deleting a business.
+      'business.deletion_stop',
+      'business.erase',
+      'business.deletion_email',
       'email.invitation',
       'ai.test',
       'email.alert',
@@ -47,6 +54,7 @@ describe('worker job definitions', () => {
       'contacts.import_cleanup',
       'contacts.export_run',
       'contacts.export_cleanup',
+      'contacts.file_cleanup',
       'meta.assets_sync',
       'meta.token_health',
       'meta.data_deletion',

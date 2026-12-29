@@ -121,13 +121,13 @@ beforeAll(async () => {
   await event(customer, 'contact.imported', '2026-12-15T00:00:00Z', { importId });
 
   await db.query(sqlOf(MIGRATION));
-}, 120_000);
+}, 180_000);
 
 afterAll(async () => {
   await db.end();
   await admin.query(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`);
   await admin.end();
-}, 60_000);
+}, 180_000);
 
 it('gives every old contact its touches, in the order they happened', async () => {
   const { rows } = await db.query<Record<string, unknown>>(

@@ -86,6 +86,20 @@ export function buildObjectKey(input: {
   ) as StorageKey;
 }
 
+/**
+ * Where a business's files can be, in either layout: looked for in every bucket when the whole business is deleted
+ * (D36), so a file in the wrong bucket goes too.
+ */
+export function businessPrefixes(businessId: string): string[] {
+  if (!UUID.test(businessId)) throw new StorageKeyError('businessId must be a lower-case UUID');
+  return [
+    `businesses/${businessId}/`,
+    ...Object.entries(STORAGE_AREAS)
+      .filter(([, bucket]) => bucket === 'temp')
+      .map(([area]) => `${area}/businesses/${businessId}/`),
+  ];
+}
+
 export interface ParsedObjectKey {
   businessId: string;
   area: StorageArea;

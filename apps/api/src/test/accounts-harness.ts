@@ -442,6 +442,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     now: () => clock.now,
   });
   const actions = apiActionRegistry({
+    platform: database.platform,
     ai,
     queues,
     campaignDrafts:
@@ -452,6 +453,8 @@ export function createHarness(options: HarnessOptions = {}): Harness {
   const accounts: AccountDependencies = {
     signIn: signIn.adapter,
     identity: database.identity,
+    platform: database.platform,
+    consentAudit: database.consentAudit,
     userIdempotency: database.userIdempotency,
     rateLimits,
     ai,

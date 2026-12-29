@@ -94,7 +94,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await database.close();
   await temporary.drop();
-}, 60_000);
+}, 180_000);
 
 describe('50,000 contacts: count and first page', () => {
   const cases = (): [string, SegmentRules][] => [

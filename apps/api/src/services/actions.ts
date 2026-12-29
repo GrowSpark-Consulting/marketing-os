@@ -7,7 +7,9 @@
 import type { Ai } from '@marketing-os/ai';
 import {
   campaignActions,
+  businessDeletionActions,
   contactEraseAction,
+  deletionGraceDays,
   createActionRegistry,
   scheduledTaskChangeAction,
   testAiGenerationAction,
@@ -17,6 +19,7 @@ import {
   websiteActions,
   type WebsiteModule,
 } from '@marketing-os/gateway';
+import type { PlatformStore } from '@marketing-os/db';
 import type { Queues } from '@marketing-os/queue';
 import { brainWriteFieldAction } from './brain-write.js';
 
@@ -27,6 +30,8 @@ export function apiActionRegistry(deps: {
   campaignDrafts: Pick<CampaignDrafts, 'launchPlan'>;
   /** Developer B's website module (D33). Until it is there, its two actions answer 503. */
   website?: WebsiteModule;
+  /** Platform settings: how long an Owner can cancel a deletion (week 5, D36). */
+  platform: Pick<PlatformStore, 'getSetting'>;
   now: () => Date;
 }): ActionRegistry {
   return createActionRegistry([
@@ -34,6 +39,10 @@ export function apiActionRegistry(deps: {
     testBroadcastAction,
     brainWriteFieldAction(deps),
     contactEraseAction,
+    ...businessDeletionActions({
+      graceDays: () => deletionGraceDays(deps.platform),
+      now: deps.now,
+    }),
     scheduledTaskChangeAction(deps.now),
     ...campaignActions({ drafts: deps.campaignDrafts, now: deps.now }),
     ...websiteActions(deps.website),

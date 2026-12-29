@@ -20,6 +20,7 @@ export const contactEraseJob = jobType({
   name: 'contacts.erase',
   queue: 'default',
   actor: 'system',
+  whileLocked: true,
   schema: jobPayloadBaseSchema.extend({ contactId: z.uuid() }),
 });
 

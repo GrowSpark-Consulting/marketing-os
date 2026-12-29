@@ -121,11 +121,11 @@ Contact import uploads, import error reports and exports live in a separate buck
 `{area}/businesses/{businessId}/…` so each kind is a key prefix
 (docs/api/storage-conventions.md section 3). Lifecycle rules on that bucket only:
 
-| Prefix            | Expire after | Our job (first line)              |
-| ----------------- | ------------ | --------------------------------- |
-| `exports/`        | 1 day        | `contacts.export_cleanup`, 1 day  |
-| `imports/`        | 7 days       | `contacts.import_cleanup`, 7 days |
-| `import-reports/` | 7 days       | `contacts.import_cleanup`, 7 days |
+| Prefix            | Expire after | Our job (first line)                                                    |
+| ----------------- | ------------ | ----------------------------------------------------------------------- |
+| `exports/`        | 1 day        | `contacts.export_cleanup`, 1 day; `contacts.file_cleanup`, 1 hour (D37) |
+| `imports/`        | 7 days       | `contacts.import_cleanup`, 7 days                                       |
+| `import-reports/` | 7 days       | `contacts.import_cleanup`, 7 days                                       |
 
 - Locally and in CI: applied by `pnpm storage:setup` (run by `pnpm infra:up` and by CI); a storage
   integration test reads them back.

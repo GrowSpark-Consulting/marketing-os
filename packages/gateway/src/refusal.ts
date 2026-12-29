@@ -6,6 +6,8 @@ export type Refusal =
   | 'ai_owner_action'
   | 'no_member'
   | 'role_not_allowed'
+  /** Week 5: an Owner's action without a recent sign-in. */
+  | 'reauth_required'
   | 'consent'
   | 'check_failed'
   /** Day 18: past the ad account's monthly spend limit, or no limit set (D27). */

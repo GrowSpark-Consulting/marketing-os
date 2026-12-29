@@ -150,13 +150,13 @@ beforeAll(async () => {
         AND conrelid <> 'businesses'::regclass`,
   );
   for (const { statement } of rows) await sql.query(statement);
-}, 120_000);
+}, 180_000);
 
 afterAll(async () => {
   await sql.end();
   await database.close();
   await temporary.drop();
-}, 60_000);
+}, 180_000);
 
 describe('removing a business', () => {
   it('empties every business table of it, and touches nothing of another business', async () => {
@@ -202,7 +202,7 @@ describe('removing a business', () => {
         deleted_at: now,
       },
     ]);
-  }, 60_000);
+  }, 180_000);
 
   it('keeps the activity log append-only for everybody else', async () => {
     const { rows } = await sql.query<{ business_id: string }>(

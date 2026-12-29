@@ -18,6 +18,7 @@ import {
   createCampaigns,
   ensureCampaignSync,
   META_PUBLISH_FLAG,
+  metaBusinessEraser,
   monthlySpendLimitSetting,
   NO_LEADS_ALERT_SETTING,
 } from '@marketing-os/gateway';
@@ -1436,5 +1437,71 @@ describe('the spending limit in Meta', () => {
       where: { id: b.assetId },
       data: { spendCapMinor: null },
     });
+  });
+});
+
+// Last in this file: it disconnects the business.
+describe('the business is deleted (week 5, D36)', () => {
+  const eraser = metaBusinessEraser({
+    connections: {
+      disconnectBySystem: (id, reason) => connections().disconnectBySystem(id, reason),
+    },
+    now: () => h.clock.now,
+  });
+  const connections = () => {
+    if (h.meta === undefined) throw new Error('meta missing');
+    return h.meta.connections;
+  };
+  const stop = (force = false) =>
+    asSystem(() => eraser.stop({ requestedAt: NOW, requestedByUserId: null, force }));
+  const connection = () => db().connectedAccount.findFirstOrThrow({ where: { provider: 'meta' } });
+
+  it('pauses every campaign, again when Meta fails, and only then gives up the connection', async () => {
+    const running = await live();
+    const broken = await live();
+    const making = await live({
+      status: 'publishing',
+      publishStep: 'ad',
+      activatedAt: null,
+      metaState: 'paused',
+      jobId: 'publish-job',
+      leaseUntil: new Date(NOW.getTime() + 60_000),
+    });
+    answer({ [`POST ${broken.meta}`]: refused });
+    expect((await b.call('post', '/deletion', undefined, b.owner)).status).toBe(202);
+    // The pause was queued with the request itself.
+    expect(await stop()).toBe('wait');
+    await h.deliverEmails();
+    expect(posts()).toEqual(
+      expect.arrayContaining([
+        [running.meta, 'status=PAUSED'],
+        [making.meta, 'status=PAUSED'],
+      ]),
+    );
+    const states = async () =>
+      Object.fromEntries(
+        (await db().campaign.findMany({ where: { id: { in: [running.id, broken.id] } } })).map(
+          (row) => [row.id, [row.metaState, row.changeStatus]],
+        ),
+      );
+    expect(await states()).toEqual({
+      [running.id]: ['paused', null],
+      [broken.id]: ['active', 'failed'],
+    });
+    expect((await connection()).status).toBe('active');
+
+    // Meta works again: the next round pauses it.
+    answer({ [`POST ${broken.meta}`]: fixture('object-changed') });
+    expect(await stop()).toBe('wait');
+    await h.deliverEmails();
+    expect((await states())[broken.id]).toEqual(['paused', null]);
+    // A call of the publish that was stopped may still be on its way.
+    await db().campaign.updateMany({ where: { id: making.id }, data: { updatedAt: h.clock.now } });
+    expect(await stop()).toBe('wait');
+    h.clock.now = new Date(NOW.getTime() + 12 * 60_000);
+    answer({ '2001001001/subscribed_apps': page([]) });
+    expect(await stop()).toBe('done');
+    expect(await connection()).toMatchObject({ status: 'disconnected', secretId: null });
+    expect(await stop()).toBe('done');
   });
 });

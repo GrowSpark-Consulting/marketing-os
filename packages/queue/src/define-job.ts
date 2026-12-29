@@ -5,6 +5,8 @@
  * 1. The payload is validated with the job's Zod schema. Invalid → the job fails without retrying.
  * 2. The business must exist, not be deleted and not be suspended; otherwise the job fails without
  *    retrying (a suspended business does no work).
+ *    A business whose deletion is scheduled (D36) is locked: its jobs wait (JobPostponedError), without using up an
+ *    attempt, except those marked `whileLocked`.
  * 3. The handler runs inside a job context (packages/core, context.ts): business ID, tenant client
  *    (`ctx.db`), actor (system or AI), the user who asked for it, the job ID as request ID and the
  *    request's correlation ID.
@@ -109,6 +111,14 @@ export class JobRefusedError extends Error {
   }
 }
 
+/** How long a job of a locked business waits before it looks again (D36). */
+export const LOCKED_JOB_DELAY_MS = 60 * 60 * 1000;
+
+/** Not a failure: the business is locked, the job must be tried again later. The caller puts it back (worker.ts). */
+export class JobPostponedError extends Error {
+  override readonly name = 'JobPostponedError';
+}
+
 /** The short code BullMQ keeps as the failure reason. */
 export function failureCode(error: unknown): string {
   if (error instanceof JobRefusedError) return error.reason;
@@ -201,16 +211,21 @@ export async function runJob<S extends JobPayloadSchema, R>(
   const payload = parsed.data;
   logger = logger.child({ businessId: payload.businessId, correlationId: payload.correlationId });
 
-  let business: { status: string } | null;
+  let business: { status: string; deletionDueAt: Date | null } | null;
   try {
-    business = await runtime.database
-      .forBusiness(payload.businessId)
-      .business.findFirst({ where: { deletedAt: null }, select: { status: true } });
+    business = await runtime.database.forBusiness(payload.businessId).business.findFirst({
+      where: { deletedAt: null },
+      select: { status: true, deletionDueAt: true },
+    });
   } catch (error) {
     return fail(error);
   }
   if (business === null) return fail(new JobRefusedError('business_not_found'));
   if (business.status === 'suspended') return fail(new JobRefusedError('business_suspended'));
+  if (business.deletionDueAt !== null && type.whileLocked !== true) {
+    logger.info({ outcome: 'postponed' }, 'job waits: the business is locked');
+    throw new JobPostponedError('business_locked');
+  }
 
   return runWithContext(
     {

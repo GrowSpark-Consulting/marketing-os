@@ -28,3 +28,13 @@ export class CsvBuilder {
     return new TextEncoder().encode(this.parts.join(''));
   }
 }
+
+/** 150000 minor units of INR → "1500.00". */
+export function majorUnits(minor: bigint, digits: number): string {
+  const negative = minor < 0n;
+  const abs = negative ? -minor : minor;
+  const base = 10n ** BigInt(digits);
+  const whole = (abs / base).toString();
+  const fraction = digits === 0 ? '' : `.${(abs % base).toString().padStart(digits, '0')}`;
+  return `${negative ? '-' : ''}${whole}${fraction}`;
+}

@@ -25,6 +25,7 @@ import {
   approvalListSchema,
   approvalSchema,
   approveRequestSchema,
+  businessDeletionSchema,
   businessSchema,
   brainSchema,
   updateBrainRequestSchema,
@@ -120,6 +121,7 @@ import {
   createBrochureResponseSchema,
   foundItemsSchema,
   contactImportListSchema,
+  consentAuditSchema,
   contactExportListSchema,
   contactExportSchema,
   contactFiltersSchema,
@@ -228,6 +230,23 @@ interface OperationDoc {
 
 const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
   getBusiness: { summary: 'The business, with my role', status: 200, response: businessSchema },
+  getBusinessDeletion: {
+    summary: 'Whether the business is being deleted, and when; also answers while it is locked',
+    status: 200,
+    response: businessDeletionSchema,
+  },
+  scheduleBusinessDeletion: {
+    summary:
+      'Delete the business: locks it now, deletes everything after the grace period (Owner, recent sign-in). 409 deletion_already_scheduled',
+    status: 202,
+    response: businessDeletionSchema,
+  },
+  cancelBusinessDeletion: {
+    summary:
+      'Keep the business (Owner, recent sign-in). 409 deletion_not_scheduled, deletion_started',
+    status: 200,
+    response: businessDeletionSchema,
+  },
   updateBusiness: {
     summary: 'Update name, timezone, currency or locale',
     body: updateBusinessRequestSchema,
@@ -649,6 +668,22 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
     summary: 'Cancel an import (before it starts, or stop after the current batch)',
     status: 200,
     response: contactImportSchema,
+  },
+  getConsentAudit: {
+    summary:
+      'Consent per channel, source and month, and how many contacts can be reached (Owner, Admin)',
+    status: 200,
+    response: consentAuditSchema,
+  },
+  exportContactData: {
+    summary: 'Everything about one contact as a CSV file: a 15-minute link (Owner, Admin)',
+    status: 200,
+    response: signedDownloadSchema,
+  },
+  exportContactConsents: {
+    summary: 'The consent proof of one contact as a CSV file: a 15-minute link (Owner, Admin)',
+    status: 200,
+    response: signedDownloadSchema,
   },
   createContactExport: {
     summary: 'Export contacts or leads to CSV (same filters as the list; Owner, Admin)',

@@ -33,6 +33,7 @@ export const metaDataDeletionJob = jobType({
   name: 'meta.data_deletion',
   queue: 'default',
   actor: 'system',
+  whileLocked: true,
   schema: jobPayloadBaseSchema.extend({
     deletionId: z.uuid(),
     connectionId: z.uuid(),
@@ -144,6 +145,7 @@ export const metaCampaignPauseJob = jobType({
   name: 'meta.campaign_pause',
   queue: 'default',
   actor: 'system',
+  whileLocked: true,
   schema: campaignJobSchema,
 });
 /** `meta.campaign_change`: a resume or a new budget, for the campaign that names this job. */

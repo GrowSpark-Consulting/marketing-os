@@ -34,6 +34,7 @@ import type { StorageConfig } from './config.js';
 import {
   assertKeyInBusiness,
   bucketOf,
+  businessPrefixes,
   buildObjectKey,
   StorageKeyError,
   STORAGE_AREAS,
@@ -41,7 +42,13 @@ import {
   type StorageBucket,
   type StorageKey,
 } from './keys.js';
-import type { CreateUploadInput, ObjectInfo, RangeStorage, Storage } from './storage.js';
+import type {
+  BusinessFilesStorage,
+  CreateUploadInput,
+  ObjectInfo,
+  RangeStorage,
+  Storage,
+} from './storage.js';
 
 /** Signed links last at most this long (R2 and S3 allow up to 7 days; we never need more). */
 const MAX_LINK_SECONDS = 60 * 60;
@@ -120,7 +127,9 @@ function checkDeclared(input: CreateUploadInput): void {
   }
 }
 
-export function createS3Storage(options: S3StorageOptions): Storage & RangeStorage {
+export function createS3Storage(
+  options: S3StorageOptions,
+): Storage & RangeStorage & BusinessFilesStorage {
   const { config } = options;
   const now = options.now ?? (() => new Date());
   const client = new S3Client({
@@ -367,6 +376,33 @@ export function createS3Storage(options: S3StorageOptions): Storage & RangeStora
         token = page.IsTruncated === true ? page.NextContinuationToken : undefined;
       } while (token !== undefined);
     },
+
+    async deleteBusinessFiles() {
+      const prefixes = businessPrefixes(getContext().requireBusinessId());
+      let deleted = 0;
+      for (const Bucket of [config.privateBucket, config.publicBucket, config.tempBucket]) {
+        for (const Prefix of prefixes) {
+          // Always the first page again: what was on it is gone.
+          for (;;) {
+            const page = await send(() =>
+              client.send(new ListObjectsV2Command({ Bucket, Prefix, MaxKeys: 200 })),
+            );
+            const keys = (page.Contents ?? []).flatMap((item) => item.Key ?? []);
+            if (keys.length === 0) break;
+            // Each on its own (see deleteObject), a few at a time.
+            for (let i = 0; i < keys.length; i += 20) {
+              await Promise.all(
+                keys
+                  .slice(i, i + 20)
+                  .map((Key) => send(() => client.send(new DeleteObjectCommand({ Bucket, Key })))),
+              );
+            }
+            deleted += keys.length;
+          }
+        }
+      }
+      return deleted;
+    },
   };
 }
 
@@ -374,7 +410,7 @@ export function createS3Storage(options: S3StorageOptions): Storage & RangeStora
  * Storage when STORAGE_ENDPOINT is not set: every call is SERVICE_UNAVAILABLE (503), so file routes
  * answer "try later" while the rest of the platform runs.
  */
-export function createUnavailableStorage(): Storage & RangeStorage {
+export function createUnavailableStorage(): Storage & RangeStorage & BusinessFilesStorage {
   const unavailable = (): never => {
     throw new ServiceUnavailableError();
   };
@@ -391,5 +427,6 @@ export function createUnavailableStorage(): Storage & RangeStorage {
     copy: () => Promise.reject(new ServiceUnavailableError()),
     delete: () => Promise.reject(new ServiceUnavailableError()),
     deleteObject: () => Promise.reject(new ServiceUnavailableError()),
+    deleteBusinessFiles: () => Promise.reject(new ServiceUnavailableError()),
   };
 }

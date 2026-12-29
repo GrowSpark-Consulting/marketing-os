@@ -299,3 +299,27 @@ export {
   scheduledTaskChangeHandler,
   scheduledTaskChangeJob,
 } from './scheduled-tasks/change.js';
+// Week 5 (D36): deleting a business.
+export {
+  BUSINESS_CANCEL_DELETION_ACTION,
+  BUSINESS_DELETE_ACTION,
+  businessDeletionActions,
+  deletionGraceDays,
+  readBusinessDeletion,
+} from './business-deletion/actions.js';
+export {
+  businessDeletionEmailHandler,
+  deletedEmail,
+  ownerEmails,
+} from './business-deletion/email.js';
+export {
+  checkedErasers,
+  type BusinessEraser,
+  type StopRequest,
+} from './business-deletion/eraser.js';
+export {
+  businessDeletionEmailJob,
+  businessDeletionStopJob,
+  businessEraseJob,
+} from './business-deletion/jobs.js';
+export { metaBusinessEraser } from './meta/business-eraser.js';

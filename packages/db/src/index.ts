@@ -23,6 +23,7 @@ export {
   type PlatformStore,
   type WritablePlatformSetting,
 } from './platform.js';
+export type { ConsentAuditStore, ConsentRecordCount } from './consent-audit.js';
 export type { AiUsageStore, DailyCredits } from './ai-usage.js';
 export {
   BRAIN_EMBEDDING_DIMENSIONS,

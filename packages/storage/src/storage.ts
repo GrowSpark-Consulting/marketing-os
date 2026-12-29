@@ -83,5 +83,8 @@ export interface RangeStorage {
   readRange(key: StorageKey, start: number, length: number): Promise<Uint8Array>;
 }
 
-// Removing everything under `businesses/{businessId}/` in both buckets is not on this interface: it belongs
-// only to the business hard-delete job (D11 item 4), which gets its own narrow function.
+/** Day 33 (D36): only for the job that deletes a whole business; on its own, so no other module comes near it. */
+export interface BusinessFilesStorage {
+  /** Deletes every file of the current business, in every bucket and area. The number deleted. */
+  deleteBusinessFiles(): Promise<number>;
+}

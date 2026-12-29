@@ -8,6 +8,8 @@ import { randomUUID } from 'node:crypto';
 import {
   GetBucketLifecycleConfigurationCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
 import { BROCHURE_FILE_TYPES } from '@marketing-os/contracts';
@@ -21,10 +23,10 @@ import {
 } from '@marketing-os/core';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { storageConfigFromEnv, type StorageConfig } from './config.js';
-import { buildObjectKey } from './keys.js';
+import { buildObjectKey, businessPrefixes } from './keys.js';
 import { ensureLocalBuckets } from './local-setup.js';
 import { contentDisposition, createS3Storage, createUnavailableStorage } from './s3-storage.js';
-import type { RangeStorage, Storage } from './storage.js';
+import type { BusinessFilesStorage, RangeStorage, Storage } from './storage.js';
 
 const config: StorageConfig | undefined = storageConfigFromEnv(process.env);
 if (config === undefined) {
@@ -46,11 +48,21 @@ function as<T>(businessId: string, fn: () => Promise<T>): Promise<T> {
   );
 }
 
-let storage: Storage & RangeStorage;
+let storage: Storage & RangeStorage & BusinessFilesStorage;
 beforeAll(async () => {
   await ensureLocalBuckets(config);
   storage = createS3Storage({ config });
 });
+
+function rawClient(): S3Client {
+  if (config === undefined) throw new Error('STORAGE_ENDPOINT is not set');
+  return new S3Client({
+    endpoint: config.endpoint,
+    region: config.region,
+    credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
+    forcePathStyle: true,
+  });
+}
 
 const PDF = new TextEncoder().encode('%PDF-1.7\nhello brochure\n%%EOF\n');
 
@@ -279,16 +291,6 @@ describe('tenant isolation (CLAUDE.md rules 2-4)', () => {
 });
 
 describe('files-temp bucket (imports, import reports, exports)', () => {
-  function rawClient(): S3Client {
-    if (config === undefined) throw new Error('STORAGE_ENDPOINT is not set');
-    return new S3Client({
-      endpoint: config.endpoint,
-      region: config.region,
-      credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
-      forcePathStyle: true,
-    });
-  }
-
   it('writes temporary files to files-temp under {area}/businesses/{businessId}/', async () => {
     const client = rawClient();
     try {
@@ -356,6 +358,48 @@ describe('files-temp bucket (imports, import reports, exports)', () => {
           ]),
       );
       expect(rules).toEqual({ 'exports/': 1, 'imports/': 7, 'import-reports/': 7 });
+    } finally {
+      client.destroy();
+    }
+  });
+});
+
+describe('deleting a whole business (D36)', () => {
+  it('removes its files from every bucket and layout, also misplaced ones, and nobody else’s', async () => {
+    const [gone, other] = [randomUUID(), randomUUID()];
+    const client = rawClient();
+    const buckets = [config.privateBucket, config.publicBucket, config.tempBucket];
+    const keysOf = (businessId: string) => [
+      `businesses/${businessId}/media/${randomUUID()}/original.jpg`,
+      `businesses/${businessId}/no-longer-an-area/old.bin`,
+      `exports/businesses/${businessId}/${randomUUID()}/contacts.csv`,
+      `imports/businesses/${businessId}/${randomUUID()}/original.csv`,
+      `import-reports/businesses/${businessId}/${randomUUID()}/errors.csv`,
+    ];
+    const listed = async (businessId: string) => {
+      let count = 0;
+      for (const Bucket of buckets) {
+        for (const Prefix of businessPrefixes(businessId)) {
+          count += (await client.send(new ListObjectsV2Command({ Bucket, Prefix }))).KeyCount ?? 0;
+        }
+      }
+      return count;
+    };
+    try {
+      for (const businessId of [gone, other]) {
+        await Promise.all(
+          buckets.flatMap((Bucket) =>
+            keysOf(businessId).map((Key) =>
+              client.send(new PutObjectCommand({ Bucket, Key, Body: 'x' })),
+            ),
+          ),
+        );
+      }
+      expect(await as(gone, () => storage.deleteBusinessFiles())).toBe(15);
+      expect(await listed(gone)).toBe(0);
+      expect(await listed(other)).toBe(15);
+      expect(await as(gone, () => storage.deleteBusinessFiles())).toBe(0);
+      expect(await as(other, () => storage.deleteBusinessFiles())).toBe(15);
     } finally {
       client.destroy();
     }

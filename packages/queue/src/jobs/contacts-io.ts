@@ -14,6 +14,7 @@
  *   (the uploaded file and the error report are deleted).
  * - `contacts.export_run` (default queue): writes the CSV to the private bucket.
  * - `contacts.export_cleanup` (default queue, scheduleTask): deletes the file when it expires (24 h).
+ * - `contacts.file_cleanup` (default queue, scheduleTask): deletes a file about one contact (D37) after an hour.
  */
 import { z } from 'zod';
 import { jobPayloadBaseSchema, jobType } from '../job-type.js';
@@ -24,6 +25,9 @@ export const CONTACT_IMPORT_UPLOAD_EXPIRY_MS = 60 * 60 * 1000;
 export const CONTACT_IMPORT_FILES_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
 /** An export file is kept this long (D19); its download links last 15 minutes. */
 export const CONTACT_EXPORT_FILE_KEPT_MS = 24 * 60 * 60 * 1000;
+
+/** A file about one contact is kept this long (D37); its download link lasts 15 minutes. */
+export const CONTACT_FILE_KEPT_MS = 60 * 60 * 1000;
 
 export const contactImportPreviewJob = jobType({
   name: 'contacts.import_preview',
@@ -63,6 +67,14 @@ export const contactExportCleanupJob = jobType({
   actor: 'system',
   schema: jobPayloadBaseSchema.extend({ exportId: z.uuid() }),
   jobId: (payload) => `contact-export-cleanup-${payload.exportId}`,
+});
+
+export const contactFileCleanupJob = jobType({
+  name: 'contacts.file_cleanup',
+  queue: 'default',
+  actor: 'system',
+  schema: jobPayloadBaseSchema.extend({ fileId: z.uuid() }),
+  jobId: (payload) => `contact-file-cleanup-${payload.fileId}`,
 });
 
 /** What `contacts.import_run` returns: counts only. */

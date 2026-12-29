@@ -8,7 +8,7 @@
  * (delayed jobs, e.g. approval expiry) wait, as they would in BullMQ.
  */
 import { getContext, runWithContext } from '@marketing-os/core';
-import { runJob, type JobDefinition, type JobRuntime } from './define-job.js';
+import { JobPostponedError, runJob, type JobDefinition, type JobRuntime } from './define-job.js';
 import { definitionsByName } from './worker.js';
 
 export async function deliverOutbox(
@@ -39,11 +39,17 @@ export async function deliverOutbox(
     const definition = byName.get(row.jobName);
     if (definition === undefined) continue;
     if (row.runAt !== null && row.runAt > now()) continue;
-    await runJob(
-      definition,
-      { id: row.jobId, name: row.jobName, data: row.payload, attemptsMade: 0, maxAttempts },
-      runtime,
-    );
+    try {
+      await runJob(
+        definition,
+        { id: row.jobId, name: row.jobName, data: row.payload, attemptsMade: 0, maxAttempts },
+        runtime,
+      );
+    } catch (error) {
+      // A locked business (D36): the job waits, as in the worker.
+      if (error instanceof JobPostponedError) continue;
+      throw error;
+    }
     await runWithContext(
       {
         requestId: 'outbox-test-delivery',

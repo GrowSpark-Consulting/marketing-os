@@ -19,6 +19,7 @@ import { signedIn } from '../auth/authenticate.js';
 import { RATE_LIMITS, rateLimit } from '../auth/rate-limit.js';
 import { createSegmentHandlers } from './contact-segments.js';
 import { requireBusiness } from '../auth/require-business.js';
+import { refuseWhileLocked } from '../auth/refuse-while-locked.js';
 import { requirePermission } from '../auth/require-permission.js';
 import { requireRecentLogin } from '../auth/require-recent-login.js';
 import { CONNECTED_ACCOUNT_CHANGE } from '../auth/connected-account-change.js';
@@ -61,6 +62,7 @@ import {
   getBrochureHandler,
 } from './brain-brochures.js';
 import { brainItemHandlers } from './brain-items.js';
+import { businessDeletionHandlers } from './business-deletion.js';
 import { createBusinessHandler, getBusinessHandler, updateBusinessHandler } from './businesses.js';
 import type { RouteDependencies } from './deps.js';
 import {
@@ -88,6 +90,7 @@ import {
 } from './contacts.js';
 import { listConsentsHandler, recordConsentHandler } from './contact-consents.js';
 import { eraseContactHandler } from './contact-erase.js';
+import { consentAuditHandler, contactFileHandler } from './contact-rights.js';
 import {
   countDuplicatesHandler,
   dismissDuplicateHandler,
@@ -163,6 +166,8 @@ export interface BusinessRouteSpec {
   permission: Permission;
   /** Needs a sign-in within the last 10 minutes (requireRecentLogin). Required for business.owner. */
   recentLogin?: boolean;
+  /** Also answers while the deletion of the business is scheduled (D36); every other route is 403 then. */
+  whileLocked?: boolean;
   /** Accepts an Idempotency-Key (create and send requests; D15). */
   idempotent?: boolean;
   /** A valid body for the route, so isolation tests reach the membership check with real input. */
@@ -177,6 +182,30 @@ export const BUSINESS_ROUTES = [
     path: '',
     permission: 'business.settings',
     sampleBody: { name: 'Renamed' },
+  },
+  {
+    operation: 'getBusinessDeletion',
+    method: 'GET',
+    path: '/deletion',
+    permission: 'business.read',
+    whileLocked: true,
+  },
+  {
+    operation: 'scheduleBusinessDeletion',
+    method: 'POST',
+    path: '/deletion',
+    permission: 'business.owner',
+    recentLogin: true,
+    idempotent: true,
+    whileLocked: true,
+  },
+  {
+    operation: 'cancelBusinessDeletion',
+    method: 'POST',
+    path: '/deletion/cancel',
+    permission: 'business.owner',
+    recentLogin: true,
+    whileLocked: true,
   },
   { operation: 'listMembers', method: 'GET', path: '/members', permission: 'business.read' },
   {
@@ -779,6 +808,12 @@ export const BUSINESS_ROUTES = [
     permission: 'contacts.export',
   },
   {
+    operation: 'getConsentAudit',
+    method: 'GET',
+    path: '/contacts/consent-audit',
+    permission: 'contacts.export',
+  },
+  {
     operation: 'getContact',
     method: 'GET',
     path: '/contacts/:contactId',
@@ -839,6 +874,19 @@ export const BUSINESS_ROUTES = [
     permission: 'drafts.write',
     idempotent: true,
     sampleBody: { channel: 'whatsapp', status: 'granted', wording: 'Agreed on a call, 18 Dec.' },
+  },
+  {
+    // "Export my data" (D37).
+    operation: 'exportContactData',
+    method: 'POST',
+    path: '/contacts/:contactId/export',
+    permission: 'contacts.export',
+  },
+  {
+    operation: 'exportContactConsents',
+    method: 'POST',
+    path: '/contacts/:contactId/consents/export',
+    permission: 'contacts.export',
   },
   {
     // "Delete my data": Owner + recent sign-in (CLAUDE.md rule 12 pattern; D19).
@@ -1309,6 +1357,7 @@ type AnyHandler = RequestHandler<any>;
 
 function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHandler[]> {
   const brainItems = brainItemHandlers(deps);
+  const deletion = businessDeletionHandlers(deps);
   const tasks = scheduledTaskHandlers(deps);
   const leads = leadFormHandlers(deps);
   const segments = createSegmentHandlers({ now: deps.now });
@@ -1323,6 +1372,9 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
   return {
     getBusiness: [getBusinessHandler],
     updateBusiness: [updateBusinessHandler],
+    getBusinessDeletion: [deletion.get],
+    scheduleBusinessDeletion: [deletion.schedule],
+    cancelBusinessDeletion: [deletion.cancel],
     listMembers: [listMembersHandler],
     updateMember: [updateMemberHandler(deps)],
     removeMember: [removeMemberHandler(deps)],
@@ -1418,6 +1470,9 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     listContactExports: [listContactExportsHandler],
     getContactExport: [getContactExportHandler],
     getContactExportLink: [contactExportLinkHandler(deps)],
+    getConsentAudit: [consentAuditHandler(deps)],
+    exportContactData: [contactFileHandler(deps, 'data')],
+    exportContactConsents: [contactFileHandler(deps, 'consent')],
     getContact: [getContactHandler],
     updateContact: [updateContactHandler()],
     deleteContact: [deleteContactHandler(deps)],
@@ -1526,6 +1581,7 @@ export function businessesRouter(deps: RouteDependencies): Router {
   assertRouteSpecs(routes);
   for (const route of routes) {
     const chain = [
+      ...(route.whileLocked === true ? [] : [refuseWhileLocked]),
       requirePermission(route.permission),
       ...(route.recentLogin === true ? [requireRecentLogin()] : []),
       ...(route.idempotent === true ? [businessIdempotency(deps.now, deps.logger)] : []),

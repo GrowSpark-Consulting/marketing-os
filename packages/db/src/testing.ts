@@ -69,6 +69,8 @@ export async function createTemporaryDatabase(
       if (isStaleTemporaryDatabase(datname, Date.now())) await drop(datname);
     }
     await admin.query(`CREATE DATABASE "${name}"`);
+    // Nothing in it is worth waiting for the disk: a large test then does not hold up the others.
+    await admin.query(`ALTER DATABASE "${name}" SET synchronous_commit = off`);
   });
   url.pathname = `/${name}`;
   const own = url.toString();
