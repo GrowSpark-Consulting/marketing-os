@@ -26,8 +26,8 @@ export const METRICS: readonly {
   // Facebook counts people per day; days cannot be added up.
   { metric: 'dailyReach', label: 'Reach (daily average)', rise: 'better' },
   { metric: 'dailyFrequency', label: 'Frequency (daily average)', rise: 'neutral' },
-  { metric: 'clicks', label: 'Clicks', rise: 'better' },
-  { metric: 'ctr', label: 'Click rate (CTR)', rise: 'better' },
+  { metric: 'clicks', label: 'Link clicks', rise: 'better' },
+  { metric: 'ctr', label: 'Link CTR', rise: 'better' },
   { metric: 'cpm', label: 'Cost per 1,000 impressions (CPM)', rise: 'worse' },
 ];
 

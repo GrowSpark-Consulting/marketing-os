@@ -137,6 +137,23 @@ describe('the numbers', () => {
     expect(screen.queryByText(/people reached/i)).toBeNull();
   });
 
+  it('call the clicks what they are: link clicks', async () => {
+    const user = setup();
+    add();
+    open();
+    const results = await part('Results');
+    expect(tile(results, 'Link clicks').text).toContain('50');
+    expect(tile(results, 'Link CTR').text).toContain('0.5');
+    const campaigns = within(results.getByRole('table', { name: /Campaigns/ }));
+    expect(campaigns.getByRole('columnheader', { name: 'Link clicks' })).toBeTruthy();
+    expect(campaigns.getByRole('columnheader', { name: 'Link CTR' })).toBeTruthy();
+    await user.click(results.getByRole('button', { name: 'Show as table' }));
+    const days = within(results.getByRole('table', { name: 'Numbers by day' }));
+    expect(days.getByRole('columnheader', { name: 'Link clicks' })).toBeTruthy();
+    // Nothing says "clicks" alone: that would be every click on the ad.
+    expect(screen.queryByText(/^(Clicks|Click rate.*)$/)).toBeNull();
+  });
+
   it('are a dash when there is nothing to divide by', async () => {
     add({ resultDays: numbers([100_000, 0]) });
     open();
