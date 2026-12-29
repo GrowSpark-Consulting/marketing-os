@@ -15,6 +15,7 @@ import {
   testAiGenerationAction,
   testBroadcastAction,
   type ActionRegistry,
+  type BusinessLockHook,
   type CampaignDrafts,
   websiteActions,
   type WebsiteModule,
@@ -32,6 +33,8 @@ export function apiActionRegistry(deps: {
   website?: WebsiteModule;
   /** Platform settings: how long an Owner can cancel a deletion (week 5, D36). */
   platform: Pick<PlatformStore, 'getSetting'>;
+  /** What modules change at once when a business is locked or kept (D38). server.ts lists them. */
+  lockHooks?: readonly BusinessLockHook[];
   now: () => Date;
 }): ActionRegistry {
   return createActionRegistry([
@@ -42,6 +45,7 @@ export function apiActionRegistry(deps: {
     ...businessDeletionActions({
       graceDays: () => deletionGraceDays(deps.platform),
       now: deps.now,
+      lockHooks: deps.lockHooks ?? [],
     }),
     scheduledTaskChangeAction(deps.now),
     ...campaignActions({ drafts: deps.campaignDrafts, now: deps.now }),

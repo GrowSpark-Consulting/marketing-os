@@ -23,6 +23,7 @@ import { createDatabase, createDatabaseProbe } from '@marketing-os/db';
 import { createMetaCallbackStore } from '@marketing-os/db/meta-callbacks';
 import { createMetaForwarderStore } from '@marketing-os/db/meta-forwarder';
 import { createMetaWebhookStore } from '@marketing-os/db/meta-webhooks';
+import { createSiteHostStore } from '@marketing-os/db/site-hosts';
 import { SUPPORT_EMAIL_SETTING } from '@marketing-os/contracts';
 import {
   aiEventRecorder,
@@ -152,6 +153,8 @@ const actions = apiActionRegistry({
   queues,
   campaignDrafts,
   platform: database.platform,
+  // Developer B's modules add theirs here (docs/api/business-deletion.md).
+  lockHooks: [],
   now: () => new Date(),
 });
 const gateway = createGateway({ actions });
@@ -246,6 +249,7 @@ const app = createApp({
         }),
     // Object storage (D20; day 9): 503 for file routes when STORAGE_ENDPOINT is not set.
     storage: createStorageFromEnv(logger),
+    siteHosts: createSiteHostStore(database),
   },
 });
 

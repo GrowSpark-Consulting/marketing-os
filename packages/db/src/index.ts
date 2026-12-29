@@ -41,6 +41,7 @@ export {
   type IdempotencyStore,
   type UserIdempotencyStore,
 } from './idempotency.js';
+export { normaliseDomain, normaliseHost } from './host-name.js';
 export { JSON_VALUE_MISSING } from './json.js';
 export { APPEND_ONLY_MODELS, TenantIsolationError, type TenantClient } from './tenant.js';
 export { readWithoutJit, runSerializable, type TenantTransaction } from './transactions.js';
@@ -82,6 +83,7 @@ export type {
   ContactTagLink,
   ContactSegment,
   ContactTouch,
+  DomainClaim,
   FeatureFlag,
   Invitation,
   LeadForm,
@@ -125,6 +127,7 @@ export {
   ContactImportStatus,
   ContactSource,
   CustomFieldType,
+  DomainClaimStatus,
   LeadStatus,
   MembershipRole,
   MembershipStatus,

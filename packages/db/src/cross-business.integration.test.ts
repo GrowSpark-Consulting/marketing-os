@@ -15,6 +15,7 @@ import { createMetaCallbackStore } from './meta-callbacks.js';
 import * as metaForwarder from './meta-forwarder.js';
 import { createMetaWebhookStore } from './meta-webhooks.js';
 import * as outboxRelay from './outbox-relay.js';
+import { createSiteHostStore } from './site-hosts.js';
 import { createTemporaryDatabase, type TemporaryDatabase } from './testing.js';
 import { createVaultStore } from './vault-store.js';
 
@@ -70,6 +71,7 @@ describe('the list in docs/cross-business-access.md', () => {
         ...names('meta-callbacks', createMetaCallbackStore(database)),
         ...names('meta-webhooks', createMetaWebhookStore(database)),
         ...names('meta-forwarder', metaForwarder.createMetaForwarderStore(database)),
+        ...names('site-hosts', createSiteHostStore(database)),
         'testing.createTemporaryDatabase',
         // Its own functions are the tenant client and `close`.
         ...Object.entries(database).flatMap(([store, value]: [string, unknown]) =>
@@ -127,6 +129,7 @@ describe('the list in docs/cross-business-access.md', () => {
       'platform.ts',
       'raw.ts',
       'seed-businesses.ts',
+      'site-hosts.ts',
       'tenant.ts',
       'vault-store.ts',
     ]);
@@ -199,6 +202,49 @@ describe('what they give away', () => {
     for (const odd of ['700101', "' OR 1=1", '']) {
       expect(await store.resolveLeadPage(odd)).toEqual({ kind: 'unknown' });
     }
+  });
+
+  it('site-hosts: the business and site of a live address, and nothing about any other', async () => {
+    const store = createSiteHostStore(database);
+    const siteId = randomUUID();
+    const claim = (businessId: string, domain: string, status: 'claimed' | 'live' | 'released') =>
+      database.forBusiness(businessId).domainClaim.create({
+        data: {
+          businessId,
+          domain,
+          status,
+          siteId,
+          claimedAt: now,
+          liveAt: status === 'live' ? now : null,
+          releasedAt: status === 'released' ? now : null,
+        },
+      });
+    await claim(mine, 'mine.example.com', 'live');
+    await claim(mine, 'later.example.com', 'claimed');
+    await claim(theirs, 'theirs.example.com', 'live');
+    await claim(theirs, 'mine.example.com', 'released');
+
+    expect(await store.resolveBusinessByHost('MINE.example.com.:443')).toEqual({
+      businessId: mine,
+      siteId,
+    });
+    expect(await store.resolveBusinessByHost('theirs.example.com')).toEqual({
+      businessId: theirs,
+      siteId,
+    });
+    for (const host of ['later.example.com', 'example.com', 'a.mine.example.com', "' OR 1=1", '']) {
+      expect(await store.resolveBusinessByHost(host), host).toBeNull();
+    }
+    // The database itself allows one holder per address, also when the code is wrong.
+    await expect(claim(theirs, 'later.example.com', 'claimed')).rejects.toThrow();
+    // A claim of another business cannot be seen or changed.
+    const db = database.forBusiness(theirs);
+    expect(await db.domainClaim.count({ where: { domain: 'later.example.com' } })).toBe(0);
+    expect(
+      (await db.domainClaim.updateMany({ where: { siteId }, data: { siteId: randomUUID() } }))
+        .count,
+    ).toBe(2);
+    expect((await store.resolveBusinessByHost('mine.example.com'))?.businessId).toBe(mine);
   });
 
   it('meta-forwarder: only the Page IDs with leads on; a claim learns yes or no', async () => {

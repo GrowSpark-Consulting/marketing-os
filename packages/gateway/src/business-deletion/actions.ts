@@ -9,8 +9,10 @@ import { ConflictError, getContext, recordActivity } from '@marketing-os/core';
 import { enqueueInTransaction, scheduleTask } from '@marketing-os/queue';
 import { z } from 'zod';
 import { defineAction, type ActionDefinition, type ActionJobBase } from '../actions.js';
+import { releaseAllDomains, restoreDomains } from '../domains/claims.js';
 import { pauseForDeletion } from '../meta/campaign-changes.js';
 import { businessDeletionEmailJob, businessDeletionStopJob, businessEraseJob } from './jobs.js';
+import { checkedLockHooks, type BusinessLockHook } from './lock-hooks.js';
 
 export const BUSINESS_DELETE_ACTION = 'business.delete';
 export const BUSINESS_CANCEL_DELETION_ACTION = 'business.cancel_deletion';
@@ -68,7 +70,10 @@ const payloadNow = () => {
 export function businessDeletionActions(deps: {
   graceDays: () => Promise<number>;
   now: () => Date;
+  /** What each module changes at once when the business is locked or kept. */
+  lockHooks: readonly BusinessLockHook[];
 }): ActionDefinition[] {
+  const lockHooks = checkedLockHooks(deps.lockHooks);
   const remove = defineAction({
     type: BUSINESS_DELETE_ACTION,
     permission: 'business.owner',
@@ -105,6 +110,8 @@ export function businessDeletionActions(deps: {
       );
       // The ads first: they cost money.
       await pauseForDeletion(tx, { userId, now: deps.now });
+      const domains = await releaseAllDomains(tx, now);
+      for (const hook of lockHooks) await hook.locked(tx, { domains });
       await scheduleTask(tx, businessEraseJob, payloadNow(), {
         runAt: dueAt,
         module: 'platform',
@@ -131,6 +138,7 @@ export function businessDeletionActions(deps: {
       details: [],
     }),
     inTransaction: async (tx) => {
+      const asked = await tx.business.findFirst({ select: { deletionRequestedAt: true } });
       const kept = await tx.business.updateMany({
         where: { deletedAt: null, deletionDueAt: { not: null }, eraseStartedAt: null },
         data: {
@@ -151,6 +159,12 @@ export function businessDeletionActions(deps: {
         data: { status: 'cancelled', queueJobId: null, nextRunAt: null },
       });
       await recordActivity('business.deletion_cancelled', null, null, {}, tx);
+      const requestedAt = asked?.deletionRequestedAt ?? null;
+      const { restored, lost } =
+        requestedAt === null
+          ? { restored: [], lost: [] }
+          : await restoreDomains(tx, getContext().requireBusinessId(), requestedAt, deps.now());
+      for (const hook of lockHooks) await hook.unlocked(tx, { domains: restored, lost });
     },
   });
 

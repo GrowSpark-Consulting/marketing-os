@@ -1,0 +1,35 @@
+// Developer A: which business has a web address (Week 6, D38).
+
+enum DomainClaimStatus {
+  claimed
+  live
+  released
+
+  @@map("domain_claim_status")
+}
+
+/// One business per domain or subdomain, across all businesses: the partial unique index on `domain` where the claim is
+/// not released (in the migration; Prisma cannot say it). So this is a platform-level table (docs/global-tables.md),
+/// although every row has a business and the tenant client reaches only that business's rows. Finding the business of a
+/// host name: site-hosts.ts.
+model DomainClaim {
+  id         String            @id @default(uuid(7)) @db.Uuid
+  businessId String            @map("business_id") @db.Uuid
+  /// In one form (host-name.ts): lower case, no dot at the end, punycode.
+  domain     String            @db.VarChar(253)
+  /// The website module's ID of the site, no foreign key.
+  siteId     String?           @map("site_id") @db.Uuid
+  status     DomainClaimStatus @default(claimed)
+  claimedAt  DateTime          @default(now()) @map("claimed_at") @db.Timestamptz(3)
+  /// Since when visitors see it. Kept on release, so an Owner who keeps the business gets it back as it was.
+  liveAt     DateTime?         @map("live_at") @db.Timestamptz(3)
+  releasedAt DateTime?         @map("released_at") @db.Timestamptz(3)
+  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): a business that is gone must never keep an address.
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([businessId, domain])
+  @@map("domain_claims")
+}

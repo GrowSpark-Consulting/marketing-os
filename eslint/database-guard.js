@@ -9,7 +9,7 @@
  * The same lists drive packages/db/src/guards.test.ts, which also scans apps/web and apps/sites
  * (linted by Developer B's Next.js config, not by this one).
  *
- * Seven exceptions, each a narrow subpath of packages/db (also listed in CLAUDE.md rule 8 and D14;
+ * Eight exceptions, each a narrow subpath of packages/db (also listed in CLAUDE.md rule 8 and D14;
  * packages/db/src/guards.test.ts checks every importer):
  * - D13: packages/vault may import `@marketing-os/db/vault-store`, the only code that reads the
  *   encrypted secret columns.
@@ -28,6 +28,8 @@
  * - Day 22: apps/api and apps/worker may import `@marketing-os/db/meta-forwarder`: the forwarder of the shared
  *   Meta app keeps which deployment has which Page and what is on its way there (three global tables), and
  *   reads the Meta IDs of the Pages linked on this deployment across businesses (D23).
+ * - Week 6: apps/api and apps/worker may import `@marketing-os/db/site-hosts`: a visitor's request names a host, not
+ *   a business, so finding the website reads the business and site ID of the live claim of that host (D38).
  * - Week 5: two large tests, by name, may import `@marketing-os/db/testing`: a throwaway database (local server only).
  * Nothing else may.
  */
@@ -69,6 +71,10 @@ export const META_WEBHOOKS_FILES = ['apps/api/**', 'apps/worker/**'];
 export const META_FORWARDER_MODULE = '@marketing-os/db/meta-forwarder';
 export const META_FORWARDER_FILES = ['apps/api/**', 'apps/worker/**'];
 
+/** The host name lookup subpath and the only files allowed to import it (week 6). */
+export const SITE_HOSTS_MODULE = '@marketing-os/db/site-hosts';
+export const SITE_HOSTS_FILES = ['apps/api/**', 'apps/worker/**'];
+
 /** The throwaway database for tests and the only files allowed to import it (week 5). */
 export const TESTING_MODULE = '@marketing-os/db/testing';
 export const TESTING_FILES = [
@@ -85,6 +91,7 @@ export const ALLOWED_SUBPATH_IMPORTERS = {
   [META_CALLBACKS_MODULE]: ['apps/api/', 'apps/worker/'],
   [META_WEBHOOKS_MODULE]: ['apps/api/', 'apps/worker/'],
   [META_FORWARDER_MODULE]: ['apps/api/', 'apps/worker/'],
+  [SITE_HOSTS_MODULE]: ['apps/api/', 'apps/worker/'],
   [TESTING_MODULE]: TESTING_FILES,
 };
 
@@ -155,17 +162,19 @@ export const workerDatabaseGuardRules = guardRules([
   `!${META_CALLBACKS_MODULE}`,
   `!${META_WEBHOOKS_MODULE}`,
   `!${META_FORWARDER_MODULE}`,
+  `!${SITE_HOSTS_MODULE}`,
 ]);
 
 /**
- * apps/api: the Meta callback store subpath (day 13), the Meta lead-webhook store (day 16) and the forwarder
- * store (day 22).
+ * apps/api: the Meta callback store subpath (day 13), the Meta lead-webhook store (day 16), the forwarder
+ * store (day 22) and the host name lookup (week 6).
  * @type {import('eslint').Linter.RulesRecord}
  */
 export const apiDatabaseGuardRules = guardRules([
   `!${META_CALLBACKS_MODULE}`,
   `!${META_WEBHOOKS_MODULE}`,
   `!${META_FORWARDER_MODULE}`,
+  `!${SITE_HOSTS_MODULE}`,
 ]);
 
 /**

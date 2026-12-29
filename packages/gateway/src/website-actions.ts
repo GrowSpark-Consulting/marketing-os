@@ -31,6 +31,7 @@ import type { TenantTransaction } from '@marketing-os/db';
 import { jobPayloadBaseSchema, jobType } from '@marketing-os/queue';
 import { z } from 'zod';
 import { defineAction, type ActionDefinition, type Allowed } from './actions.js';
+import { claimDomain } from './domains/claims.js';
 import { draftChangedConflict } from './meta/campaign-store.js';
 
 /** Builds and stores the snapshot. Exactly one of `draftVersion` and `rollbackToVersionId`. */
@@ -85,6 +86,8 @@ export interface SitePublishFacts {
 }
 
 export interface DomainGoLiveFacts extends LiveDomain {
+  /** The site that visitors of the domain see. */
+  siteId: string;
   siteName: string;
   /** The number of the site's published version; null: nothing is published yet. */
   publishedVersion: number | null;
@@ -264,8 +267,12 @@ export function websiteActions(website: WebsiteModule | undefined): ActionDefini
       },
       onApprovalRequested: async (tx, input, approval) =>
         module().onApprovalRequested?.(tx, { type: DOMAIN_GO_LIVE_ACTION, input }, approval),
-      inTransaction: async (tx, input, jobId, allowed) =>
-        module().onQueued?.(tx, { type: DOMAIN_GO_LIVE_ACTION, input }, jobId, allowed),
+      inTransaction: async (tx, input, jobId, allowed) => {
+        const { domain, siteId } = await domainFacts(input);
+        // 409 `domain_taken` undoes the approval or the click. The module's job marks it live (D38).
+        await claimDomain(getContext(), domain, siteId, tx);
+        await module().onQueued?.(tx, { type: DOMAIN_GO_LIVE_ACTION, input }, jobId, allowed);
+      },
     }),
   ];
 }

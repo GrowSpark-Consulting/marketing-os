@@ -323,3 +323,12 @@ export {
   businessEraseJob,
 } from './business-deletion/jobs.js';
 export { metaBusinessEraser } from './meta/business-eraser.js';
+// Week 6 (D38): web addresses, and what happens the moment a business is locked or kept.
+export type { BusinessLockHook } from './business-deletion/lock-hooks.js';
+export {
+  claimDomain,
+  markDomainLive,
+  releaseDomain,
+  type ClaimedDomain,
+  type LockedDomain,
+} from './domains/claims.js';

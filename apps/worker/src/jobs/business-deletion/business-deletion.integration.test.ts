@@ -80,7 +80,7 @@ const eraseJob = businessEraseHandler({
 const emailJob = businessDeletionEmailHandler({ email, webAppUrl: 'http://app.test' });
 const gateway = createGateway({
   actions: createActionRegistry(
-    businessDeletionActions({ graceDays: () => Promise.resolve(7), now: clock }),
+    businessDeletionActions({ graceDays: () => Promise.resolve(7), now: clock, lockHooks: [] }),
   ),
   now: clock,
 });
