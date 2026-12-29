@@ -7,7 +7,7 @@
  *    WebP thumbnail to `media` (public).
  * 4. For MP4 videos: copies the file to `media` (public) piece by piece, clearing the metadata boxes on
  *    the way (mp4-metadata.ts); V1 has no ffmpeg, so thumbnailKey stays null.
- * 5. Deletes the `media-incoming` object once the asset is ready or failed.
+ * 5. Deletes the `media-incoming` objects once the asset is ready or failed.
  *
  * A file that cannot be decoded fails at once with a reason; an outage is retried, and the last
  * attempt marks the asset failed, so nothing stays in `processing`. Logs and the activity log hold
@@ -153,7 +153,8 @@ export function mediaProcessHandler(deps: { storage: Storage & RangeStorage }) {
     const incomingKey = assertKeyInBusiness(asset.storageKey, ctx.requireBusinessId());
     const name = `original.${EXT_BY_MIME[asset.contentType] ?? 'bin'}`;
     // Left behind only when storage is down: the scheduled clean-up removes it (cleanup.ts).
-    const deleteIncoming = () => deps.storage.delete(incomingKey).catch(() => undefined);
+    const deleteIncoming = () =>
+      deps.storage.deleteObject('media-incoming', asset.id).catch(() => undefined);
 
     async function fail(failure: MediaFailure, detected?: string | null) {
       await failAsset(ctx, asset as StoredAsset, failure, detected ?? null);
@@ -162,7 +163,17 @@ export function mediaProcessHandler(deps: { storage: Storage & RangeStorage }) {
     }
 
     try {
-      const head = await deps.storage.readHead(incomingKey, HEAD_BYTES);
+      // A video is read several times, and the signed link can still replace the upload meanwhile: what is
+      // checked and published is a private copy that no link can write.
+      const sourceKey =
+        asset.kind === 'video'
+          ? await deps.storage.copy(incomingKey, {
+              area: 'media-incoming',
+              objectId: asset.id,
+              name: 'checked',
+            })
+          : incomingKey;
+      const head = await deps.storage.readHead(sourceKey, HEAD_BYTES);
       const detected = await fileTypeFromBuffer(head);
       const allowed = MEDIA_FILE_TYPES.some((rule) => rule.contentType === asset.contentType);
       if (!allowed || detected?.mime !== asset.contentType) {
@@ -176,7 +187,7 @@ export function mediaProcessHandler(deps: { storage: Storage & RangeStorage }) {
         height?: number;
       };
       if (asset.kind === 'image') {
-        const image = await cleanImage(await deps.storage.read(incomingKey), asset.contentType);
+        const image = await cleanImage(await deps.storage.read(sourceKey), asset.contentType);
         if (image === null) return await fail('unreadable', detected.mime);
         const target = { area: 'media' as const, objectId: asset.id };
         ready = {
@@ -194,7 +205,7 @@ export function mediaProcessHandler(deps: { storage: Storage & RangeStorage }) {
       } else {
         const key = await oneVideoAtATime(async () => {
           const read: ReadExactly = async (start, length) => {
-            const bytes = await deps.storage.readRange(incomingKey, start, length);
+            const bytes = await deps.storage.readRange(sourceKey, start, length);
             // A short answer would shift everything after it.
             if (bytes.byteLength !== length) throw new ServiceUnavailableError();
             return bytes;
