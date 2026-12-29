@@ -38,6 +38,7 @@ export const broadcastInputSchema = z.strictObject({
 });
 export type BroadcastInput = z.infer<typeof broadcastInputSchema>;
 
+/** One post on its own: a change of a published one, or one that its approved plan does not cover. */
 export const postLiveChangeInputSchema = z.strictObject({ postId: z.uuid(), version });
 export type PostLiveChangeInput = z.infer<typeof postLiveChangeInputSchema>;
 
@@ -48,7 +49,10 @@ export const PLAN_KINDS = ['social_content', 'blog_topics'] as const;
 export const planKindSchema = z.enum(PLAN_KINDS);
 export type PlanKind = z.infer<typeof planKindSchema>;
 
-/** The month (at most 62 days) and the number of posts that are approved in one go. */
+/**
+ * The month (at most 62 days) and the number of posts that are approved in one go. `maxItems`: how many are still to be
+ * published; approving a changed plan again starts a new count.
+ */
 export const planApproveInputSchema = z
   .strictObject({
     planId: z.uuid(),
@@ -70,6 +74,8 @@ export type PlanApproveInput = z.infer<typeof planApproveInputSchema>;
 
 /** Why an item is not covered by its approved plan, so it needs an approval of its own. */
 export const PLAN_NOT_COVERED_REASONS = [
+  /** The rules do not let this actor publish planned items, e.g. the AI on Manual (GET …/autonomy, `policy`). */
+  'needs_approval',
   /** No approval of this plan is in force. */
   'plan_not_approved',
   /** The plan was changed after it was approved: approve it again. */

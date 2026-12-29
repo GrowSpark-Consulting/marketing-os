@@ -67,6 +67,8 @@ export const A_TABLES: readonly BusinessTable[] = [
   a('meta_lead_payloads'),
   a('website_leads'),
   a('domain_claims'),
+  a('approved_plans'),
+  a('approved_plan_items'),
   a('ai_usage'),
   a('activity_log'),
   a('meta_connect_states', { export: { skip: 'one-time sign-in states, valid 10 minutes' } }),

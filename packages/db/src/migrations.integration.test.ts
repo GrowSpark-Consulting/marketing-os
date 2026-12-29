@@ -95,7 +95,8 @@ describe('migrations', () => {
     expect(notNull.rows.length).toBeGreaterThan(0);
     for (const row of notNull.rows) expect(row.is_nullable, row.table_name).toBe('NO');
 
-    // Every index on a business-owned table (except its primary key) starts with business_id.
+    // Every index on a business-owned table (except its primary key) starts with business_id. The one exception (D38):
+    // one holder per web address across all businesses.
     const indexes = await db.query<{ table: string; index: string; first_column: string }>(
       `SELECT t.relname AS table, i.relname AS index, a.attname AS first_column
          FROM pg_index x
@@ -108,8 +109,11 @@ describe('migrations', () => {
                        WHERE b.attrelid = t.oid AND b.attname = 'business_id' AND NOT b.attisdropped)`,
     );
     expect(indexes.rows.length).toBeGreaterThan(0);
-    for (const row of indexes.rows)
-      expect(row.first_column, `${row.table}: ${row.index}`).toBe('business_id');
+    for (const row of indexes.rows) {
+      const expected =
+        row.index === 'domain_claims_one_holder_per_domain' ? 'domain' : 'business_id';
+      expect(row.first_column, `${row.table}: ${row.index}`).toBe(expected);
+    }
 
     // Every business_id has a foreign key to businesses.
     const missingFk = await db.query<{ table_name: string }>(

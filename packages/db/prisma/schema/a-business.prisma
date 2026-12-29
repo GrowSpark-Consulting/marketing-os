@@ -99,6 +99,8 @@ model Business {
   segmentSnapshotRecipients SegmentSnapshotRecipient[]
   webhookEvents        WebhookEvent[]
   domainClaims         DomainClaim[]
+  approvedPlans        ApprovedPlan[]
+  approvedPlanItems    ApprovedPlanItem[]
   campaignDrafts       CampaignDraft[]
   metaAdImages         MetaAdImage[]
   metaAdVideos         MetaAdVideo[]

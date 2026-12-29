@@ -9,7 +9,7 @@
  *   click finds it no longer pending (409 approval_not_pending) and queues nothing.
  * - reject (a note is required) and cancel (the requester, or an Owner or Admin) work the same way.
  *
- * - A campaign that changed since it was sent (day 21, D31) cannot be approved: the approval is closed as
+ * - A campaign (day 21, D31) or another record that changed since it was sent cannot be approved: the approval is closed as
  *   `cancelled` and `stale`, its draft opens again, and the person who asked is told to look at it again.
  *
  * An action on ads must still fit the ad account's monthly spend limit (D27), checked again in that
@@ -19,7 +19,6 @@
  */
 import {
   hasPermission,
-  SITE_PUBLISH_ACTION,
   type Approval as ApprovalView,
   type ApprovalConflictReason,
   type ApprovalStatus,
@@ -148,8 +147,19 @@ function conflict(reason: ApprovalConflictReason, status: ApprovalStatus, messag
 }
 
 /** What a draft that changed is a draft of. */
-const what = (row: Pick<Approval, 'actionType'>) =>
-  row.actionType === SITE_PUBLISH_ACTION ? 'website' : 'campaign';
+const WHAT: readonly (readonly [prefix: string, name: string])[] = [
+  ['meta.', 'campaign'],
+  ['site.', 'website'],
+  ['domain.', 'website'],
+  ['whatsapp.', 'broadcast'],
+  ['email.', 'broadcast'],
+  ['social.content_plan.', 'plan'],
+  ['blog.topic_plan.', 'plan'],
+  ['social.', 'post'],
+  ['automation.', 'automation'],
+];
+const what = ({ actionType }: Pick<Approval, 'actionType'>) =>
+  WHAT.find(([prefix]) => actionType.startsWith(prefix))?.[1] ?? 'draft';
 
 function notPending(status: ApprovalStatus) {
   return conflict('approval_not_pending', status, `This approval is already ${status}.`);
@@ -348,7 +358,9 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
           throw new ConflictError(
             what(row) === 'website'
               ? 'This website changed since it was sent for approval, so the request was closed. Review it and publish it again.'
-              : 'This campaign changed since it was sent for approval, so the request was closed. Its draft is open again: review it and submit it again.',
+              : what(row) === 'campaign'
+                ? 'This campaign changed since it was sent for approval, so the request was closed. Its draft is open again: review it and submit it again.'
+                : `This ${what(row)} changed since it was sent for approval, so the request was closed. Review it and submit it again.`,
             { details: { reason: 'draft_changed', status: 'cancelled' } },
           );
         }

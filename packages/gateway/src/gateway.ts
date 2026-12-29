@@ -29,12 +29,20 @@ import {
   recordActivity,
   ValidationError,
   type ActivityMetadata,
+  type ExecutionContext,
 } from '@marketing-os/core';
 import type { TenantTransaction } from '@marketing-os/db';
 import { enqueueInTransaction } from '@marketing-os/queue';
 import type { ActionDefinition, ActionRegistry, ApprovalDescription } from './actions.js';
 import { assertWithinMonthlyLimit, holdMonthlyLimit, type AdAction } from './ad-guardrails.js';
 import { contactConsent, exclusionCounts, type ConsentFilter } from './consent.js';
+import {
+  isCoveredByApprovedPlan,
+  type PlanCoverage,
+  type PlanCoverageOptions,
+  type PlanItem,
+  type PlanRef,
+} from './approved-plans.js';
 import { approvalExpireJob } from './jobs/approval-expire.js';
 import { emailAlertJob } from './jobs/email-alert.js';
 import { APPROVER_ROLES, notifyRoles } from './notifications.js';
@@ -79,6 +87,17 @@ export interface Gateway {
    * expiry), and approving it queues the action's job. A refusal is logged and thrown.
    */
   authorize(request: ExecuteRequest, options?: AuthorizeOptions): Promise<AuthorizeResult>;
+  /**
+   * Week 6 (D40): may this post or blog go out without an approval of its own, because its plan was approved? Ask right
+   * before it is published or scheduled; `covered` also takes one of the plan's places for it (asking again for the
+   * same item takes no second one). Not covered: the item needs its own approval, `reason` says why.
+   */
+  isCoveredByApprovedPlan(
+    ctx: ExecutionContext,
+    plan: PlanRef,
+    item: PlanItem,
+    options?: PlanCoverageOptions,
+  ): Promise<PlanCoverage>;
 }
 
 export interface AuthorizeOptions {
@@ -450,6 +469,9 @@ export function createGateway(options: GatewayOptions): Gateway {
   }
 
   return {
+    isCoveredByApprovedPlan: (ctx, plan, item, coverage) =>
+      isCoveredByApprovedPlan(options.platform, ctx, plan, item, coverage),
+
     async execute(request) {
       if (options.actions.get(request.type)?.authorizeOnly === true) {
         // Requested only through `authorize` by the module that owns it (day 15): as unknown here.

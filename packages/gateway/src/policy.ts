@@ -109,7 +109,7 @@ const levelNow = async () =>
   'manual';
 
 /** Who asks, in the words of the policy table. A Viewer has no permission for any action. */
-const actorOf = (
+export const actorOf = (
   type: 'user' | 'ai' | 'system',
   role: Role | undefined,
 ): PolicyActor | undefined => (type !== 'user' ? type : role === 'viewer' ? undefined : role);
@@ -140,7 +140,7 @@ export async function route(
   /** The contacts it messages: at least that many people are reached, whatever the action says. */
   recipients?: number,
 ): Promise<Route> {
-  const declared = action.limits(input, ad);
+  const declared = await action.limits(input, ad);
   const reached =
     recipients === undefined
       ? declared?.peopleReached

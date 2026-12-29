@@ -107,7 +107,7 @@ export interface ActionSpec<I, S extends JobPayloadSchema> {
   toJobPayload(input: I, base: ActionJobBase): z.input<S>;
   describe(input: I): ApprovalDescription | Promise<ApprovalDescription>;
   /** `ad`: what `adAction` answered, for an action on ads. */
-  limits?(input: I, ad: AdAction | undefined): ActionLimits;
+  limits?(input: I, ad: AdAction | undefined): ActionLimits | Promise<ActionLimits>;
   /** Undefined: this request does nothing to ads (only for an action that is not `meta.*`). */
   adAction?(input: I): Promise<AdAction | undefined>;
   check?(input: I): Promise<void>;
@@ -136,7 +136,7 @@ export interface ActionDefinition {
   confirmation(input: unknown): Promise<Record<string, unknown> | undefined>;
   toJobPayload(input: unknown, base: ActionJobBase): JobPayloadBase;
   describe(input: unknown): Promise<ApprovalDescription>;
-  limits(input: unknown, ad?: AdAction): ActionLimits | undefined;
+  limits(input: unknown, ad?: AdAction): Promise<ActionLimits | undefined>;
   adAction(input: unknown): Promise<AdAction | undefined>;
   check(input: unknown): Promise<void>;
   inTransaction(
@@ -197,7 +197,7 @@ export function defineAction<I, S extends JobPayloadSchema>(
     toJobPayload: (input: unknown, base: ActionJobBase) =>
       spec.toJobPayload(input as I, base) as JobPayloadBase,
     describe: async (input: unknown) => spec.describe(input as I),
-    limits: (input: unknown, ad?: AdAction) => spec.limits?.(input as I, ad),
+    limits: async (input: unknown, ad?: AdAction) => spec.limits?.(input as I, ad),
     adAction: async (input: unknown) => spec.adAction?.(input as I),
     check: async (input: unknown) => {
       await spec.check?.(input as I);

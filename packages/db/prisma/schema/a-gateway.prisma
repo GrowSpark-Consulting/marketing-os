@@ -54,6 +54,8 @@ model Approval {
   campaigns Campaign[] @relation("CampaignPublishApproval")
   /// Day 20: the campaign whose change waits for it.
   campaignChanges Campaign[] @relation("CampaignChangeApproval")
+  /// Week 6: the plan it approved.
+  approvedPlans ApprovedPlan[]
 
   // The inbox: pending first, newest first.
   @@index([businessId, status, id])

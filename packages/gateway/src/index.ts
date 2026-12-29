@@ -23,6 +23,14 @@ export {
   type ApprovalsOptions,
   type ListApprovalsInput,
 } from './approvals.js';
+export type { PlanCoverage, PlanCoverageOptions, PlanItem, PlanRef } from './approved-plans.js';
+export {
+  moduleActionJobs,
+  moduleActions,
+  type ActionFacts,
+  type ActionModule,
+  type ActionModules,
+} from './module-actions.js';
 export { getAutonomy, updateAutonomy } from './autonomy.js';
 export { listPolicies, policyOf, type PolicySource } from './policy-table.js';
 export { contactEraseAction, contactEraseJob } from './contact-erase.js';

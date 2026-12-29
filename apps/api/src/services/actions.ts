@@ -14,6 +14,8 @@ import {
   scheduledTaskChangeAction,
   testAiGenerationAction,
   testBroadcastAction,
+  moduleActions,
+  type ActionModules,
   type ActionRegistry,
   type BusinessLockHook,
   type CampaignDrafts,
@@ -31,6 +33,8 @@ export function apiActionRegistry(deps: {
   campaignDrafts: Pick<CampaignDrafts, 'launchPlan'>;
   /** Developer B's website module (D33). Until it is there, its two actions answer 503. */
   website?: WebsiteModule;
+  /** The other modules of Developer B (D40), as they come. An action whose module is missing answers 503. */
+  modules?: ActionModules;
   /** Platform settings: how long an Owner can cancel a deletion (week 5, D36). */
   platform: Pick<PlatformStore, 'getSetting'>;
   /** What modules change at once when a business is locked or kept (D38). server.ts lists them. */
@@ -50,5 +54,6 @@ export function apiActionRegistry(deps: {
     scheduledTaskChangeAction(deps.now),
     ...campaignActions({ drafts: deps.campaignDrafts, now: deps.now }),
     ...websiteActions(deps.website),
+    ...moduleActions(deps.modules),
   ]);
 }
