@@ -7,6 +7,7 @@
 import {
   adCopySchema,
   adPolicyCheckSchema,
+  adVideoThumbnailListSchema,
   audienceEstimateSchema,
   audienceSuggestionsSchema,
   campaignDraftListSchema,
@@ -168,6 +169,15 @@ export function createCampaignsEndpoints(getToken: GetToken) {
         path: `${draft(businessId, draftId)}/audience-suggestions`,
         idempotencyKey: key,
         schema: audienceSuggestionsSchema,
+      }),
+
+    /** Facebook's pictures of the draft's video: show them at once, their addresses expire. */
+    listVideoThumbnails: (businessId: string, draftId: string, signal?: AbortSignal) =>
+      apiRequest(getToken, {
+        path: `${draft(businessId, draftId)}/video-thumbnails`,
+        method: 'GET',
+        schema: adVideoThumbnailListSchema,
+        ...withSignal(signal),
       }),
 
     /** Looks at the SAVED texts; the result is kept on the draft until they change. */

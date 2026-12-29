@@ -6,7 +6,10 @@
 import {
   AD_STEP_LIMITS as LIMITS,
   type AdCard,
+  type AdFormat,
   type AdPolicyFlag,
+  type AdVideo,
+  type AdVideoThumbnail,
   type CallToAction,
   type CampaignStepData,
   type CampaignStepIssue,
@@ -23,10 +26,14 @@ import { formatMoney } from '@/lib/format';
 import { result, type StepCheck } from './campaign-rules';
 
 type AdImageStatus = AdCard['imageStatus'];
+/** Where the chosen video is on its way to Facebook. */
+export type VideoFacts = Pick<AdVideo, 'videoStatus' | 'reason'>;
 export type StoredCard = { mediaId: string; headline: string | null; description: string | null };
 export type StoredAd = {
-  format: 'single_image' | 'carousel' | null;
+  format: AdFormat | null;
   cards: StoredCard[];
+  /** For `single_video` only; the cards then stay as they are, unused. */
+  video: { mediaId: string; thumbnail: AdVideoThumbnail | null } | null;
   primaryText: string | null;
   headline: string | null;
   description: string | null;
@@ -96,6 +103,8 @@ function imageProblem(
   const ratio = width / height;
   if (
     format !== 'carousel' &&
+    // The still picture of a video has the shape of the video.
+    format !== 'single_video' &&
     (ratio < LIMITS.image.singleRatioMin * 0.99 || ratio > LIMITS.image.singleRatioMax * 1.01)
   ) {
     return {
@@ -109,27 +118,93 @@ function imageProblem(
   return null;
 }
 
+function videoProblem(
+  media: MediaAsset | undefined,
+): Pick<CampaignStepIssue, 'code' | 'message'> | null {
+  if (media === undefined || media.status === 'failed') {
+    return {
+      code: 'video_missing',
+      message:
+        media === undefined
+          ? 'This video was deleted from your media library. Choose another one.'
+          : 'This file could not be prepared. Choose another video.',
+    };
+  }
+  if (!(LIMITS.video.contentTypes as readonly string[]).includes(media.contentType)) {
+    return { code: 'video_type', message: 'Facebook ads need an MP4 video. Choose another one.' };
+  }
+  return media.status === 'ready'
+    ? null
+    : {
+        code: 'video_not_ready',
+        message: 'This video is still being prepared. Try again in a moment.',
+      };
+}
+
+function videoIssues(
+  { video, format }: StoredAd,
+  facts: VideoFacts | null,
+  mediaOf: (id: string) => MediaAsset | undefined,
+  imageStatusOf: (id: string) => AdImageStatus,
+): CampaignStepIssue[] {
+  if (video === null) {
+    return [{ path: 'video.mediaId', code: 'required', message: 'Choose a video.' }];
+  }
+  const issues: CampaignStepIssue[] = [];
+  const problem = videoProblem(mediaOf(video.mediaId));
+  if (problem !== null) issues.push({ path: 'video.mediaId', ...problem });
+  else if (facts?.videoStatus === 'failed') {
+    issues.push({
+      path: 'video.mediaId',
+      code: 'video_failed',
+      message: facts.reason ?? 'Facebook could not use this video. Choose another one.',
+    });
+  }
+  const path = 'video.thumbnail';
+  const { thumbnail } = video;
+  if (thumbnail === null) {
+    const message = 'Choose the picture shown before the video plays.';
+    issues.push({ path, code: 'required', message });
+  } else if (thumbnail.source === 'media') {
+    const wrong = imageProblem(mediaOf(thumbnail.mediaId), format);
+    if (wrong !== null) issues.push({ path, ...wrong });
+    else if (imageStatusOf(thumbnail.mediaId) === 'refused') {
+      issues.push({
+        path,
+        code: 'image_refused',
+        message:
+          'Facebook did not accept this picture. Choose another one, or pick it again to try once more.',
+      });
+    }
+  }
+  return issues;
+}
+
 export function checkAd(
   data: StoredAd,
   buttons: readonly CallToAction[],
   mediaOf: (id: string) => MediaAsset | undefined,
   imageStatusOf: (id: string) => AdImageStatus,
+  video: VideoFacts | null,
 ): StepCheck {
   const issues: CampaignStepIssue[] = [];
   const warnings: CampaignStepWarning[] = [];
   const add = (path: string, code: CampaignStepIssue['code'], message: string) =>
     issues.push({ path, code, message });
   const carousel = data.format === 'carousel';
+  const withVideo = data.format === 'single_video';
+  const cards = withVideo ? [] : data.cards;
 
-  if (data.format === null) add('format', 'required', 'Choose one image or a carousel.');
-  if (data.cards.length === 0) {
+  if (data.format === null) add('format', 'required', 'Choose one image, a carousel or a video.');
+  if (withVideo) issues.push(...videoIssues(data, video, mediaOf, imageStatusOf));
+  else if (data.cards.length === 0) {
     add('cards', 'required', carousel ? 'Choose at least 2 images.' : 'Choose an image.');
   } else if (carousel && data.cards.length < LIMITS.carouselCardsMin) {
     add('cards', 'required', 'A carousel needs at least 2 images. Add another one.');
   } else if (data.format === 'single_image' && data.cards.length > 1) {
     add('cards', 'card_count', 'Use one image only, or change the format to a carousel.');
   }
-  data.cards.forEach((card, index) => {
+  cards.forEach((card, index) => {
     const path = `cards.${String(index)}.mediaId`;
     const media = mediaOf(card.mediaId);
     const problem = imageProblem(media, data.format);
@@ -200,6 +275,7 @@ export type ChecklistFacts = {
   steps: Record<'campaign' | 'adSet' | 'ad' | 'leadCollection', StepCheck>;
   campaign: CampaignStepData;
   ad: StoredAd;
+  video: VideoFacts | null;
   method: LeadMethod | null;
   form: LeadForm | undefined;
   account: Extract<ConnectedAsset, { kind: 'ad_account' }>;
@@ -273,7 +349,8 @@ function pixel({ method, hasPixel }: ChecklistFacts): Outcome | null {
       );
 }
 
-function images({ ad, steps }: ChecklistFacts): Outcome {
+function images({ ad, steps }: ChecklistFacts): Outcome | null {
+  if (ad.format === 'single_video') return null;
   if (ad.cards.length === 0) return fail('No image is chosen.', 'Choose one in step 3.', 'ad');
   const [first, ...others] = steps.ad.issues.filter(({ path }) => path.startsWith('cards'));
   if (first === undefined) return pass('The images meet Facebook’s rules.');
@@ -284,6 +361,29 @@ function images({ ad, steps }: ChecklistFacts): Outcome {
     first.message,
     'ad',
   );
+}
+
+function videoOf({ ad, steps, video }: ChecklistFacts): Outcome | null {
+  if (ad.format !== 'single_video') return null;
+  const first = steps.ad.issues.find(({ path }) => path.startsWith('video.'));
+  if (first !== undefined) {
+    return fail(
+      first.path === 'video.thumbnail'
+        ? 'The thumbnail of the video is not right yet.'
+        : ad.video === null
+          ? 'No video is chosen.'
+          : 'The video cannot be used yet.',
+      first.message,
+      'ad',
+    );
+  }
+  return video?.videoStatus === 'ready'
+    ? pass('The video is ready on Facebook and has a thumbnail.')
+    : warning(
+        'Facebook is still preparing the video.',
+        'You can submit the campaign now: it goes on by itself when the video is ready.',
+        'ad',
+      );
 }
 
 function landingPage({ method, landingPage: opened }: ChecklistFacts): Outcome | null {
@@ -383,6 +483,7 @@ export function checklistOf(facts: ChecklistFacts): LaunchChecklist {
     ],
     ['pixel', 'Pixel', pixel(facts)],
     ['images', 'Images', images(facts)],
+    ['video', 'Video', videoOf(facts)],
     [
       'privacy_link',
       'Privacy policy',

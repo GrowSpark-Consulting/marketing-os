@@ -385,6 +385,8 @@ const ISSUE_CODE_MESSAGES: Readonly<Record<string, string>> = {
 
 /** The sentence for one validation issue: by its reason code when known, else its message. */
 export function describeIssueCode(issue: ValidationIssue): string {
+  // Our sentence for `unknown_media` is about an image; the server's says what it is.
+  if (issue.code === 'unknown_media' && issue.path === 'video.mediaId') return issue.message;
   return ISSUE_CODE_MESSAGES[issue.code] ?? issue.message;
 }
 

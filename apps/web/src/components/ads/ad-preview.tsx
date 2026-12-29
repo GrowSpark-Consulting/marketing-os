@@ -1,6 +1,7 @@
 import { CALL_TO_ACTION_OPTIONS, type CallToAction } from '@marketing-os/contracts';
 import { Card } from '@/components/ui/card';
-import { AdImage, type AdMediaMap } from './ad-media';
+import { Badge } from '@/components/ui/badge';
+import { AdImage, Picture, type AdMediaMap } from './ad-media';
 import type { adView } from './campaign-model';
 
 export const buttonLabel = (value: CallToAction) =>
@@ -10,15 +11,19 @@ export const buttonLabel = (value: CallToAction) =>
 export function AdPreview({
   view,
   media,
+  suggested,
   name,
 }: {
   view: ReturnType<typeof adView>;
   media: AdMediaMap;
+  /** The address of the thumbnail, when it is one Facebook made from the video. */
+  suggested: string | null;
   /** Shown as the advertiser. */
   name: string;
 }) {
   const carousel = view.format === 'carousel';
   const cards = carousel ? view.cards : view.cards.slice(0, 1);
+  const thumbnail = view.video?.thumbnail ?? null;
   const button =
     view.callToAction === null ? null : (
       <span className="shrink-0 rounded-md bg-surface-pressed px-3 py-1 text-caption font-semibold text-fg">
@@ -74,6 +79,24 @@ export function AdPreview({
               </li>
             ))}
           </ul>
+        ) : view.format === 'single_video' ? (
+          <>
+            <div className="relative">
+              {thumbnail?.source === 'media' ? (
+                <AdImage
+                  media={media.get(thumbnail.mediaId)}
+                  full
+                  className="aspect-[1.2] w-full"
+                />
+              ) : (
+                <Picture src={suggested} className="aspect-[1.2] w-full" />
+              )}
+              <span className="absolute start-2 bottom-2">
+                <Badge>Video</Badge>
+              </span>
+            </div>
+            {texts(view.headline, view.description)}
+          </>
         ) : (
           <>
             <AdImage
