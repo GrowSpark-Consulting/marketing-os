@@ -1,4 +1,5 @@
 import {
+  AI_PAUSED_BY_OWNER_REASON,
   AI_RATE_LIMITED_REASON,
   aiAllowanceReachedDetailsSchema,
   aiConfirmRequiredDetailsSchema,
@@ -12,6 +13,7 @@ import {
   AD_SPEND_CONFLICT_REASONS,
   CAMPAIGN_CONFLICT_REASONS,
   checklistConflictDetailsSchema,
+  DOMAIN_TAKEN_REASON,
   type AD_SPEND_LIMIT_REFUSED_CODES,
   type AiEstimate,
   type BRAIN_CONFLICT_REASONS,
@@ -199,7 +201,9 @@ type ModuleConflictReason =
   | (typeof META_CONFLICT_REASONS)[number]
   | (typeof LEAD_FORM_CONFLICT_REASONS)[number]
   | (typeof CAMPAIGN_DRAFT_CONFLICT_REASONS)[number]
-  | (typeof CAMPAIGN_AI_CONFLICT_REASONS)[number];
+  | (typeof CAMPAIGN_AI_CONFLICT_REASONS)[number]
+  | typeof AI_PAUSED_BY_OWNER_REASON
+  | typeof DOMAIN_TAKEN_REASON;
 
 const MODULE_CONFLICT_MESSAGES: Record<ModuleConflictReason, string> = {
   draft_superseded:
@@ -242,6 +246,8 @@ const MODULE_CONFLICT_MESSAGES: Record<ModuleConflictReason, string> = {
   brain_too_empty:
     'The Business Brain says too little to write from. Add your services or a description there first.',
   no_ad_text: 'Write and save the text of the ad first.',
+  [AI_PAUSED_BY_OWNER_REASON]: 'AI is paused for this business. An Owner can switch it on again.',
+  [DOMAIN_TAKEN_REASON]: 'This web address is already used on Marketing OS. Choose another one.',
 };
 
 const MODULE_CONFLICT_REASONS = new Set<string>(Object.keys(MODULE_CONFLICT_MESSAGES));
@@ -284,6 +290,10 @@ export function failedChecklistItems(error: unknown): readonly ChecklistItem[] {
   const details = checklistConflictDetailsSchema.safeParse((error as ApiRequestError).details);
   return details.success ? details.data.items : [];
 }
+
+/** 409 `not_ready` of a module's action (Week 6, D40): the API says in a sentence what is missing. */
+const isActionNotReady = (error: unknown): error is ApiRequestError =>
+  error instanceof ApiRequestError && error.code === 'CONFLICT' && reasonOf(error) === 'not_ready';
 
 /** The 403 the upload helper raises when storage refuses the signed link (expired or changed). */
 export function isUploadLinkExpired(error: unknown): boolean {
@@ -474,6 +484,7 @@ export function describeError(error: unknown): string {
   ) {
     return error.message;
   }
+  if (isActionNotReady(error)) return error.message;
   const moduleConflict = moduleConflictReason(error);
   if (moduleConflict) return MODULE_CONFLICT_MESSAGES[moduleConflict];
   const approval = approvalConflict(error);

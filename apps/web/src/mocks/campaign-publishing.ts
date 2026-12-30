@@ -96,6 +96,8 @@ export type MockCampaign = Pick<
     changeSince?: number | null;
     /** The budget that waits for approval. */
     pendingBudget?: Money | null;
+    /** The budget when `day` began in the ad account's timezone, kept from the first change of that day. */
+    budgetDayStart?: { day: string; amountMinor: number } | null;
     /** The start in Scheduled Tasks is paused. */
     startPaused?: boolean;
     resultDays?: MockResultDay[];
@@ -434,6 +436,15 @@ function startChange(row: MockCampaign, kind: CampaignChangeKind, budget: Money 
   });
 }
 
+/** Today in the ad account's timezone, as YYYY-MM-DD. */
+const accountDay = ({ adAccount }: MockCampaign) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: adAccount.timezone }).format(new Date());
+
+const budgetAtDayStart = (row: MockCampaign): number =>
+  row.budgetDayStart?.day === accountDay(row)
+    ? row.budgetDayStart.amountMinor
+    : row.budget.amountMinor;
+
 /** The approval of a change was decided, or Facebook answered. */
 function settleChange(db: MockDb, row: MockCampaign): boolean {
   if (row.pendingApproval) {
@@ -451,7 +462,10 @@ function settleChange(db: MockDb, row: MockCampaign): boolean {
   if (change.kind === 'pause') Object.assign(row, { status: 'paused', pausedReason: 'person' });
   else if (change.kind === 'resume') {
     Object.assign(row, { status: 'active', pausedReason: null, hold: null });
-  } else if (change.budget !== null) row.budget = change.budget;
+  } else if (change.budget !== null) {
+    row.budgetDayStart = { day: accountDay(row), amountMinor: budgetAtDayStart(row) };
+    row.budget = change.budget;
+  }
   return true;
 }
 
@@ -746,6 +760,39 @@ const resume: Run = (row, db, { decides }) => {
   return 202;
 };
 
+/**
+ * The API's defaults of `limits` (GET …/autonomy). Mock-only: the mock has no autonomy settings, so a business
+ * cannot change them here.
+ */
+const BUDGET_CHANGE_PERCENT_PER_DAY = 20;
+const BUDGET_CHANGE_PER_DAY: Money = { amountMinor: 200_000, currency: 'INR' };
+
+/**
+ * Whether a new budget waits for approval (D39; packages/gateway/src/ad-guardrails.ts). `decider`: an Owner or
+ * Admin. No mock route is called by the AI: its rule stands here so that a mock of the AI's work can use it. On
+ * Assist and Manual all its changes wait, cuts too, and so they do within Autopilot's default limits.
+ */
+export function mockBudgetNeedsApproval({
+  by,
+  now,
+  dayStartMinor,
+  next,
+}: {
+  by: 'decider' | 'editor' | 'ai';
+  now: Money;
+  dayStartMinor: number;
+  next: Money;
+}): boolean {
+  if (by === 'ai') return true;
+  if (by === 'decider' || next.amountMinor <= now.amountMinor) return false;
+  const raise = next.amountMinor - dayStartMinor;
+  if (raise * 100 > BUDGET_CHANGE_PERCENT_PER_DAY * dayStartMinor) return true;
+  // Nothing is converted: in another currency only the percentage counts.
+  return (
+    next.currency === BUDGET_CHANGE_PER_DAY.currency && raise > BUDGET_CHANGE_PER_DAY.amountMinor
+  );
+}
+
 const setBudget =
   (budget: Money): Run =>
   (row, db, { auth, decides }) => {
@@ -753,10 +800,15 @@ const setBudget =
     if (actionsOf(row).editBudget !== true) {
       throw stateConflict(row, 'Only the budget of a running or paused campaign can be changed.');
     }
-    assertBudgetFits(db, row, budget);
-    const change = Math.abs(budget.amountMinor - row.budget.amountMinor);
-    // More than 20 % (D27). The API counts from the start of the day; here, from the budget now.
-    if (decides || change * 5 <= row.budget.amountMinor) {
+    // Spending less is never refused by the monthly limit.
+    if (budget.amountMinor > row.budget.amountMinor) assertBudgetFits(db, row, budget);
+    const waits = mockBudgetNeedsApproval({
+      by: decides ? 'decider' : 'editor',
+      now: row.budget,
+      dayStartMinor: budgetAtDayStart(row),
+      next: budget,
+    });
+    if (!waits) {
       startChange(row, 'budget', budget);
       return 202;
     }

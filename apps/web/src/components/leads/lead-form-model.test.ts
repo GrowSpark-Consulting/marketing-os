@@ -11,7 +11,7 @@ import {
 
 const PAGE = '01950000-0000-7000-8000-000000002001';
 const draft = (part: Partial<LeadFormDraft> = {}): LeadFormDraft => ({
-  ...emptyLeadForm({ pageId: PAGE, privacyUrl: '' }),
+  ...emptyLeadForm({ pageId: PAGE, privacyUrl: '', businessName: 'Asha Dental' }),
   name: 'Check-up',
   thankYouTitle: 'Thank you',
   ...part,
@@ -27,6 +27,18 @@ describe('lead form draft', () => {
       locale: 'en_US',
       questions: [{ type: 'full_name' }, { type: 'phone' }],
       thankYou: { title: 'Thank you', button: 'none' },
+    });
+  });
+
+  it('starts with both consent boxes off, and the approved words ready', () => {
+    const { whatsapp, email } = draft();
+    expect(whatsapp).toEqual({
+      on: false,
+      text: 'Yes, Asha Dental may send me updates and offers on WhatsApp. I can stop anytime by replying STOP.',
+    });
+    expect(email).toEqual({
+      on: false,
+      text: 'Yes, Asha Dental may email me updates and offers. I can unsubscribe anytime.',
     });
   });
 
