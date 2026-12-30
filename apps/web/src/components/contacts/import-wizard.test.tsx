@@ -255,6 +255,19 @@ describe('ImportWizard', () => {
     expect(whatsapp.queryByText(/^I confirm/)).toBeNull();
   });
 
+  it('asks how and when they agreed under “Yes”, before the other answer', async () => {
+    const user = userEvent.setup();
+    renderWizard({ consentBases: IMPORT_CONSENT_BASES });
+    await user.click(continueButton());
+    const whatsapp = within(screen.getByRole('group', { name: 'WhatsApp' }));
+    await user.click(whatsapp.getByRole('radio', { name: /^Yes, they agreed/ }));
+    const note = whatsapp.getByLabelText('How and when did they agree?');
+    const follows = (first: Element, second: Element) =>
+      Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(whatsapp.getByText(/^I confirm these contacts agreed/), note)).toBe(true);
+    expect(follows(note, whatsapp.getByRole('radio', { name: /^No \/ not sure/ }))).toBe(true);
+  });
+
   it('keeps the choices when going back', async () => {
     const user = userEvent.setup();
     renderWizard();
