@@ -18,7 +18,6 @@ import {
   type PolicySource,
   createPublishSwitch,
   emailAlertHandler,
-  leadReceivedHandler,
   metaBusinessEraser,
   type BusinessEraser,
   metaAdImagesSendHandler,
@@ -43,7 +42,11 @@ import {
 import type { BrainMemoryStore } from '@marketing-os/db';
 import type { BusinessErasureStore, MaintenanceStore } from '@marketing-os/db/maintenance';
 import type { SafeFetcher } from '@marketing-os/core/fetch';
-import { invitationEmailHandler, type InvitationEmailDependencies } from '@marketing-os/queue';
+import {
+  eventHandlers,
+  invitationEmailHandler,
+  type InvitationEmailDependencies,
+} from '@marketing-os/queue';
 import { getContext } from '@marketing-os/core';
 import {
   assertKeyInBusiness,
@@ -182,7 +185,7 @@ export function jobDefinitions(deps: WorkerDependencies) {
     metaLeadProcessHandler(deps.metaLeads),
     metaLeadsSafetyNetHandler(deps.metaLeads),
     metaLeadsCleanupHandler(deps.metaLeads),
-    leadReceivedHandler(),
+    ...eventHandlers([]),
     metaAdImagesSendHandler(adImages),
     metaAdVideoHandler(adVideos),
     metaCampaignPublishHandler(campaignPublisher),

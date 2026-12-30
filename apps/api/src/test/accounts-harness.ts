@@ -58,7 +58,6 @@ import {
   createNotifications,
   createPublishSwitch,
   emailAlertHandler,
-  leadReceivedHandler,
   metaAdImagesSendHandler,
   metaAdVideoHandler,
   metaAssetsSyncHandler,
@@ -82,7 +81,12 @@ import {
   type MetaConnections,
   type MetaLeads,
 } from '@marketing-os/gateway';
-import { createQueues, invitationEmailHandler, type Queues } from '@marketing-os/queue';
+import {
+  createQueues,
+  eventHandlers,
+  invitationEmailHandler,
+  type Queues,
+} from '@marketing-os/queue';
 import {
   assertKeyInBusiness,
   createS3Storage,
@@ -405,7 +409,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
           metaLeadProcessHandler(meta.leads),
           metaLeadsSafetyNetHandler(meta.leads),
           metaLeadsCleanupHandler(meta.leads),
-          leadReceivedHandler(),
+          ...eventHandlers([]),
           ...metaJobsOf(meta),
         ];
   const jobs = [

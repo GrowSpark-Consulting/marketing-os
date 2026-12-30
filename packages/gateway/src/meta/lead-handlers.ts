@@ -2,7 +2,7 @@
  * Worker handlers for the day 16 lead jobs. The worker builds one MetaLeads service (vault and Meta
  * client) and passes it here. Logs carry IDs and counts only.
  */
-import { defineJob, failureCode, leadReceivedJob } from '@marketing-os/queue';
+import { defineJob, failureCode } from '@marketing-os/queue';
 import { metaLeadProcessJob, metaLeadsCleanupJob, metaLeadsSafetyNetJob } from './jobs.js';
 import type { MetaLeads } from './leads.js';
 
@@ -39,16 +39,5 @@ export function metaLeadsCleanupHandler(leads: MetaLeads) {
     const counts = await leads.cleanup(payload.scheduledTaskId);
     logger.info(counts, 'raw lead data cleaned up');
     return counts;
-  });
-}
-
-/**
- * `lead.received` (outbox): nothing consumes it yet. The WhatsApp instant reply (Developer B, later)
- * replaces this with its own handler; until then the event is accepted and logged by ID.
- */
-export function leadReceivedHandler() {
-  return defineJob(leadReceivedJob, ({ payload, logger }) => {
-    logger.info({ eventId: payload.event.id, leadId: payload.event.entityId }, 'lead.received');
-    return Promise.resolve({ consumers: 0 });
   });
 }

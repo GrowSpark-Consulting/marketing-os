@@ -128,7 +128,7 @@ export function failureCode(error: unknown): string {
 }
 
 /** True when retrying cannot help: an AppError for a client-side problem (4xx). */
-function isFinal(error: unknown): boolean {
+export function isFinal(error: unknown): boolean {
   return (
     error instanceof UnrecoverableError ||
     error instanceof JobRefusedError ||

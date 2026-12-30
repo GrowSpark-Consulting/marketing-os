@@ -2,7 +2,7 @@
  * Domain events (DEV-A plan section 5; docs/events/README.md). Every event uses one versioned
  * envelope, `DomainEvent<T>`. Events travel through the outbox as jobs (CLAUDE.md rule 8): the
  * change and its event are written in the same transaction, and the job ID is `event-{id}`, so an
- * event is queued once. Consumers deduplicate by `id` and must be safe to retry.
+ * event is queued once. Each consumer handles an event ID once (its inbox, D43) and must be safe to retry.
  *
  * Payloads hold IDs, flags and counts only (rule 8: never message text or personal data). A consumer
  * reads what it needs (the contact's phone, the consent record) through the tenant client of the
@@ -38,7 +38,16 @@ export function domainEventSchema<T extends z.ZodType>(data: T) {
   });
 }
 
-/** The event types written today. Consumers ignore types they do not know. */
+/**
+ * What every version of every event has. An event on its way is checked with this only, so a newer version, written by a
+ * newer deployment, reaches the consumers; each of them then checks the versions it knows (D43).
+ */
+export const domainEventEnvelopeSchema = z.looseObject({
+  ...domainEventSchema(z.record(z.string(), z.unknown())).shape,
+});
+export type DomainEventEnvelope = z.infer<typeof domainEventEnvelopeSchema>;
+
+/** The event types written today. */
 export const DOMAIN_EVENT_TYPES = ['lead.received'] as const;
 export type DomainEventType = (typeof DOMAIN_EVENT_TYPES)[number];
 

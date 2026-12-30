@@ -21,6 +21,7 @@ export {
   BACKGROUND_PRIORITY,
   findJobType,
   isValidJobId,
+  jobAttempts,
   jobPayloadBaseSchema,
   jobPriority,
   jobType,
@@ -34,6 +35,15 @@ export {
 export { aiTestJob, type AiTestResult } from './jobs/ai-test.js';
 export { brainChangedJob } from './jobs/brain-changed.js';
 export { leadReceivedJob, publishLeadReceived } from './jobs/domain-events.js';
+export {
+  defineEventConsumer,
+  EVENT_MAX_ATTEMPTS,
+  EVENT_RETRY_DELAYS_MS,
+  eventDeliverJob,
+  eventHandlers,
+  type EventConsumer,
+  type EventConsumerArgs,
+} from './events.js';
 export {
   BROCHURE_UPLOAD_EXPIRY_MS,
   brainBrochureCleanupJob,

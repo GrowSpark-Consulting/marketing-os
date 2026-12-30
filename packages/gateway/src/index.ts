@@ -272,7 +272,6 @@ export {
   type StoreResult,
 } from './meta/leads.js';
 export {
-  leadReceivedHandler,
   metaLeadProcessHandler,
   metaLeadsCleanupHandler,
   metaLeadsSafetyNetHandler,

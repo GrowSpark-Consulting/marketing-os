@@ -6,11 +6,18 @@
  * so it is queued once even if the relay queues the row twice. Payloads hold IDs and flags only.
  *
  * `lead.received` (v1): a new lead from a Meta instant form (day 16) or a website form (Developer B,
- * Week 4). Imported contacts never write it (D24). Its consumer today only records that it was seen;
- * the WhatsApp instant reply (Developer B) is added to the worker's handler later.
+ * Week 4). Imported contacts never write it (D24). Its consumers: ../events.ts (D43).
+ *
+ * The job checks the envelope only, so that a newer version is parked by the consumers that do not know it, instead of
+ * failing here. What is published is checked in full.
  */
 import { getContext } from '@marketing-os/core';
-import { leadReceivedEventSchema, type LeadReceivedEvent } from '@marketing-os/contracts';
+import {
+  domainEventEnvelopeSchema,
+  leadReceivedEventSchema,
+  type LeadReceivedEvent,
+} from '@marketing-os/contracts';
+import { z } from 'zod';
 import { jobPayloadBaseSchema, jobType } from '../job-type.js';
 import { enqueueInTransaction, type OutboxWriter } from '../outbox.js';
 
@@ -18,7 +25,10 @@ export const leadReceivedJob = jobType({
   name: 'lead.received',
   queue: 'default',
   actor: 'system',
-  schema: jobPayloadBaseSchema.extend({ event: leadReceivedEventSchema }),
+  schema: jobPayloadBaseSchema.extend({
+    event: domainEventEnvelopeSchema.extend({ type: z.literal('lead.received') }),
+  }),
+  attempts: 10,
   jobId: (payload) => `event-${payload.event.id}`,
 });
 
@@ -34,7 +44,7 @@ export async function publishLeadReceived(
   const { jobId } = await enqueueInTransaction(tx, leadReceivedJob, {
     businessId: event.businessId,
     correlationId: ctx.correlationId,
-    event,
+    event: leadReceivedEventSchema.parse(event),
   });
   return { jobId };
 }

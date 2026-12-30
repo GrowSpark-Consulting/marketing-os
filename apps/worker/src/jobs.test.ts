@@ -59,11 +59,12 @@ describe('worker job definitions', () => {
       'meta.assets_sync',
       'meta.token_health',
       'meta.data_deletion',
-      // Day 16: leads from Meta instant forms, and the lead.received event (no consumer yet).
+      // Day 16: leads from Meta instant forms, and the lead.received event. Week 7: its delivery to each consumer.
       'meta.lead_process',
       'meta.leads_safety_net',
       'meta.leads_cleanup',
       'lead.received',
+      'event.deliver',
       // Day 18: a draft's images to the ad account's image library.
       'meta.ad_images_send',
       // Day 22: one video of a campaign draft → the ad account.
