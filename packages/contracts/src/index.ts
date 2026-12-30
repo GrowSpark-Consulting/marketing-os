@@ -14,6 +14,7 @@ export * from './shared/campaign-ad-steps.js';
 export * from './shared/campaign-checklist.js';
 export * from './shared/campaign-drafts.js';
 export * from './shared/campaigns.js';
+export * from './shared/consent-wording.js';
 export * from './shared/contact-channels.js';
 export * from './shared/contact-imports.js';
 export * from './shared/contact-touches.js';

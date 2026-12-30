@@ -1,8 +1,8 @@
 # D18: Chat onboarding, website scan and the empty dashboard
 
-**Status:** Decided, 18 Dec 2026 (Week 2, day 8), except the question wording, chip lists and budget
-ranges, which are **draft wording until Raja confirms** (data in the contract: changing them needs no
-code). This is the Week 2 Backend Plan's decision "D9" (chat decided by Raja on 14 Dec; V1 plan 3.8).
+**Status:** Decided, 18 Dec 2026 (Week 2, day 8). The question list, its order and the budget ranges:
+**approved by Raja, 30 Dec 2026**, with the differences listed at the end. The exact question texts and the
+other chip lists are still draft wording (data in the contract: changing them needs no code). This is the Week 2 Backend Plan's decision "D9" (chat decided by Raja on 14 Dec; V1 plan 3.8).
 
 **Contract:** `packages/contracts/src/shared/onboarding.ts`, `dashboard.ts`, `brain-sources.ts`.
 
@@ -67,9 +67,29 @@ Choices made while building, inside this decision and the Week 2 plan (no new de
 9. **Next steps:** `connect_facebook` stays `done: false` until the Meta connection exists (day 13).
    The metrics stay 0 and `hasActivity` stays false until contacts, leads and spend exist.
 
+## Approved by Raja, 30 Dec 2026
+
+In this order: business name; website link; industry; how you describe your business; what you sell; who your customers are and which
+areas you serve; main goal; tone and languages; monthly ad budget (ranges from under ₹10,000 to over ₹1,00,000); summary card; connect
+accounts (optional); dashboard.
+
+What we have stored differs in these points. Nothing was changed; each needs a yes or no from Raja:
+
+| Stored today (`ONBOARDING_QUESTIONS`, `AD_BUDGET_OPTIONS`)               | Approved list                    |
+| ------------------------------------------------------------------------ | -------------------------------- |
+| Instagram link, asked only when there is no website                      | not in it                        |
+| City, after industry                                                     | not in it                        |
+| "What makes you different", after what you sell                          | not in it                        |
+| Phone number, after the ad budget                                        | not in it                        |
+| Customers and areas served are two questions; so are tone and languages  | named together: one step or two? |
+| Budget: two more answers, "No ads yet" (first) and "Not sure yet" (last) | under ₹10,000 to over ₹1,00,000  |
+
+The rest is the same: the order of the approved questions, and the five budget ranges (under ₹10,000; ₹10,000 – ₹25,000;
+₹25,000 – ₹50,000; ₹50,000 – ₹1,00,000; over ₹1,00,000).
+
 ## Open (product, Raja)
 
-- Wording of every question, the chip options (industry, goal, tone, languages, areas served) and the
-  budget ranges (INR labels for V1).
+- The differences above.
+- Wording of every question and the chip options (industry, goal, tone, languages, areas served).
 - Wording of the industry starter pack (`ONBOARDING_STARTER_PACK`) and of the four fallback
   follow-ups (`followUpPrompt`), added on day 10 as draft data.

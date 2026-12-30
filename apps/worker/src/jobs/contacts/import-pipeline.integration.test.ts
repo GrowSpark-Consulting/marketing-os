@@ -286,6 +286,14 @@ describe('import run', () => {
     expect(asha?.consents.map((c) => [c.channel, c.status, c.source])).toEqual([
       ['whatsapp', 'granted', 'import'],
     ]);
+    // The approved statement (D19) with the business's name, then what the person wrote.
+    const { name } = await as(business, () =>
+      getContext().db.business.findFirstOrThrow({ select: { name: true } }),
+    );
+    expect(asha?.consents[0]?.wording).toBe(
+      `I confirm these contacts agreed to receive WhatsApp messages from ${name}, and I can provide proof on request. ` +
+        'Ticked the WhatsApp box on our enquiry form, 2026',
+    );
     expect(asha?.events.map((e) => e.type).sort()).toEqual([
       'consent.recorded',
       'contact.created',

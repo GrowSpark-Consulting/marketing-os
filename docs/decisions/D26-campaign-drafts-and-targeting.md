@@ -60,7 +60,9 @@ Only **Get leads** can be chosen. The others are mapped to Meta now and wait beh
 
 **Special ad categories** (Meta's current values: housing, employment, financial products and services,
 which replaced credit in January 2025, and social issues, elections or politics). The answer is
-required, also when it is "none". For the first three:
+required, also when it is "none". Wording (`SPECIAL_AD_CATEGORY_OPTIONS`), **approved by Raja, 30 Dec 2026**, in this order:
+"Housing: homes, plots or rentals"; "Jobs: job openings or hiring"; "Credit and money: loans, cards, insurance or investments";
+"Social issues, elections or politics"; "None of these". For the first three:
 
 - ages 18–65+ and all genders only; no postcodes; no saved audiences;
 - **no interests at all.** Meta allows a list of its own but offers no way to read that list, so any

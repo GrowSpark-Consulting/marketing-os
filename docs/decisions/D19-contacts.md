@@ -1,8 +1,8 @@
 # D19: Contacts, consent, lead status, custom fields, import and export
 
 **Status:** Decided, 18 Dec 2026 (Week 2, day 8; built on days 11–12). Includes the Week 2 Backend
-Plan's decision "D13" (custom contact fields). The consent-basis wording for imports is **draft wording
-until Raja confirms**.
+Plan's decision "D13" (custom contact fields). The consent wording for imports and forms: **approved by
+Raja, 30 Dec 2026** (below).
 
 **Contract:** `packages/contracts/src/shared/contacts.ts`, `contact-imports.ts`.
 
@@ -37,6 +37,26 @@ until Raja confirms**.
    100,000 rows. Formula cells (`=`, `+`, `-`, `@`, tab, carriage return) get a leading apostrophe,
    except cells that strictly match a plain number (`^\d+(\.\d+)?$`) or `^\+\d{6,15}$` (an E.164
    phone), which cannot hold a formula. Anything else (`+1+cmd`, `-1+2`, `=1`, `@x`) gets it.
+
+## Consent wording: approved by Raja, 30 Dec 2026
+
+In the contract, `packages/contracts/src/shared/consent-wording.ts`. Use it from there; never copy it.
+
+**Contact import** (`IMPORT_CONSENT_QUESTION`, `IMPORT_CONSENT_OPTIONS`, `importConsentStatement`)
+
+- Question: "Have these contacts agreed to receive messages from your business?"
+- For each channel: "Yes, they agreed, and I can show proof if asked" or "No / not sure: don't send them marketing messages".
+- Saved as proof with every contact: "I confirm these contacts agreed to receive [WhatsApp messages / emails] from [Business name], and
+  I can provide proof on request." After it comes what the person wrote about how and when they agreed (item 7).
+- "No / not sure" is sent as `unknown`. `not_consented` stays valid in the API; both write no record.
+
+**Forms** (`formConsentText`): one box per channel, never ticked beforehand.
+
+- WhatsApp: "Yes, [Business name] may send me updates and offers on WhatsApp. I can stop anytime by replying STOP."
+- Email: "Yes, [Business name] may email me updates and offers. I can unsubscribe anytime."
+
+The person who imports must see the statement before they start, because it is kept as their words. The web app shows the old
+options until Developer B switches (`docs/api/week-6-contract-answers.md`, section 11); no real import before that.
 
 ## Day 11 implementation (19 Dec 2026)
 
