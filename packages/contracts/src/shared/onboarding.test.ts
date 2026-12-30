@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { BRAIN_FIELD_VALUE_SCHEMAS, brainFieldDefinition, INDUSTRY_OPTIONS } from './brain.js';
-import { ONBOARDING_STARTER_PACK } from './onboarding-starter-pack.js';
+import {
+  AD_BUDGET_OPTIONS,
+  BRAIN_FIELD_VALUE_SCHEMAS,
+  brainFieldDefinition,
+  INDUSTRY_OPTIONS,
+} from './brain.js';
+import {
+  ONBOARDING_BUDGET_REASON,
+  ONBOARDING_BUDGET_STARTER,
+  ONBOARDING_STARTER_PACK,
+} from './onboarding-starter-pack.js';
 import { dashboardSummarySchema } from './dashboard.js';
 import {
   ONBOARDING_QUESTIONS,
   onboardingAnswerRequestSchema,
   onboardingStateSchema,
+  onboardingSuggestedChoiceSchema,
   onboardingSuggestionsSchema,
 } from './onboarding.js';
 
@@ -97,6 +107,14 @@ describe('chat onboarding questions (D18)', () => {
       finishedAt: null,
     };
     expect(onboardingStateSchema.safeParse(state).success).toBe(true);
+    const found = {
+      questionId: 'description',
+      value: 'A clinic',
+      confidence: 'low',
+      source: 'website',
+    };
+    expect(onboardingStateSchema.safeParse({ ...state, found }).success).toBe(true);
+    expect(onboardingStateSchema.safeParse({ ...state, found: null }).success).toBe(true);
     expect(
       onboardingSuggestionsSchema.safeParse({
         questionId: 'description',
@@ -104,6 +122,21 @@ describe('chat onboarding questions (D18)', () => {
         from: 'ai',
       }).success,
     ).toBe(false);
+  });
+
+  it('the budget starter has a valid range, or none, for every industry (D42)', () => {
+    expect(Object.keys(ONBOARDING_BUDGET_STARTER).sort()).toEqual(
+      INDUSTRY_OPTIONS.map((option) => option.value).sort(),
+    );
+    const ranges: string[] = AD_BUDGET_OPTIONS.map((option) => option.value);
+    for (const value of Object.values(ONBOARDING_BUDGET_STARTER)) {
+      if (value === null) continue;
+      expect(ranges).toContain(value);
+      const suggestion = { value, reason: ONBOARDING_BUDGET_REASON, from: 'starter_pack' };
+      expect(
+        onboardingSuggestedChoiceSchema.safeParse({ questionId: 'ad_budget', suggestion }).success,
+      ).toBe(true);
+    }
   });
 
   it('the empty dashboard: zeros and next steps with a permission', () => {

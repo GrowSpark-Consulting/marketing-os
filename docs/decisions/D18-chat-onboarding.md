@@ -5,6 +5,7 @@
 other chip lists are still draft wording (data in the contract: changing them needs no code). This is the Week 2 Backend Plan's decision "D9" (chat decided by Raja on 14 Dec; V1 plan 3.8).
 
 **Contract:** `packages/contracts/src/shared/onboarding.ts`, `dashboard.ts`, `brain-sources.ts`.
+**Extended by:** D42 (30 Dec 2026): suggested choice, Write with AI, "We found X — correct?". Item 4's "three places only" is now five.
 
 ## Decision
 

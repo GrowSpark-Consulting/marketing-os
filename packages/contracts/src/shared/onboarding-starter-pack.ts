@@ -7,7 +7,7 @@
  * suggestion is a starting point the user taps and edits, so it is generic and true for most
  * businesses of the industry: no names, prices, places or claims.
  */
-import type { INDUSTRY_OPTIONS } from './brain.js';
+import type { AD_BUDGET_OPTIONS, INDUSTRY_OPTIONS } from './brain.js';
 
 type IndustryValue = (typeof INDUSTRY_OPTIONS)[number]['value'];
 /** The describing questions (ONBOARDING_QUESTIONS with `suggestions: true`). */
@@ -302,3 +302,29 @@ export const ONBOARDING_STARTER_PACK: Readonly<Record<IndustryValue, StarterPack
     ],
   },
 });
+
+/**
+ * The monthly ad budget suggested for an industry (D42): our starting point, never the AI's guess and never what the
+ * business spends. `other` has none. Draft values, Raja to confirm (data).
+ */
+export const ONBOARDING_BUDGET_STARTER: Readonly<
+  Record<IndustryValue, (typeof AD_BUDGET_OPTIONS)[number]['value'] | null>
+> = Object.freeze({
+  clinic_health: '10k_25k',
+  education: '25k_50k',
+  real_estate: '25k_50k',
+  restaurant_food: '10k_25k',
+  retail_shop: '10k_25k',
+  beauty_wellness: '10k_25k',
+  home_services: '10k_25k',
+  professional_services: '10k_25k',
+  travel_hospitality: '25k_50k',
+  automotive: '25k_50k',
+  manufacturing_b2b: '25k_50k',
+  ecommerce: '25k_50k',
+  other: null,
+});
+
+/** The reason shown with it. Draft wording, Raja to confirm. */
+export const ONBOARDING_BUDGET_REASON =
+  'A starting point we suggest for your industry. You can change it any time.';

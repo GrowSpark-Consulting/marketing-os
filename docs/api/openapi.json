@@ -40054,6 +40054,55 @@
                         }
                       ]
                     },
+                    "found": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "questionId": {
+                              "type": "string"
+                            },
+                            "value": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              ]
+                            },
+                            "confidence": {
+                              "type": "string",
+                              "enum": [
+                                "high",
+                                "low"
+                              ]
+                            },
+                            "source": {
+                              "type": "string",
+                              "enum": [
+                                "website",
+                                "brain"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "questionId",
+                            "value",
+                            "confidence",
+                            "source"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "scan": {
                       "anyOf": [
                         {
@@ -40444,6 +40493,55 @@
                         }
                       ]
                     },
+                    "found": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "questionId": {
+                              "type": "string"
+                            },
+                            "value": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              ]
+                            },
+                            "confidence": {
+                              "type": "string",
+                              "enum": [
+                                "high",
+                                "low"
+                              ]
+                            },
+                            "source": {
+                              "type": "string",
+                              "enum": [
+                                "website",
+                                "brain"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "questionId",
+                            "value",
+                            "confidence",
+                            "source"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "scan": {
                       "anyOf": [
                         {
@@ -40799,6 +40897,55 @@
                           "required": [
                             "questionId",
                             "text"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "found": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "questionId": {
+                              "type": "string"
+                            },
+                            "value": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              ]
+                            },
+                            "confidence": {
+                              "type": "string",
+                              "enum": [
+                                "high",
+                                "low"
+                              ]
+                            },
+                            "source": {
+                              "type": "string",
+                              "enum": [
+                                "website",
+                                "brain"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "questionId",
+                            "value",
+                            "confidence",
+                            "source"
                           ],
                           "additionalProperties": false
                         },
@@ -41170,6 +41317,55 @@
                         }
                       ]
                     },
+                    "found": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "questionId": {
+                              "type": "string"
+                            },
+                            "value": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              ]
+                            },
+                            "confidence": {
+                              "type": "string",
+                              "enum": [
+                                "high",
+                                "low"
+                              ]
+                            },
+                            "source": {
+                              "type": "string",
+                              "enum": [
+                                "website",
+                                "brain"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "questionId",
+                            "value",
+                            "confidence",
+                            "source"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "scan": {
                       "anyOf": [
                         {
@@ -41415,6 +41611,245 @@
         }
       }
     },
+    "/businesses/{businessId}/onboarding/suggested-choice/{questionId}": {
+      "get": {
+        "operationId": "getOnboardingSuggestedChoice",
+        "summary": "One suggested choice with a short reason (null: none)",
+        "description": "Permission: `drafts.write`. Another business, or a row of another business: 404 NOT_FOUND with no data.",
+        "tags": [
+          "Other"
+        ],
+        "parameters": [
+          {
+            "name": "businessId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "questionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "questionId": {
+                      "type": "string"
+                    },
+                    "suggestion": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "value": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "minItems": 1,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              ]
+                            },
+                            "reason": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 160
+                            },
+                            "from": {
+                              "type": "string",
+                              "enum": [
+                                "ai",
+                                "starter_pack"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "value",
+                            "reason",
+                            "from"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "questionId",
+                    "suggestion"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/businesses/{businessId}/onboarding/answers/{questionId}/write": {
+      "post": {
+        "operationId": "writeOnboardingAnswer",
+        "summary": "Write with AI on the user's own draft of a describing answer (saves nothing)",
+        "description": "Permission: `drafts.write`. Another business, or a row of another business: 404 NOT_FOUND with no data.",
+        "tags": [
+          "Other"
+        ],
+        "parameters": [
+          {
+            "name": "businessId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "questionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Optional (D15). A 2xx is replayed for 24 hours with Idempotent-Replayed: true; the same key with a different request is 409 CONFLICT.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "draft": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  },
+                  "instruction": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "draft"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "questionId": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "suggestions": {
+                      "maxItems": 4,
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "questionId",
+                    "text",
+                    "suggestions"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/businesses/{businessId}/onboarding/finish": {
       "post": {
         "operationId": "finishOnboarding",
@@ -41594,6 +42029,55 @@
                           "required": [
                             "questionId",
                             "text"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "found": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "questionId": {
+                              "type": "string"
+                            },
+                            "value": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              ]
+                            },
+                            "confidence": {
+                              "type": "string",
+                              "enum": [
+                                "high",
+                                "low"
+                              ]
+                            },
+                            "source": {
+                              "type": "string",
+                              "enum": [
+                                "website",
+                                "brain"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "questionId",
+                            "value",
+                            "confidence",
+                            "source"
                           ],
                           "additionalProperties": false
                         },

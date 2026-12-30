@@ -7,6 +7,8 @@
  * POST /api/v1/businesses/{businessId}/onboarding/skip      onboardingQuestionRequestSchema → onboardingStateSchema (Owner, Admin, Editor)
  * POST /api/v1/businesses/{businessId}/onboarding/back      onboardingQuestionRequestSchema → onboardingStateSchema (Owner, Admin, Editor)
  * GET  /api/v1/businesses/{businessId}/onboarding/suggestions/{questionId}     → onboardingSuggestionsSchema (Owner, Admin, Editor)
+ * GET  /api/v1/businesses/{businessId}/onboarding/suggested-choice/{questionId} → onboardingSuggestedChoiceSchema (Owner, Admin, Editor)
+ * POST /api/v1/businesses/{businessId}/onboarding/answers/{questionId}/write  onboardingWriteRequestSchema → onboardingWriteResultSchema (Owner, Admin, Editor)
  * POST /api/v1/businesses/{businessId}/onboarding/finish                       → onboardingStateSchema (Owner, Admin, Editor)
  * GET  /api/v1/businesses/{businessId}/onboarding/scan                         → websiteScanResultSchema (any member)
  * POST /api/v1/businesses/{businessId}/onboarding/scan/confirm  confirmFoundItemsRequestSchema → confirmFoundItemsResultSchema (Owner, Admin, Editor)
@@ -19,11 +21,16 @@
  * - Every answer is saved straight into the Business Brain as accepted (`source: person`), because
  *   the user typed or chose it. Answers and skips return the new state, so the client never
  *   re-fetches.
- * - AI is used in three places only: suggestions (describing questions), the website scan, and one
- *   follow-up when a describing answer is too short or vague. The chat itself needs no AI, so it
- *   works when AI is down; suggestions then come from the industry starter pack. Onboarding never
+ * - AI only helps to answer: suggestions and Write with AI (describing questions), one suggested choice with
+ *   its reason (choice questions, D42), the website scan, and one follow-up when a describing answer is
+ *   too short or vague. The chat itself needs no AI, so it works when AI is down; suggestions then come
+ *   from the industry starter pack, and a choice question simply has no suggestion. Onboarding never
  *   shows a cost notice and never returns AI_CONFIRM_REQUIRED or AI_ALLOWANCE_REACHED: AI work is
  *   counted in credits and falls back to the starter pack instead.
+ * - Already known (D42): when the Brain has a value for the current question that was not given in the chat
+ *   (usually from the confirmed website card), the state's `found` holds it. Ask "We found X — correct?"
+ *   instead of the full question. Yes: POST …/answers with that value and `given: suggestion`; edited:
+ *   `given: suggestion_edited`. Read the state again after POST …/scan/confirm.
  * - No website: when the website question is skipped, the Instagram question becomes current (it is
  *   in `questionOrder` only then; `progress.total` grows by one). The link is saved as a social link
  *   and read only after Connect with Facebook (D8 in the Week 2 plan, here D18).
@@ -66,7 +73,7 @@ import {
   type BrainFieldKey,
   type ChoiceOption,
 } from './brain.js';
-import { foundItemsSchema } from './brain-sources.js';
+import { FOUND_ITEM_CONFIDENCES, foundItemsSchema } from './brain-sources.js';
 
 const isoDate = z.iso.datetime({ offset: false });
 
@@ -409,6 +416,18 @@ export const onboardingAnswerSchema = z.strictObject({
   answeredBy: activityActorSchema,
 });
 
+/** A value the Brain already has for the current question (D42). */
+export const onboardingFoundSchema = z.strictObject({
+  questionId: z.string(),
+  /** In the shape of an answer to the question: send it back unchanged to confirm it. */
+  value: z.union([z.string(), z.array(z.string())]),
+  /** `low`: the AI was unsure of it on the website and nobody changed it. Show "Please check". */
+  confidence: z.enum(FOUND_ITEM_CONFIDENCES),
+  /** `website`: from the confirmed website card. `brain`: added in the Business Brain in another way. */
+  source: z.enum(['website', 'brain']),
+});
+export type OnboardingFound = z.infer<typeof onboardingFoundSchema>;
+
 export const onboardingStateSchema = z.strictObject({
   status: z.enum(['in_progress', 'finished']),
   /** The questions this business is asked, in order (the Instagram question only without website). */
@@ -424,6 +443,11 @@ export const onboardingStateSchema = z.strictObject({
   }),
   /** One AI follow-up for the current describing question, when its answer was too vague. */
   followUp: z.strictObject({ questionId: z.string(), text: z.string() }).nullable(),
+  /**
+   * What the Business Brain already says about the current question (D42), when it was not answered in this
+   * chat: ask "We found X — correct?". Null: ask the question. The server always sends it.
+   */
+  found: onboardingFoundSchema.nullable().optional(),
   /** The latest website scan; null when no website was given. */
   scan: websiteScanSchema.nullable(),
   startedAt: isoDate,
@@ -449,3 +473,59 @@ export const onboardingSuggestionsSchema = z.strictObject({
   from: z.enum(['ai', 'starter_pack']),
 });
 export type OnboardingSuggestions = z.infer<typeof onboardingSuggestionsSchema>;
+
+// ---- GET …/onboarding/suggested-choice/{questionId} (D42) -----------------------------------------------
+
+/** The AI task behind the suggested choice (light; never a cost notice). */
+export const ONBOARDING_CHOICE_TASK = 'onboarding.choice';
+export const ONBOARDING_CHOICE_REASON_MAX_LENGTH = 160;
+
+/**
+ * One suggested answer to a choice question, with a short reason. Synchronous, like the suggestions.
+ * Show it as "Suggested" next to its chips; never select it for the user: they tap it, and the answer is
+ * sent with `given: suggestion`.
+ *
+ * `suggestion: null` means there is none (AI unavailable or paused, allowance reached, or too little known):
+ * show the chips alone. That is not an error. A question that is not a choice is 400.
+ */
+export const onboardingSuggestedChoiceSchema = z.strictObject({
+  questionId: z.string(),
+  suggestion: z
+    .strictObject({
+      /** As an answer takes it: one option value, or a list for a question with several chips. */
+      value: z.union([z.string(), z.array(z.string()).min(1)]),
+      reason: z.string().min(1).max(ONBOARDING_CHOICE_REASON_MAX_LENGTH),
+      /** `starter_pack`: our starting point for the industry (the ad budget only). For analytics. */
+      from: z.enum(['ai', 'starter_pack']),
+    })
+    .nullable(),
+});
+export type OnboardingSuggestedChoice = z.infer<typeof onboardingSuggestedChoiceSchema>;
+
+// ---- POST …/onboarding/answers/{questionId}/write (D42) --------------------------------------------------
+
+/** The AI task behind Write with AI in the chat (medium; no cost notice during onboarding). */
+export const ONBOARDING_WRITE_TASK = 'onboarding.write';
+
+/** Write with AI on the user's own draft of a describing answer. Another question is 400. */
+export const onboardingWriteRequestSchema = z.strictObject({
+  /** What the user typed so far (at most the question's `maxLength`). */
+  draft: z.string().trim().min(1).max(2000),
+  /** A wish in the user's words: "shorter", "more formal", "in Tamil". */
+  instruction: z.string().trim().min(1).max(200).optional(),
+});
+export type OnboardingWriteRequest = z.infer<typeof onboardingWriteRequestSchema>;
+
+/**
+ * Synchronous. Nothing is saved: show `text` as a suggestion; when the user takes it, send it with
+ * POST …/answers and `given: suggestion` (or `suggestion_edited`).
+ *
+ * `text: null`: the AI could not write now (unavailable, paused, allowance reached). Keep the user's draft and
+ * show `suggestions`, from the industry starter pack; they are [] when `text` is set.
+ */
+export const onboardingWriteResultSchema = z.strictObject({
+  questionId: z.string(),
+  text: z.string().nullable(),
+  suggestions: z.array(z.string()).max(4),
+});
+export type OnboardingWriteResult = z.infer<typeof onboardingWriteResultSchema>;

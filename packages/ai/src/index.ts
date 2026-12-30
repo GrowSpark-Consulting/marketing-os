@@ -113,15 +113,22 @@ export {
   type ExplainNumberInput,
 } from './dashboard-explain.js';
 export {
+  ONBOARDING_CHOICE_AI_TASK,
   ONBOARDING_CONTEXT_MAX_CHARS,
   ONBOARDING_FOLLOW_UP_AI_TASK,
   ONBOARDING_SUGGEST_AI_TASK,
+  ONBOARDING_WRITE_AI_TASK,
   readSuggestions,
   suggestOnboardingAnswers,
+  suggestOnboardingChoice,
+  writeOnboardingAnswer,
   writeOnboardingFollowUp,
   type FollowUpInput,
   type OnboardingQuestionText,
+  type SuggestChoiceInput,
+  type SuggestedChoice,
   type SuggestOnboardingInput,
+  type WriteOnboardingAnswerInput,
 } from './onboarding.js';
 export {
   CONTACT_IMPORT_MAPPING_AI_TASK,

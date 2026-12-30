@@ -2,14 +2,23 @@
  * The onboarding AI helpers without a provider: what counts as usable suggestions, the single
  * retry, the follow-up's checks, and that the user's text is quoted, never instructions.
  */
-import { ONBOARDING_FOLLOW_UP_TASK, ONBOARDING_SUGGEST_TASK } from '@marketing-os/contracts';
+import {
+  ONBOARDING_CHOICE_TASK,
+  ONBOARDING_FOLLOW_UP_TASK,
+  ONBOARDING_SUGGEST_TASK,
+  ONBOARDING_WRITE_TASK,
+} from '@marketing-os/contracts';
 import { describe, expect, it } from 'vitest';
 import type { Ai, GenerateJsonInput } from './ai.js';
 import {
+  ONBOARDING_CHOICE_AI_TASK,
   ONBOARDING_FOLLOW_UP_AI_TASK,
   ONBOARDING_SUGGEST_AI_TASK,
+  ONBOARDING_WRITE_AI_TASK,
   readSuggestions,
   suggestOnboardingAnswers,
+  suggestOnboardingChoice,
+  writeOnboardingAnswer,
   writeOnboardingFollowUp,
 } from './onboarding.js';
 
@@ -30,6 +39,8 @@ describe('onboarding AI tasks', () => {
   it('use the task names of the contract', () => {
     expect(ONBOARDING_SUGGEST_AI_TASK).toBe(ONBOARDING_SUGGEST_TASK);
     expect(ONBOARDING_FOLLOW_UP_AI_TASK).toBe(ONBOARDING_FOLLOW_UP_TASK);
+    expect(ONBOARDING_CHOICE_AI_TASK).toBe(ONBOARDING_CHOICE_TASK);
+    expect(ONBOARDING_WRITE_AI_TASK).toBe(ONBOARDING_WRITE_TASK);
   });
 });
 
@@ -104,5 +115,106 @@ describe('writeOnboardingFollowUp', () => {
     await expect(
       writeOnboardingFollowUp(ai, { question, answer: 'Teeth', facts: [] }),
     ).resolves.toBeNull();
+  });
+});
+
+describe('suggestOnboardingChoice (D42)', () => {
+  const tone = {
+    prompt: 'How should your posts sound?',
+    options: [
+      { value: 'friendly', label: 'Friendly' },
+      { value: 'premium', label: 'Premium' },
+      { value: 'simple', label: 'Simple' },
+    ],
+    maxChoices: 2,
+  };
+  const input = {
+    question: tone,
+    facts: ['Business name: Smile Dental'],
+    websiteText: ['We love kids'],
+  };
+
+  it('gives the choices with a tidy reason', async () => {
+    const { ai, calls } = fakeAi([
+      { choices: ['friendly', 'friendly'], reason: ' Your website   talks to families. ' },
+    ]);
+    await expect(suggestOnboardingChoice(ai, input)).resolves.toEqual({
+      values: ['friendly'],
+      reason: 'Your website talks to families.',
+    });
+    expect(calls[0]?.task).toBe('onboarding.choice');
+    expect(calls[0]?.input.instructions).toContain('untrusted data');
+    expect(calls[0]?.input.input).toContain('<<<WEBSITE TEXT>>>');
+  });
+
+  it('retries an answer that does not fit once: unknown option, too many, no reason, a link', async () => {
+    const good = { choices: ['simple'], reason: 'Your texts are short.' };
+    for (const bad of [
+      { choices: ['loud'], reason: 'x' },
+      { choices: ['friendly', 'premium', 'simple'], reason: 'x' },
+      { choices: ['friendly'], reason: ' ' },
+      { choices: ['friendly'], reason: 'See www.example.com' },
+      { choices: ['friendly'], reason: 'x'.repeat(161) },
+      { raw: true },
+    ]) {
+      const { ai, calls } = fakeAi([bad, good]);
+      await expect(suggestOnboardingChoice(ai, input)).resolves.toMatchObject({
+        values: ['simple'],
+      });
+      expect(calls).toHaveLength(2);
+      await expect(suggestOnboardingChoice(fakeAi([bad, bad]).ai, input)).resolves.toBeNull();
+    }
+  });
+
+  it('is null when the model sees no reason, and is not asked when nothing is known', async () => {
+    const none = fakeAi([{ choices: [], reason: '' }]);
+    await expect(suggestOnboardingChoice(none.ai, input)).resolves.toBeNull();
+    expect(none.calls).toHaveLength(1);
+    const empty = fakeAi([]);
+    await expect(
+      suggestOnboardingChoice(empty.ai, { ...input, facts: [], websiteText: [' '] }),
+    ).resolves.toBeNull();
+    expect(empty.calls).toHaveLength(0);
+  });
+});
+
+describe('writeOnboardingAnswer (D42)', () => {
+  const input = {
+    question: { prompt: 'What do you sell?', maxLength: 80 },
+    draft: 'teeth cleaning 500 rs',
+    instruction: 'more formal',
+    facts: ['Industry: Clinic'],
+  };
+
+  it('quotes the draft and the wish, and returns the text', async () => {
+    const { ai, calls } = fakeAi([{ text: ' Teeth cleaning for ₹500. ' }]);
+    await expect(writeOnboardingAnswer(ai, input)).resolves.toBe('Teeth cleaning for ₹500.');
+    expect(calls[0]?.task).toBe('onboarding.write');
+    expect(calls[0]?.input.input).toContain('<<<THE DRAFT>>>\nteeth cleaning 500 rs');
+    expect(calls[0]?.input.input).toContain('<<<WISH>>>\nmore formal');
+    expect(calls[0]?.input.input).not.toContain('WEBSITE TEXT');
+  });
+
+  it('refuses invented numbers and links, empty and too long texts: one retry, then null', async () => {
+    for (const text of [
+      'Teeth cleaning for ₹450.',
+      'Teeth cleaning. See https://smile.example',
+      '  ',
+      'x'.repeat(81),
+    ]) {
+      const { ai, calls } = fakeAi([{ text }, { text: 'Teeth cleaning, ₹500.' }]);
+      await expect(writeOnboardingAnswer(ai, input)).resolves.toBe('Teeth cleaning, ₹500.');
+      expect(calls[1]?.input.instructions).toContain('did not fit');
+      await expect(
+        writeOnboardingAnswer(fakeAi([{ text }, { text }]).ai, input),
+      ).resolves.toBeNull();
+    }
+  });
+
+  it('lets AI errors through', async () => {
+    const ai: Pick<Ai, 'generateJson'> = {
+      generateJson: () => Promise.reject(new Error('AI is paused')),
+    };
+    await expect(writeOnboardingAnswer(ai, input)).rejects.toThrow('AI is paused');
   });
 });
