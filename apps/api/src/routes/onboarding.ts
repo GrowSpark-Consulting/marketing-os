@@ -5,6 +5,8 @@
  *   POST …/onboarding/skip                     (drafts.write, Idempotency-Key)
  *   POST …/onboarding/back                     (drafts.write, Idempotency-Key)
  *   GET  …/onboarding/suggestions/{questionId} (drafts.write)
+ *   GET  …/onboarding/suggested-choice/{questionId} (drafts.write; D42)
+ *   POST …/onboarding/answers/{questionId}/write    (drafts.write, Idempotency-Key; D42)
  *   POST …/onboarding/finish                   (drafts.write, Idempotency-Key)
  *   GET  …/onboarding/scan                     (any member)
  *   POST …/onboarding/scan/confirm             (drafts.write, Idempotency-Key)
@@ -13,7 +15,7 @@
  * - Every answer is saved into the Business Brain as accepted (`source: person`) in the same
  *   serializable transaction as the progress row, with an activity entry and the `brain.changed`
  *   job (outbox). A hand-typed answer supersedes the field's pending AI draft, as a Brain edit does.
- * - The chat itself needs no AI. Suggestions and the follow-up call packages/ai before the
+ * - The chat itself needs no AI. Suggestions, the suggested choice, Write with AI and the follow-up call packages/ai before the
  *   transaction; when the AI cannot run (paused, outage, rate limit, or an answer that does not
  *   fit) they fall back to the industry starter pack and the question's own follow-up wording.
  *   Onboarding never answers AI_CONFIRM_REQUIRED, AI_ALLOWANCE_REACHED or an AI 503.
@@ -24,6 +26,8 @@ import {
   brainFieldDefinition,
   confirmFoundItemsRequestSchema,
   confirmFoundItemsResultSchema,
+  ONBOARDING_BUDGET_REASON,
+  ONBOARDING_BUDGET_STARTER,
   ONBOARDING_FOLLOW_UP_MIN_WORDS,
   ONBOARDING_MAX_SCANS,
   ONBOARDING_QUESTIONS,
@@ -32,15 +36,21 @@ import {
   onboardingQuestion,
   onboardingQuestionRequestSchema,
   onboardingStateSchema,
+  onboardingSuggestedChoiceSchema,
   onboardingSuggestionsSchema,
+  onboardingWriteRequestSchema,
+  onboardingWriteResultSchema,
   websiteScanResultSchema,
   websiteScanSchema,
   type OnboardingQuestion,
+  type OnboardingSuggestedChoice,
   type StarterPackQuestionId,
 } from '@marketing-os/contracts';
 import {
   readBrainTextSources,
   suggestOnboardingAnswers,
+  suggestOnboardingChoice,
+  writeOnboardingAnswer,
   writeOnboardingFollowUp,
 } from '@marketing-os/ai';
 import {
@@ -62,6 +72,7 @@ import {
   buildOnboardingState,
   ensureOnboarding,
   firstOpen,
+  foundValue,
   latestScan,
   normaliseAnswer,
   onboardingConflict,
@@ -134,7 +145,17 @@ export function answerOnboardingHandler(deps: RouteDependencies): RequestHandler
       question.kind === 'describing' &&
       typeof value === 'string' &&
       !before.followedUpQuestionIds.includes(question.id) &&
-      wordCount(value) < ONBOARDING_FOLLOW_UP_MIN_WORDS;
+      wordCount(value) < ONBOARDING_FOLLOW_UP_MIN_WORDS &&
+      // "We found X, correct?" answered with yes: nothing more to ask.
+      value !==
+        (
+          await foundValue(
+            ctx.db,
+            question.id,
+            readAnswers(before.answers),
+            await latestScan(ctx.db),
+          )
+        )?.value;
     const followUpWording =
       wantsFollowUp && typeof value === 'string' ? await followUpText(deps, question, value) : null;
 
@@ -335,34 +356,35 @@ async function websiteText(): Promise<string[]> {
   return pages.map((page) => page.content);
 }
 
-async function starterPack(questionId: StarterPackQuestionId): Promise<string[]> {
+/** The Brain's industry; `other` when it is not known yet. */
+async function industry(): Promise<keyof typeof ONBOARDING_STARTER_PACK> {
   const fields = readStoredBrainFields((await ensureBrain(getContext().db)).fields);
-  const industry = fields['profile.industry']?.value;
-  const pack =
-    typeof industry === 'string' && industry in ONBOARDING_STARTER_PACK
-      ? ONBOARDING_STARTER_PACK[industry as keyof typeof ONBOARDING_STARTER_PACK]
-      : ONBOARDING_STARTER_PACK.other;
-  return [...pack[questionId]];
+  const value = fields['profile.industry']?.value;
+  return typeof value === 'string' && value in ONBOARDING_STARTER_PACK
+    ? (value as keyof typeof ONBOARDING_STARTER_PACK)
+    : 'other';
+}
+
+async function starterPack(questionId: StarterPackQuestionId): Promise<string[]> {
+  return [...ONBOARDING_STARTER_PACK[await industry()][questionId]];
+}
+
+const wrongQuestion = (code: string, message: string) =>
+  new ValidationError(message, { details: { issues: [{ path: 'questionId', code, message }] } });
+
+function questionInPath(id: string): OnboardingQuestion {
+  const question = ONBOARDING_QUESTIONS.find((q) => q.id === id);
+  if (question === undefined) throw new NotFoundError();
+  return question;
 }
 
 export function onboardingSuggestionsHandler(
   deps: RouteDependencies,
 ): RequestHandler<{ questionId: string }> {
   return async (req, res) => {
-    const question = ONBOARDING_QUESTIONS.find((q) => q.id === req.params.questionId);
-    if (question === undefined) throw new NotFoundError();
+    const question = questionInPath(req.params.questionId);
     if (!question.suggestions) {
-      throw new ValidationError('This question has no suggestions.', {
-        details: {
-          issues: [
-            {
-              path: 'questionId',
-              code: 'no_suggestions',
-              message: 'Only describing questions have suggestions',
-            },
-          ],
-        },
-      });
+      throw wrongQuestion('no_suggestions', 'Only describing questions have suggestions.');
     }
     const questionId = question.id as StarterPackQuestionId;
     let items: string[] | null = null;
@@ -386,6 +408,90 @@ export function onboardingSuggestionsHandler(
         ? { questionId, items: await starterPack(questionId), from: 'starter_pack' }
         : { questionId, items, from: 'ai' },
     );
+  };
+}
+
+type Suggestion = OnboardingSuggestedChoice['suggestion'];
+
+/** Ours by industry, never the AI's guess (D42). */
+async function budgetSuggestion(): Promise<Suggestion> {
+  const value = ONBOARDING_BUDGET_STARTER[await industry()];
+  return value === null ? null : { value, reason: ONBOARDING_BUDGET_REASON, from: 'starter_pack' };
+}
+
+async function aiChoice(
+  deps: RouteDependencies,
+  question: OnboardingQuestion,
+): Promise<Suggestion> {
+  const several = question.multiple === true;
+  try {
+    const choice = await suggestOnboardingChoice(deps.ai, {
+      question: {
+        prompt: question.prompt,
+        options: question.options ?? [],
+        maxChoices: several ? (question.maxChoices ?? 1) : 1,
+      },
+      facts: await brainFacts(),
+      websiteText: await websiteText(),
+    });
+    const [first] = choice?.values ?? [];
+    if (choice === null || first === undefined) return null;
+    return { value: several ? choice.values : first, reason: choice.reason, from: 'ai' };
+  } catch (error) {
+    logFallback(deps, 'onboarding.choice', error);
+    return null;
+  }
+}
+
+/** One suggested choice with its reason, for the user to tap. It is never saved here. */
+export function onboardingSuggestedChoiceHandler(
+  deps: RouteDependencies,
+): RequestHandler<{ questionId: string }> {
+  return async (req, res) => {
+    const question = questionInPath(req.params.questionId);
+    if (question.kind !== 'choice') {
+      throw wrongQuestion('not_a_choice', 'Only choice questions have a suggested choice.');
+    }
+    const suggestion =
+      question.id === 'ad_budget' ? await budgetSuggestion() : await aiChoice(deps, question);
+    sendJson(res, onboardingSuggestedChoiceSchema, { questionId: question.id, suggestion });
+  };
+}
+
+/** Write with AI on the user's own draft. Saves nothing: the user sends the text as an answer when they take it. */
+export function writeOnboardingAnswerHandler(
+  deps: RouteDependencies,
+): RequestHandler<{ questionId: string }> {
+  return async (req, res) => {
+    const question = questionInPath(req.params.questionId);
+    const body = parseInput(onboardingWriteRequestSchema, req.body);
+    if (question.kind !== 'describing') {
+      throw wrongQuestion('no_write', 'Only describing questions have Write with AI.');
+    }
+    const maxLength = question.maxLength ?? 1000;
+    if (body.draft.length > maxLength) {
+      const message = `At most ${String(maxLength)} characters`;
+      throw new ValidationError('The draft is too long.', {
+        details: { issues: [{ path: 'draft', code: 'too_long', message }] },
+      });
+    }
+    assertInProgress(await ensureOnboarding(getContext().db));
+    let text: string | null = null;
+    try {
+      text = await writeOnboardingAnswer(deps.ai, {
+        question: { prompt: question.prompt, maxLength },
+        draft: body.draft,
+        instruction: body.instruction,
+        facts: await brainFacts(),
+      });
+    } catch (error) {
+      logFallback(deps, 'onboarding.write', error);
+    }
+    sendJson(res, onboardingWriteResultSchema, {
+      questionId: question.id,
+      text,
+      suggestions: text === null ? await starterPack(question.id as StarterPackQuestionId) : [],
+    });
   };
 }
 

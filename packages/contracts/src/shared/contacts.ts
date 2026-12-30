@@ -475,6 +475,8 @@ export const CONTACT_TIMELINE_TYPES = [
    * `form.submitted`, `contact.imported`, `channel.received`, and `contact.created` of a contact added by hand.
    */
   'channel.received',
+  /** Week 7: our instant reply to a new lead went out. data { leadId, channel (whatsapp | email) } */
+  'lead.reply_sent',
 ] as const;
 
 export const contactTimelineEventSchema = z.strictObject({

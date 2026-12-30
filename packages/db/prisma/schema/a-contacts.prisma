@@ -133,6 +133,7 @@ model Contact {
   duplicatesB  ContactDuplicate[] @relation("ContactDuplicateB")
   metaLeads    MetaLead[]
   websiteLeads WebsiteLead[]
+  leadReplies  LeadReply[]
   touches            ContactTouch[]             @relation("ContactTouches")
   snapshots          SegmentSnapshotRecipient[]
   // DEFERRABLE INITIALLY DEFERRED in the migration: a contact and its first touch point at each other.

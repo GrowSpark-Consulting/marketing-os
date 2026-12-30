@@ -58,7 +58,7 @@ import {
   createNotifications,
   createPublishSwitch,
   emailAlertHandler,
-  leadReceivedHandler,
+  leadFollowUpHandler,
   metaAdImagesSendHandler,
   metaAdVideoHandler,
   metaAssetsSyncHandler,
@@ -82,7 +82,13 @@ import {
   type MetaConnections,
   type MetaLeads,
 } from '@marketing-os/gateway';
-import { createQueues, invitationEmailHandler, type Queues } from '@marketing-os/queue';
+import {
+  createQueues,
+  eventHandlers,
+  invitationEmailHandler,
+  type EventConsumer,
+  type Queues,
+} from '@marketing-os/queue';
 import {
   assertKeyInBusiness,
   createS3Storage,
@@ -215,6 +221,9 @@ export interface HarnessOptions {
   aiPaused?: boolean;
   /** What opens landing pages for the campaign checklist (day 18). Default: nothing does. */
   pages?: Pick<SafeFetcher, 'fetch'>;
+  /** Who takes `lead.received` (D43). Default: nobody. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each consumer checks its events with its own schemas
+  eventConsumers?: (database: Database) => readonly EventConsumer<any>[];
   /** Object storage. Default: MinIO from STORAGE_* (`pnpm infra:up`), else every call is 503. */
   storage?: Storage & RangeStorage;
   /** What downloads Meta's suggested pictures (day 22). Default: nothing does. */
@@ -405,7 +414,8 @@ export function createHarness(options: HarnessOptions = {}): Harness {
           metaLeadProcessHandler(meta.leads),
           metaLeadsSafetyNetHandler(meta.leads),
           metaLeadsCleanupHandler(meta.leads),
-          leadReceivedHandler(),
+          ...eventHandlers(options.eventConsumers?.(database) ?? [], () => clock.now),
+          leadFollowUpHandler(),
           ...metaJobsOf(meta),
         ];
   const jobs = [

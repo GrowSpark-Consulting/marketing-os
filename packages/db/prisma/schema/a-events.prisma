@@ -1,0 +1,52 @@
+// Developer A: domain events on their way to their consumers (Week 7; D43; docs/events/README.md).
+//
+// Delete rule (D11): event_deliveries → businesses RESTRICT, like the outbox: history of what ran and why it failed,
+// removed by the hard-delete job.
+
+enum EventDeliveryStatus {
+  /// Waits for its (next) try.
+  pending
+  processing
+  /// The consumer handled the event. The same event again is ignored.
+  done
+  /// Not tried: this version of the event, or the consumer, is not known here (yet). `pnpm events:failed --retry`.
+  parked
+  /// Given up after the last try, or because trying again cannot help. `pnpm events:failed --retry`.
+  dead
+
+  @@map("event_delivery_status")
+}
+
+/// One event for one consumer: the consumer's inbox. Unique per consumer and event ID, so an event that arrives twice is
+/// handled once.
+model EventDelivery {
+  id            String              @id @default(uuid(7)) @db.Uuid
+  businessId    String              @map("business_id") @db.Uuid
+  eventId       String              @map("event_id") @db.Uuid
+  /// e.g. lead.received
+  eventType     String              @map("event_type") @db.VarChar(100)
+  eventVersion  Int                 @map("event_version")
+  /// e.g. lead_reply (packages/queue, defineEventConsumer).
+  consumer      String              @db.VarChar(64)
+  /// The event as it was published: IDs, flags and counts only (rule 8).
+  event         Json
+  status        EventDeliveryStatus @default(pending)
+  /// Tries so far; starts again at 0 when somebody retries it by hand.
+  attempts      Int                 @default(0)
+  /// Tries after the first one, ever.
+  retries       Int                 @default(0)
+  /// A short code, never a message.
+  lastError     String?             @map("last_error") @db.VarChar(100)
+  nextAttemptAt DateTime?           @map("next_attempt_at") @db.Timestamptz(3)
+  processedAt   DateTime?           @map("processed_at") @db.Timestamptz(3)
+  createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([businessId, consumer, eventId])
+  // The list of failed deliveries, and the counts per event type.
+  @@index([businessId, status, updatedAt])
+  @@index([businessId, eventType, createdAt])
+  @@map("event_deliveries")
+}

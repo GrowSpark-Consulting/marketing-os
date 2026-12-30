@@ -87,6 +87,7 @@ export type {
   DomainClaim,
   FeatureFlag,
   Invitation,
+  EventDelivery,
   LeadForm,
   Membership,
   MetaConnectState,

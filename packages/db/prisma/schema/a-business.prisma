@@ -55,6 +55,7 @@ model Business {
   /// Sealed: not reachable through the tenant client (packages/vault only, D13).
   secrets      Secret[]
   outboxEvents OutboxEvent[]
+  eventDeliveries EventDelivery[]
   aiUsage      AiUsage[]
   aiNoticePreferences AiNoticePreference[]
   activityLog  ActivityLog[]
@@ -93,6 +94,7 @@ model Business {
   metaLeads            MetaLead[]
   metaLeadPayloads     MetaLeadPayload[]
   websiteLeads         WebsiteLead[]
+  leadReplies          LeadReply[]
   contactTouches            ContactTouch[]
   contactSegments           ContactSegment[]
   segmentSnapshots          SegmentSnapshot[]

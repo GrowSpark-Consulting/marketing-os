@@ -8,6 +8,8 @@
  * (their own tests: apps/worker scan-pipeline.integration.test.ts).
  */
 import {
+  ONBOARDING_BUDGET_REASON,
+  ONBOARDING_BUDGET_STARTER,
   ONBOARDING_QUESTIONS,
   ONBOARDING_STARTER_PACK,
   type ActivityList,
@@ -15,7 +17,9 @@ import {
   type ConfirmFoundItemsResult,
   type DashboardSummary,
   type OnboardingState,
+  type OnboardingSuggestedChoice,
   type OnboardingSuggestions,
+  type OnboardingWriteResult,
   type WebsiteScan,
   type WebsiteScanResult,
 } from '@marketing-os/contracts';
@@ -396,6 +400,239 @@ describe('GET …/onboarding/suggestions/{questionId}', () => {
     expectError(await get(`${base()}/suggestions/nope`), 404, 'NOT_FOUND');
     expectError(await get(`${base()}/suggestions/description`, viewer), 403, 'FORBIDDEN');
     expectError(await get(`${base(otherBusinessId)}/suggestions/description`), 404, 'NOT_FOUND');
+  });
+});
+
+describe('GET …/onboarding/suggested-choice/{questionId} (D42)', () => {
+  const choice = async (id: string, questionId: string) => {
+    const res = await get(`${base(id)}/suggested-choice/${questionId}`);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    return (res.body as OnboardingSuggestedChoice).suggestion;
+  };
+
+  it('suggests one choice with its reason and saves nothing', async () => {
+    const id = await newBusiness('Choice');
+    await answer(id, 'business_name', 'Smile Dental Clinic');
+    const before = await state(id);
+    h.aiProvider.answerJson({ choices: ['clinic_health'], reason: 'Your name says clinic.' });
+    expect(await choice(id, 'industry')).toEqual({
+      value: 'clinic_health',
+      reason: 'Your name says clinic.',
+      from: 'ai',
+    });
+    // A question with several chips gets a list, as its answer takes it.
+    h.aiProvider.answerJson({ choices: ['friendly', 'simple'], reason: 'You help families.' });
+    expect(await choice(id, 'tone')).toMatchObject({ value: ['friendly', 'simple'] });
+    expect(await state(id)).toEqual(before);
+    expect((await brain(id)).fields['profile.industry'].value).toBeNull();
+  });
+
+  it('has no suggestion (not an error) when the AI is down, or nothing is known yet', async () => {
+    const id = await newBusiness('Choice down');
+    const calls = h.aiProvider.calls.length;
+    expect(await choice(id, 'industry')).toBeNull();
+    expect(h.aiProvider.calls.length).toBe(calls);
+    await answer(id, 'business_name', 'Smile');
+    h.aiProvider.failWith('unavailable', undefined, 1);
+    expect(await choice(id, 'main_goal')).toBeNull();
+  });
+
+  it('takes the ad budget from the industry starter pack, never from the AI', async () => {
+    const id = await newBusiness('Choice budget');
+    const calls = h.aiProvider.calls.length;
+    expect(await choice(id, 'ad_budget')).toBeNull();
+    await answer(id, 'industry', 'clinic_health');
+    expect(await choice(id, 'ad_budget')).toEqual({
+      value: ONBOARDING_BUDGET_STARTER.clinic_health,
+      reason: ONBOARDING_BUDGET_REASON,
+      from: 'starter_pack',
+    });
+    expect(h.aiProvider.calls.length).toBe(calls);
+  });
+
+  it('another kind of question is 400, an unknown one 404, Viewer 403, another business 404', async () => {
+    const path = (question: string, id = businessId) => `${base(id)}/suggested-choice/${question}`;
+    expectError(await get(path('city')), 400, 'VALIDATION_ERROR');
+    expectError(await get(path('description')), 400, 'VALIDATION_ERROR');
+    expectError(await get(path('nope')), 404, 'NOT_FOUND');
+    expectError(await get(path('industry'), viewer), 403, 'FORBIDDEN');
+    expectError(await get(path('industry', otherBusinessId)), 404, 'NOT_FOUND');
+  });
+});
+
+describe('POST …/onboarding/answers/{questionId}/write (D42)', () => {
+  const path = (question: string, id = businessId) => `${base(id)}/answers/${question}/write`;
+
+  it('returns the improved text; nothing is saved until the user sends it as their answer', async () => {
+    const id = await newBusiness('Write');
+    const before = await state(id);
+    const better = 'We are a friendly family dental clinic offering gentle care for all ages.';
+    h.aiProvider.answerJson({ text: better });
+    const res = await post(path('description', id), owner, {
+      draft: 'we do teeth for familys',
+      instruction: 'more formal',
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body as OnboardingWriteResult).toEqual({
+      questionId: 'description',
+      text: better,
+      suggestions: [],
+    });
+    expect(await state(id)).toEqual(before);
+    expect((await brain(id)).fields['profile.description'].value).toBeNull();
+
+    const taken = await post(`${base(id)}/answers`, owner, {
+      questionId: 'description',
+      value: better,
+      given: 'suggestion',
+    });
+    expect((taken.body as OnboardingState).answers).toEqual([
+      expect.objectContaining({ value: better, given: 'suggestion' }),
+    ]);
+    expect((await brain(id)).fields['profile.description']).toMatchObject({
+      value: better,
+      source: 'person',
+    });
+  });
+
+  it('AI down: no text and the starter pack, never an error', async () => {
+    const id = await newBusiness('Write down');
+    await answer(id, 'industry', 'clinic_health');
+    h.aiProvider.failWith('unavailable', undefined, 1);
+    const res = await post(path('offerings', id), owner, { draft: 'cleaning' });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body as OnboardingWriteResult).toEqual({
+      questionId: 'offerings',
+      text: null,
+      suggestions: [...ONBOARDING_STARTER_PACK.clinic_health.offerings],
+    });
+  });
+
+  it('invalid input 400, unknown question 404, Viewer 403, another business 404', async () => {
+    const draft = { draft: 'We fix teeth' };
+    expectError(await post(path('description'), owner, {}), 400, 'VALIDATION_ERROR');
+    expectError(await post(path('description'), owner, { draft: '  ' }), 400, 'VALIDATION_ERROR');
+    expectError(
+      await post(path('customers'), owner, { draft: 'x'.repeat(1001) }),
+      400,
+      'VALIDATION_ERROR',
+    );
+    expectError(await post(path('city'), owner, draft), 400, 'VALIDATION_ERROR');
+    expectError(await post(path('nope'), owner, draft), 404, 'NOT_FOUND');
+    expectError(await post(path('description'), viewer, draft), 403, 'FORBIDDEN');
+    expectError(await post(path('description', otherBusinessId), owner, draft), 404, 'NOT_FOUND');
+  });
+});
+
+describe('what is already known (D42): "We found X, correct?"', () => {
+  /** A business whose website card has the given values, not confirmed yet. */
+  async function withCard(name: string, found: [string, unknown, 'high' | 'low'][]) {
+    const id = await newBusiness(name);
+    await answer(id, 'business_name', name);
+    const scan = (await answer(id, 'website', 'smile-dental.example')).scan as WebsiteScan;
+    await h.database.forBusiness(id).brainFoundItem.createMany({
+      data: found.map(([targetKey, value, confidence], position) => ({
+        businessId: id,
+        scanId: scan.id,
+        groupId: 'business',
+        targetType: 'field',
+        targetKey,
+        label: targetKey,
+        value: value as string,
+        confidence,
+        sourceUrl: 'https://smile-dental.example/',
+        position,
+      })),
+    });
+    await h.database.forBusiness(id).brainWebsiteScan.update({
+      where: { id: scan.id },
+      data: { state: 'completed', finishedAt: new Date(), jobId: null },
+    });
+    return id;
+  }
+  async function confirm(id: string, edits: Record<string, unknown> = {}) {
+    const card = (await get(`${base(id)}/scan`)).body as WebsiteScanResult;
+    const items = card.found?.groups.flatMap((group) => group.items) ?? [];
+    const res = await post(`${base(id)}/scan/confirm`, owner, {
+      items: items.map((item) =>
+        item.label in edits ? { id: item.id, value: edits[item.label] } : { id: item.id },
+      ),
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+  }
+
+  it('asks to confirm what the confirmed card filled; low confidence says so; one tap goes on', async () => {
+    const id = await withCard('Known', [
+      ['profile.industry', 'clinic_health', 'high'],
+      ['locations.city', 'Chennai', 'low'],
+      ['profile.description', 'Family dentist', 'high'],
+    ]);
+    // Not confirmed by anybody: not used.
+    expect((await state(id)).found).toBeNull();
+    await confirm(id);
+
+    const industry = await state(id);
+    expect(industry.currentQuestionId).toBe('industry');
+    expect(industry.found).toEqual({
+      questionId: 'industry',
+      value: 'clinic_health',
+      confidence: 'high',
+      source: 'website',
+    });
+    expect(industry.answers.map((a) => a.questionId)).not.toContain('industry');
+
+    const yes = async (current: OnboardingState) => {
+      const res = await post(`${base(id)}/answers`, owner, {
+        questionId: current.found?.questionId,
+        value: current.found?.value,
+        given: 'suggestion',
+      });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      return res.body as OnboardingState;
+    };
+    const city = await yes(industry);
+    expect(city.found).toMatchObject({ questionId: 'city', value: 'Chennai', confidence: 'low' });
+    const description = await yes(city);
+    expect(description.found).toMatchObject({ value: 'Family dentist' });
+    // Two words, but the user confirmed what we found: no follow-up question.
+    const calls = h.aiProvider.calls.length;
+    const next = await yes(description);
+    expect(next).toMatchObject({ followUp: null, currentQuestionId: 'offerings', found: null });
+    expect(h.aiProvider.calls.length).toBe(calls);
+    expect((await brain(id)).fields['locations.city']).toMatchObject({ source: 'person' });
+  });
+
+  it('a value the user changed on the card is not in doubt; an edited answer replaces it', async () => {
+    const id = await withCard('Known edit', [['profile.industry', 'education', 'low']]);
+    await confirm(id, { 'profile.industry': 'clinic_health' });
+    expect((await state(id)).found).toMatchObject({ value: 'clinic_health', confidence: 'high' });
+    const res = await post(`${base(id)}/answers`, owner, {
+      questionId: 'industry',
+      value: 'beauty_wellness',
+      given: 'suggestion_edited',
+    });
+    expect((res.body as OnboardingState).currentQuestionId).toBe('city');
+    expect((await brain(id)).fields['profile.industry']).toMatchObject({
+      value: 'beauty_wellness',
+    });
+  });
+
+  it('a value from the Business Brain counts too, until the question is answered', async () => {
+    const id = await newBusiness('Known brain');
+    const patch = (fields: object) =>
+      request(h.app).patch(`/api/v1/businesses/${id}/brain`).set(as(owner)).send({ fields });
+    expect((await patch({ 'profile.businessName': 'Smile' })).status).toBe(200);
+    expect((await state(id)).found).toEqual({
+      questionId: 'business_name',
+      value: 'Smile',
+      confidence: 'high',
+      source: 'brain',
+    });
+    const answered = await answer(id, 'business_name', 'Smile');
+    expect(answered.found).toBeNull();
+    // Going back to an answered question shows the answer, not a find.
+    const back = await post(`${base(id)}/back`, owner, { questionId: 'business_name' });
+    expect((back.body as OnboardingState).found).toBeNull();
   });
 });
 

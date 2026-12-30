@@ -6,16 +6,24 @@
  * Business Brain as accepted. Everything goes through the tenant client of the current context
  * (`ctx.db` or one of its transactions), so another business's onboarding is never reachable.
  */
+import { isDeepStrictEqual } from 'node:util';
 import {
   ANSWER_SOURCES,
   BRAIN_FIELD_VALUE_SCHEMAS,
   ONBOARDING_MAX_SCANS,
   ONBOARDING_QUESTIONS,
+  type OnboardingFound,
   type OnboardingQuestion,
   type OnboardingState,
   type WebsiteScan,
 } from '@marketing-os/contracts';
-import { ConflictError, getContext, normalizePhone, ValidationError } from '@marketing-os/core';
+import {
+  ConflictError,
+  getContext,
+  normalizePhone,
+  readStoredBrainFields,
+  ValidationError,
+} from '@marketing-os/core';
 import type { BrainWebsiteScan, BusinessOnboarding } from '@marketing-os/db';
 import { brainWebsiteScanJob, enqueueInTransaction } from '@marketing-os/queue';
 import type { TenantTransaction } from '@marketing-os/db';
@@ -268,6 +276,49 @@ export async function startScan(tx: TenantTransaction, url: string): Promise<Bra
   return tx.brainWebsiteScan.update({ where: { id: scan.id }, data: { jobId } });
 }
 
+// ---- Already known (D42) --------------------------------------------------------------------------------
+
+/**
+ * What the Brain already says about a question that was not answered in the chat, or null. Only accepted values count,
+ * so nothing from a website card that nobody confirmed. A value that is not a valid answer to the question (a longer
+ * text, for example) is left out: the question is then asked in full.
+ */
+export async function foundValue(
+  db: BrainDb,
+  questionId: string | null,
+  answers: StoredAnswers,
+  scan: BrainWebsiteScan | null,
+): Promise<OnboardingFound | null> {
+  const question = ONBOARDING_QUESTIONS.find((q) => q.id === questionId);
+  if (question === undefined || answers[question.id] !== undefined) return null;
+  const brain = await db.businessBrain.findFirst({ select: { fields: true } });
+  const known = readStoredBrainFields(brain?.fields)[question.brainField];
+  if (known === undefined) return null;
+  const business = await db.business.findFirst({ select: { country: true } });
+  let value: string | string[];
+  try {
+    value = normaliseAnswer(question, known.value as string | string[], business?.country ?? 'IN');
+  } catch {
+    return null;
+  }
+  // Confirming the card saves its values as the AI's (found-items.ts).
+  if (known.source !== 'ai' || scan === null || scan.confirmedAt === null) {
+    return { questionId: question.id, value, confidence: 'high', source: 'brain' };
+  }
+  const items = await db.brainFoundItem.findMany({
+    where: { scanId: scan.id, targetType: 'field', targetKey: question.brainField },
+    select: { value: true, confidence: true },
+  });
+  // A value the user changed on the card is theirs, so it is not in doubt.
+  const same = items.find((item) => isDeepStrictEqual(item.value, known.value));
+  return {
+    questionId: question.id,
+    value,
+    confidence: same?.confidence ?? 'high',
+    source: items.length > 0 ? 'website' : 'brain',
+  };
+}
+
 // ---- State --------------------------------------------------------------------------------------------
 
 export async function buildOnboardingState(db: BrainDb): Promise<OnboardingState> {
@@ -285,10 +336,11 @@ export async function buildOnboardingState(db: BrainDb): Promise<OnboardingState
   );
   const scan = await latestScan(db);
   const followUp = readFollowUp(row.followUp);
+  const currentQuestionId = row.status === 'finished' ? null : row.currentQuestionId;
   return {
     status: row.status,
     questionOrder: order.map((q) => q.id),
-    currentQuestionId: row.status === 'finished' ? null : row.currentQuestionId,
+    currentQuestionId,
     answers: answered.map((q) => {
       const answer = answers[q.id] as StoredAnswer;
       return {
@@ -310,6 +362,7 @@ export async function buildOnboardingState(db: BrainDb): Promise<OnboardingState
       total: order.length,
     },
     followUp: row.status === 'finished' ? null : followUp,
+    found: await foundValue(db, currentQuestionId, answers, scan),
     scan: scan === null ? null : await toWebsiteScan(db, scan, row.scanCount),
     startedAt: row.createdAt.toISOString(),
     finishedAt: row.finishedAt?.toISOString() ?? null,

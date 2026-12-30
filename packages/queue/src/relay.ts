@@ -11,7 +11,7 @@
  */
 import type { Logger } from '@marketing-os/core';
 import type { OutboxRelayStore, PendingOutboxEvent } from '@marketing-os/db/outbox-relay';
-import { jobPriority, QUEUE_NAMES, type QueueName } from './job-type.js';
+import { jobAttempts, jobPriority, QUEUE_NAMES, type QueueName } from './job-type.js';
 import { ADD_TIMEOUT_MS, withTimeout, type Queues } from './queues.js';
 
 export interface RelayOptions {
@@ -55,11 +55,13 @@ export function enqueueToQueues(
     if (!isQueueName(event.queue)) throw new RelayError('unknown_queue');
     const delay = event.runAt === null ? 0 : Math.max(0, event.runAt.getTime() - now().getTime());
     const priority = jobPriority(event.jobName);
+    const attempts = jobAttempts(event.jobName);
     await withTimeout(
       queues.get(event.queue).add(event.jobName, event.payload, {
         jobId: event.jobId,
         ...(delay > 0 ? { delay } : {}),
         ...(priority > 0 ? { priority } : {}),
+        ...(attempts === undefined ? {} : { attempts }),
       }),
       ADD_TIMEOUT_MS,
       'queueing an outbox event',

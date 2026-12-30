@@ -36,7 +36,8 @@ import {
   type Recorded,
 } from '@marketing-os/connector-meta/testing';
 import { createLogger, getContext } from '@marketing-os/core';
-import { asSystemIn } from '@marketing-os/gateway';
+import { asSystemIn, createLeadReplies, leadAlertConsumer } from '@marketing-os/gateway';
+import { fakeLeadReplySender } from '@marketing-os/gateway/testing';
 import request from 'supertest';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
@@ -47,9 +48,16 @@ import {
 } from '../test/accounts-harness.js';
 
 // Connects far more often than the per-user limits allow; the limits are tested elsewhere.
+// Week 7: every lead here also goes through the instant reply and the team's reminder, with providers that send nothing.
+const whatsapp = fakeLeadReplySender('whatsapp');
+const email = fakeLeadReplySender('email');
 const h = createHarness({
   meta: true,
   capture: true,
+  eventConsumers: ({ platform }) => [
+    createLeadReplies({ platform, senders: [whatsapp, email], now: () => h.clock.now }).consumer,
+    leadAlertConsumer,
+  ],
   rateLimits: { hit: () => Promise.resolve({ count: 1, resetMs: 60_000 }) },
 });
 const meta = (() => {
@@ -1006,5 +1014,50 @@ describe('logs', () => {
     for (const personal of [...PERSON, ANSWER, TEST_PAGE_TOKEN, WHATSAPP_WORDING]) {
       expect(text).not.toContain(personal);
     }
+  });
+});
+
+describe('the instant reply to a Meta lead (Week 7, D44)', () => {
+  it('webhook → lead.received → one WhatsApp message, a timeline entry and the reply time; a repeat sends nothing', async () => {
+    const b = await readyBusiness();
+    const raw = webhookBody(b.pageId);
+    const sentBefore = whatsapp.sent.length;
+    expect((await postWebhook(raw)).status).toBe(200);
+    await drain();
+    await h.deliverEmails();
+    const [lead] = leadListSchema.parse((await b.get('/leads')).body).data;
+    const contactId = lead?.contact?.id ?? '';
+    // Consent was given for WhatsApp only (fixtures/lead.json).
+    expect(whatsapp.sent.slice(sentBefore)).toMatchObject([{ leadId: lead?.id, contactId }]);
+    expect(email.calls.some((call) => call.contactId === contactId)).toBe(false);
+
+    const reply = await system(b, () => getContext().db.leadReply.findFirstOrThrow());
+    expect(reply).toMatchObject({ leadId: lead?.id, status: 'sent', channel: 'whatsapp' });
+    expect(reply.firstAttemptMs).not.toBeNull();
+    const entries = contactTimelineSchema.parse(
+      (await b.get(`/contacts/${contactId}/timeline`)).body,
+    ).data;
+    expect(entries.find((e) => e.type === 'lead.reply_sent')?.data).toEqual({
+      leadId: lead?.id,
+      channel: 'whatsapp',
+    });
+    expect(await activity(b, 'contact.lead_reply_sent')).toHaveLength(1);
+
+    // Meta sends the same lead again, and the relay the same event.
+    expect((await postWebhook(raw)).status).toBe(200);
+    await system(b, () =>
+      getContext().db.outboxEvent.updateMany({
+        where: { jobName: { in: ['lead.received', 'event.deliver'] } },
+        data: { sentAt: null },
+      }),
+    );
+    await drain();
+    await h.deliverEmails();
+    expect(whatsapp.sent).toHaveLength(sentBefore + 1);
+    // One alert each for the Owner and the Admin, although two places write it.
+    const alerts = await system(b, () =>
+      getContext().db.notification.count({ where: { type: 'lead.new' } }),
+    );
+    expect(alerts).toBe(2);
   });
 });

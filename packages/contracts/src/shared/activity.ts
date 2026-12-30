@@ -142,6 +142,10 @@ export const ACTIVITY_ACTIONS = [
   /** A file about one person was made (week 5, D37). entity contact; metadata {} */
   'contact.data_exported',
   'contact.consent_exported',
+  /** System (Week 7). entity contact; metadata { leadId, channel, firstAttemptMs } */
+  'contact.lead_reply_sent',
+  /** System. entity contact; metadata { leadId, reasons: { whatsapp?, email? } } (LEAD_REPLY_SKIP_REASONS) */
+  'contact.lead_reply_skipped',
   /** entity contact_duplicate; metadata { contactIds, matchedOn } */
   'contact.duplicate_dismissed',
   /** entity contact_tag; metadata { from, to } (tag names) */

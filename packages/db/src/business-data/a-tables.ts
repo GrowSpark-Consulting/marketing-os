@@ -67,6 +67,7 @@ export const A_TABLES: readonly BusinessTable[] = [
   a('meta_leads'),
   a('meta_lead_payloads'),
   a('website_leads'),
+  a('lead_replies'),
   a('domain_claims'),
   a('approved_plans'),
   a('approved_plan_items'),
@@ -75,5 +76,6 @@ export const A_TABLES: readonly BusinessTable[] = [
   a('meta_connect_states', { export: { skip: 'one-time sign-in states, valid 10 minutes' } }),
   a('idempotency_keys', { export: { skip: 'repeat protection for 24 hours (D15)' } }),
   a('webhook_events', { export: { skip: 'a 30-day record of Meta’s calls to this instance' } }),
+  a('event_deliveries', { export: { skip: 'events on their way to our own jobs; local (D43)' } }),
   a('outbox_events', { export: { skip: 'transient; the export waits until none is unsent' } }),
 ];

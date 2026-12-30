@@ -43,6 +43,22 @@ export { listPolicies, policyOf, type PolicySource } from './policy-table.js';
 export { contactEraseAction, contactEraseJob } from './contact-erase.js';
 export { contacts } from './contacts-service.js';
 export { type WebsiteFormOptions, type WebsiteFormResult } from './website-leads.js';
+export {
+  createLeadReplies,
+  leadReplyTimes,
+  type LeadReplies,
+  type LeadRepliesOptions,
+  type LeadReplyRequest,
+  type LeadReplyResult,
+  type LeadReplySender,
+  type LeadReplyTimes,
+} from './lead-reply.js';
+export {
+  leadAlertConsumer,
+  leadAlertKey,
+  leadFollowUpHandler,
+  leadFollowUpJob,
+} from './lead-alerts.js';
 export { type ChannelContactOptions, type ChannelContactResult } from './channel-contacts.js';
 export {
   domainGoLiveJob,
@@ -272,7 +288,6 @@ export {
   type StoreResult,
 } from './meta/leads.js';
 export {
-  leadReceivedHandler,
   metaLeadProcessHandler,
   metaLeadsCleanupHandler,
   metaLeadsSafetyNetHandler,

@@ -53,6 +53,11 @@ export interface JobType<S extends JobPayloadSchema = JobPayloadSchema> {
    */
   readonly priority?: number;
   /**
+   * How often BullMQ tries the job (default 5, about 30 seconds). 10 is about 17 minutes: for work that must outlive a
+   * short outage of the database and is not tried again by anything else.
+   */
+  readonly attempts?: number;
+  /**
    * True: also runs while the deletion of the business is scheduled (D36). Only for what a deletion itself needs;
    * every other job waits, and goes on when the deletion is cancelled.
    */
@@ -68,6 +73,14 @@ const PRIORITIES = new Map<string, number>();
 /** The BullMQ priority of a job type (0: none, runs first). */
 export function jobPriority(name: string): number {
   return PRIORITIES.get(name) ?? 0;
+}
+
+/** Attempts by job name, for the types that set them. */
+const ATTEMPTS = new Map<string, number>();
+
+/** The BullMQ attempts of a job type; undefined: the queue's default. */
+export function jobAttempts(name: string): number | undefined {
+  return ATTEMPTS.get(name);
 }
 
 /** Every job type by name, filled by jobType() (day 15: the registry queues a task's job again). */
@@ -102,6 +115,12 @@ export function jobType<S extends JobPayloadSchema>(spec: JobType<S>): JobType<S
     throw new Error(`Job ${spec.name}: priority must be an integer from 0 to 2,097,151.`);
   }
   if (spec.priority !== undefined && spec.priority > 0) PRIORITIES.set(spec.name, spec.priority);
+  if (spec.attempts !== undefined) {
+    if (!Number.isInteger(spec.attempts) || spec.attempts < 1 || spec.attempts > 20) {
+      throw new Error(`Job ${spec.name}: attempts must be an integer from 1 to 20.`);
+    }
+    ATTEMPTS.set(spec.name, spec.attempts);
+  }
   const type = Object.freeze({ ...spec });
   TYPES.set(spec.name, type as unknown as JobType);
   return type;

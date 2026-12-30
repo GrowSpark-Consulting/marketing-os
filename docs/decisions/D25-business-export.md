@@ -77,27 +77,29 @@ before every table that points at it. Owner = whose schema file.
 | 49  | `meta_leads`                  | A     | Day 16. → contacts, lead_forms. Personal data, like contacts                                                                                                                                                             |
 | 50  | `meta_lead_payloads`          | A     | Day 16. → meta_leads. Raw answers kept 30 days (plan D18): exported with `expires_at` unchanged; the target's clean-up deletes them on time                                                                              |
 | 51  | `website_leads`               | A     | Day 23. → contacts, campaigns, ads. Personal data, like contacts. `submission_id`, `site_id` and `form_id` are the website module's IDs, kept as they are                                                                |
-| 52  | `domain_claims`               | A     | Week 6 (D38). Unique across all businesses of an instance. On import every address starts again as `claimed`, and one that somebody has there is left out and reported                                                   |
-| 53  | `approved_plans`              | A     | Week 6 (D40). → approvals. `plan_id` is the module's ID, kept as it is                                                                                                                                                   |
-| 54  | `approved_plan_items`         | A     | Week 6 (D40). → approved_plans                                                                                                                                                                                           |
-| 55  | `ai_usage`                    | A     | History                                                                                                                                                                                                                  |
-| 56  | `activity_log`                | A     | History, append-only (rule 18). Imported unchanged plus one new entry `business.imported` on the target                                                                                                                  |
-| 57  | `media_folders`               | B     |                                                                                                                                                                                                                          |
-| 58  | `media_assets`                | B     | → media_folders. Files: `media` area (media-public); `media-incoming` objects are not exported (unfinished uploads)                                                                                                      |
+| 52  | `lead_replies`                | A     | Week 7. → contacts. The instant reply to a lead: status, channel and times. `lead_id` is a Meta or website lead                                                                                                          |
+| 53  | `domain_claims`               | A     | Week 6 (D38). Unique across all businesses of an instance. On import every address starts again as `claimed`, and one that somebody has there is left out and reported                                                   |
+| 54  | `approved_plans`              | A     | Week 6 (D40). → approvals. `plan_id` is the module's ID, kept as it is                                                                                                                                                   |
+| 55  | `approved_plan_items`         | A     | Week 6 (D40). → approved_plans                                                                                                                                                                                           |
+| 56  | `ai_usage`                    | A     | History                                                                                                                                                                                                                  |
+| 57  | `activity_log`                | A     | History, append-only (rule 18). Imported unchanged plus one new entry `business.imported` on the target                                                                                                                  |
+| 58  | `media_folders`               | B     |                                                                                                                                                                                                                          |
+| 59  | `media_assets`                | B     | → media_folders. Files: `media` area (media-public); `media-incoming` objects are not exported (unfinished uploads)                                                                                                      |
 
 ### Not exported
 
-| What                                                                                           | Why                                                                             |
-| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `idempotency_keys`, `user_idempotency_keys`                                                    | Request replay protection for 24 hours; meaningless on another instance (D15)   |
-| `meta_connect_states`                                                                          | One-time sign-in states, valid 10 minutes                                       |
-| `outbox_events`                                                                                | Transient. The export waits until the business has no unsent row (see "Freeze") |
-| files-temp (`imports/`, `import-reports/`, `exports/`)                                         | Temporary by design (D20 update): deleted after 1 or 7 days anyway              |
-| `media-incoming` objects                                                                       | Unchecked uploads in progress                                                   |
-| Global tables: `platform_settings`, `ai_model_defaults`, `ai_feature_tiers`, `action_policies` | The target has its own (seeded by migrations)                                   |
-| `meta_data_deletions`                                                                          | Global, per Meta user, not per business (D23)                                   |
-| `meta_metric_explanations` (day 21)                                                            | AI answers kept for 24 hours (D31)                                              |
-| `webhook_events` (day 16)                                                                      | 30-day record of Meta's webhook calls, to ignore retries; local to the instance |
+| What                                                                                           | Why                                                                                       |
+| ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `idempotency_keys`, `user_idempotency_keys`                                                    | Request replay protection for 24 hours; meaningless on another instance (D15)             |
+| `meta_connect_states`                                                                          | One-time sign-in states, valid 10 minutes                                                 |
+| `outbox_events`                                                                                | Transient. The export waits until the business has no unsent row (see "Freeze")           |
+| `event_deliveries` (Week 7)                                                                    | Events on their way to our own jobs, and what became of them; local to the instance (D43) |
+| files-temp (`imports/`, `import-reports/`, `exports/`)                                         | Temporary by design (D20 update): deleted after 1 or 7 days anyway                        |
+| `media-incoming` objects                                                                       | Unchecked uploads in progress                                                             |
+| Global tables: `platform_settings`, `ai_model_defaults`, `ai_feature_tiers`, `action_policies` | The target has its own (seeded by migrations)                                             |
+| `meta_data_deletions`                                                                          | Global, per Meta user, not per business (D23)                                             |
+| `meta_metric_explanations` (day 21)                                                            | AI answers kept for 24 hours (D31)                                                        |
+| `webhook_events` (day 16)                                                                      | 30-day record of Meta's webhook calls, to ignore retries; local to the instance           |
 
 ### Users (global)
 

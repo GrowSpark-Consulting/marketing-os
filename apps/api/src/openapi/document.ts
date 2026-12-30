@@ -119,7 +119,10 @@ import {
   onboardingAnswerRequestSchema,
   onboardingQuestionRequestSchema,
   onboardingStateSchema,
+  onboardingSuggestedChoiceSchema,
   onboardingSuggestionsSchema,
+  onboardingWriteRequestSchema,
+  onboardingWriteResultSchema,
   websiteScanResultSchema,
   websiteScanSchema,
   confirmFoundItemsResultSchema,
@@ -552,6 +555,17 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
     summary: '3–4 suggestions for a describing question (AI, else the industry starter pack)',
     status: 200,
     response: onboardingSuggestionsSchema,
+  },
+  getOnboardingSuggestedChoice: {
+    summary: 'One suggested choice with a short reason (null: none)',
+    status: 200,
+    response: onboardingSuggestedChoiceSchema,
+  },
+  writeOnboardingAnswer: {
+    summary: "Write with AI on the user's own draft of a describing answer (saves nothing)",
+    body: onboardingWriteRequestSchema,
+    status: 200,
+    response: onboardingWriteResultSchema,
   },
   finishOnboarding: {
     summary: 'Finish onboarding (the required questions must be answered)',

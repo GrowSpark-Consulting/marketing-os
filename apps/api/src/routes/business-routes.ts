@@ -116,9 +116,11 @@ import {
   finishOnboardingHandler,
   getOnboardingHandler,
   getOnboardingScanHandler,
+  onboardingSuggestedChoiceHandler,
   onboardingSuggestionsHandler,
   retryOnboardingScanHandler,
   skipOnboardingHandler,
+  writeOnboardingAnswerHandler,
 } from './onboarding.js';
 import {
   createInvitationHandler,
@@ -592,6 +594,20 @@ export const BUSINESS_ROUTES = [
     method: 'GET',
     path: '/onboarding/suggestions/:questionId',
     permission: 'drafts.write',
+  },
+  {
+    operation: 'getOnboardingSuggestedChoice',
+    method: 'GET',
+    path: '/onboarding/suggested-choice/:questionId',
+    permission: 'drafts.write',
+  },
+  {
+    operation: 'writeOnboardingAnswer',
+    method: 'POST',
+    path: '/onboarding/answers/:questionId/write',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { draft: 'We fix teeth' },
   },
   {
     operation: 'finishOnboarding',
@@ -1475,6 +1491,8 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     skipOnboarding: [skipOnboardingHandler()],
     backOnboarding: [backOnboardingHandler()],
     getOnboardingSuggestions: [onboardingSuggestionsHandler(deps)],
+    getOnboardingSuggestedChoice: [onboardingSuggestedChoiceHandler(deps)],
+    writeOnboardingAnswer: [writeOnboardingAnswerHandler(deps)],
     finishOnboarding: [finishOnboardingHandler(deps)],
     getOnboardingScan: [getOnboardingScanHandler],
     confirmOnboardingScan: [confirmOnboardingScanHandler(deps)],
