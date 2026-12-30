@@ -423,8 +423,8 @@ run on the mocks. They call routes that arrive in Developer A's Day 9 PR, togeth
 
 ### Open with Developer A / Raja
 
-- Onboarding wording, chips and budgets (D18) and the consent-basis wording (D19) stay draft until
-  Raja confirms.
+- Onboarding wording, chips and budgets (D18) stay draft until Raja confirms. The consent wording (D19) was
+  approved on 30 Dec 2026.
 - Day 9: Write with AI and brochure routes; storage for signed uploads.
 
 ## 8. Onboarding and dashboard integration (18 Dec 2026)
@@ -520,14 +520,14 @@ the new `contact-imports` mock group until they are.
 | Piece                                                                                                                                                                                                                                                                   | Files (`apps/web/src/`)                                                                   |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | Endpoints: create (signed upload link), complete, read, start, cancel, error-report link; export, read, link (Idempotency-Key on create, complete, start, cancel and export)                                                                                            | `lib/api/endpoints-contact-imports.ts`                                                    |
-| Contract ↔ wizard: preview and fields, failure reasons in plain words, progress and report from the server's counts only, the start body (every column once, offered fields only), consent options from `CONSENT_BASIS_OPTIONS`, export filters from the list's filters | `components/contacts/import-adapter.ts` (+ test)                                          |
+| Contract ↔ wizard: preview and fields, failure reasons in plain words, progress and report from the server's counts only, the start body (every column once, offered fields only), consent options from `IMPORT_CONSENT_OPTIONS` (since #90), export filters from the list's filters | `components/contacts/import-adapter.ts` (+ test)                                          |
 | Wizard: "How and when did they agree?" for `consented` (5–500 characters, shown in the summary), and the matching text now says what the contract does (fills empty fields, adds tags, never overwrites; a row matching two contacts is flagged)                        | `components/contacts/import-wizard.tsx`, `import-model.ts` (+ test)                       |
 | `/contacts/import`: upload straight to storage, read the preview every 2 s, columns → consent → import, report and error-report download; `?import=` so a reload picks the import up again; Viewers see who can import                                                  | `app/b/[businessId]/contacts/import/` (+ `import-export-pages.test.tsx`)                  |
 | Contacts list: "Import contacts" (`drafts.write`) and "Export CSV" (`contacts.export`: Owner, Admin) with the current filters; "Leads only" narrows to open leads (new, contacted) and refuses an export that can match nothing rather than send an empty filter        | `app/b/[businessId]/contacts/contacts-page.tsx`, `components/contacts/contact-export.tsx` |
 | Onboarding "Import contacts" next step now links to `/contacts/import`                                                                                                                                                                                                  | `components/onboarding/onboarding-adapter.ts`                                             |
 | `contact-imports` MSW group: real-type check from the first bytes, matching and merging rules, consent records, error report, export CSV (UTF-8 with BOM, `neutraliseCsvCell`), roles, 404 for other businesses                                                         | `mocks/contact-imports.ts` (+ test)                                                       |
 
-The consent wording is the contract's and stays **draft until Raja confirms** (D19).
+The consent wording is the contract's (`consent-wording.ts`), **approved by Raja on 30 Dec 2026** (D19).
 
 ### Mock-only choices (to check against Developer A's routes)
 
@@ -606,7 +606,7 @@ not yet run there.
 
 - Developer A: contact import/export routes and jobs (Week 2 day 12); Meta connector routes (day 13).
   When each lands, run the import and Meta screens against it (no mock group is on by default).
-- Raja: onboarding wording (D18) and consent wording (D19) are still draft.
+- Raja: onboarding wording (D18) is still draft. The consent wording (D19) was approved on 30 Dec 2026.
 - Week 1 Day 1, Vercel preview: done. Pull requests now get a Vercel preview (project `marketing-os-staging`, first seen on #46). Section 1 above was written before it existed.
 - Week 3 Day 15 (ad account picker and health checks) needs A's Week 3 day 15 contracts.
 
