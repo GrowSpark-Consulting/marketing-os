@@ -544,7 +544,12 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     const sub = `${run}-${label}`;
     const email = `${label}.${run}@example.com`;
     const issue = (claims: Partial<TestTokenClaims> = {}) =>
-      signIn.issueToken({ sub, email, name: `User ${label}`, ...claims });
+      signIn.issueToken({
+        ...{ sub, email, name: `User ${label}` },
+        // Longer than the slowest test file on a busy machine: a token of 5 minutes ran out in one that took 301 seconds.
+        expiresInSeconds: 3600,
+        ...claims,
+      });
     return {
       sub,
       email,

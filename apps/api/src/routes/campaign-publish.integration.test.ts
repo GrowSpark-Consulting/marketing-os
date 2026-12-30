@@ -409,7 +409,7 @@ describe('submitting', () => {
 
   it('submits the version that was on the screen, and no other (day 21, D31)', async () => {
     const draft = await ready();
-    const { version = 0 } = draft;
+    const { version } = draft;
     // A new look at the same data is no change.
     const checked = await b.call('post', `/campaign-drafts/${draft.id}/checklist`);
     expect((checked.body as { version: number }).version).toBe(version);
@@ -992,7 +992,7 @@ describe('a campaign the AI asks for', () => {
 
   it('needs a reason and an approval; both are logged', async () => {
     const draft = await ready();
-    const { version = 0 } = draft;
+    const { version } = draft;
     await expect(asAi((s) => s.submit(draft.id, { version }))).rejects.toThrow('needs a reason');
     const waiting = await asAi((s) =>
       s.submit(draft.id, { version, reason: 'Leads fell last week.' }),
