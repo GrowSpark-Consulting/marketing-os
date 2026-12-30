@@ -23,6 +23,23 @@ export {
   type ApprovalsOptions,
   type ListApprovalsInput,
 } from './approvals.js';
+export type { PlanCoverage, PlanCoverageOptions, PlanItem, PlanRef } from './approved-plans.js';
+export {
+  moduleActionJobs,
+  moduleActions,
+  type ActionFacts,
+  type ActionModule,
+  type ActionModules,
+  type BroadcastFacts,
+} from './module-actions.js';
+export { notifyFailure } from './notify-failure.js';
+export { getAiPause, setAiPause, type AiPauseDependencies } from './ai-pause.js';
+export {
+  getNotificationPreferences,
+  updateNotificationPreferences,
+} from './notification-preferences.js';
+export { getAutonomy, updateAutonomy } from './autonomy.js';
+export { listPolicies, policyOf, type PolicySource } from './policy-table.js';
 export { contactEraseAction, contactEraseJob } from './contact-erase.js';
 export { contacts } from './contacts-service.js';
 export { type WebsiteFormOptions, type WebsiteFormResult } from './website-leads.js';
@@ -95,8 +112,10 @@ export {
   AD_ASSIST_APPROVAL_SETTING,
   AD_BUDGET_CHANGE_SETTING,
   APPROVAL_EXPIRY_SETTING,
+  APPROVAL_LIMITS_SETTING,
   AUTOPILOT_LIMITS_SETTING,
   autopilotLimitsSchema,
+  MATERIAL_CHANGES_SETTING,
   MONTHLY_LIMIT_ALERTS_SETTING,
   FATIGUE_WARNING_SETTING,
   NO_LEADS_ALERT_SETTING,
@@ -323,3 +342,12 @@ export {
   businessEraseJob,
 } from './business-deletion/jobs.js';
 export { metaBusinessEraser } from './meta/business-eraser.js';
+// Week 6 (D38): web addresses, and what happens the moment a business is locked or kept.
+export type { BusinessLockHook } from './business-deletion/lock-hooks.js';
+export {
+  claimDomain,
+  markDomainLive,
+  releaseDomain,
+  type ClaimedDomain,
+  type LockedDomain,
+} from './domains/claims.js';

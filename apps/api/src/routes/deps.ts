@@ -14,6 +14,7 @@ import type {
 import type { MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
 import type { MetaForwarderStore } from '@marketing-os/db/meta-forwarder';
 import type { MetaWebhookStore } from '@marketing-os/db/meta-webhooks';
+import type { SiteHostStore } from '@marketing-os/db/site-hosts';
 import type {
   Approvals,
   CampaignDrafts,
@@ -32,8 +33,8 @@ export interface AccountDependencies {
   /** Undefined when sign-in is not configured (no Clerk keys locally): routes answer 503. */
   signIn: SignInAdapter | undefined;
   identity: IdentityStore;
-  /** Platform settings (read only here). */
-  platform: Pick<PlatformStore, 'getSetting'>;
+  /** Platform settings and the approval rules (read only here). */
+  platform: Pick<PlatformStore, 'getSetting' | 'listActionPolicies'>;
   /** The counts of the consent audit (D37), one business at a time. */
   consentAudit: ConsentAuditStore;
   /** Idempotency-Key storage for POST /businesses and POST /invitations/accept (D15). */
@@ -87,6 +88,8 @@ export interface AccountDependencies {
    * later files. Without it (or without STORAGE_ENDPOINT) file routes answer 503.
    */
   storage?: Storage;
+  /** From a host name to the business and site shown there, for public website addresses (D38). */
+  siteHosts: SiteHostStore;
   /** Clock, for tests. Default: the system clock. */
   now?: () => Date;
 }

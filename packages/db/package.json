@@ -40,6 +40,11 @@
       "types": "./dist/meta-forwarder.d.ts",
       "default": "./dist/meta-forwarder.js"
     },
+    "./site-hosts": {
+      "@marketing-os/source": "./src/site-hosts.ts",
+      "types": "./dist/site-hosts.d.ts",
+      "default": "./dist/site-hosts.js"
+    },
     "./testing": {
       "@marketing-os/source": "./src/testing.ts",
       "types": "./dist/testing.d.ts",

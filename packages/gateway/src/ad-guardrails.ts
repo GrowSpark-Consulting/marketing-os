@@ -6,8 +6,8 @@
  * 1. Monthly limit: what the ad account spent this month (day 20), and what all its campaigns plan to spend
  *    in it or a later month, this one included, stays within the ad account's limit. No limit set → nothing can be published. Refused
  *    (409), never sent to approval: raising the limit is its own, logged decision.
- * 2. Daily change: a live budget changed by more than the set percentage since the ad account's day
- *    began needs approval.
+ * 2. Daily change: a live budget raised by more than the business's amount or percentage since the ad account's
+ *    day began needs approval; a person's cut never does (`changesTooMuch`).
  * 3. The AI: in Manual always, in Assist unless the business turned the rule off, a change to an ad
  *    needs approval. In Autopilot only within the Autopilot limits and rule 2.
  *
@@ -35,11 +35,12 @@ import { submittedBudgets } from './meta/draft-store.js';
 import { refusal } from './refusal.js';
 import {
   AD_ASSIST_APPROVAL_SETTING,
-  AD_BUDGET_CHANGE_SETTING,
   DEFAULT_MONTHLY_LIMIT_ALERTS,
   MONTHLY_LIMIT_ALERTS_SETTING,
   monthlyLimitAlertsSchema,
   monthlySpendLimitSetting,
+  readApprovalLimits,
+  readBudgetChangePercent,
   readSetting,
 } from './settings.js';
 
@@ -66,9 +67,6 @@ export interface AdAction {
   /** It only pauses something that runs (rule 4). */
   pausesLive?: true;
 }
-
-/** D27's defaults, for a missing or unreadable setting. */
-export const DEFAULT_BUDGET_CHANGE_PERCENT = 20;
 
 const storedLimitSchema = z.object({
   amountMinor: moneySchema.shape.amountMinor.positive(),
@@ -171,14 +169,27 @@ export const adSpendOf = (ad: AdAction | undefined): { spend?: Money } =>
     ? {}
     : { spend: { amountMinor: mostSpentInAMonth(ad.budget), currency: ad.currency } };
 
-/** Rule 2: changed by more than the set percentage since the day began (a rise or a cut). */
+/** D27: in Assist the AI asks before every change to a running ad, unless the business turned that off. */
+export const assistMayChangeAds = async () =>
+  (await readSetting(AD_ASSIST_APPROVAL_SETTING, z.boolean())) === false;
+
+/**
+ * Rule 2 (D39, 30 Dec 2026): changed too much since the day began. A raise must stay within the business's percentage and
+ * within its amount per day (default 20 % and ₹2,000); past either one it needs approval. A person's cut never does. The AI's
+ * cut is measured like a raise. Without an amount (switched off, or the ad account has another currency) only the
+ * percentage counts.
+ */
 async function changesTooMuch(ad: AdAction): Promise<boolean> {
   if (ad.budgetChange === undefined || ad.budget === null) return false;
-  const percent =
-    (await readSetting(AD_BUDGET_CHANGE_SETTING, z.number().min(0).max(100))) ??
-    DEFAULT_BUDGET_CHANGE_PERCENT;
-  const { dayStartMinor } = ad.budgetChange;
-  return Math.abs(ad.budget.amountMinor - dayStartMinor) * 100 > percent * dayStartMinor;
+  const { currentMinor, dayStartMinor } = ad.budgetChange;
+  const byAi = getContext().actorType === 'ai';
+  if (!byAi && ad.budget.amountMinor <= currentMinor) return false;
+  const sinceDayStart = ad.budget.amountMinor - dayStartMinor;
+  // Back to what it was this morning, or still below it, is no raise.
+  const change = byAi ? Math.abs(sinceDayStart) : Math.max(0, sinceDayStart);
+  if (change * 100 > (await readBudgetChangePercent()) * dayStartMinor) return true;
+  const { budgetChangePerDay: amount } = await readApprovalLimits();
+  return amount?.currency === ad.currency && change > amount.amountMinor;
 }
 
 /**
@@ -199,7 +210,7 @@ export async function adActionNeedsApproval(
         if (!(await withinAutopilotLimits())) return true;
         break;
       case 'assist':
-        if ((await readSetting(AD_ASSIST_APPROVAL_SETTING, z.boolean())) !== false) return true;
+        if (!(await assistMayChangeAds())) return true;
         break;
       default:
         return true;

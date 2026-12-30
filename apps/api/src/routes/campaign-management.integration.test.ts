@@ -15,6 +15,7 @@ import {
 import { fixture, type Recorded } from '@marketing-os/connector-meta/testing';
 import { getContext, runWithContext } from '@marketing-os/core';
 import {
+  APPROVAL_LIMITS_SETTING,
   createCampaigns,
   ensureCampaignSync,
   META_PUBLISH_FLAG,
@@ -629,6 +630,29 @@ describe('resume', () => {
 });
 
 describe('budget', () => {
+  it('an Editor: a raise past the amount a day waits, also within 20 %; a cut never does', async () => {
+    const key = APPROVAL_LIMITS_SETTING;
+    const value = { budgetChangePerDay: inr(5_000) };
+    await db().businessSetting.create({ data: { businessId: b.id, key, value } });
+    try {
+      expect(await ok(setBudget(await live(), 55_000))).toMatchObject({
+        change: { status: 'in_progress' },
+        pendingApproval: null,
+      });
+      expect(await ok(setBudget(await live(), 55_100))).toMatchObject({
+        change: null,
+        pendingApproval: { change: 'budget' },
+      });
+      // 60 % less.
+      expect(await ok(setBudget(await live(), 20_000))).toMatchObject({
+        change: { status: 'in_progress', budget: inr(20_000) },
+        pendingApproval: null,
+      });
+    } finally {
+      await db().businessSetting.deleteMany({ where: { key } });
+    }
+  });
+
   it('up to 20 % a day goes straight through; steps of one day add up, the next day starts anew', async () => {
     const c = await live();
     const asked = await ok(setBudget(c, 57_500));

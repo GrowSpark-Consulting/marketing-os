@@ -167,6 +167,7 @@ const definitions = jobDefinitions({
   webAppUrl: config.webAppUrl,
   ai,
   brainMemory: database.brainMemory,
+  platform: database.platform,
   // The safe website reader (day 9): public addresses only, limits per page (packages/core/fetch).
   fetcher,
   // Object storage (D20): brochures and media; every call is 503 when STORAGE_ENDPOINT is empty.

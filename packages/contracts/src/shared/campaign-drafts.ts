@@ -150,16 +150,16 @@ export const SPECIAL_AD_CATEGORIES = [
 export const specialAdCategorySchema = z.enum(SPECIAL_AD_CATEGORIES);
 export type SpecialAdCategory = z.infer<typeof specialAdCategorySchema>;
 
-/** Draft wording, Raja to confirm. */
+/** Wording and order approved by Raja, 30 Dec 2026 (D26). */
 export const SPECIAL_AD_CATEGORY_OPTIONS = Object.freeze([
-  { value: 'none', label: 'None of these' },
   { value: 'housing', label: 'Housing: homes, plots or rentals' },
-  { value: 'employment', label: 'Jobs: job offers, internships or certification' },
+  { value: 'employment', label: 'Jobs: job openings or hiring' },
   {
     value: 'financial_products_services',
     label: 'Credit and money: loans, cards, insurance or investments',
   },
   { value: 'issues_elections_politics', label: 'Social issues, elections or politics' },
+  { value: 'none', label: 'None of these' },
 ] as const satisfies readonly { value: SpecialAdCategory; label: string }[]);
 
 export const BUDGET_TYPES = ['daily', 'lifetime'] as const;

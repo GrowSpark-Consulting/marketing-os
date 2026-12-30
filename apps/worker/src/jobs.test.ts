@@ -3,7 +3,7 @@ import type { BrainMemoryStore } from '@marketing-os/db';
 import type { BusinessErasureStore, MaintenanceStore } from '@marketing-os/db/maintenance';
 import type { SafeFetcher } from '@marketing-os/core/fetch';
 import type { MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
-import type { MetaConnections, MetaLeads } from '@marketing-os/gateway';
+import type { MetaConnections, MetaLeads, PolicySource } from '@marketing-os/gateway';
 import type { BusinessFilesStorage, RangeStorage, Storage } from '@marketing-os/storage';
 import type { Vault } from '@marketing-os/vault';
 import { createLogEmailSender, createLogger } from '@marketing-os/core';
@@ -26,6 +26,7 @@ describe('worker job definitions', () => {
     metaCallbacks: {} as MetaCallbackStore,
     metaLeads: {} as MetaLeads,
     metaPublishEnabled: false,
+    platform: {} as PolicySource,
   });
 
   it('registers every job once, on a known queue', () => {

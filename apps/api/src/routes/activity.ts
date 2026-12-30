@@ -6,9 +6,11 @@
  * never reveals anything about a user outside the business.
  */
 import {
+  ACTIVITY_MODULE_PREFIXES,
   activityListSchema,
   listActivityQuerySchema,
   type ActivityEntry,
+  type ActivityModule,
 } from '@marketing-os/contracts';
 import { getContext } from '@marketing-os/core';
 import type { RequestHandler } from 'express';
@@ -29,11 +31,28 @@ function isJsonObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** The entries of one part of the app, and what was asked for, approved or refused in it. */
+function ofModule(module: ActivityModule) {
+  const { actions, requests } = ACTIVITY_MODULE_PREFIXES[module];
+  return {
+    OR: [
+      ...actions.map((prefix) => ({ action: { startsWith: prefix } })),
+      ...requests.map((prefix) => ({
+        AND: [
+          { OR: [{ action: { startsWith: 'approval.' } }, { action: { startsWith: 'action.' } }] },
+          { metadata: { path: ['actionType'], string_starts_with: prefix } },
+        ],
+      })),
+    ],
+  };
+}
+
 export const listActivityHandler: RequestHandler = async (req, res) => {
   const query = parseInput(listActivityQuerySchema, req.query);
   const rows = await getContext().db.activityLog.findMany({
     where: {
       ...(query.cursor === undefined ? {} : { id: { lt: query.cursor } }),
+      ...(query.module === undefined ? {} : ofModule(query.module)),
       ...(query.actorType === undefined ? {} : { actorType: query.actorType }),
       ...(query.action === undefined ? {} : { action: query.action }),
       ...(query.entityType === undefined ? {} : { entityType: query.entityType }),

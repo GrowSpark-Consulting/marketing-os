@@ -1,7 +1,10 @@
 # D27: Ad spend guardrails: the settings and their defaults
 
+> **Week 6 (D39, decided 30 Dec 2026):** a raise by an Editor or the AI needs no approval only within **both** 20 % and ₹2,000 a
+> day (each a setting). A cut by a person never needs approval. The rules below hold with these two changes.
+
 **Status:** Decided, 27 Dec 2026 (Week 3, day 17, Developer A); enforced by the gateway since day 18.
-**The numbers wait for Raja's confirmation.** This is the Week 3 Backend Plan's decision "D15" (the repo
+**20 % a day is decided (30 Dec 2026, D39); the suggested limits wait for Raja's confirmation.** This is the Week 3 Backend Plan's decision "D15" (the repo
 already used that number). Implements V1 plan 3.1 and 9.7.
 
 ## The three rules
@@ -9,7 +12,7 @@ already used that number). Implements V1 plan 3.1 and 9.7.
 | Rule                                                                                        | Business setting (`business_settings`)       | Default                |
 | ------------------------------------------------------------------------------------------- | -------------------------------------------- | ---------------------- |
 | All campaigns of an ad account together stay within its monthly limit; none set, no publish | `ads.monthly_spend_cap:<Meta ad account ID>` | none: publishing waits |
-| Changing a live budget by more than this in a day needs approval                            | `ads.daily_budget_change_limit_percent`      | 20                     |
+| Raising a live budget by more than this in a day needs approval (with D39's ₹2,000)         | `ads.daily_budget_change_limit_percent`      | 20                     |
 | In Assist mode, every change the AI proposes to an ad needs approval                        | `ads.assist_changes_need_approval`           | true                   |
 
 - **The limit is per ad account, in that ad account's currency** (decided for day 18). Nothing is ever
@@ -78,7 +81,7 @@ and any later module meet them.
 
 ## Open
 
-- **Raja:** confirm 20 %, "every AI change needs approval in Assist mode", and the suggested limits above.
+- **Raja:** confirm the suggested limits above. (20 % a day and the AI asking in Assist: decided on 30 Dec 2026, D39.)
 
 **Day 19 (D29).** The publish passes the limit again when its job starts and right before the campaign is
 switched on, and when a scheduled start is moved. A published campaign counts from its own start. A rejected,

@@ -2,7 +2,7 @@
  * The activity log (Week 1 plan day 6; CLAUDE.md rule 18; V1 plan 9.6, 9.7). Requested by Developer B
  * for the activity page (apps/web/docs/contract-requests/approvals-notifications-activity.md, §3).
  *
- * GET /api/v1/businesses/{businessId}/activity  ?cursor&limit&actorType&action&entityType&entityId&from&to
+ * GET /api/v1/businesses/{businessId}/activity  ?cursor&limit&module&actorType&action&entityType&entityId&from&to
  *     → activityListSchema (any member: Owner, Admin, Editor, Viewer)
  *
  * - Newest first. Cursor pagination: pass `nextCursor` back as `cursor`; null means the last page.
@@ -10,6 +10,7 @@
  * - `from` (inclusive) and `to` (exclusive) are ISO 8601 instants in UTC. To show "today" or a date
  *   range in the business's timezone, convert the local midnights to UTC first (Intl or a date
  *   library with the business `timezone` from GET /businesses/{id}); `createdAt` is UTC too.
+ * - `module` (week 6): one part of the app. It also finds the approvals and refusals of that part.
  * - The log is append-only: entries never change and are never deleted by the app.
  *
  * Errors: 400 VALIDATION_ERROR (bad filter or cursor, `from` not before `to`), 401, 404 NOT_FOUND
@@ -291,7 +292,71 @@ export const ACTIVITY_ACTIONS = [
   'scheduled_task.cancelled',
   'scheduled_task.run_now',
   'scheduled_task.retried',
+  // ---- Web addresses (Week 6, D38). entity domain_claim; metadata { domain, siteId }
+  'domain.claimed',
+  /** System: visitors see the website on it from now on. */
+  'domain.live',
+  /** metadata + { cause: 'released' | 'business_deletion' } */
+  'domain.released',
+  /** An Owner kept the business: it has the address again. metadata + { live } */
+  'domain.restored',
+  // ---- Approvals and autonomy (Week 6, D39, D40).
+  /** entity business; metadata { changes: { <field>: { from, to } } }: autonomyLevel, limits, expiry, material changes */
+  'autonomy.changed',
+  /** A plan was approved in one go. entity plan (the module's ID); metadata { kind, version, startsOn, endsOn, maxItems, approvalId } */
+  'plan.approved',
+  /** An Owner paused or resumed all AI of this business. entity business; metadata {} or { since } */
+  'ai.paused_by_owner',
+  'ai.resumed_by_owner',
 ] as const;
+
+/**
+ * The parts of the app, for the `module` filter. `actions`: how its entries begin; `requests`: how the action types begin
+ * whose approvals (`approval.*`, `action.*`) belong to it. Every entry above is in exactly one module.
+ */
+export const ACTIVITY_MODULE_PREFIXES = {
+  business: { actions: ['business.', 'feature_flag.', 'autonomy.'], requests: ['business.'] },
+  team: { actions: ['member.', 'invitation.'], requests: [] },
+  connections: {
+    actions: [
+      'secret.',
+      'meta.connected',
+      'meta.reconnected',
+      'meta.disconnected',
+      'meta.assets_selected',
+      'meta.defaults_changed',
+      'meta.needs_reconnect',
+      'meta.token_checked',
+      'meta.data_deletion_completed',
+      'meta.ad_account_status_changed',
+    ],
+    requests: ['connection.'],
+  },
+  ai: { actions: ['ai.'], requests: [] },
+  approvals: { actions: ['approval.', 'action.', 'plan.'], requests: [] },
+  brain: { actions: ['brain.', 'onboarding.'], requests: ['brain.'] },
+  contacts: {
+    actions: ['contact.', 'contacts.', 'segment.', 'meta.lead'],
+    requests: ['contacts.'],
+  },
+  meta_ads: { actions: ['campaign.', 'campaign_draft.', 'ads.'], requests: ['meta.'] },
+  website: { actions: ['site.', 'domain.'], requests: ['site.', 'domain.'] },
+  messaging: {
+    actions: ['broadcast.', 'whatsapp.', 'email.'],
+    requests: ['whatsapp.', 'email.'],
+  },
+  social: { actions: ['social.', 'post.'], requests: ['social.'] },
+  blog: { actions: ['blog.'], requests: ['blog.'] },
+  automation: { actions: ['automation.'], requests: ['automation.'] },
+  media: { actions: ['media.'], requests: [] },
+  scheduled_tasks: { actions: ['scheduled_task.'], requests: ['scheduled_task.'] },
+} as const satisfies Record<string, { actions: readonly string[]; requests: readonly string[] }>;
+export type ActivityModule = keyof typeof ACTIVITY_MODULE_PREFIXES;
+export const ACTIVITY_MODULES = Object.keys(ACTIVITY_MODULE_PREFIXES) as [
+  ActivityModule,
+  ...ActivityModule[],
+];
+export const activityModuleSchema = z.enum(ACTIVITY_MODULES);
 
 export const activityEntitySchema = z.strictObject({
   /** e.g. business, membership, invitation, secret, approval, job */
@@ -331,6 +396,7 @@ export const listActivityQuerySchema = paginationQuerySchema
   .extend({
     /** The ID of the last entry of the previous page (nextCursor). */
     cursor: z.uuid().optional(),
+    module: activityModuleSchema.optional(),
     actorType: actorTypeSchema.optional(),
     /** Exact action, e.g. `member.invited`. */
     action: activityActionSchema.optional(),

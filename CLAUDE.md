@@ -24,7 +24,7 @@ Precedence when sources disagree: (1) V1 Project Plan and the decisions in `docs
 7. Plans, limits, feature flags and AI model names are data, not code.
 8. Every job payload carries businessId; the worker sets the business context before running. From day 8, every scheduled job is also recorded in scheduled_tasks, so it shows in Module 6 Scheduled Tasks.
    - Define jobs with `jobType(...)` + `defineJob(...)` from `@marketing-os/queue` (D14). Payloads hold IDs only: never tokens, prompts or message text.
-   - A job caused by a data change is written with `enqueueInTransaction(tx, …)` in the same transaction (outbox). Only `apps/worker` and `packages/queue` may import `@marketing-os/db/outbox-relay` (the one general cross-business read). Approved narrow exceptions, each guarded by ESLint (`eslint/database-guard.js`) and `packages/db/src/guards.test.ts`: `@marketing-os/db/meta-callbacks` (apps/api, apps/worker; reads only `(business_id, id)` of Meta connections for Meta's callbacks, D23, approved Day 13), `@marketing-os/db/meta-webhooks` (apps/api, apps/worker; Meta's lead webhook: Page ID → the one business receiving its leads, and the one-business-per-Page claim, D23, approved Day 16), `@marketing-os/db/meta-forwarder` (apps/api, apps/worker; the forwarder for the shared Meta app: its three global tables of IDs and delivery status, and only the Meta Page IDs with leads on, D23 "Forwarder", Day 22) `@marketing-os/db/maintenance` (apps/worker; contact erase, expired idempotency-key clean-up, and deleting a whole business, D36: its rows, and the IDs of deletions that stand still) and `@marketing-os/db/testing` (three large tests by name; a throwaway local database, Week 5). Every function that can look past one business is listed in `docs/cross-business-access.md`; CI fails while one is missing there.
+   - A job caused by a data change is written with `enqueueInTransaction(tx, …)` in the same transaction (outbox). Only `apps/worker` and `packages/queue` may import `@marketing-os/db/outbox-relay` (the one general cross-business read). Approved narrow exceptions, each guarded by ESLint (`eslint/database-guard.js`) and `packages/db/src/guards.test.ts`: `@marketing-os/db/meta-callbacks` (apps/api, apps/worker; reads only `(business_id, id)` of Meta connections for Meta's callbacks, D23, approved Day 13), `@marketing-os/db/meta-webhooks` (apps/api, apps/worker; Meta's lead webhook: Page ID → the one business receiving its leads, and the one-business-per-Page claim, D23, approved Day 16), `@marketing-os/db/meta-forwarder` (apps/api, apps/worker; the forwarder for the shared Meta app: its three global tables of IDs and delivery status, and only the Meta Page IDs with leads on, D23 "Forwarder", Day 22) `@marketing-os/db/site-hosts` (apps/api, apps/worker; a host name → the business and site ID of its live web address, D38, Week 6), `@marketing-os/db/maintenance` (apps/worker; contact erase, expired idempotency-key clean-up, and deleting a whole business, D36: its rows, and the IDs of deletions that stand still) and `@marketing-os/db/testing` (three large tests by name; a throwaway local database, Week 5). Every function that can look past one business is listed in `docs/cross-business-access.md`; CI fails while one is missing there.
 
 ## Security
 
@@ -58,9 +58,11 @@ Precedence when sources disagree: (1) V1 Project Plan and the decisions in `docs
 20. Every AI call goes through packages/ai: our platform key from the environment, model from settings, the business's AI allowance and per-user rate-limit check, usage record in credits. Each AI task has a cost tier (light, medium, heavy) in settings; a heavy task runs only after the user has seen its cost estimate. Modules never import the OpenAI SDK directly.
 
 - Call a task through `createAi(...)` from `@marketing-os/ai` (`generateText('content.everyday', …)`); before queueing AI work for a user, call `ai.admit(...)` (allowance, heavy-task confirmation, rate limit). Only packages/ai may import `openai` (ESLint) (D14).
+- While an Owner has paused AI (D41) every task answers 409 `ai_paused_by_owner`, except the list in `ai.owner_pause_keeps_running`.
 - Users see credits only, never tokens, models or our cost. Our cost is stored in micro-USD (D14, the one exception to rule 16).
 
 21. AI never acts directly. Every action goes through the action gateway (permissions, autonomy level, spend limits, consent, approvals).
+    - What needs an approval is data: `action_policies` (D39), one row per action, autonomy level and actor. A new action needs a row (migration); a test fails while it has none.
     - Register each important action with `defineAction(...)` (permission, approval rule, Zod input, job) and run it only through `gateway.execute(...)` from `@marketing-os/gateway` (D16). Owner and Admin actions are self-approved; the AI's and Editors' approval-class actions wait in the Approvals inbox.
 
 ## Code quality
@@ -81,6 +83,7 @@ Precedence when sources disagree: (1) V1 Project Plan and the decisions in `docs
 | Invite and remove members, change roles below Owner       | ✓                 | ✓     |        |        |
 | Business settings, limits and autonomy level              | ✓                 | ✓     |        |        |
 | Connected accounts, delete business, transfer ownership   | ✓ (with re-login) |       |        |        |
+| Pause and resume all AI of the business (D41)             | ✓                 |       |        |        |
 | Delete contacts, export contacts, delete media (D19, D22) | ✓                 | ✓     |        |        |
 
 ## Repository and ownership

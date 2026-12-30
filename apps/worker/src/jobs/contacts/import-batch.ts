@@ -17,7 +17,11 @@
  * - Consent `consented`: a `granted` record, source `import`, for contacts with an address on that
  *   channel. Never a withdrawal, never over an existing record.
  */
-import { CONSENT_BASIS_OPTIONS, type ContactImportMatchRule } from '@marketing-os/contracts';
+import {
+  importConsentStatement,
+  type ConsentChannel,
+  type ContactImportMatchRule,
+} from '@marketing-os/contracts';
 import {
   actorNow,
   findOrCreateContacts,
@@ -65,10 +69,9 @@ export class BatchAlreadyWrittenError extends Error {
   override readonly name = 'BatchAlreadyWrittenError';
 }
 
-const consentWording = (basis: { basis: string; note: string | null }) => {
-  const label = CONSENT_BASIS_OPTIONS.find((option) => option.value === basis.basis)?.label ?? '';
-  return `${label}. ${basis.note ?? ''}`.trim().slice(0, 1000);
-};
+/** The approved statement (D19), then what the person wrote about how and when they agreed. */
+const consentWording = (channel: ConsentChannel, businessName: string, note: string | null) =>
+  `${importConsentStatement(channel, businessName)} ${note ?? ''}`.trim().slice(0, 1000);
 
 export async function writeImportBatch(input: BatchInput): Promise<BatchCounts> {
   const ctx = getContext();
@@ -202,6 +205,8 @@ async function writeBatch(
   const channels = (['whatsapp', 'email'] as const).filter(
     (c) => input.consent[c].basis === 'consented',
   );
+  const business =
+    channels.length === 0 ? null : await tx.business.findFirst({ select: { name: true } });
   await grantConsents(
     tx,
     touched.flatMap(({ contact }) =>
@@ -212,7 +217,7 @@ async function writeBatch(
               {
                 contactId: contact.id,
                 channel,
-                wording: consentWording(input.consent[channel]),
+                wording: consentWording(channel, business?.name ?? '', input.consent[channel].note),
                 source: 'import' as const,
               },
             ],

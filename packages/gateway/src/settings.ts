@@ -5,12 +5,15 @@
  * - `gateway.autopilot_limits`: what Autopilot may do without approval. Not set → Autopilot behaves
  *   like Assist (every approval-class action needs approval).
  *     { maxSpend?: { amountMinor, currency }, maxPeopleReached?: int, allowLiveChanges?: boolean }
+ * - `gateway.approval_limits` (week 6, D39): { budgetChangePerDay: money | null }: a live budget raised by more than this in a
+ *   day needs approval. Missing or unreadable → ₹2,000.
+ * - `approvals.material_changes` (week 6, D40): after which changes an item of an approved plan needs its own approval.
  * - `approvals.expiry_hours`: how long approvals wait, 1–720 hours, overriding each action's default.
  * - `ads.monthly_spend_cap:<ad account ID>`: { amountMinor, currency, setAt, setByUserId }, the most all
  *   campaigns of that ad account may plan to spend in a calendar month, in its currency (D27). Not set →
  *   the gateway refuses to publish; drafts warn.
- * - `ads.daily_budget_change_limit_percent`: a live budget changed by more than this in a day needs
- *   approval (default 20). `ads.assist_changes_need_approval`: in Assist mode every change the AI
+ * - `ads.daily_budget_change_limit_percent`: a live budget raised by more than this in a day needs
+ *   approval (default 20), also when the amount above allows it. `ads.assist_changes_need_approval`: in Assist mode every change the AI
  *   proposes to a live ad needs approval (default true). Missing or unreadable → the default (D27).
  * - `ads.monthly_limit_alerts` (day 20, D30): { notifyPercents: [80, 90], pausePercent: 100 }, of the monthly
  *   limit and by what was really spent: Owners are told at each of the first, and at the second the system
@@ -22,6 +25,11 @@
  *   and a running lead campaign got no lead for this long. Missing or unreadable → 24.
  * - `notifications.email_alerts` (jobs/email-alert.ts): false turns the approval emails off.
  */
+import {
+  autonomyLimitsSchema,
+  planItemChangeSchema,
+  type PlanItemChange,
+} from '@marketing-os/contracts';
 import { getContext } from '@marketing-os/core';
 import type { TenantTransaction } from '@marketing-os/db';
 import { z } from 'zod';
@@ -66,6 +74,48 @@ export const autopilotLimitsSchema = z.object({
   allowLiveChanges: z.boolean().optional(),
 });
 export type AutopilotLimits = z.infer<typeof autopilotLimitsSchema>;
+
+export const APPROVAL_LIMITS_SETTING = 'gateway.approval_limits';
+export const approvalLimitsSchema = z.object({
+  budgetChangePerDay: autonomyLimitsSchema.shape.budgetChangePerDay,
+});
+export type ApprovalLimits = z.infer<typeof approvalLimitsSchema>;
+export const DEFAULT_APPROVAL_LIMITS: ApprovalLimits = {
+  budgetChangePerDay: { amountMinor: 200_000, currency: 'INR' },
+};
+export const readApprovalLimits = async (
+  db?: Pick<TenantTransaction, 'businessSetting'>,
+): Promise<ApprovalLimits> =>
+  (await readSetting(APPROVAL_LIMITS_SETTING, approvalLimitsSchema, db)) ?? DEFAULT_APPROVAL_LIMITS;
+
+/** D27's default, for a missing or unreadable setting. */
+export const DEFAULT_BUDGET_CHANGE_PERCENT = 20;
+export const readBudgetChangePercent = async (
+  db?: Pick<TenantTransaction, 'businessSetting'>,
+): Promise<number> =>
+  (await readSetting(
+    AD_BUDGET_CHANGE_SETTING,
+    autonomyLimitsSchema.shape.budgetChangePercentPerDay,
+    db,
+  )) ?? DEFAULT_BUDGET_CHANGE_PERCENT;
+
+export const MATERIAL_CHANGES_SETTING = 'approvals.material_changes';
+export const materialChangesSchema = z.array(planItemChangeSchema);
+/** A corrected typo or another hour of the same plan is the same post; anything a customer would notice is not. */
+export const DEFAULT_MATERIAL_CHANGES: PlanItemChange[] = [
+  'text_rewritten',
+  'ai_regenerated',
+  'media_replaced',
+  'link_changed',
+  'offer_changed',
+  'channel_changed',
+];
+
+export const readMaterialChanges = async (
+  db?: Pick<TenantTransaction, 'businessSetting'>,
+): Promise<PlanItemChange[]> =>
+  (await readSetting(MATERIAL_CHANGES_SETTING, materialChangesSchema, db)) ??
+  DEFAULT_MATERIAL_CHANGES;
 
 export const approvalExpiryHoursSchema = z.int().min(1).max(720);
 

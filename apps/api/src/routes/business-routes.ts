@@ -28,10 +28,12 @@ import { listActivityHandler } from './activity.js';
 import {
   aiTestHandler,
   estimateAiHandler,
+  getAiPauseHandler,
   getAiUsageHandler,
   listAiRemindersHandler,
   muteAiReminderHandler,
   unmuteAiReminderHandler,
+  updateAiPauseHandler,
 } from './ai.js';
 import {
   approveHandler,
@@ -40,7 +42,9 @@ import {
   getApprovalHandler,
   listApprovalsHandler,
   listNotificationsHandler,
+  getNotificationPreferencesHandler,
   markAllNotificationsReadHandler,
+  updateNotificationPreferencesHandler,
   markNotificationReadHandler,
   rejectHandler,
   unreadCountHandler,
@@ -138,6 +142,7 @@ import {
 } from './contact-imports.js';
 import { getJobHandler } from './jobs.js';
 import { getAdSpendLimitHandler, setAdSpendLimitHandler } from './ad-spend.js';
+import { getAutonomyHandler, updateAutonomyHandler } from './autonomy.js';
 import { campaignDraftHandlers } from './campaign-drafts.js';
 import { campaignHandlers } from './campaigns.js';
 import { metaDashboardHandlers } from './meta-dashboard.js';
@@ -241,6 +246,15 @@ export const BUSINESS_ROUTES = [
     path: '/invitations/:invitationId',
     permission: 'members.manage',
   },
+  // Autonomy, approval limits and what needs an approval (week 6; V1 plan 9.7; D39).
+  { operation: 'getAutonomy', method: 'GET', path: '/autonomy', permission: 'business.read' },
+  {
+    operation: 'updateAutonomy',
+    method: 'PATCH',
+    path: '/autonomy',
+    permission: 'business.settings',
+    sampleBody: { autonomyLevel: 'assist' },
+  },
   // AI (day 5; V1 plan 9.8): usage and estimates for every member, heavy-notice choices for those
   // who can create drafts, the AI test for Owner and Admin.
   { operation: 'getAiUsage', method: 'GET', path: '/ai/usage', permission: 'business.read' },
@@ -250,6 +264,14 @@ export const BUSINESS_ROUTES = [
     path: '/ai/estimate',
     permission: 'business.read',
     sampleBody: { task: 'content.website', units: 5 },
+  },
+  { operation: 'getAiPause', method: 'GET', path: '/ai/pause', permission: 'business.read' },
+  {
+    operation: 'updateAiPause',
+    method: 'PUT',
+    path: '/ai/pause',
+    permission: 'ai.pause',
+    sampleBody: { paused: false },
   },
   {
     operation: 'listAiReminders',
@@ -334,6 +356,19 @@ export const BUSINESS_ROUTES = [
     method: 'GET',
     path: '/notifications/unread-count',
     permission: 'business.read',
+  },
+  {
+    operation: 'getNotificationPreferences',
+    method: 'GET',
+    path: '/notifications/preferences',
+    permission: 'business.read',
+  },
+  {
+    operation: 'updateNotificationPreferences',
+    method: 'PATCH',
+    path: '/notifications/preferences',
+    permission: 'business.read',
+    sampleBody: { email: { failures: true } },
   },
   {
     operation: 'markAllNotificationsRead',
@@ -1384,6 +1419,8 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     ],
     listInvitations: [listInvitationsHandler(deps)],
     revokeInvitation: [revokeInvitationHandler(deps)],
+    getAutonomy: [getAutonomyHandler(deps)],
+    updateAutonomy: [updateAutonomyHandler(deps)],
     getAiUsage: [getAiUsageHandler(deps)],
     estimateAi: [estimateAiHandler(deps)],
     listAiReminders: [listAiRemindersHandler(deps)],
@@ -1400,6 +1437,10 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     cancelApproval: [cancelApprovalHandler(deps)],
     listNotifications: [listNotificationsHandler(deps)],
     getUnreadNotificationCount: [unreadCountHandler(deps)],
+    getNotificationPreferences: [getNotificationPreferencesHandler],
+    updateNotificationPreferences: [updateNotificationPreferencesHandler],
+    getAiPause: [getAiPauseHandler(deps)],
+    updateAiPause: [updateAiPauseHandler(deps)],
     markAllNotificationsRead: [markAllNotificationsReadHandler(deps)],
     markNotificationRead: [markNotificationReadHandler(deps)],
     getBrain: [getBrainHandler],

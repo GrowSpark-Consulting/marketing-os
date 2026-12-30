@@ -11,10 +11,12 @@
  * | members.manage      | Invite and remove members, change roles below Owner      | ✓     | ✓     |        |        |
  * | business.settings   | Business settings, limits and autonomy level             | ✓     | ✓     |        |        |
  * | business.owner      | Connected accounts, delete business, transfer ownership  | ✓ (with re-login)              |
+ * | ai.pause            | Pause and resume all AI of the business (Week 6, D41)    | ✓     |       |        |        |
  * | contacts.delete     | Delete (soft) and restore contacts (Week 2 plan day 11)  | ✓     | ✓     |        |        |
  * | contacts.export     | Export contacts or leads to CSV (logged; D19)            | ✓     | ✓     |        |        |
  * | media.delete        | Delete media library files (D22)                         | ✓     | ✓     |        |        |
  *
+ * `ai.pause` is the Owner's emergency switch, so it asks for no new sign-in.
  * `business.owner` actions also need a recent sign-in (requireRecentLogin, CLAUDE.md rule 12).
  * The last three (18 Dec 2026, D19, D22) are Admin-and-above actions on shared business data that
  * are not "settings": a key of their own keeps each check readable and lets the rule change alone.
@@ -29,6 +31,7 @@ export const PERMISSIONS = [
   'members.manage',
   'business.settings',
   'business.owner',
+  'ai.pause',
   'contacts.delete',
   'contacts.export',
   'media.delete',

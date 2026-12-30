@@ -52,6 +52,7 @@ than one business; the last column says exactly which.
 | `meta-forwarder`        | `listFailed`                   | none   | deliveries                                                                          |
 | `meta-forwarder`        | `retryFailed`                  | none   | deliveries                                                                          |
 | `meta-forwarder`        | `subscribedPages`              | across | the Meta IDs of Pages with leads on                                                 |
+| `site-hosts`            | `resolveBusinessByHost`        | across | the business and site ID of the live claim of one host name (D38)                   |
 | `testing`               | `createTemporaryDatabase`      | none   | a throwaway local database, for tests                                               |
 
 ## In the main export (`createDatabase`)
@@ -64,6 +65,7 @@ than one business; the last column says exactly which.
 | `identity`        | `createBusinessWithOwner`  | one    | the new business                       |
 | `identity`        | `findInvitationBusinessId` | across | the business ID of one invitation      |
 | `platform`        | `listAiTasks`              | none   | AI tasks and models                    |
+| `platform`        | `listActionPolicies`       | none   | what needs an approval                 |
 | `platform`        | `getSetting`               | none   | a platform setting                     |
 | `platform`        | `setSetting`               | none   | a platform setting                     |
 | `platform`        | `deleteSetting`            | none   | a platform setting                     |

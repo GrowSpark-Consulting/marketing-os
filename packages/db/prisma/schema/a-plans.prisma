@@ -1,0 +1,58 @@
+// Developer A: "approve plans, not items" (V1 plan 9.7; Week 6, D40). The plans themselves belong to their modules.
+
+enum ApprovedPlanKind {
+  social_content
+  blog_topics
+
+  @@map("approved_plan_kind")
+}
+
+/// What was approved: this version of the plan, for these days, for so many items. One is in force per plan (a partial
+/// unique index where superseded_at is null, in the migration); approving a plan again supersedes the older one.
+model ApprovedPlan {
+  id               String           @id @default(uuid(7)) @db.Uuid
+  businessId       String           @map("business_id") @db.Uuid
+  kind             ApprovedPlanKind
+  /// The module's ID of the plan, no foreign key.
+  planId           String           @map("plan_id") @db.Uuid
+  version          Int
+  /// First and last day, in the business's timezone.
+  startsOn         DateTime         @map("starts_on") @db.Date
+  endsOn           DateTime         @map("ends_on") @db.Date
+  maxItems         Int              @map("max_items")
+  /// Null: an Owner or Admin approved their own plan at the click.
+  approvalId       String?          @map("approval_id") @db.Uuid
+  /// Not a foreign key: history (D11).
+  approvedByUserId String           @map("approved_by_user_id") @db.Uuid
+  supersededAt     DateTime?        @map("superseded_at") @db.Timestamptz(3)
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE RESTRICT (D11): who approved what is history; only the hard-delete job removes it.
+  business Business           @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  approval Approval?          @relation(fields: [businessId, approvalId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  items    ApprovedPlanItem[]
+
+  @@unique([businessId, id])
+  @@index([businessId, kind, planId])
+  @@index([businessId, approvalId])
+  @@map("approved_plans")
+}
+
+/// A post or blog that used one of the plan's approved places.
+model ApprovedPlanItem {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  businessId     String   @map("business_id") @db.Uuid
+  approvedPlanId String   @map("approved_plan_id") @db.Uuid
+  /// The module's ID of the item, no foreign key.
+  itemId         String   @map("item_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // Restrict (D11): with its approval, history.
+  business     Business     @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  approvedPlan ApprovedPlan @relation(fields: [businessId, approvedPlanId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([businessId, approvedPlanId, itemId])
+  @@map("approved_plan_items")
+}

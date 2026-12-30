@@ -29,6 +29,7 @@ import { createDatabase, type Database } from '@marketing-os/db';
 import { createMetaCallbackStore, type MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
 import { createMetaForwarderStore } from '@marketing-os/db/meta-forwarder';
 import { createMetaWebhookStore, type MetaWebhookStore } from '@marketing-os/db/meta-webhooks';
+import { createSiteHostStore } from '@marketing-os/db/site-hosts';
 import { createMetaClient, type UploadTransport } from '@marketing-os/connector-meta';
 import {
   fixtureFetch,
@@ -357,6 +358,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     const sync = createCampaignSync({
       connections,
       gateway: createGateway({
+        platform: database.platform,
         actions: createActionRegistry(campaignChangeActions({ now: () => clock.now })),
         now: () => clock.now,
       }),
@@ -459,13 +461,19 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     identity: database.identity,
     platform: database.platform,
     consentAudit: database.consentAudit,
+    siteHosts: createSiteHostStore(database),
     userIdempotency: database.userIdempotency,
     rateLimits,
     ai,
     queues,
     storage,
-    gateway: createGateway({ actions, now: () => clock.now }),
-    approvals: createApprovals({ database, actions, now: () => clock.now }),
+    gateway: createGateway({ platform: database.platform, actions, now: () => clock.now }),
+    approvals: createApprovals({
+      database,
+      platform: database.platform,
+      actions,
+      now: () => clock.now,
+    }),
     notifications: createNotifications(() => clock.now),
     ...(meta === undefined
       ? {}

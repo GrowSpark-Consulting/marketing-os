@@ -5,6 +5,7 @@
  *   const result = await gateway.execute({ type: 'test.broadcast', input: { recipients: 40 }, reason });
  *
  * In this order (policy.ts):
+ * 0. Is the AI asking, while an Owner has paused AI (D41)? 409 `ai_paused_by_owner`.
  * 1. Permission: may this actor's role do this action? An AI action without a reason is refused.
  * 2. Autonomy level and 3. limits: run now, or ask for approval.
  * 4. Consent (day 11): an action that messages contacts keeps only those who may be messaged; the
@@ -12,7 +13,7 @@
  *    `no_eligible_recipients`.
  * 5. Ads (day 18, ad-guardrails.ts): an action on ads that would pass the ad account's monthly spend
  *    limit is refused (409); it is checked once more in the transaction that queues the job.
- * 6. Confirmation (day 29, D33): an Owner's or Admin's own run of an action with a `confirmation` goes on only with
+ * 6. Confirmation (day 29, D33; broadcasts: D40): an Owner's or Admin's own run of an action with a `confirmation` goes on only with
  *    `confirm` and the version of the summary they saw; else 409 `confirmation_required` with the summary.
  * 7. Needs approval → a pending approval, Owners and Admins notified (in-app, and an optional email
  *    that only links to the inbox), its expiry scheduled. Otherwise → the job, through the outbox.
@@ -22,6 +23,7 @@
  * leaves no approval, job or log entry behind; a refusal is logged on its own and then thrown.
  */
 import { createHash } from 'node:crypto';
+import { aiPausedByOwnerError, isStoppedByOwner } from '@marketing-os/ai';
 import type { ConsentChannel } from '@marketing-os/contracts';
 import {
   ConflictError,
@@ -29,15 +31,24 @@ import {
   recordActivity,
   ValidationError,
   type ActivityMetadata,
+  type ExecutionContext,
 } from '@marketing-os/core';
 import type { TenantTransaction } from '@marketing-os/db';
 import { enqueueInTransaction } from '@marketing-os/queue';
 import type { ActionDefinition, ActionRegistry, ApprovalDescription } from './actions.js';
 import { assertWithinMonthlyLimit, holdMonthlyLimit, type AdAction } from './ad-guardrails.js';
 import { contactConsent, exclusionCounts, type ConsentFilter } from './consent.js';
+import {
+  isCoveredByApprovedPlan,
+  type PlanCoverage,
+  type PlanCoverageOptions,
+  type PlanItem,
+  type PlanRef,
+} from './approved-plans.js';
 import { approvalExpireJob } from './jobs/approval-expire.js';
 import { emailAlertJob } from './jobs/email-alert.js';
-import { APPROVER_ROLES, notifyRoles } from './notifications.js';
+import { APPROVER_ROLES, notifyRoles, requestedType } from './notifications.js';
+import { policyOf, type PolicySource } from './policy-table.js';
 import { aiReason, assertMayRequest, route } from './policy.js';
 import { GatewayRefusal, refusal } from './refusal.js';
 import { addExclusions, segments, totalExcluded } from './segments/audience.js';
@@ -78,6 +89,17 @@ export interface Gateway {
    * expiry), and approving it queues the action's job. A refusal is logged and thrown.
    */
   authorize(request: ExecuteRequest, options?: AuthorizeOptions): Promise<AuthorizeResult>;
+  /**
+   * Week 6 (D40): may this post or blog go out without an approval of its own, because its plan was approved? Ask right
+   * before it is published or scheduled; `covered` also takes one of the plan's places for it (asking again for the
+   * same item takes no second one). Not covered: the item needs its own approval, `reason` says why.
+   */
+  isCoveredByApprovedPlan(
+    ctx: ExecutionContext,
+    plan: PlanRef,
+    item: PlanItem,
+    options?: PlanCoverageOptions,
+  ): Promise<PlanCoverage>;
 }
 
 export interface AuthorizeOptions {
@@ -90,6 +112,8 @@ export interface AuthorizeOptions {
 
 export interface GatewayOptions {
   actions: ActionRegistry;
+  /** `database.platform`: the policy table (D39). */
+  platform: PolicySource;
   /** The consent filter; the real one on the current business's contacts unless a test swaps it. */
   consent?: ConsentFilter;
   now?: () => Date;
@@ -275,11 +299,18 @@ export function createGateway(options: GatewayOptions): Gateway {
       );
     }
     const reason = aiReason(request.reason);
-    await assertMayRequest(action);
+    if (
+      getContext().actorType === 'ai' &&
+      (await isStoppedByOwner(options.platform, { action: action.type }))
+    ) {
+      throw refusal('ai_paused_by_owner', aiPausedByOwnerError());
+    }
+    const policy = await policyOf(options.platform, action);
+    await assertMayRequest(action, policy);
     const parsed = parseActionInput(action, request.input);
     // Consent first: the limits (people reached) and the approval see only the allowed contacts.
     const { input, recipients, ad } = await runChecks(action, parsed, consent, now());
-    const routed = await route(action, input, ad, recipients?.allowed);
+    const routed = await route(action, policy, input, ad, recipients?.allowed);
     let confirmed: string | undefined;
     if (routed.kind === 'run' && routed.selfApproved) {
       const current = await summaryToConfirm(action, input);
@@ -288,7 +319,7 @@ export function createGateway(options: GatewayOptions): Gateway {
         (request.confirm !== true || request.summaryVersion !== current.version)
       ) {
         // A question, not a refusal: nothing is logged.
-        throw new ConflictError('Check what goes live, then confirm it.', {
+        throw new ConflictError('Check the summary, then confirm it.', {
           details: {
             reason: 'confirmation_required',
             summary: { version: current.version, ...current.summary },
@@ -402,7 +433,7 @@ export function createGateway(options: GatewayOptions): Gateway {
       await notifyRoles(
         APPROVER_ROLES,
         {
-          type: 'approval.requested',
+          type: requestedType(action.type),
           title: 'Approval needed',
           body: description.title,
           path: `/approvals?approvalId=${approval.id}`,
@@ -446,6 +477,9 @@ export function createGateway(options: GatewayOptions): Gateway {
   }
 
   return {
+    isCoveredByApprovedPlan: (ctx, plan, item, coverage) =>
+      isCoveredByApprovedPlan(options.platform, ctx, plan, item, coverage),
+
     async execute(request) {
       if (options.actions.get(request.type)?.authorizeOnly === true) {
         // Requested only through `authorize` by the module that owns it (day 15): as unknown here.

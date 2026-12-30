@@ -15,6 +15,7 @@ import {
   createCampaignPublisher,
   createCampaignSync,
   createGateway,
+  type PolicySource,
   createPublishSwitch,
   emailAlertHandler,
   leadReceivedHandler,
@@ -98,6 +99,8 @@ export interface WorkerDependencies extends InvitationEmailDependencies {
   metaLeads: MetaLeads;
   /** META_PUBLISH_ENABLED (day 19, D29): one of the two switches of publishing campaigns. */
   metaPublishEnabled: boolean;
+  /** `database.platform`: the approval rules (D39). */
+  platform: PolicySource;
 }
 
 export function jobDefinitions(deps: WorkerDependencies) {
@@ -135,6 +138,7 @@ export function jobDefinitions(deps: WorkerDependencies) {
   const campaignSync = createCampaignSync({
     connections: deps.metaConnections,
     gateway: createGateway({
+      platform: deps.platform,
       actions: createActionRegistry(campaignChangeActions({ now: () => new Date() })),
     }),
   });

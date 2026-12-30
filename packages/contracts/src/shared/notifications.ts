@@ -7,6 +7,9 @@
  * POST /api/v1/businesses/{businessId}/notifications/{notificationId}/read → 204
  * POST /api/v1/businesses/{businessId}/notifications/read-all      → 204
  *
+ * GET   /api/v1/businesses/{businessId}/notifications/preferences → notificationPreferencesSchema
+ * PATCH /api/v1/businesses/{businessId}/notifications/preferences updateNotificationPreferencesRequestSchema → the same
+ *
  * - Any member, and only their own: notifications belong to one member of one business (user and
  *   business). Another member's notification, or another business, answers 404 NOT_FOUND.
  * - Newest first. `unread=true` lists only unread ones. Pass `nextCursor` back as `cursor`.
@@ -75,6 +78,17 @@ export const NOTIFICATION_TYPES = [
   'ads.monthly_limit_near',
   /** To Owners: the limit is reached; its running campaigns are paused. */
   'ads.monthly_limit_reached',
+  // Week 6 (D41). The gateway sends the first three itself, in place of approval.requested and approval.decided.
+  /** To Owners and Admins: a broadcast waits in the Approvals inbox. entity approval */
+  'broadcast.waiting',
+  /** To the member who asked: their broadcast was approved. entity approval */
+  'broadcast.approved',
+  /** To the member who asked: their monthly plan was approved. entity approval */
+  'plan.approved',
+  /** The module sends these. entity: its broadcast or post */
+  'broadcast.failed',
+  'post.published',
+  'post.failed',
 ] as const;
 
 export const notificationEntitySchema = z.strictObject({
@@ -111,3 +125,31 @@ export type ListNotificationsQuery = z.input<typeof listNotificationsQuerySchema
 
 export const unreadCountSchema = z.strictObject({ count: z.int().min(0) });
 export type UnreadCount = z.infer<typeof unreadCountSchema>;
+
+// ---- Emails (Week 6, D41) --------------------------------------------------------------------------
+
+/**
+ * Which emails the signed-in member gets from this business. Emails only link into the app; nothing is approved or changed
+ * by email. The email about a changed connected account always goes to every Owner and is not here.
+ */
+export const notificationPreferencesSchema = z.strictObject({
+  email: z.strictObject({
+    /** "N items need your approval". Default on. Only Owners and Admins get it. */
+    approvalsPending: z.boolean(),
+    /** Something could not be sent or published. Default off. */
+    failures: z.boolean(),
+  }),
+});
+export type NotificationPreferences = z.infer<typeof notificationPreferencesSchema>;
+
+/** Send only what changes. */
+export const updateNotificationPreferencesRequestSchema = z.strictObject({
+  email: notificationPreferencesSchema.shape.email
+    .partial()
+    .refine((email) => Object.values(email).some((value) => value !== undefined), {
+      error: 'Send at least one choice',
+    }),
+});
+export type UpdateNotificationPreferencesRequest = z.infer<
+  typeof updateNotificationPreferencesRequestSchema
+>;

@@ -8,12 +8,12 @@ Meta's docs were read on 28 Dec 2026 for Marketing API v27.0. No live call has b
 
 ## Who may do what
 
-| Action            | Member (Owner, Admin, Editor)                              | AI                        | System                        | Needs the publish switches |
-| ----------------- | ---------------------------------------------------------- | ------------------------- | ----------------------------- | -------------------------- |
-| Pause             | at once                                                    | always waits for approval | at the monthly limit, at once | **no**                     |
-| Pause all         | Owner and Admin, at once                                   | always waits for approval | at the monthly limit          | **no**                     |
-| Resume            | at once, after the checks below                            | D27's rules for the AI    | never                         | yes                        |
-| Change the budget | at once up to 20 % a day; above it an Editor's waits (D27) | D27's rules for the AI    | never                         | yes                        |
+| Action            | Member (Owner, Admin, Editor)                                           | AI                        | System                        | Needs the publish switches |
+| ----------------- | ----------------------------------------------------------------------- | ------------------------- | ----------------------------- | -------------------------- |
+| Pause             | at once                                                                 | always waits for approval | at the monthly limit, at once | **no**                     |
+| Pause all         | Owner and Admin, at once                                                | always waits for approval | at the monthly limit          | **no**                     |
+| Resume            | at once, after the checks below                                         | D27's rules for the AI    | never                         | yes                        |
+| Change the budget | a cut at once; an Editor's raise above 20 % or ₹2,000 a day waits (D39) | D27's rules for the AI    | never                         | yes                        |
 
 - **Pausing always works.** It ignores both switches, the limits and any change under way, and has its own rate
   limit so that retries cannot use it up. If a call to switch on may still be on its way, the campaign is

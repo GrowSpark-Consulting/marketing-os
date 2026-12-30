@@ -199,7 +199,7 @@ export type LeadFormQuestion = z.infer<typeof leadFormQuestionSchema>;
 // ---- Consent, privacy, thank-you -----------------------------------------------------------------------
 
 const consentTextSchema = z.strictObject({
-  /** The exact checkbox wording; recorded as the consent proof when ticked. */
+  /** The exact checkbox wording; recorded as the consent proof when ticked. Approved text: `formConsentText`. */
   text: z.string().trim().min(LEAD_FORM_LIMITS.consentTextMin).max(LEAD_FORM_LIMITS.consentTextMax),
 });
 

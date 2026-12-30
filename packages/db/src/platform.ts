@@ -5,6 +5,7 @@
  * - listAiTasks: every AI task with its tier, credits and default model (ai_feature_tiers joined with
  *   ai_model_defaults). Model names and credits are data (CLAUDE.md rule 7).
  * - getSetting: one platform_settings value.
+ * - listActionPolicies: what needs an approval (action_policies, D39). `rules` is unparsed JSON: the reader checks it.
  * - setSetting / deleteSetting: only the keys in WRITABLE_PLATFORM_SETTINGS (the AI pause flag,
  *   V1 plan 9.8). Everything else in platform_settings changes through migrations or the team.
  *
@@ -27,6 +28,15 @@ export interface AiTaskConfig {
   model: string;
 }
 
+export interface ActionPolicyRow {
+  actionType: string;
+  label: string;
+  group: string;
+  recentLogin: boolean;
+  /** policyRulesSchema of packages/contracts, not checked here. */
+  rules: unknown;
+}
+
 /** Platform settings code may write at run time. */
 export const WRITABLE_PLATFORM_SETTINGS = ['ai.paused'] as const;
 export type WritablePlatformSetting = (typeof WRITABLE_PLATFORM_SETTINGS)[number];
@@ -34,6 +44,8 @@ export type WritablePlatformSetting = (typeof WRITABLE_PLATFORM_SETTINGS)[number
 export interface PlatformStore {
   /** Tasks that have both a tier and a default model, by task name. */
   listAiTasks(): Promise<AiTaskConfig[]>;
+  /** Every rule, in the order of the screen. */
+  listActionPolicies(): Promise<ActionPolicyRow[]>;
   /** The JSON value of a platform setting, or undefined. */
   getSetting(key: string): Promise<unknown>;
   setSetting(key: WritablePlatformSetting, value: Prisma.InputJsonValue): Promise<void>;
@@ -74,6 +86,12 @@ export function createPlatformStore(prisma: PrismaClient): PlatformStore {
         ];
       });
     },
+
+    listActionPolicies: () =>
+      prisma.actionPolicy.findMany({
+        orderBy: { position: 'asc' },
+        select: { actionType: true, label: true, group: true, recentLogin: true, rules: true },
+      }),
 
     async getSetting(key) {
       const row = await prisma.platformSetting.findUnique({

@@ -46,8 +46,8 @@
  * A row repeating an earlier row of the same file is merged into it. Rows with neither a valid phone
  * nor a valid email are not imported (`failed`, in the error report).
  *
- * Consent: `consented` writes a `granted` record (source `import`, wording = the basis label plus the
- * user's note). `not_consented` and `unknown` write nothing (no record = no messages); an import never
+ * Consent: `consented` writes a `granted` record (source `import`, wording = `importConsentStatement` plus
+ * the user's note). `not_consented` and `unknown` write nothing (no record = no messages); an import never
  * withdraws consent a contact already has, and never replaces an existing record of that channel.
  * Consent is never read from the file.
  *
@@ -189,7 +189,10 @@ export type ImportPreview = z.infer<typeof importPreviewSchema>;
 
 // ---- Consent basis ---------------------------------------------------------------------------------------
 
-/** Draft wording, Raja to confirm (D19). `allowsMessages: false` means the contacts cannot be messaged. */
+/**
+ * The old answers, only until the web app shows the approved ones: IMPORT_CONSENT_OPTIONS (consent-wording.ts, D19). Do not use
+ * them for anything new. `allowsMessages: false` means the contacts cannot be messaged.
+ */
 export const CONSENT_BASIS_OPTIONS = Object.freeze([
   {
     value: 'consented',
@@ -216,7 +219,7 @@ export const consentBasisSchema = z.enum(CONSENT_BASES);
 const channelConsentSchema = z
   .strictObject({
     basis: consentBasisSchema,
-    /** Required for `consented`: how and when they agreed (kept as the consent wording). */
+    /** Required for `consented`: how and when they agreed (kept as proof, after the statement). */
     note: z.string().trim().min(5).max(500).optional(),
   })
   .refine((value) => value.basis !== 'consented' || value.note !== undefined, {

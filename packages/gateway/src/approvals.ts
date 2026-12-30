@@ -9,7 +9,7 @@
  *   click finds it no longer pending (409 approval_not_pending) and queues nothing.
  * - reject (a note is required) and cancel (the requester, or an Owner or Admin) work the same way.
  *
- * - A campaign that changed since it was sent (day 21, D31) cannot be approved: the approval is closed as
+ * - A campaign (day 21, D31) or another record that changed since it was sent cannot be approved: the approval is closed as
  *   `cancelled` and `stale`, its draft opens again, and the person who asked is told to look at it again.
  *
  * An action on ads must still fit the ad account's monthly spend limit (D27), checked again in that
@@ -19,10 +19,10 @@
  */
 import {
   hasPermission,
-  SITE_PUBLISH_ACTION,
   type Approval as ApprovalView,
   type ApprovalConflictReason,
   type ApprovalStatus,
+  type Role,
 } from '@marketing-os/contracts';
 import {
   ConflictError,
@@ -52,14 +52,17 @@ import {
   isOnHoldConflict,
   releaseCampaign,
 } from './meta/campaign-store.js';
-import { notifyUsers } from './notifications.js';
-import { roleOf } from './policy.js';
+import { approvedType, notifyUsers } from './notifications.js';
+import { policyOf, type PolicySource } from './policy-table.js';
+import { assertPolicyAllows, roleOf } from './policy.js';
 import { GatewayRefusal, refusal } from './refusal.js';
 import { asSystem } from './system-context.js';
 
 export interface ApprovalsOptions {
   /** For work done as the system (an approval found expired while someone tries to decide). */
   database: TenantDatabase;
+  /** `database.platform`: the policy table (D39), read again on approve. */
+  platform: PolicySource;
   actions: ActionRegistry;
   /** The consent filter, run again on approve (consent may be withdrawn while it waits). */
   consent?: ConsentFilter;
@@ -144,8 +147,19 @@ function conflict(reason: ApprovalConflictReason, status: ApprovalStatus, messag
 }
 
 /** What a draft that changed is a draft of. */
-const what = (row: Pick<Approval, 'actionType'>) =>
-  row.actionType === SITE_PUBLISH_ACTION ? 'website' : 'campaign';
+const WHAT: readonly (readonly [prefix: string, name: string])[] = [
+  ['meta.', 'campaign'],
+  ['site.', 'website'],
+  ['domain.', 'website'],
+  ['whatsapp.', 'broadcast'],
+  ['email.', 'broadcast'],
+  ['social.content_plan.', 'plan'],
+  ['blog.topic_plan.', 'plan'],
+  ['social.', 'post'],
+  ['automation.', 'automation'],
+];
+const what = ({ actionType }: Pick<Approval, 'actionType'>) =>
+  WHAT.find(([prefix]) => actionType.startsWith(prefix))?.[1] ?? 'draft';
 
 function notPending(status: ApprovalStatus) {
   return conflict('approval_not_pending', status, `This approval is already ${status}.`);
@@ -209,13 +223,15 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
       throw refusal('unknown_action', new Error('unknown_action'));
     }
     const input = parseActionInput(action, row.payload);
+    let role: Role | undefined;
     if (row.requestedByUserId !== null) {
-      const role = await roleOf(row.requestedByUserId);
+      role = await roleOf(row.requestedByUserId);
       if (role === undefined) throw refusal('no_member', new Error('no_member'));
       if (!hasPermission(role, action.permission)) {
         throw refusal('role_not_allowed', new Error('role_not_allowed'));
       }
     }
+    await assertPolicyAllows(await policyOf(options.platform, action), row.requestedByType, role);
     return runChecks(action, input, consent, now());
   }
 
@@ -225,12 +241,13 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
     title: string,
     body: string,
     tx: Parameters<typeof notifyUsers>[2],
+    type = 'approval.decided',
   ): Promise<void> {
     if (row.requestedByUserId === null || row.requestedByUserId === getContext().userId) return;
     await notifyUsers(
       [row.requestedByUserId],
       {
-        type: 'approval.decided',
+        type,
         title,
         body,
         path: `/approvals?approvalId=${row.id}`,
@@ -342,7 +359,9 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
           throw new ConflictError(
             what(row) === 'website'
               ? 'This website changed since it was sent for approval, so the request was closed. Review it and publish it again.'
-              : 'This campaign changed since it was sent for approval, so the request was closed. Its draft is open again: review it and submit it again.',
+              : what(row) === 'campaign'
+                ? 'This campaign changed since it was sent for approval, so the request was closed. Its draft is open again: review it and submit it again.'
+                : `This ${what(row)} changed since it was sent for approval, so the request was closed. Review it and submit it again.`,
             { details: { reason: 'draft_changed', status: 'cancelled' } },
           );
         }
@@ -408,7 +427,13 @@ export function createApprovals(options: ApprovalsOptions): Approvals {
             },
             tx,
           );
-          await tellRequester(row, 'Request approved', `"${row.title}" was approved.`, tx);
+          await tellRequester(
+            row,
+            'Request approved',
+            `"${row.title}" was approved.`,
+            tx,
+            approvedType(row.actionType),
+          );
           return true;
         })
         .catch(noLongerAllowed);

@@ -1,5 +1,7 @@
 # D16: Action gateway and approval rules
 
+> **Week 6 (D39):** who may do what at which autonomy level is now data (`action_policies`). The rules below are the floors.
+
 **Status:** Decided, 16 Dec 2026 (day 6); confirmed in code and tests on 17 Dec. Applies to every
 important action from Week 2 (both developers): sending, publishing, spending, changing something
 live.
@@ -20,7 +22,7 @@ where the Autopilot limits live, how long approvals wait, and what the AI and th
 2. **Self-approval.** Only the AI's and Editors' approval-class actions need approval. An Owner's or
    Admin's own approval-class action runs at once and is logged `action.queued` with
    `selfApproved: true`. **Confirmation (day 29, D33):** an action with a `confirmation` (publishing a website, a domain
-   going live) first answers 409 `confirmation_required` with a summary of exactly what happens; it runs once the request
+   going live; since week 6 a broadcast, D40) first answers 409 `confirmation_required` with a summary of exactly what happens; it runs once the request
    confirms that summary. This replaces the day 23 exception, where these two waited in the inbox also for an Owner or Admin.
 3. **Autonomy levels (the AI only).**
    - Manual and Assist: every approval-class action of the AI becomes a pending approval; drafts run.

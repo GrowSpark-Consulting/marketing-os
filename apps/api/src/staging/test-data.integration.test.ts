@@ -62,8 +62,8 @@ const deps = {
   database,
   identity: database.identity,
   directory,
-  gateway: createGateway({ actions }),
-  approvals: createApprovals({ database, actions }),
+  gateway: createGateway({ platform: database.platform, actions }),
+  approvals: createApprovals({ database, platform: database.platform, actions }),
 };
 
 afterAll(() => database.close());

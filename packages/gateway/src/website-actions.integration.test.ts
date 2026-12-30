@@ -36,6 +36,7 @@ import {
 
 const database = testDatabase();
 const siteId = randomUUID();
+const runId = siteId.slice(0, 8);
 const domainId = randomUUID();
 const versionId = randomUUID();
 let businessId: string;
@@ -64,8 +65,8 @@ const website: WebsiteModule = {
   },
 };
 const actions = createActionRegistry(websiteActions(website));
-const gateway = createGateway({ actions });
-const approvals = createApprovals({ database, actions });
+const gateway = createGateway({ platform: database.platform, actions });
+const approvals = createApprovals({ database, platform: database.platform, actions });
 
 beforeAll(async () => {
   const business = await createTestBusiness(database, 'site');
@@ -90,7 +91,8 @@ beforeEach(() => {
     draftVersion: 7,
   };
   domain = {
-    domain: 'sunrise.example.com',
+    siteId,
+    domain: `sunrise-${runId}.example.com`,
     siteName: 'Sunrise Dental',
     modeLabel: 'We host the whole website',
     originAddress: null,
@@ -189,7 +191,7 @@ describe('an Owner or Admin confirms what goes live, then it runs at once', () =
       snapshot: { kind: 'published_version', version: 4 },
       domains: [
         {
-          domain: 'sunrise.example.com',
+          domain: domain.domain,
           modeLabel: 'We host the whole website',
           originAddress: 'origin.sunrise.example.com',
         },
@@ -365,7 +367,7 @@ describe('domain.go_live', () => {
   it('waits for an Editor', async () => {
     const id = await waiting('editor', GO_LIVE);
     const approval = await as('owner', () => approvals.get(id));
-    expect(approval.title).toBe('Put sunrise.example.com live');
+    expect(approval.title).toBe(`Put ${domain.domain} live`);
     await as('owner', () => approvals.approve(id));
     expect(calls.map((call) => call.hook)).toEqual(['requested', 'queued']);
   });
@@ -408,7 +410,10 @@ it('another business gets 404 for both, and nothing is queued', async () => {
 });
 
 it('without the website module: 503, and nothing is queued', async () => {
-  const none = createGateway({ actions: createActionRegistry(websiteActions(undefined)) });
+  const none = createGateway({
+    platform: database.platform,
+    actions: createActionRegistry(websiteActions(undefined)),
+  });
   const before = (await jobsOf('site.publish')).length;
   for (const request of [PUBLISH, GO_LIVE]) {
     await refused(

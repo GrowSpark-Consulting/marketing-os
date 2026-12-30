@@ -10,6 +10,8 @@
  * GET    /api/v1/businesses/{businessId}/ai/reminders                  → aiReminderListSchema   (any member: own choices)
  * PUT    /api/v1/businesses/{businessId}/ai/reminders/{task}           → 204  "don't remind me" (Owner, Admin, Editor)
  * DELETE /api/v1/businesses/{businessId}/ai/reminders/{task}           → 204  remind me again   (Owner, Admin, Editor)
+ * GET    /api/v1/businesses/{businessId}/ai/pause                      → aiPauseSchema          (any member)
+ * PUT    /api/v1/businesses/{businessId}/ai/pause      updateAiPauseRequestSchema → aiPauseSchema (Owner)
  * POST   /api/v1/businesses/{businessId}/ai/test       aiTestRequestSchema → 202 aiTestResponseSchema (Owner, Admin)
  * GET    /api/v1/businesses/{businessId}/jobs/{jobId}                  → jobStatusSchema        (any member)
  *
@@ -22,6 +24,8 @@
  * - 503 SERVICE_UNAVAILABLE with details.reason `ai_paused`: AI is paused for this deployment and our
  *   team has been notified (OpenAI limit or key problem). Show "AI is paused, our team has been
  *   notified". Other 503s are short outages: retry later.
+ * - 409 CONFLICT with details aiPausedByOwnerDetailsSchema (reason `ai_paused_by_owner`): an Owner paused AI for this
+ *   business. Show who and since when (GET …/ai/pause). A queued job fails with CONFLICT and is not repeated.
  * - 429 RATE_LIMITED with details aiRateLimitedDetailsSchema (reason `ai_user_rate_limit`,
  *   retryAfterSeconds; also the Retry-After header): this user sent too many AI requests in a short
  *   time. Other 429s are the API's own per-IP and per-user limits (Retry-After header only).
@@ -68,6 +72,8 @@ export const aiUsageSchema = z.strictObject({
   level: aiAllowanceLevelSchema,
   /** AI is paused for this deployment (show "AI is paused, our team has been notified"). */
   aiPaused: z.boolean(),
+  /** Week 6: an Owner paused AI for this business; who and when: GET …/ai/pause. The API always sends it. */
+  aiPausedByOwner: z.boolean().optional(),
   /** Every task with usage this month, credits descending, then label. No "Other" bucket. */
   byFeature: z.array(z.strictObject({ task: aiTaskNameSchema, label: z.string(), credits })),
   /** Every day of the month so far (business timezone), oldest first, including days with 0. */
@@ -175,6 +181,33 @@ export const aiConfirmRequiredDetailsSchema = z.strictObject({
 });
 
 export const aiPausedDetailsSchema = z.strictObject({ reason: z.literal('ai_paused') });
+
+export const AI_PAUSED_BY_OWNER_REASON = 'ai_paused_by_owner';
+export const aiPausedByOwnerDetailsSchema = z.strictObject({
+  reason: z.literal(AI_PAUSED_BY_OWNER_REASON),
+});
+
+// ---- GET and PUT …/ai/pause (Week 6; V1 plan 9.7; D41) ---------------------------------------------
+
+/** The two reasons AI may stand still. They are independent: resuming one does not end the other. */
+export const aiPauseSchema = z.strictObject({
+  /** The Owner's switch for this business; null: not paused. */
+  pausedByOwner: z
+    .strictObject({
+      since: isoDate,
+      /** Name null: no longer a member. */
+      by: z.strictObject({ userId: z.uuid(), name: z.string().nullable() }).nullable(),
+    })
+    .nullable(),
+  /** Our own pause for everybody (an OpenAI problem): `aiPaused` of the usage card. Only our team ends it. */
+  pausedByPlatform: z.boolean(),
+  /** What goes on while the Owner's switch is off, in words. */
+  keepsRunning: z.array(z.string()),
+});
+export type AiPause = z.infer<typeof aiPauseSchema>;
+
+/** Repeating it changes nothing. */
+export const updateAiPauseRequestSchema = z.strictObject({ paused: z.boolean() });
 
 export const AI_RATE_LIMITED_REASON = 'ai_user_rate_limit';
 

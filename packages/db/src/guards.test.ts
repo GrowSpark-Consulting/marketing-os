@@ -36,6 +36,7 @@ interface GuardLists {
   META_CALLBACKS_MODULE: string;
   META_WEBHOOKS_MODULE: string;
   META_FORWARDER_MODULE: string;
+  SITE_HOSTS_MODULE: string;
   TESTING_MODULE: string;
   ALLOWED_SUBPATH_IMPORTERS: Record<string, string[]>;
   FORBIDDEN_MODULES: string[];
@@ -75,6 +76,8 @@ describe('schema guard', () => {
         'forwarder_deliveries',
         'forwarder_nonces',
         'business_deletions',
+        'domain_claims',
+        'action_policies',
       ]),
     );
   });
@@ -99,7 +102,10 @@ describe('schema guard', () => {
   it.each(models.map((m) => [m.name, m] as const))(
     '%s: global tables have no businessId',
     (_n, model) => {
-      if (globals.has(model.table)) expect(isBusinessOwned(model)).toBe(false);
+      // The one exception (D38): unique across businesses, yet every row has its business and is erased with it.
+      if (globals.has(model.table)) {
+        expect(isBusinessOwned(model)).toBe(model.table === 'domain_claims');
+      }
     },
   );
 
@@ -264,6 +270,7 @@ describe('import guard', async () => {
     ['the Meta callback store (day 13)', 'META_CALLBACKS_MODULE', ['apps/api/', 'apps/worker/']],
     ['the Meta lead-webhook store (day 16)', 'META_WEBHOOKS_MODULE', ['apps/api/', 'apps/worker/']],
     ['the forwarder store (day 22)', 'META_FORWARDER_MODULE', ['apps/api/', 'apps/worker/']],
+    ['the host name lookup (week 6)', 'SITE_HOSTS_MODULE', ['apps/api/', 'apps/worker/']],
     [
       'the throwaway database for tests (week 5)',
       'TESTING_MODULE',
