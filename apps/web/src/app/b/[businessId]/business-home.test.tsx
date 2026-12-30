@@ -12,6 +12,7 @@ import { brainHandlers } from '@/mocks/brain';
 import { dashboardHandlers } from '@/mocks/dashboard';
 import { resetMockDb, type MockDb } from '@/mocks/db';
 import { onboardingHandlers } from '@/mocks/onboarding';
+import { mainDashboardHandlers } from './_dashboard/mock';
 import { BusinessHome } from './business-home';
 
 const router = { push: vi.fn(), replace: vi.fn() };
@@ -27,6 +28,8 @@ const server = setupServer(
   ...brainHandlers,
   ...onboardingHandlers,
   ...dashboardHandlers,
+  // Nothing has happened in any of these businesses; the dashboard itself: _dashboard/main-dashboard.test.tsx.
+  ...mainDashboardHandlers(),
 );
 beforeAll(() => {
   server.listen({ onUnhandledFrame: 'error' });
