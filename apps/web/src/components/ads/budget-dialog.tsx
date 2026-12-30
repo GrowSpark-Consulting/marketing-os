@@ -14,7 +14,7 @@ import { SpendLimitLink } from './spend-limit-link';
 export type BudgetDialogProps = {
   businessId: string;
   campaign: Campaign;
-  /** An Editor's large change waits for an Owner or Admin; the server says which one is large. */
+  /** An Editor's large raise waits for an Owner or Admin; the server says which one is large. */
   mayNeedApproval: boolean;
   saving: boolean;
   error: string | null;
@@ -94,7 +94,7 @@ export function BudgetDialog({
           error={problem ?? undefined}
           hint={
             mayNeedApproval
-              ? 'A large change waits until an Owner or Admin approves it.'
+              ? 'A large raise waits until an Owner or Admin approves it.'
               : 'Facebook uses it as soon as it has the change.'
           }
           onChange={(event) => {
