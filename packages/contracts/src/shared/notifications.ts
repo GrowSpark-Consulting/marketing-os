@@ -54,10 +54,15 @@ export const NOTIFICATION_TYPES = [
    */
   'meta.default_cleared',
   /**
-   * Day 16. To Owners and Admins: a new lead from a Meta instant form ("call reminder"). No personal
+   * Day 16. To Owners and Admins: a new lead from a Meta instant form or, from Week 7, a website form ("call reminder"). No personal
    * data in the title or body; the link opens the contact. entity contact
    */
   'lead.new',
+  /**
+   * Week 7. To Owners and Admins, once per lead: it is still New some hours after it came in (default 2). No personal data;
+   * the link opens the contact. entity contact
+   */
+  'lead.call_reminder',
   /**
    * Day 19. To the member who submitted a campaign: it stopped (a step failed, no payment method, a check
    * said no, publishing is switched off). entity campaign

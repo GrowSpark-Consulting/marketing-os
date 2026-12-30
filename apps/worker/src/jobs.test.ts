@@ -66,6 +66,8 @@ describe('worker job definitions', () => {
       'meta.leads_cleanup',
       'lead.received',
       'event.deliver',
+      // Week 7: the reminder to call a lead that is still New.
+      'lead.follow_up_reminder',
       // Day 18: a draft's images to the ad account's image library.
       'meta.ad_images_send',
       // Day 22: one video of a campaign draft → the ad account.

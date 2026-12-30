@@ -53,6 +53,12 @@ export {
   type LeadReplySender,
   type LeadReplyTimes,
 } from './lead-reply.js';
+export {
+  leadAlertConsumer,
+  leadAlertKey,
+  leadFollowUpHandler,
+  leadFollowUpJob,
+} from './lead-alerts.js';
 export { type ChannelContactOptions, type ChannelContactResult } from './channel-contacts.js';
 export {
   domainGoLiveJob,

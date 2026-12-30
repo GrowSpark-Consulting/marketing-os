@@ -51,3 +51,7 @@ export const LEAD_REPLY_MAX_AGE_HOURS = 24;
 export const leadReplyReturningSchema = z.object({ hours: z.int().min(1).max(720) });
 /** Raja to confirm. */
 export const LEAD_REPLY_RETURNING_HOURS = 24;
+
+/** Business setting `lead_reply.follow_up_reminder`: remind the team when a lead is still New; null: never. */
+export const leadFollowUpReminderSchema = z.object({ hours: z.int().min(1).max(168).nullable() });
+export const LEAD_FOLLOW_UP_HOURS = 2;

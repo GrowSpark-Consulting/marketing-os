@@ -19,6 +19,8 @@ import {
   type PolicySource,
   createPublishSwitch,
   emailAlertHandler,
+  leadAlertConsumer,
+  leadFollowUpHandler,
   type LeadReplySender,
   metaBusinessEraser,
   type BusinessEraser,
@@ -158,6 +160,7 @@ export function jobDefinitions(deps: WorkerDependencies) {
   const { platform, leadReplySenders: senders } = deps;
   const leadConsumers = [
     ...(senders.length === 0 ? [] : [createLeadReplies({ platform, senders }).consumer]),
+    leadAlertConsumer,
   ];
   return [
     businessDeletionStopHandler({ erasers, vault: deps.vault }),
@@ -195,6 +198,7 @@ export function jobDefinitions(deps: WorkerDependencies) {
     metaLeadsSafetyNetHandler(deps.metaLeads),
     metaLeadsCleanupHandler(deps.metaLeads),
     ...eventHandlers(leadConsumers),
+    leadFollowUpHandler(),
     metaAdImagesSendHandler(adImages),
     metaAdVideoHandler(adVideos),
     metaCampaignPublishHandler(campaignPublisher),

@@ -1,5 +1,5 @@
 /**
- * A new lead from a website form until its instant reply (Week 7; D43, D44), on the real PostgreSQL with fake messaging
+ * A new lead from a website form until the team called (Week 7; D43, D44), on the real PostgreSQL with fake messaging
  * providers. Meta leads take the same way: apps/api, meta-leads.integration.test.ts.
  */
 import { randomUUID } from 'node:crypto';
@@ -19,9 +19,11 @@ import { eventHandlers } from '@marketing-os/queue';
 import { deliverOutbox } from '@marketing-os/queue/testing';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { contacts } from './contacts-service.js';
+import { leadAlertConsumer, leadFollowUpHandler } from './lead-alerts.js';
 import { createLeadReplies, leadReplyTimes } from './lead-reply.js';
+import { APPROVER_ROLES, notifyRoles } from './notifications.js';
 import type { PolicySource } from './policy-table.js';
-import { LEAD_REPLY_RETURNING_SETTING } from './settings.js';
+import { LEAD_FOLLOW_UP_SETTING, LEAD_REPLY_RETURNING_SETTING } from './settings.js';
 import { fakeLeadReplySender, type FakeLeadReplySender } from './testing.js';
 import {
   activityOf,
@@ -56,7 +58,10 @@ const service = (platform: PolicySource = database.platform) =>
 
 /** Runs every job that is due, until nothing new is queued. */
 async function deliver(replies = service()) {
-  const jobs = [...eventHandlers([replies.consumer], () => clock.now)];
+  const jobs = [
+    ...eventHandlers([replies.consumer, leadAlertConsumer], () => clock.now),
+    leadFollowUpHandler(),
+  ];
   const runtime = { database, logger: silentLogger, errorReporter: noopErrorReporter };
   const { businessId } = business;
   while ((await deliverOutbox(businessId, jobs, runtime, () => clock.now)) > 0);
@@ -99,13 +104,14 @@ async function lead(who: Visitor, consents: LeadReplyChannel[]) {
 const replyTo = (leadId: string) => db((d) => d.leadReply.findFirst({ where: { leadId } }));
 const timeline = (contactId: string) =>
   db((d) => d.contactEvent.findMany({ where: { contactId, type: 'lead.reply_sent' } }));
+const notes = (type: string) => db((d) => d.notification.findMany({ where: { type } }));
 const setting = (key: string, value: object) =>
   db((d) => d.businessSetting.create({ data: { businessId: business.businessId, key, value } }));
 const eligible = (contactId: string, channel: LeadReplyChannel, replies = service()) =>
   within(() => replies.checkEligibility(getContext(), { contactId, channel }));
 
 describe('a new lead with consent', () => {
-  it('gets one WhatsApp message, a timeline entry and a measured reply time', async () => {
+  it('gets one WhatsApp message, a timeline entry and a measured reply time; the team is told', async () => {
     const { contactId, leadId } = await lead(visitor(), ['whatsapp', 'email']);
     wait(4_000);
     await deliver();
@@ -120,6 +126,9 @@ describe('a new lead with consent', () => {
       skipped: {},
     });
     expect(await timeline(contactId)).toMatchObject([{ data: { leadId, channel: 'whatsapp' } }]);
+    expect(await notes('lead.new')).toMatchObject([
+      { membershipId: business.owner.membershipId, entityId: contactId },
+    ]);
     const log = (await activityOf(database, business.businessId)).filter((entry) =>
       entry.action.startsWith('contact.lead_reply'),
     );
@@ -146,6 +155,7 @@ describe('a new lead with consent', () => {
     await deliver();
     expect(whatsapp.calls).toHaveLength(1);
     expect(await timeline(contactId)).toHaveLength(1);
+    expect(await notes('lead.new')).toHaveLength(1);
   });
 
   it('a stop after the message went out: the provider is asked with the same key, one message', async () => {
@@ -179,6 +189,7 @@ describe('a new lead with consent', () => {
       lastError: 'SERVICE_UNAVAILABLE',
     });
     // The team does not wait for it.
+    expect(await notes('lead.new')).toHaveLength(1);
     wait(5_000);
     await deliver();
     wait(15_000);
@@ -229,7 +240,7 @@ describe('email when WhatsApp is not possible', () => {
 });
 
 describe('no message', () => {
-  it('without consent nothing is sent', async () => {
+  it('without consent nothing is sent, and the team is still told', async () => {
     const { leadId, contactId } = await lead(visitor(), []);
     await deliver();
     expect([...whatsapp.calls, ...email.calls]).toEqual([]);
@@ -240,6 +251,7 @@ describe('no message', () => {
       firstAttemptMs: null,
     });
     expect(await timeline(contactId)).toEqual([]);
+    expect(await notes('lead.new')).toHaveLength(1);
     expect(await within(() => leadReplyTimes(new Date(0)))).toEqual({
       answered: 0,
       inTime: 0,
@@ -256,6 +268,7 @@ describe('no message', () => {
     expect(await eligible(contactId, 'whatsapp')).toEqual({ eligible: false, reason: 'not_found' });
     await deliver();
     expect(whatsapp.calls).toEqual([]);
+    expect(await notes('lead.new')).toEqual([]);
   });
 
   it('not a day late, e.g. when somebody retries an old event by hand', async () => {
@@ -283,6 +296,7 @@ describe('a person who enquires again', () => {
       skipped: { whatsapp: 'replied_recently', email: 'replied_recently' },
     });
     // The team hears of both.
+    expect(await notes('lead.new')).toHaveLength(2);
     wait(24 * HOUR);
     await lead(who, ['whatsapp']);
     await deliver();
@@ -387,5 +401,89 @@ describe('leadReply.checkEligibility', () => {
     expect(await eligible(contactId, 'whatsapp', service(strict))).toMatchObject({
       reason: 'needs_approval',
     });
+  });
+});
+
+describe('the team', () => {
+  it('is not told twice when the website module already wrote the alert with the lead', async () => {
+    const admin = await business.member('admin');
+    await business.member('editor');
+    const submission = form(visitor(), []);
+    await within(() =>
+      contacts.fromWebsiteForm(getContext(), submission, {
+        inTransaction: async (tx, r) => {
+          await notifyRoles(
+            APPROVER_ROLES,
+            {
+              type: 'lead.new',
+              title: 'New lead from your website',
+              body: 'A lead came in from "Book a check-up".',
+              path: `/contacts/${r.contactId ?? ''}`,
+              entity: { type: 'contact', id: r.contactId ?? '' },
+              dedupeKey: `lead.new:${submission.submissionId}`,
+            },
+            tx,
+          );
+        },
+      }),
+    );
+    await deliver();
+    const told = await notes('lead.new');
+    expect(told.map((note) => note.membershipId).sort()).toEqual(
+      [business.owner.membershipId, admin.membershipId].sort(),
+    );
+    expect(told.every((note) => note.body.includes('Book a check-up'))).toBe(true);
+  });
+
+  it('is reminded once when the lead is still New after two hours', async () => {
+    const who = visitor();
+    const { contactId, leadId } = await lead(who, []);
+    await deliver();
+    const task = await db((d) =>
+      d.scheduledTask.findFirstOrThrow({ where: { kind: 'lead.follow_up_reminder' } }),
+    );
+    expect(task).toMatchObject({ hidden: true, module: 'contacts', status: 'scheduled' });
+    wait(2 * HOUR - 1000);
+    await deliver();
+    expect(await notes('lead.call_reminder')).toEqual([]);
+    wait(1000);
+    await deliver();
+    const reminders = await notes('lead.call_reminder');
+    expect(reminders).toMatchObject([
+      {
+        membershipId: business.owner.membershipId,
+        entityId: contactId,
+        dedupeKey: `lead.call_reminder:${leadId}`,
+      },
+    ]);
+    expect(JSON.stringify(reminders)).not.toContain(who.phone.slice(3));
+    wait(48 * HOUR);
+    await deliver();
+    expect(await notes('lead.call_reminder')).toHaveLength(1);
+  });
+
+  it('is not reminded when somebody changed the status, or the contact is gone', async () => {
+    const called = await lead(visitor(), []);
+    const deleted = await lead(visitor(), []);
+    await deliver();
+    await db((d) =>
+      d.contact.update({ where: { id: called.contactId }, data: { leadStatus: 'contacted' } }),
+    );
+    await db((d) =>
+      d.contact.update({ where: { id: deleted.contactId }, data: { deletedAt: new Date() } }),
+    );
+    wait(3 * HOUR);
+    await deliver();
+    expect(await notes('lead.call_reminder')).toEqual([]);
+  });
+
+  it('the hours are a setting; null turns the reminder off', async () => {
+    await setting(LEAD_FOLLOW_UP_SETTING, { hours: null });
+    await lead(visitor(), []);
+    await deliver();
+    expect(
+      await db((d) => d.scheduledTask.count({ where: { kind: 'lead.follow_up_reminder' } })),
+    ).toBe(0);
+    expect(await notes('lead.new')).toHaveLength(1);
   });
 });
