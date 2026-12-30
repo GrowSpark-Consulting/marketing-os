@@ -1093,7 +1093,7 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
   },
   updateCampaignBudget: {
     summary:
-      'Change the budget of a running or paused campaign (Owner, Admin, Editor). More than the daily change limit (20 %) by an Editor waits for approval: `pendingApproval`. 409 campaign_state, change_in_progress, change_pending, budget_changed, monthly_spend_limit_exceeded',
+      'Change the budget of a running or paused campaign (Owner, Admin, Editor). A cut goes through; a raise of more than 20 % or ₹2,000 in a day by an Editor waits for approval: `pendingApproval`. 409 campaign_state, change_in_progress, change_pending, budget_changed, monthly_spend_limit_exceeded',
     body: updateCampaignBudgetRequestSchema,
     status: 202,
     response: campaignSchema,

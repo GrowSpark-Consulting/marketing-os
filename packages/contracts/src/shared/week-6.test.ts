@@ -72,9 +72,9 @@ describe('plans and broadcasts', () => {
 
 it('empty changes are refused; a taken address never says whose it is', () => {
   expect(updateAutonomyRequestSchema.safeParse({}).success).toBe(false);
-  expect(updateAutonomyRequestSchema.safeParse({ limits: { broadcastPeople: null } }).success).toBe(
-    true,
-  );
+  expect(
+    updateAutonomyRequestSchema.safeParse({ limits: { budgetChangePerDay: null } }).success,
+  ).toBe(true);
   expect(updateNotificationPreferencesRequestSchema.safeParse({ email: {} }).success).toBe(false);
   expect(domainTakenDetailsSchema.safeParse({ reason: 'domain_taken' }).success).toBe(true);
   expect(

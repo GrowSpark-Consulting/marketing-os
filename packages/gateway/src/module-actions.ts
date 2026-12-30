@@ -21,6 +21,7 @@ import {
   WHATSAPP_BROADCAST_ACTION,
   type AutomationInput,
   type BroadcastInput,
+  type BroadcastSummary,
   type ConsentChannel,
   type ModuleActionType,
   type PlanApproveInput,
@@ -46,6 +47,7 @@ import {
 import { moneyText } from './ad-spend.js';
 import { recordApprovedPlan } from './approved-plans.js';
 import { draftChangedConflict } from './meta/campaign-store.js';
+import { segments } from './segments/audience.js';
 
 /** What the gateway and the person who decides need to know about a record of the module. */
 export interface ActionFacts {
@@ -57,14 +59,26 @@ export interface ActionFacts {
   details: { label: string; value: string }[];
   /** Null: it can be done now. Else what is missing, in a sentence for the person who asked (409 `not_ready`). */
   notReadyReason: string | null;
-  /** What it will cost the business at most; null: nothing. Counts for the Autopilot limit. */
+  /** What it will cost the business, estimated; null: nothing. The approver sees it, and it counts for the Autopilot limit. */
   cost?: Money | null;
 }
 
+/** A broadcast's facts: the module must say what sending costs and when it goes out. The person confirms both (D40). */
+export interface BroadcastFacts extends ActionFacts {
+  /**
+   * The estimated cost of sending to everybody on the snapshot, in minor units with its currency. Null only when sending
+   * costs nothing; when it cannot be estimated now, set `notReadyReason`: the AI's spend limit is compared with it.
+   * The same broadcast must give the same number, or the person is asked to confirm again.
+   */
+  cost: Money | null;
+  /** Null: right away. */
+  sendAt: Date | null;
+}
+
 /** Called in the current business's context. */
-export interface ActionModule<I> {
+export interface ActionModule<I, F extends ActionFacts = ActionFacts> {
   /** Null: this business has no such record (404). For a broadcast: also when `snapshotId` is not the one of it. */
-  facts(input: I): Promise<ActionFacts | null>;
+  facts(input: I): Promise<F | null>;
   /** In the transaction that creates the approval. */
   onApprovalRequested?(
     tx: TenantTransaction,
@@ -79,8 +93,8 @@ export interface ActionModule<I> {
 }
 
 export interface ActionModules {
-  [WHATSAPP_BROADCAST_ACTION]?: ActionModule<BroadcastInput>;
-  [EMAIL_BROADCAST_ACTION]?: ActionModule<BroadcastInput>;
+  [WHATSAPP_BROADCAST_ACTION]?: ActionModule<BroadcastInput, BroadcastFacts>;
+  [EMAIL_BROADCAST_ACTION]?: ActionModule<BroadcastInput, BroadcastFacts>;
   [SOCIAL_LIVE_CHANGE_ACTION]?: ActionModule<PostLiveChangeInput>;
   [SOCIAL_PLAN_APPROVE_ACTION]?: ActionModule<PlanApproveInput>;
   [BLOG_PLAN_APPROVE_ACTION]?: ActionModule<PlanApproveInput>;
@@ -141,22 +155,23 @@ export const moduleActionJobs = {
 } as const;
 
 /** The parts that are the same for every module. */
-function common<I extends { version: number }>(
+function common<I extends { version: number }, F extends ActionFacts>(
   name: string,
   type: ModuleActionType,
-  module: ActionModule<I> | undefined,
+  module: ActionModule<I, F> | undefined,
   limits: ActionLimits,
 ) {
   const connected = () => {
     if (module === undefined) throw new ServiceUnavailableError(`${name} are not available yet.`);
     return module;
   };
-  async function facts(input: I): Promise<ActionFacts> {
+  async function facts(input: I): Promise<F> {
     const found = await connected().facts(input);
     if (found === null) throw new NotFoundError();
     return found;
   }
   return {
+    facts,
     type,
     permission: 'drafts.write' as const,
     needsApproval: true,
@@ -182,7 +197,7 @@ function common<I extends { version: number }>(
           ...details,
           ...(cost === null || cost === undefined
             ? []
-            : [{ label: 'Costs at most', value: moneyText(cost) }]),
+            : [{ label: 'Estimated cost', value: moneyText(cost) }]),
         ],
       };
     },
@@ -200,14 +215,30 @@ export function moduleActions(modules: ActionModules = {}): ActionDefinition[] {
   const broadcast = (
     type: typeof WHATSAPP_BROADCAST_ACTION | typeof EMAIL_BROADCAST_ACTION,
     channel: ConsentChannel,
-  ) =>
-    defineAction({
-      ...common('Broadcasts', type, modules[type], {}),
+  ) => {
+    const { facts, ...shared } = common('Broadcasts', type, modules[type], {});
+    return defineAction({
+      ...shared,
       input: broadcastInputSchema,
       job: moduleActionJobs[type],
       toJobPayload: (input, base) => ({ ...base, ...input }),
       recipientSnapshot: { snapshotId: (input) => input.snapshotId, channel: () => channel },
+      // An Owner or Admin sees whom it reaches, what it costs and when it goes out before it is queued.
+      confirmation: async (input): Promise<Omit<BroadcastSummary, 'version'>> => {
+        const { cost, sendAt } = await facts(input);
+        const snapshot = await segments.getSnapshot(getContext(), input.snapshotId);
+        return {
+          action: type,
+          segmentName: snapshot.segmentName,
+          recipients: snapshot.recipients,
+          channel,
+          estimatedCost:
+            cost === null ? null : { amountMinor: cost.amountMinor, currency: cost.currency },
+          sendAt: sendAt?.toISOString() ?? null,
+        };
+      },
     });
+  };
   const plan = (
     type: typeof SOCIAL_PLAN_APPROVE_ACTION | typeof BLOG_PLAN_APPROVE_ACTION,
     kind: PlanKind,

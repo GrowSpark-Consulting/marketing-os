@@ -547,8 +547,8 @@ Send an `Idempotency-Key` with all four writes.
 ### 4. Budget and approval
 
 - The budget is per day or in total, as the campaign's budget is. The currency must be the ad account's.
-- Up to 20 % from the budget at the start of the day: goes through. More: an Owner's or Admin's goes through, an
-  **Editor's waits**: `pendingApproval: { id, change: 'budget' }`, and the budget stays as it is. Show "Waits for
+- **Changed on 30 Dec 2026 (D39).** A cut goes through at once, for everyone. A raise within 20 % and ₹2,000 of the budget at the start
+  of the day goes through. Above either one an Owner's or Admin's goes through, an **Editor's waits**: `pendingApproval: { id, change: 'budget' }`, and the budget stays as it is. Show "Waits for
   approval" with a link to the inbox. New action types there: `meta.campaign.budget`, and from the AI
   `meta.campaign.pause` and `meta.campaign.resume`.
 - 409 by `details.reason`: `monthly_spend_limit_exceeded`, `monthly_spend_limit_not_set`, `change_in_progress`,

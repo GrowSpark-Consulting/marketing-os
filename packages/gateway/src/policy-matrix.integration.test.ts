@@ -6,10 +6,11 @@
 import {
   AUTONOMY_LEVELS,
   POLICY_ACTORS,
+  policyRulesSchema,
   type AutonomyLevelName,
   type PolicyActor,
 } from '@marketing-os/contracts';
-import { AppError } from '@marketing-os/core';
+import { AppError, getContext } from '@marketing-os/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createActionRegistry, defineAction } from './actions.js';
@@ -19,6 +20,7 @@ import { getAutonomy, updateAutonomy } from './autonomy.js';
 import { createGateway } from './gateway.js';
 import { testBroadcastJob } from './jobs/test-broadcast.js';
 import type { PolicySource } from './policy-table.js';
+import { monthlySpendLimitSetting } from './settings.js';
 import {
   activityOf,
   asAi,
@@ -33,8 +35,11 @@ import {
 const database = testDatabase();
 afterAll(() => database.close());
 
-/** r: runs. l: within limits, else approval (nothing is set here: approval). a: approval. n: refused. */
-type Cell = 'r' | 'l' | 'a' | 'n';
+/**
+ * r: runs. c: runs after the person confirmed its summary. l: within limits, else approval (nothing is set here: approval).
+ * a: approval. n: refused.
+ */
+type Cell = 'r' | 'c' | 'l' | 'a' | 'n';
 /** owner, admin, editor, system; then the AI on Manual, Assist and Autopilot. */
 type Row = [people: string, ai: string];
 const APPROVAL_CLASS = new Set([
@@ -51,7 +56,7 @@ const APPROVAL_CLASS = new Set([
   'scheduled_task.change',
 ]);
 const EXPECTED: Record<string, Row> = {
-  // Spends money.
+  // Spends money. Raises and cuts of a budget: BUDGETS below.
   'meta.campaign.publish': ['rraa', 'aal'],
   'meta.campaign.budget': ['rrla', 'aal'],
   'meta.campaign.resume': ['rrra', 'aal'],
@@ -61,11 +66,11 @@ const EXPECTED: Record<string, Row> = {
   'meta.campaign.pause': ['rrrr', 'aaa'],
   'meta.campaigns.pause_all': ['rrnr', 'aaa'],
   // Reaches many people.
-  'whatsapp.broadcast': ['rrla', 'aal'],
-  'email.broadcast': ['rrla', 'aal'],
+  'whatsapp.broadcast': ['ccaa', 'aal'],
+  'email.broadcast': ['ccaa', 'aal'],
   // The AI's websites always wait.
-  'site.publish': ['rraa', 'aaa'],
-  'domain.go_live': ['rraa', 'aaa'],
+  'site.publish': ['ccaa', 'aaa'],
+  'domain.go_live': ['ccaa', 'aaa'],
   // Plans are approved by people.
   'social.content_plan.approve': ['rraa', 'aaa'],
   'blog.topic_plan.approve': ['rraa', 'aaa'],
@@ -88,6 +93,8 @@ const EXPECTED: Record<string, Row> = {
   'business.cancel_deletion': ['rnnn', 'nnn'],
   'contacts.erase': ['rnnn', 'nnn'],
 };
+/** The actions that ask for a confirmation have the rule `confirm`, and only they. */
+const CONFIRMED = Object.keys(EXPECTED).filter((type) => EXPECTED[type]?.[0].startsWith('cc'));
 const OWNER_ONLY = Object.keys(EXPECTED).filter((type) => EXPECTED[type]?.[0] === 'rnnn');
 
 function expected(type: string, level: AutonomyLevelName, actor: PolicyActor): Cell {
@@ -100,14 +107,31 @@ function expected(type: string, level: AutonomyLevelName, actor: PolicyActor): C
 }
 
 /** A stand-in for each action, of the class and permission of the real one. The input sets what it measures. */
-const inputSchema = z.strictObject({ people: z.int().optional() });
+const inputSchema = z.strictObject({
+  people: z.int().optional(),
+  /** Rupees a day: now, and what it becomes. */
+  budget: z.tuple([z.int(), z.int()]).optional(),
+});
 type Input = z.infer<typeof inputSchema>;
-const adOf = (type: string): AdAction => ({
-  adAccountExternalId: 'act_1',
+const AD_ACCOUNT = 'act_1';
+const adOf = (type: string, { budget }: Input): AdAction => ({
+  adAccountExternalId: AD_ACCOUNT,
   currency: 'INR',
   campaignDraftId: null,
-  // Budgets, the daily change and the monthly limit: ad-guardrails.integration.test.ts.
+  // The numbers one by one, and the monthly limit: ad-guardrails.integration.test.ts.
   budget: null,
+  ...(budget === undefined
+    ? {}
+    : {
+        budget: {
+          type: 'daily' as const,
+          amountMinor: budget[1] * 100,
+          start: new Date(),
+          end: null,
+          timezone: 'Asia/Kolkata',
+        },
+        budgetChange: { currentMinor: budget[0] * 100, dayStartMinor: budget[0] * 100 },
+      }),
   ...(type.includes('pause') ? { pausesLive: true as const } : {}),
 });
 const standIn = (type: string) =>
@@ -119,11 +143,14 @@ const standIn = (type: string) =>
     job: testBroadcastJob,
     toJobPayload: (_input, base) => ({ ...base, recipients: 1 }),
     describe: () => ({ title: type, summary: '', details: [] }),
+    ...(CONFIRMED.includes(type) ? { confirmation: () => Promise.resolve({ shown: type }) } : {}),
     limits: (input) => ({
       changesLive: true,
       ...(input.people === undefined ? {} : { peopleReached: input.people }),
     }),
-    ...(type.startsWith('meta.') ? { adAction: () => Promise.resolve(adOf(type)) } : {}),
+    ...(type.startsWith('meta.')
+      ? { adAction: (input: Input) => Promise.resolve(adOf(type, input)) }
+      : {}),
   });
 const actions = createActionRegistry([...Object.keys(EXPECTED), 'module.unknown'].map(standIn));
 const platform = database.platform;
@@ -161,7 +188,16 @@ async function ask(
     return result.outcome === 'queued' ? 'r' : 'a';
   } catch (error) {
     if (error instanceof AppError && error.status === 403) return 'n';
-    throw error;
+    const details = (error instanceof AppError ? error.details : undefined) as
+      { reason?: string; summary?: { version: string } } | undefined;
+    if (details?.reason !== 'confirmation_required') throw error;
+    // Nothing happened yet. Confirmed, it runs.
+    const summaryVersion = details.summary?.version;
+    const confirmed = await as(t, actor, () =>
+      via.execute({ type, input, reason: 'because', confirm: true, summaryVersion }),
+    );
+    expect(confirmed.outcome).toBe('queued');
+    return 'c';
   }
 }
 const limits = (t: Team, change: Parameters<typeof updateAutonomy>[1]) =>
@@ -183,6 +219,19 @@ describe('the policy table', () => {
         .map((row) => row.actionType)
         .sort(),
     ).toEqual([...OWNER_ONLY].sort());
+  });
+
+  it('says `confirm` exactly where a person confirms first', async () => {
+    for (const { actionType, rules } of await platform.listActionPolicies()) {
+      const levels = policyRulesSchema.parse(rules);
+      for (const level of AUTONOMY_LEVELS) {
+        for (const actor of ['owner', 'admin'] as const) {
+          expect(levels[level][actor] === 'confirm', `${actionType} ${level} ${actor}`).toBe(
+            CONFIRMED.includes(actionType),
+          );
+        }
+      }
+    }
   });
 
   describe.each(AUTONOMY_LEVELS)('%s', (level) => {
@@ -228,17 +277,43 @@ describe('limits', () => {
       expect(await send(10)).toBe('a');
     }
   });
+});
 
-  it('an Editor’s broadcast: off by default, then up to the number; one without a number always asks', async () => {
-    const t = await team('assist');
-    const send = (people?: number) =>
-      ask(t, 'editor', 'email.broadcast', people === undefined ? {} : { people });
-    expect(await send(1)).toBe('a');
-    await limits(t, { limits: { broadcastPeople: 50 } });
-    expect([await send(50), await send(51), await send()]).toEqual(['r', 'a', 'a']);
-    // It is not a limit for other things, nor for the AI.
-    expect(await ask(t, 'editor', 'automation.activate', { people: 1 })).toBe('a');
-    expect(await ask(t, 'ai', 'email.broadcast', { people: 1 })).toBe('a');
+/** One row of the table, two rules: a raise and a cut (D39, 30 Dec 2026). From and to in rupees a day. */
+const BUDGETS: [what: string, budget: [number, number], ...Row][] = [
+  ['a raise within 20 % and ₹2,000', [10_000, 12_000], 'rrra', 'aar'],
+  ['a raise past 20 %, within ₹2,000', [1000, 1300], 'rraa', 'aaa'],
+  ['a raise past ₹2,000, within 20 %', [20_000, 22_500], 'rraa', 'aaa'],
+  ['a raise past both', [10_000, 20_000], 'rraa', 'aaa'],
+  ['a small cut', [10_000, 9000], 'rrra', 'aar'],
+  ['a large cut', [10_000, 1000], 'rrra', 'aaa'],
+];
+describe('the budget of a running campaign', () => {
+  const own = {} as Record<AutonomyLevelName, Team>;
+  beforeAll(async () => {
+    for (const level of AUTONOMY_LEVELS) {
+      const t = await team(level);
+      own[level] = t;
+      await limits(t, { limits: { autopilotLiveChanges: true } });
+      await as(t, 'system', () =>
+        getContext().db.businessSetting.create({
+          data: {
+            businessId: t.businessId,
+            key: monthlySpendLimitSetting(AD_ACCOUNT),
+            value: { amountMinor: 1_000_000_000, currency: 'INR' },
+          },
+        }),
+      );
+    }
+  });
+  it.each(BUDGETS)('%s', async (_what, budget, people, ai) => {
+    for (const level of AUTONOMY_LEVELS) {
+      let got = '';
+      for (const actor of ['owner', 'admin', 'editor', 'system', 'ai'] as const) {
+        got += await ask(own[level], actor, 'meta.campaign.budget', { budget });
+      }
+      expect(got, level).toBe(people + String(ai[AUTONOMY_LEVELS.indexOf(level)]));
+    }
   });
 });
 
@@ -339,7 +414,7 @@ describe('changing the level and the limits', () => {
       autonomyLevel: 'assist',
       limits: {
         budgetChangePerDay: { amountMinor: 200_000, currency: 'INR' },
-        broadcastPeople: null,
+        budgetChangePercentPerDay: 20,
         autopilotSpend: null,
         autopilotPeople: null,
         autopilotLiveChanges: false,
@@ -352,13 +427,16 @@ describe('changing the level and the limits', () => {
     await Promise.all([
       limits(t, { autonomyLevel: 'autopilot', limits: { autopilotSpend: spend } }),
       as(t, 'admin', () =>
-        updateAutonomy(platform, { limits: { broadcastPeople: 20 }, approvalExpiryHours: 24 }),
+        updateAutonomy(platform, {
+          limits: { budgetChangePercentPerDay: 15 },
+          approvalExpiryHours: 24,
+        }),
       ),
     ]);
     const after = await as(t, 'editor', () => getAutonomy(platform));
     expect(after).toMatchObject({
       autonomyLevel: 'autopilot',
-      limits: { ...start.limits, autopilotSpend: spend, broadcastPeople: 20 },
+      limits: { ...start.limits, autopilotSpend: spend, budgetChangePercentPerDay: 15 },
       approvalExpiryHours: 24,
     });
     const off = await limits(t, {
@@ -378,7 +456,7 @@ describe('changing the level and the limits', () => {
       },
     });
     // Nothing new: nothing logged.
-    await limits(t, { limits: { broadcastPeople: 20 } });
+    await limits(t, { limits: { budgetChangePercentPerDay: 15 } });
     expect((await activityOf(database, t.businessId)).at(-1)?.id).toBe(log[2]?.id);
   });
 

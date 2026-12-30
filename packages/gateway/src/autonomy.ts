@@ -14,6 +14,7 @@ import {
 import type { TenantTransaction } from '@marketing-os/db';
 import { listPolicies, type PolicySource } from './policy-table.js';
 import {
+  AD_BUDGET_CHANGE_SETTING,
   APPROVAL_EXPIRY_SETTING,
   APPROVAL_LIMITS_SETTING,
   approvalExpiryHoursSchema,
@@ -21,6 +22,7 @@ import {
   autopilotLimitsSchema,
   MATERIAL_CHANGES_SETTING,
   readApprovalLimits,
+  readBudgetChangePercent,
   readMaterialChanges,
   readSetting,
 } from './settings.js';
@@ -38,6 +40,7 @@ async function read(db: Pick<TenantTransaction, 'business' | 'businessSetting'>)
     autonomyLevel: business.autonomyLevel,
     limits: {
       ...(await readApprovalLimits(db)),
+      budgetChangePercentPerDay: await readBudgetChangePercent(db),
       // A limit of nothing is "off".
       autopilotSpend:
         autopilot?.maxSpend === undefined || autopilot.maxSpend.amountMinor === 0
@@ -80,7 +83,7 @@ export async function updateAutonomy(
     if (input.autonomyLevel !== undefined) {
       await tx.business.updateMany({ data: { autonomyLevel: input.autonomyLevel } });
     }
-    const save = async (key: string, value: object) => {
+    const save = async (key: string, value: object | number) => {
       await tx.businessSetting.upsert({
         where: { businessId_key: { businessId, key } },
         create: { businessId, key, value },
@@ -88,8 +91,8 @@ export async function updateAutonomy(
       });
     };
     if (input.limits !== undefined) {
-      const { budgetChangePerDay, broadcastPeople } = limits;
-      await save(APPROVAL_LIMITS_SETTING, { budgetChangePerDay, broadcastPeople });
+      await save(APPROVAL_LIMITS_SETTING, { budgetChangePerDay: limits.budgetChangePerDay });
+      await save(AD_BUDGET_CHANGE_SETTING, limits.budgetChangePercentPerDay);
       await save(AUTOPILOT_LIMITS_SETTING, {
         ...(limits.autopilotSpend === null ? {} : { maxSpend: limits.autopilotSpend }),
         ...(limits.autopilotPeople === null ? {} : { maxPeopleReached: limits.autopilotPeople }),

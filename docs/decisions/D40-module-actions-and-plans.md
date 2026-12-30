@@ -1,6 +1,6 @@
 # D40: Actions of the coming modules, and "approve plans, not items"
 
-**Date:** 29 Dec 2026 (Week 6). **Plan:** V1 9.7. **Extends:** D33 (websites), D35 (segments), D39 (policy).
+**Date:** 29 Dec 2026 (Week 6); broadcasts are confirmed first since 30 Dec 2026. **Plan:** V1 9.7. **Extends:** D33 (websites), D35 (segments), D39 (policy).
 **Code:** `packages/gateway/src/module-actions.ts`, `approved-plans.ts`; contract `shared/module-actions.ts`.
 
 ## Module actions
@@ -14,6 +14,17 @@
    approval that waited for it is closed as `stale` and the person who asked is told.
 4. A broadcast names a snapshot of its segment (`recipientSnapshot`, D35). The people who were approved are the people who get
    it, less those who withdrew consent since.
+
+### Broadcasts by an Owner or Admin (30 Dec 2026)
+
+- `whatsapp.broadcast` and `email.broadcast` use the confirmation flow of D33. The first call answers 409 `confirmation_required`
+  with `details.summary` (`broadcastSummarySchema`); it runs only with `confirm: true` and the `summaryVersion` of that summary.
+- The summary: the segment's name and the number of recipients (both from the snapshot, D35), the channel, the estimated cost and
+  the send time. If any of it changes, or the broadcast's version does, the person is asked again.
+- **The module supplies the estimated cost and the send time** in its facts (`BroadcastFacts.cost`, `sendAt`). Both must be given:
+  `cost: null` means that sending costs nothing, `sendAt: null` that it goes out at once. A cost that cannot be estimated is a
+  `notReadyReason`, because the Autopilot spend limit is compared with it.
+- An Editor's broadcast and the AI's wait in the inbox, also with a confirmation; on Autopilot the AI's runs within its limits.
 
 ## Plan approvals
 

@@ -4,10 +4,14 @@
  *
  * - Every input names a record of the module and the `version` of it that was on the screen. If it changed since, the answer
  *   is 409 `draft_changed`, also on approve: the approval is then closed (`stale`) and the person asks again.
+ * - A broadcast by an Owner or Admin runs only after they confirmed its summary, with the fields `goLiveConfirmationFields`
+ *   (website-actions.ts): 409 `confirmation_required` with `details.summary` (broadcastSummarySchema) until then.
  * - Until a module is connected its actions answer 503.
  * - Which ones need an approval: GET …/autonomy (`policy`).
  */
 import { z } from 'zod';
+import { consentChannelSchema } from './contacts.js';
+import { moneySchema } from './money.js';
 
 export const WHATSAPP_BROADCAST_ACTION = 'whatsapp.broadcast';
 export const EMAIL_BROADCAST_ACTION = 'email.broadcast';
@@ -37,6 +41,23 @@ export const broadcastInputSchema = z.strictObject({
   snapshotId: z.uuid(),
 });
 export type BroadcastInput = z.infer<typeof broadcastInputSchema>;
+
+/** What an Owner or Admin confirms before a broadcast is sent: `details.summary` of a 409 `confirmation_required`. */
+export const broadcastSummarySchema = z.strictObject({
+  /** Send it back as `summaryVersion`. It changes when anything below, or the broadcast itself, changes. */
+  version: z.string(),
+  action: z.enum([WHATSAPP_BROADCAST_ACTION, EMAIL_BROADCAST_ACTION]),
+  /** The segment, as it was called when the list of people was made. */
+  segmentName: z.string(),
+  /** How many people are on that list. Who withdraws consent before it is sent is left out then. */
+  recipients: z.int().nonnegative(),
+  channel: consentChannelSchema,
+  /** What sending to all of them will cost, as the module estimates it; null: nothing. */
+  estimatedCost: moneySchema.nullable(),
+  /** Null: right away. */
+  sendAt: z.iso.datetime({ offset: false }).nullable(),
+});
+export type BroadcastSummary = z.infer<typeof broadcastSummarySchema>;
 
 /** One post on its own: a change of a published one, or one that its approved plan does not cover. */
 export const postLiveChangeInputSchema = z.strictObject({ postId: z.uuid(), version });

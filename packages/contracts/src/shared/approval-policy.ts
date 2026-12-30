@@ -27,7 +27,7 @@ export type PolicyActor = (typeof POLICY_ACTORS)[number];
 export const POLICY_OUTCOMES = [
   /** Done at once and logged. */
   'runs',
-  /** Done at once after the person has confirmed a summary of what goes live (409 `confirmation_required`, D33). */
+  /** Done at once after the person has confirmed a summary of what happens (409 `confirmation_required`, D33, D40). */
   'confirm',
   /** Done at once within the business's limits, else it waits for approval. */
   'within_limits',
@@ -94,12 +94,13 @@ const people = z.int().min(1).max(1_000_000);
 
 export const autonomyLimitsSchema = z.strictObject({
   /**
-   * How much a live budget may change in one day without approval, for an Editor and for the AI on Autopilot. Default
-   * ₹2,000. Null, or an ad account in another currency: only the percentage rule of D27 counts.
+   * How much a live budget may be raised in one day without approval, by an Editor and by the AI on Autopilot: within this
+   * amount AND within `budgetChangePercentPerDay`. A person's cut never needs approval; the AI's must stay within both too.
+   * Default ₹2,000. Null, or an ad account in another currency: only the percentage counts.
    */
   budgetChangePerDay: limitMoney.nullable(),
-  /** A broadcast by an Editor to at most this many people needs no approval. Default null: every one does. */
-  broadcastPeople: people.nullable(),
+  /** The same as a percentage of the budget at the start of the day. Default 20. */
+  budgetChangePercentPerDay: z.number().min(0).max(100),
   /** Autopilot: the most one action of the AI may spend in a month. Default null: nothing. */
   autopilotSpend: limitMoney.nullable(),
   /** Autopilot: the most people one action of the AI may reach. Default null: nobody. */

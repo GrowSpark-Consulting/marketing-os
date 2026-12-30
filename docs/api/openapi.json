@@ -2393,17 +2393,10 @@
                             }
                           ]
                         },
-                        "broadcastPeople": {
-                          "anyOf": [
-                            {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 1000000
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
+                        "budgetChangePercentPerDay": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
                         },
                         "autopilotSpend": {
                           "anyOf": [
@@ -2449,7 +2442,7 @@
                       },
                       "required": [
                         "budgetChangePerDay",
-                        "broadcastPeople",
+                        "budgetChangePercentPerDay",
                         "autopilotSpend",
                         "autopilotPeople",
                         "autopilotLiveChanges"
@@ -2817,17 +2810,10 @@
                           }
                         ]
                       },
-                      "broadcastPeople": {
-                        "anyOf": [
-                          {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 1000000
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
+                      "budgetChangePercentPerDay": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100
                       },
                       "autopilotSpend": {
                         "anyOf": [
@@ -2953,17 +2939,10 @@
                             }
                           ]
                         },
-                        "broadcastPeople": {
-                          "anyOf": [
-                            {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 1000000
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
+                        "budgetChangePercentPerDay": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
                         },
                         "autopilotSpend": {
                           "anyOf": [
@@ -3009,7 +2988,7 @@
                       },
                       "required": [
                         "budgetChangePerDay",
-                        "broadcastPeople",
+                        "budgetChangePercentPerDay",
                         "autopilotSpend",
                         "autopilotPeople",
                         "autopilotLiveChanges"
@@ -103334,7 +103313,7 @@
     "/businesses/{businessId}/campaigns/{campaignId}/budget": {
       "put": {
         "operationId": "updateCampaignBudget",
-        "summary": "Change the budget of a running or paused campaign (Owner, Admin, Editor). More than the daily change limit (20 %) by an Editor waits for approval: `pendingApproval`. 409 campaign_state, change_in_progress, change_pending, budget_changed, monthly_spend_limit_exceeded",
+        "summary": "Change the budget of a running or paused campaign (Owner, Admin, Editor). A cut goes through; a raise of more than 20 % or ₹2,000 in a day by an Editor waits for approval: `pendingApproval`. 409 campaign_state, change_in_progress, change_pending, budget_changed, monthly_spend_limit_exceeded",
         "description": "Permission: `drafts.write`. Another business, or a row of another business: 404 NOT_FOUND with no data.",
         "tags": [
           "Campaigns"

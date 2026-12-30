@@ -13,7 +13,7 @@
  *    `no_eligible_recipients`.
  * 5. Ads (day 18, ad-guardrails.ts): an action on ads that would pass the ad account's monthly spend
  *    limit is refused (409); it is checked once more in the transaction that queues the job.
- * 6. Confirmation (day 29, D33): an Owner's or Admin's own run of an action with a `confirmation` goes on only with
+ * 6. Confirmation (day 29, D33; broadcasts: D40): an Owner's or Admin's own run of an action with a `confirmation` goes on only with
  *    `confirm` and the version of the summary they saw; else 409 `confirmation_required` with the summary.
  * 7. Needs approval → a pending approval, Owners and Admins notified (in-app, and an optional email
  *    that only links to the inbox), its expiry scheduled. Otherwise → the job, through the outbox.
@@ -319,7 +319,7 @@ export function createGateway(options: GatewayOptions): Gateway {
         (request.confirm !== true || request.summaryVersion !== current.version)
       ) {
         // A question, not a refusal: nothing is logged.
-        throw new ConflictError('Check what goes live, then confirm it.', {
+        throw new ConflictError('Check the summary, then confirm it.', {
           details: {
             reason: 'confirmation_required',
             summary: { version: current.version, ...current.summary },

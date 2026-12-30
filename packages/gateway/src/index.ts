@@ -30,6 +30,7 @@ export {
   type ActionFacts,
   type ActionModule,
   type ActionModules,
+  type BroadcastFacts,
 } from './module-actions.js';
 export { notifyFailure } from './notify-failure.js';
 export { getAiPause, setAiPause, type AiPauseDependencies } from './ai-pause.js';

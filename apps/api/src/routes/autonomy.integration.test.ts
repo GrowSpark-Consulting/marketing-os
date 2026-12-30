@@ -41,7 +41,7 @@ describe('…/autonomy', () => {
     const seen = await get(viewer);
     expect(seen.status).toBe(200);
     expect(autonomySchema.parse(seen.body).autonomyLevel).toBe('assist');
-    const people = { limits: { autopilotPeople: 200 } };
+    const people = { limits: { autopilotPeople: 200, budgetChangePercentPerDay: 10 } };
     for (const [user, body] of [
       [owner, { autonomyLevel: 'autopilot' }],
       [admin, people],
@@ -63,7 +63,10 @@ describe('…/autonomy', () => {
     for (const wrong of [
       {},
       { autonomyLevel: 'full' },
-      { limits: { broadcastPeople: 0 } },
+      { limits: { budgetChangePercentPerDay: 101 } },
+      { limits: { budgetChangePercentPerDay: null } },
+      // Gone since 30 Dec 2026: an Editor's broadcast always waits (D39).
+      { limits: { broadcastPeople: 10 } },
       { limits: { budgetChangePerDay: { amountMinor: -1, currency: 'INR' } } },
       { limits: { budgetChangePerDay: { amountMinor: 10.5, currency: 'INR' } } },
       { limits: { other: 1 } },

@@ -4,6 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
+  broadcastSummarySchema,
   MODULE_ACTION_TYPES,
   PLAN_ITEM_CHANGES,
   segmentRulesSchema,
@@ -16,14 +17,10 @@ import { createApprovals } from './approvals.js';
 import type { PlanItem, PlanRef } from './approved-plans.js';
 import { createGateway, type ExecuteRequest } from './gateway.js';
 import { expireApproval } from './jobs/approval-expire.js';
-import { moduleActions, type ActionFacts, type ActionModule } from './module-actions.js';
+import { moduleActions, type ActionModule, type BroadcastFacts } from './module-actions.js';
 import { segments } from './segments/audience.js';
 import { createSegments } from './segments/service.js';
-import {
-  APPROVAL_LIMITS_SETTING,
-  AUTOPILOT_LIMITS_SETTING,
-  MATERIAL_CHANGES_SETTING,
-} from './settings.js';
+import { AUTOPILOT_LIMITS_SETTING, MATERIAL_CHANGES_SETTING } from './settings.js';
 import {
   activityOf,
   asAi,
@@ -41,7 +38,7 @@ const { platform } = database;
 let businessId: string;
 let people: Record<'owner' | 'admin' | 'editor' | 'viewer', Person>;
 let elsewhere: { businessId: string; owner: Person };
-let facts: ActionFacts;
+let facts: BroadcastFacts;
 let queued: string[] = [];
 beforeAll(async () => {
   const business = await createTestBusiness(database, 'mods');
@@ -55,7 +52,15 @@ beforeAll(async () => {
   elsewhere = await createTestBusiness(database, 'mods-other');
 });
 beforeEach(async () => {
-  facts = { version: 1, title: 'January', summary: '', details: [], notReadyReason: null };
+  facts = {
+    version: 1,
+    title: 'January',
+    summary: '',
+    details: [],
+    notReadyReason: null,
+    cost: null,
+    sendAt: null,
+  };
   queued = [];
   await system(async () => {
     await getContext().db.businessSetting.deleteMany({});
@@ -64,7 +69,7 @@ beforeEach(async () => {
 });
 
 /** The stand-in for every module: its records are in the first business only. */
-const module: ActionModule<object> = {
+const module: ActionModule<object, BroadcastFacts> = {
   facts: () => Promise.resolve(getContext().businessId === businessId ? facts : null),
   onQueued: (_tx, _input, jobId) => {
     queued.push(jobId);
@@ -183,8 +188,11 @@ describe('the actions', () => {
 });
 
 describe('a broadcast', () => {
-  it('goes to the approved list of people; a small one by an Editor needs no approval when the business says so', async () => {
-    const snapshotId = await as('owner', async () => {
+  let segmentName: string;
+  let snapshotId: string;
+  beforeAll(async () => {
+    segmentName = `All ${randomUUID().slice(0, 8)}`;
+    snapshotId = await as('owner', async () => {
       for (const n of [1, 2]) {
         const contact = await getContext().db.contact.create({
           data: {
@@ -208,7 +216,7 @@ describe('a broadcast', () => {
         });
       }
       const { row } = await createSegments().create({
-        name: `All ${randomUUID().slice(0, 8)}`,
+        name: segmentName,
         rules: segmentRulesSchema.parse({
           match: 'all',
           items: [{ field: 'source', op: 'is', values: ['manual'] }],
@@ -216,15 +224,108 @@ describe('a broadcast', () => {
       });
       return (await segments.snapshot(getContext(), { segmentId: row.id, channel: 'whatsapp' })).id;
     });
-    const send = {
+  });
+  beforeEach(() => {
+    facts.cost = { amountMinor: 172, currency: 'INR' };
+    facts.sendAt = new Date('2027-01-10T04:30:00.000Z');
+  });
+  const broadcastId = randomUUID();
+  const send = (more: Partial<ExecuteRequest> = {}) =>
+    gateway.execute({
       type: 'whatsapp.broadcast',
-      input: { broadcastId: randomUUID(), version: 1, snapshotId },
-    };
-    const id = await waiting(as('editor', () => gateway.execute(send)));
+      input: { broadcastId, version: facts.version, snapshotId },
+      reason: 'The offer',
+      ...more,
+    });
+  /** The summary of the 409, checked against the contract. */
+  async function toConfirm(role: 'owner' | 'admin', more: Partial<ExecuteRequest> = {}) {
+    const error: unknown = await as(role, () => send(more)).catch((e: unknown) => e);
+    if (!(error instanceof ConflictError)) throw new Error('expected a 409', { cause: error });
+    expect(error.details).toMatchObject({ reason: 'confirmation_required' });
+    return broadcastSummarySchema.parse((error.details as { summary: unknown }).summary);
+  }
+
+  it('an Owner and an Admin confirm what is sent, to whom, when and for how much; then it is queued', async () => {
+    for (const role of ['owner', 'admin'] as const) {
+      queued = [];
+      const { version, ...summary } = await toConfirm(role);
+      expect(summary).toEqual({
+        action: 'whatsapp.broadcast',
+        segmentName,
+        recipients: 2,
+        channel: 'whatsapp',
+        estimatedCost: { amountMinor: 172, currency: 'INR' },
+        sendAt: '2027-01-10T04:30:00.000Z',
+      });
+      // Not with a yes alone, nor with the version of something else.
+      await toConfirm(role, { confirm: true });
+      await toConfirm(role, { summaryVersion: version });
+      await toConfirm(role, { confirm: true, summaryVersion: 'another' });
+      expect(queued).toEqual([]);
+      expect(await as(role, () => send({ confirm: true, summaryVersion: version }))).toMatchObject({
+        outcome: 'queued',
+        selfApproved: true,
+        recipients: { allowed: 2 },
+      });
+      expect(queued).toHaveLength(1);
+      expect((await activityOf(database, businessId)).at(-1)).toMatchObject({
+        action: 'action.queued',
+        actorUserId: people[role].userId,
+        metadata: { confirmed: true, summaryVersion: version, recipientsAllowed: 2 },
+      });
+    }
+  });
+
+  it('asks again when the cost, the time or the broadcast changed; free and right away are said so', async () => {
+    const { version } = await toConfirm('owner');
+    const changes: (() => void)[] = [
+      () => (facts.cost = { amountMinor: 173, currency: 'INR' }),
+      () => (facts.sendAt = new Date('2027-01-10T05:30:00.000Z')),
+      () => (facts.version = 2),
+    ];
+    let last = version;
+    for (const change of changes) {
+      change();
+      const asked = await toConfirm('owner', { confirm: true, summaryVersion: last });
+      expect(asked.version).not.toBe(last);
+      last = asked.version;
+    }
+    Object.assign(facts, { cost: null, sendAt: null });
+    expect(await toConfirm('owner')).toMatchObject({ estimatedCost: null, sendAt: null });
+    expect(queued).toEqual([]);
+  });
+
+  it('an Editor and the AI wait in the inbox, also with a confirmation; the approver sees the cost', async () => {
+    const { version } = await toConfirm('owner');
+    const confirmed = { confirm: true, summaryVersion: version };
+    const id = await waiting(as('editor', () => send(confirmed)));
+    await waiting(ai(() => send(confirmed)));
     const { details } = await as('owner', () => approvals.get(id));
     expect(details).toContainEqual({ label: 'Will be sent to', value: '2 contacts' });
-    await set(APPROVAL_LIMITS_SETTING, { budgetChangePerDay: null, broadcastPeople: 2 });
-    expect(await as('editor', () => gateway.execute(send))).toMatchObject({ outcome: 'queued' });
+    expect(details).toContainEqual({ label: 'Estimated cost', value: '₹1.72' });
+    // The approver decided on exactly that: no second question.
+    await as('admin', () => approvals.approve(id));
+    expect(queued).toEqual([`action-${id}`]);
+  });
+
+  it('on Autopilot the AI sends within its limits for people and money', async () => {
+    await level('autopilot');
+    const limit = async (maxPeopleReached: number, amountMinor: number) => {
+      await system(() => getContext().db.businessSetting.deleteMany({}));
+      await set(AUTOPILOT_LIMITS_SETTING, {
+        maxPeopleReached,
+        maxSpend: { amountMinor, currency: 'INR' },
+      });
+    };
+    await waiting(ai(() => send()));
+    await limit(1, 172);
+    await waiting(ai(() => send()));
+    await limit(2, 171);
+    await waiting(ai(() => send()));
+    await limit(2, 172);
+    expect(await ai(() => send())).toMatchObject({ outcome: 'queued' });
+    // It is the AI's level: an Editor still waits.
+    await waiting(as('editor', () => send()));
   });
 });
 

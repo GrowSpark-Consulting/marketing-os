@@ -48,8 +48,8 @@
  * - Pause: at once, for every member who may write drafts, also when publishing is switched off. A pause
  *   overrides a resume or budget change under way. Only a pause the AI asked for waits for approval.
  * - Resume: the monthly limit, payment and the checklist items that can have changed are checked again.
- * - Budget: a change of more than 20 % since the day began (D27) needs an Owner or Admin; an Editor's then
- *   waits: `pendingApproval` is set and the budget stays as it is until it is approved.
+ * - Budget: a cut goes through. A raise of more than 20 % or more than ₹2,000 since the day began (D27, D39; both
+ *   are settings) needs an Owner or Admin; an Editor's then waits: `pendingApproval` is set and the budget stays as it is until it is approved.
  * - Pause all: every running campaign, those being published, and starts still to come; of one ad account
  *   or of all. Nothing to pause is no error (`campaignIds` empty).
  * - `pausedReason` `monthly_limit`: the system paused it. Raise the limit (or wait for the new month), then

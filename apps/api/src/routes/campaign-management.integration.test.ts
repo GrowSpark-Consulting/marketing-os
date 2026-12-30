@@ -630,28 +630,27 @@ describe('resume', () => {
 });
 
 describe('budget', () => {
-  /** Only the percentage rule of D27 (the amount of D39 switched off), or both again. */
-  async function amountLimit(on: boolean): Promise<void> {
+  it('an Editor: a raise past the amount a day waits, also within 20 %; a cut never does', async () => {
     const key = APPROVAL_LIMITS_SETTING;
-    await db().businessSetting.deleteMany({ where: { key } });
-    if (on) return;
-    const value = { budgetChangePerDay: null, broadcastPeople: null };
+    const value = { budgetChangePerDay: inr(5_000) };
     await db().businessSetting.create({ data: { businessId: b.id, key, value } });
-  }
-  beforeEach(() => amountLimit(false));
-
-  it('by default an Editor may raise a budget by up to ₹2,000 a day, whatever the percentage', async () => {
-    await amountLimit(true);
-    const c = await live();
-    expect(await ok(setBudget(c, 250_000))).toMatchObject({
-      change: { status: 'in_progress' },
-      pendingApproval: null,
-    });
-    const more = await live();
-    expect(await ok(setBudget(more, 250_100))).toMatchObject({
-      change: null,
-      pendingApproval: { change: 'budget' },
-    });
+    try {
+      expect(await ok(setBudget(await live(), 55_000))).toMatchObject({
+        change: { status: 'in_progress' },
+        pendingApproval: null,
+      });
+      expect(await ok(setBudget(await live(), 55_100))).toMatchObject({
+        change: null,
+        pendingApproval: { change: 'budget' },
+      });
+      // 60 % less.
+      expect(await ok(setBudget(await live(), 20_000))).toMatchObject({
+        change: { status: 'in_progress', budget: inr(20_000) },
+        pendingApproval: null,
+      });
+    } finally {
+      await db().businessSetting.deleteMany({ where: { key } });
+    }
   });
 
   it('up to 20 % a day goes straight through; steps of one day add up, the next day starts anew', async () => {

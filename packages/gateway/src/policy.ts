@@ -10,10 +10,9 @@
  *    - an action that always asks (`alwaysAsk`, day 23, D33) waits in the inbox, whoever requested it;
  *    - the AI never runs an approval-class action by itself on Manual or Assist, and on Autopilot only within the limits.
  * 3. Limits: for the AI on Autopilot, the action's spend, people reached and live change against `gateway.autopilot_limits`
- *    (not set → approval, as in Assist); for an Editor, the business's approval limits (`gateway.approval_limits`: how much
- *    a budget may change in a day, how many people a broadcast may reach).
+ *    (not set → approval, as in Assist); for an Editor, how much a budget may be raised in a day (step 4).
  * 4. Ads (day 18, ad-guardrails.ts, D27): an action on ads stays within the ad account's monthly spend
- *    limit or is refused; a large budget change in one day, and the AI's changes in Assist, need approval
+ *    limit or is refused; a large budget raise in one day, and the AI's changes in Assist, need approval
  *    even when the action itself does not.
  * 5. Consent (day 11, consent.ts): an action that messages contacts goes on with only the contacts
  *    who may be messaged on its channel; it is refused (409 `no_eligible_recipients`) only when
@@ -25,12 +24,7 @@ import type { ActionDefinition, ActionLimits } from './actions.js';
 import { adActionNeedsApproval, assistMayChangeAds, type AdAction } from './ad-guardrails.js';
 import { outcomeOf, type AppliedPolicy } from './policy-table.js';
 import { refusal } from './refusal.js';
-import {
-  AUTOPILOT_LIMITS_SETTING,
-  autopilotLimitsSchema,
-  readApprovalLimits,
-  readSetting,
-} from './settings.js';
+import { AUTOPILOT_LIMITS_SETTING, autopilotLimitsSchema, readSetting } from './settings.js';
 
 /** The role the action is checked against, or undefined when the actor has none. */
 export async function roleOf(userId: string | undefined): Promise<Role | undefined> {
@@ -185,12 +179,8 @@ export async function route(
   if (outcome === 'runs') return run;
   if (outcome !== 'within_limits') return { kind: 'approval' };
   if (actor === 'ai') return (await withinLimits()) ? run : { kind: 'approval' };
-  // An Editor: a budget was measured by the guardrail above; a broadcast by the number of people.
-  if (ad?.budgetChange !== undefined) return run;
-  const { broadcastPeople } = await readApprovalLimits();
-  return broadcastPeople !== null && reached !== undefined && reached <= broadcastPeople
-    ? run
-    : { kind: 'approval' };
+  // An Editor: only a budget has limits, and the guardrail above measured it.
+  return ad?.budgetChange === undefined ? { kind: 'approval' } : run;
 }
 
 /** The AI must say why (CLAUDE.md rule 18): a non-empty reason, at most 1000 characters. */
