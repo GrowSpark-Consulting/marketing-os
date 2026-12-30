@@ -190,29 +190,9 @@ export type ImportPreview = z.infer<typeof importPreviewSchema>;
 // ---- Consent basis ---------------------------------------------------------------------------------------
 
 /**
- * The old answers, only until the web app shows the approved ones: IMPORT_CONSENT_OPTIONS (consent-wording.ts, D19). Do not use
- * them for anything new. `allowsMessages: false` means the contacts cannot be messaged.
+ * What an import may say about consent. The screen offers `consented` and `unknown` (IMPORT_CONSENT_OPTIONS, consent-wording.ts;
+ * D19). `not_consented` stays valid, so older imports and callers still work; like `unknown` it records nothing.
  */
-export const CONSENT_BASIS_OPTIONS = Object.freeze([
-  {
-    value: 'consented',
-    label: 'They agreed to get messages from us on this channel',
-    description: 'Say how and when they agreed. We keep this as proof.',
-    allowsMessages: true,
-  },
-  {
-    value: 'not_consented',
-    label: 'They did not agree',
-    description: 'They are imported, but no messages are sent on this channel.',
-    allowsMessages: false,
-  },
-  {
-    value: 'unknown',
-    label: "I'm not sure",
-    description: 'Treated as no consent: no messages are sent on this channel.',
-    allowsMessages: false,
-  },
-] as const);
 export const CONSENT_BASES = ['consented', 'not_consented', 'unknown'] as const;
 export const consentBasisSchema = z.enum(CONSENT_BASES);
 

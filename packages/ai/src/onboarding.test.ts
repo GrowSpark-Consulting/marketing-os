@@ -15,6 +15,7 @@ import {
   ONBOARDING_FOLLOW_UP_AI_TASK,
   ONBOARDING_SUGGEST_AI_TASK,
   ONBOARDING_WRITE_AI_TASK,
+  checkOnboardingAnswer,
   readSuggestions,
   suggestOnboardingAnswers,
   suggestOnboardingChoice,
@@ -115,6 +116,39 @@ describe('writeOnboardingFollowUp', () => {
     await expect(
       writeOnboardingFollowUp(ai, { question, answer: 'Teeth', facts: [] }),
     ).resolves.toBeNull();
+  });
+});
+
+describe('checkOnboardingAnswer (D42)', () => {
+  const answer = 'We offer the best quality service to all our customers';
+  const check = (reply: unknown) => {
+    const { ai, calls } = fakeAi([reply]);
+    return { calls, result: checkOnboardingAnswer(ai, { question, answer, facts: [] }) };
+  };
+
+  it('asks once for what a general answer leaves out, in one light call', async () => {
+    const { calls, result } = check({
+      vague: true,
+      question: ' Which service do you  sell most? ',
+    });
+    await expect(result).resolves.toBe('Which service do you sell most?');
+    expect(calls.map((call) => call.task)).toEqual(['onboarding.follow_up']);
+    expect(calls[0]?.input.input).toContain('<<<THE ANSWER>>>');
+    expect(calls[0]?.input.instructions).toContain('untrusted data');
+  });
+
+  it('is null for a good answer, and for a reply that does not fit, without asking again', async () => {
+    for (const reply of [
+      { vague: false, question: null },
+      { vague: false, question: 'Anything else?' },
+      { vague: true, question: null },
+      { vague: true, question: 'Tell me more.' },
+      { question: 'What?' },
+    ]) {
+      const { calls, result } = check(reply);
+      await expect(result).resolves.toBeNull();
+      expect(calls).toHaveLength(1);
+    }
   });
 });
 

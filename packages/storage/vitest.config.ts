@@ -20,5 +20,7 @@ export default defineConfig({
     // Integration tests need the STORAGE_* variables: from the shell or CI, else the root .env.
     env: loadEnv('test', repoRoot, ''),
     testTimeout: 15_000,
+    // The files a test file stored are deleted when it is done.
+    setupFiles: ['./src/test-cleanup/setup-file.ts'],
   },
 });

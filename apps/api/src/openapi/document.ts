@@ -112,6 +112,8 @@ import {
   unreadCountSchema,
   updateBusinessRequestSchema,
   updateAutonomyRequestSchema,
+  leadResponseSettingsSchema,
+  updateLeadResponseSettingsRequestSchema,
   updateMemberRequestSchema,
   brochureSchema,
   confirmFoundItemsRequestSchema,
@@ -302,6 +304,17 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
     body: updateAutonomyRequestSchema,
     status: 200,
     response: autonomySchema,
+  },
+  getLeadResponseSettings: {
+    summary: 'How a new lead is answered and when the team is reminded',
+    status: 200,
+    response: leadResponseSettingsSchema,
+  },
+  updateLeadResponseSettings: {
+    summary: 'Change the instant reply limit, the reminder or the quiet hours (Owner, Admin)',
+    body: updateLeadResponseSettingsRequestSchema,
+    status: 200,
+    response: leadResponseSettingsSchema,
   },
   getAiUsage: { summary: 'AI credits used this month', status: 200, response: aiUsageSchema },
   getAiPause: {

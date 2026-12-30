@@ -3298,6 +3298,198 @@
         }
       }
     },
+    "/businesses/{businessId}/lead-response/settings": {
+      "get": {
+        "operationId": "getLeadResponseSettings",
+        "summary": "How a new lead is answered and when the team is reminded",
+        "description": "Permission: `business.read`. Another business, or a row of another business: 404 NOT_FOUND with no data.",
+        "tags": [
+          "Other"
+        ],
+        "parameters": [
+          {
+            "name": "businessId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "replyAgainAfterHours": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 720
+                    },
+                    "remindAfterHours": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 168
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "quietHours": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "replyAgainAfterHours",
+                    "remindAfterHours",
+                    "quietHours"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateLeadResponseSettings",
+        "summary": "Change the instant reply limit, the reminder or the quiet hours (Owner, Admin)",
+        "description": "Permission: `business.settings`. Another business, or a row of another business: 404 NOT_FOUND with no data.",
+        "tags": [
+          "Other"
+        ],
+        "parameters": [
+          {
+            "name": "businessId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "replyAgainAfterHours": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 720
+                  },
+                  "remindAfterHours": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 168
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "quietHours": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "replyAgainAfterHours": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 720
+                    },
+                    "remindAfterHours": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 168
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "quietHours": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "replyAgainAfterHours",
+                    "remindAfterHours",
+                    "quietHours"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/businesses/{businessId}/ai/usage": {
       "get": {
         "operationId": "getAiUsage",
@@ -86645,6 +86837,7 @@
                     "id",
                     "status",
                     "schemaVersion",
+                    "version",
                     "adAccount",
                     "goals",
                     "targetingRules",
@@ -88633,6 +88826,7 @@
                     "id",
                     "status",
                     "schemaVersion",
+                    "version",
                     "adAccount",
                     "goals",
                     "targetingRules",
@@ -91290,6 +91484,7 @@
                     "id",
                     "status",
                     "schemaVersion",
+                    "version",
                     "adAccount",
                     "goals",
                     "targetingRules",
@@ -93775,6 +93970,7 @@
                     "id",
                     "status",
                     "schemaVersion",
+                    "version",
                     "adAccount",
                     "goals",
                     "targetingRules",

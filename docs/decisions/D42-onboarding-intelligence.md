@@ -28,13 +28,20 @@ The questions and their order stay as they are (D18).
    - Values of a website card that nobody confirmed are never used.
 5. The one follow-up question for a short answer stays as it was.
 
+6. **Vague answers** (Week 8). A describing answer gets a follow-up question when it has fewer than 6 words, or when the AI finds that
+   almost any business could have said it: no concrete product or service, customer, place or fact.
+   - One light call (`onboarding.follow_up`) both decides and writes the question. In doubt the answer is good.
+   - At most one follow-up per question. An answer that already had one, a confirmed "We found X" and our own suggestion taken
+     unchanged are not checked.
+   - No AI: only the number of words counts.
+
 ## The audit against V1 3.8 and 3.9
 
 | Plan                                                               | Before                     | Now                |
 | ------------------------------------------------------------------ | -------------------------- | ------------------ |
 | One question at a time, progress, skip, back, resume, summary card | there                      | there              |
 | 3–4 suggestions on describing questions, starter pack without AI   | there                      | there              |
-| One follow-up for a vague answer                                   | there (fewer than 6 words) | the same           |
+| One follow-up for a vague answer                                   | there (fewer than 6 words) | also by AI (5)     |
 | Website scan with one confirm card, unsure items marked, checks    | there                      | there              |
 | Every choice offers an AI suggestion with its reason (3.9)         | missing                    | there              |
 | Every text field has Write with AI, in the tone and language (3.9) | only in the Business Brain | describing answers |
@@ -44,5 +51,4 @@ The questions and their order stay as they are (D18).
 ## Open
 
 - Raja: the budget starting points per industry and the sentence shown with them are drafts.
-- "Vague" means short. A long answer that says little gets no follow-up. Asking the AI about every answer would cost a call each time.
 - The Instagram page is read only after Connect with Facebook (D18).

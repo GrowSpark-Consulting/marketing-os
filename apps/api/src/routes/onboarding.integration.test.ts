@@ -291,6 +291,35 @@ describe('follow-up for a short describing answer', () => {
     );
     expect(next.followUp).toBeNull();
   });
+
+  const VAGUE = 'We offer the best quality service to all our customers';
+  it('a long answer that says nothing gets one too, once', async () => {
+    const id = await newBusiness('Vague');
+    h.aiProvider.answerJson({ vague: true, question: 'Which treatment do people come for most?' });
+    const first = await answer(id, 'offerings', VAGUE);
+    expect(first).toMatchObject({
+      currentQuestionId: 'offerings',
+      followUp: { questionId: 'offerings', text: 'Which treatment do people come for most?' },
+    });
+    const calls = h.aiProvider.calls.length;
+    const second = await answer(id, 'offerings', VAGUE);
+    expect(second.followUp).toBeNull();
+    expect(h.aiProvider.calls).toHaveLength(calls);
+  });
+
+  it('without AI only the number of words counts; our own suggestion is not questioned', async () => {
+    const id = await newBusiness('Vague, no AI');
+    h.aiProvider.failWith('unavailable', undefined, 1);
+    expect((await answer(id, 'offerings', VAGUE)).followUp).toBeNull();
+    const calls = h.aiProvider.calls.length;
+    const res = await post(`${base(id)}/answers`, owner, {
+      questionId: 'customers',
+      value: VAGUE,
+      given: 'suggestion',
+    });
+    expect(res.body).toMatchObject({ followUp: null });
+    expect(h.aiProvider.calls).toHaveLength(calls);
+  });
 });
 
 describe('POST …/onboarding/skip and …/back', () => {

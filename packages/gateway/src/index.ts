@@ -39,6 +39,7 @@ export {
   updateNotificationPreferences,
 } from './notification-preferences.js';
 export { getAutonomy, updateAutonomy } from './autonomy.js';
+export { readLeadResponseSettings, updateLeadResponseSettings } from './lead-response-settings.js';
 export { listPolicies, policyOf, type PolicySource } from './policy-table.js';
 export { contactEraseAction, contactEraseJob } from './contact-erase.js';
 export { contacts } from './contacts-service.js';

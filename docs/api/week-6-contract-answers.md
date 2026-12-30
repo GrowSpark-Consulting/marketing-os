@@ -227,13 +227,13 @@ Please add these to your lists before the merge:
 
 From `@marketing-os/contracts`; please do not copy them.
 
-| Text                                | Use                                                                                    |
-| ----------------------------------- | -------------------------------------------------------------------------------------- |
-| Import: question                    | `IMPORT_CONSENT_QUESTION`                                                              |
-| Import: the two answers per channel | `IMPORT_CONSENT_OPTIONS` (`consented`, `unknown`), in place of `CONSENT_BASIS_OPTIONS` |
-| Import: the statement we keep       | `importConsentStatement(channel, businessName)`: show it when "Yes" is chosen          |
-| Form boxes, never ticked beforehand | `formConsentText(channel, businessName)`                                               |
-| Special ad categories               | `SPECIAL_AD_CATEGORY_OPTIONS`: already changed, also the order ("None of these" last)  |
+| Text                                | Use                                                                                   |
+| ----------------------------------- | ------------------------------------------------------------------------------------- |
+| Import: question                    | `IMPORT_CONSENT_QUESTION`                                                             |
+| Import: the two answers per channel | `IMPORT_CONSENT_OPTIONS` (`consented`, `unknown`)                                     |
+| Import: the statement we keep       | `importConsentStatement(channel, businessName)`: show it when "Yes" is chosen         |
+| Form boxes, never ticked beforehand | `formConsentText(channel, businessName)`                                              |
+| Special ad categories               | `SPECIAL_AD_CATEGORY_OPTIONS`: already changed, also the order ("None of these" last) |
 
 **To change in the web app:**
 
@@ -246,4 +246,4 @@ From `@marketing-os/contracts`; please do not copy them.
 6. `mocks/campaign-publishing.ts` (`setBudget`): a cut goes through; a raise waits above 20 % or ₹2,000.
 7. `app/design/import-media-day12-demo.tsx` and `app/design/onboarding-day10-demo.tsx` show sample answers and budget ranges of their own.
 
-When 1, 3 and 4 are done, tell Developer A: `CONSENT_BASIS_OPTIONS` can then go.
+Done in PR #90. `CONSENT_BASIS_OPTIONS` is gone since Week 8; the API still accepts `not_consented`, for older imports.

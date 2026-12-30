@@ -52,6 +52,7 @@ import {
   suggestOnboardingChoice,
   writeOnboardingAnswer,
   writeOnboardingFollowUp,
+  checkOnboardingAnswer,
 } from '@marketing-os/ai';
 import {
   getContext,
@@ -125,6 +126,24 @@ async function followUpText(
   }
 }
 
+/** The follow-up for an answer that is long enough but could be anybody's (D42). No AI: none, the word rule is all there is. */
+async function vagueFollowUp(
+  deps: RouteDependencies,
+  question: OnboardingQuestion,
+  answer: string,
+): Promise<string | null> {
+  try {
+    return await checkOnboardingAnswer(deps.ai, {
+      question: { prompt: question.prompt, maxLength: question.maxLength ?? 1000 },
+      answer,
+      facts: await brainFacts(),
+    });
+  } catch (error) {
+    logFallback(deps, 'onboarding.follow_up', error);
+    return null;
+  }
+}
+
 export const getOnboardingHandler: RequestHandler = async (_req, res) => {
   await sendState(res);
 };
@@ -141,11 +160,10 @@ export function answerOnboardingHandler(deps: RouteDependencies): RequestHandler
     const before = await ensureOnboarding(ctx.db);
     assertInProgress(before);
     assertAvailable(before, question.id);
-    const wantsFollowUp =
+    const mayFollowUp =
       question.kind === 'describing' &&
       typeof value === 'string' &&
       !before.followedUpQuestionIds.includes(question.id) &&
-      wordCount(value) < ONBOARDING_FOLLOW_UP_MIN_WORDS &&
       // "We found X, correct?" answered with yes: nothing more to ask.
       value !==
         (
@@ -157,7 +175,14 @@ export function answerOnboardingHandler(deps: RouteDependencies): RequestHandler
           )
         )?.value;
     const followUpWording =
-      wantsFollowUp && typeof value === 'string' ? await followUpText(deps, question, value) : null;
+      !mayFollowUp || typeof value !== 'string'
+        ? null
+        : wordCount(value) < ONBOARDING_FOLLOW_UP_MIN_WORDS
+          ? await followUpText(deps, question, value)
+          : // Our own suggestion, taken as it is: not worth a second opinion.
+            body.given === 'suggestion'
+            ? null
+            : await vagueFollowUp(deps, question, value);
 
     await runSerializable(ctx.db, async (tx) => {
       const now = deps.now();

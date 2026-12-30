@@ -20,5 +20,11 @@ export default defineConfig({
     // Integration tests need DATABASE_URL and REDIS_URL: from the shell or CI, else the root .env.
     env: loadEnv('test', repoRoot, ''),
     testTimeout: 15_000,
+    // What a test file created is deleted when it is done; a run that leaves a business behind fails.
+    setupFiles: [
+      '../../packages/db/src/test-cleanup/setup-file.ts',
+      '../../packages/storage/src/test-cleanup/setup-file.ts',
+    ],
+    globalSetup: ['../../packages/db/src/test-cleanup/global-setup.ts'],
   },
 });

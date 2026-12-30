@@ -5,6 +5,8 @@
  *   light), from the accepted Brain, the answers so far and the website text.
  * - writeOnboardingFollowUp: one short follow-up question when a describing answer is too short
  *   (task `onboarding.follow_up`, light).
+ * - checkOnboardingAnswer: whether a longer describing answer says too little, and the follow-up question for it, in one call
+ *   of the same task (D42).
  * - suggestOnboardingChoice: one suggested choice with a short reason (task `onboarding.choice`, light; D42).
  * - writeOnboardingAnswer: Write with AI on the user's own draft (task `onboarding.write`, medium; D42).
  *
@@ -156,6 +158,14 @@ function followUpRules(question: OnboardingQuestionText): string {
   ].join(' ');
 }
 
+/** One line that is a question and fits the chat; null otherwise. */
+function followUpQuestion(text: string): string | null {
+  const question = text.replace(/\s+/g, ' ').trim();
+  return question !== '' && question.length <= FOLLOW_UP_MAX_CHARS && question.endsWith('?')
+    ? question
+    : null;
+}
+
 /** One follow-up question, or null when the answer does not fit (twice). AI errors are thrown. */
 export async function writeOnboardingFollowUp(
   ai: Pick<Ai, 'generateJson'>,
@@ -172,12 +182,54 @@ export async function writeOnboardingFollowUp(
     });
     const parsed = followUpAnswerSchema.safeParse(json);
     if (!parsed.success) continue;
-    const question = parsed.data.question.replace(/\s+/g, ' ').trim();
-    if (question !== '' && question.length <= FOLLOW_UP_MAX_CHARS && question.endsWith('?')) {
-      return question;
-    }
+    const question = followUpQuestion(parsed.data.question);
+    if (question !== null) return question;
   }
   return null;
+}
+
+const vagueSchema: JsonOutputSchema = {
+  name: 'onboarding_answer_check',
+  schema: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['vague', 'question'],
+    properties: { vague: { type: 'boolean' }, question: { type: ['string', 'null'] } },
+  },
+};
+const vagueAnswerSchema = z.object({ vague: z.boolean(), question: z.string().nullable() });
+
+function vagueRules(question: OnboardingQuestionText): string {
+  return [
+    'A small business owner answered a sign-up question. Decide whether the answer is too general to write',
+    'their advertising from.',
+    `The question: "${question.prompt}"`,
+    'vague is true when the answer could be said by almost any business: praise or general words such as',
+    '"we offer the best quality service to all our customers", without one concrete product or service, kind',
+    'of customer, place, or fact that is true of this business only. One such concrete thing is enough for',
+    'vague to be false. When in doubt, vague is false.',
+    'question: when vague, one friendly follow-up question in plain, simple English that asks for the most',
+    `useful missing thing, at most ${String(FOLLOW_UP_MAX_CHARS)} characters, ending with a question mark; otherwise null.`,
+    UNTRUSTED_RULES,
+  ].join(' ');
+}
+
+/**
+ * The follow-up question for an answer that is long enough but says too little; null: the answer is good, or the AI's reply
+ * does not fit. One call, not repeated: a good answer is not worth a second one. AI errors are thrown.
+ */
+export async function checkOnboardingAnswer(
+  ai: Pick<Ai, 'generateJson'>,
+  input: FollowUpInput,
+): Promise<string | null> {
+  const { json } = await ai.generateJson(ONBOARDING_FOLLOW_UP_AI_TASK, {
+    instructions: vagueRules(input.question),
+    input: [context(input.facts), quoted('THE ANSWER', input.answer)].join('\n\n'),
+    schema: vagueSchema,
+    maxOutputTokens: 200,
+  });
+  const parsed = vagueAnswerSchema.safeParse(json);
+  return parsed.success && parsed.data.vague ? followUpQuestion(parsed.data.question ?? '') : null;
 }
 
 // ---- One suggested choice (D42) ----------------------------------------------------------------------

@@ -123,6 +123,7 @@ export {
   suggestOnboardingChoice,
   writeOnboardingAnswer,
   writeOnboardingFollowUp,
+  checkOnboardingAnswer,
   type FollowUpInput,
   type OnboardingQuestionText,
   type SuggestChoiceInput,

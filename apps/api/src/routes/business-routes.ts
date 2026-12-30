@@ -145,6 +145,10 @@ import {
 import { getJobHandler } from './jobs.js';
 import { getAdSpendLimitHandler, setAdSpendLimitHandler } from './ad-spend.js';
 import { getAutonomyHandler, updateAutonomyHandler } from './autonomy.js';
+import {
+  getLeadResponseSettingsHandler,
+  updateLeadResponseSettingsHandler,
+} from './lead-response-settings.js';
 import { campaignDraftHandlers } from './campaign-drafts.js';
 import { campaignHandlers } from './campaigns.js';
 import { metaDashboardHandlers } from './meta-dashboard.js';
@@ -256,6 +260,20 @@ export const BUSINESS_ROUTES = [
     path: '/autonomy',
     permission: 'business.settings',
     sampleBody: { autonomyLevel: 'assist' },
+  },
+  // Around a new lead: instant reply limit, the team's reminder, quiet hours (week 8; D44).
+  {
+    operation: 'getLeadResponseSettings',
+    method: 'GET',
+    path: '/lead-response/settings',
+    permission: 'business.read',
+  },
+  {
+    operation: 'updateLeadResponseSettings',
+    method: 'PATCH',
+    path: '/lead-response/settings',
+    permission: 'business.settings',
+    sampleBody: { quietHours: false },
   },
   // AI (day 5; V1 plan 9.8): usage and estimates for every member, heavy-notice choices for those
   // who can create drafts, the AI test for Owner and Admin.
@@ -1437,6 +1455,8 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     revokeInvitation: [revokeInvitationHandler(deps)],
     getAutonomy: [getAutonomyHandler(deps)],
     updateAutonomy: [updateAutonomyHandler(deps)],
+    getLeadResponseSettings: [getLeadResponseSettingsHandler],
+    updateLeadResponseSettings: [updateLeadResponseSettingsHandler],
     getAiUsage: [getAiUsageHandler(deps)],
     estimateAi: [estimateAiHandler(deps)],
     listAiReminders: [listAiRemindersHandler(deps)],
