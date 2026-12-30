@@ -192,6 +192,7 @@ export function ContactImportPage({ importId }: ContactImportPageProps) {
         fields={record === null ? [] : toImportFields(record)}
         consentChannels={IMPORT_CONSENT_CHANNELS}
         consentBases={IMPORT_CONSENT_BASES}
+        businessName={business.name}
         matchRules={IMPORT_MATCH_RULES}
         matchRule={matchRule}
         onMatchRuleChange={(id) => {

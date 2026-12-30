@@ -5,6 +5,7 @@
 import {
   LEAD_FORM_LIMITS,
   createLeadFormRequestSchema,
+  formConsentText,
   type LEAD_FORM_BUTTONS,
   type LEAD_FORM_LOCALES,
   type LEAD_FORM_STANDARD_QUESTIONS,
@@ -89,7 +90,12 @@ export type LeadFormDraft = {
   phone: string;
 };
 
-export function emptyLeadForm(start: { pageId: string; privacyUrl: string }): LeadFormDraft {
+/** A new form. Both consent boxes are off; their words are the approved ones (D19). */
+export function emptyLeadForm(start: {
+  pageId: string;
+  privacyUrl: string;
+  businessName: string;
+}): LeadFormDraft {
   return {
     pageId: start.pageId,
     name: '',
@@ -99,8 +105,8 @@ export function emptyLeadForm(start: { pageId: string; privacyUrl: string }): Le
       { id: 'phone', type: 'phone' },
     ],
     consentIntro: '',
-    whatsapp: { on: false, text: '' },
-    email: { on: false, text: '' },
+    whatsapp: { on: false, text: formConsentText('whatsapp', start.businessName) },
+    email: { on: false, text: formConsentText('email', start.businessName) },
     privacyUrl: start.privacyUrl,
     privacyLinkText: '',
     thankYouTitle: '',

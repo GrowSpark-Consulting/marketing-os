@@ -247,14 +247,16 @@ describe('the budget', () => {
     expect(getMockApprovals(db).some(({ actionType }) => /campaign/.test(actionType))).toBe(false);
   });
 
-  it('of an Editor waits for approval when the change is large', async () => {
+  it('of an Editor waits for approval when the raise is large', async () => {
     const user = setup();
     setMockLimit(db, businessId, 5_000_000);
     signInAs(db, 'arjun@example.com');
     const row = add();
     open(row.id);
     await user.click(await button('Change the budget'));
-    expect(screen.getByText(/large change waits until an Owner or Admin/)).toBeTruthy();
+    expect(
+      screen.getByText('A large raise waits until an Owner or Admin approves it.'),
+    ).toBeTruthy();
     await change(user, '900');
     const link = await screen.findByRole('link', { name: 'Open the approval' });
     expect(link.getAttribute('href')).toBe(

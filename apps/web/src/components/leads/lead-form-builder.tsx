@@ -8,6 +8,7 @@ import {
   LEAD_FORM_STANDARD_QUESTIONS,
 } from '@marketing-os/contracts';
 import { useId, useRef, useState, type SubmitEvent } from 'react';
+import { useBusiness } from '@/components/business/business-context';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Checkbox, RadioGroup } from '@/components/ui/choice';
@@ -64,10 +65,12 @@ export function LeadFormBuilder({
   onCreate,
   onCancel,
 }: LeadFormBuilderProps) {
+  const { business } = useBusiness();
   const [draft, setDraft] = useState<LeadFormDraft>(() =>
     emptyLeadForm({
       pageId: pages.find((page) => page.id === defaultPageId)?.id ?? pages[0]?.id ?? '',
       privacyUrl,
+      businessName: business.name,
     }),
   );
   /** Problems show after the first try to create, then follow every change. */

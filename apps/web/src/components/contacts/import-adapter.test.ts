@@ -117,7 +117,7 @@ describe('import adapter', () => {
     const body = toStartImportBody(
       BASE,
       { 0: 'name', 1: 'phone', 2: 'not-a-field' },
-      { whatsapp: 'consented', email: 'not_consented' },
+      { whatsapp: 'consented', email: 'unknown' },
       { whatsapp: '  Paper form, 2026  ', email: 'ignored' },
     );
     expect(body).toEqual({
@@ -128,14 +128,23 @@ describe('import adapter', () => {
       ],
       consent: {
         whatsapp: { basis: 'consented', note: 'Paper form, 2026' },
-        email: { basis: 'not_consented' },
+        email: { basis: 'unknown' },
       },
     });
-    // The wording comes from the contract; only `consented` allows messages and needs a note.
-    expect(IMPORT_CONSENT_BASES.map((b) => [b.id, b.noConsent, b.needsNote])).toEqual([
-      ['consented', false, true],
-      ['not_consented', true, false],
-      ['unknown', true, false],
+    // The approved answers of the contract; only `consented` allows messages and needs a note.
+    expect(IMPORT_CONSENT_BASES).toEqual([
+      {
+        id: 'consented',
+        label: 'Yes, they agreed, and I can show proof if asked',
+        noConsent: false,
+        needsNote: true,
+      },
+      {
+        id: 'unknown',
+        label: "No / not sure: don't send them marketing messages",
+        noConsent: true,
+        needsNote: false,
+      },
     ]);
   });
 

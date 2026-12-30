@@ -109,14 +109,22 @@ describe('contact import page', () => {
 
     const whatsapp = screen.getByRole('group', { name: 'WhatsApp' });
     await user.click(
-      within(whatsapp).getByLabelText(/^They agreed to get messages from us on this channel/),
+      within(whatsapp).getByLabelText('Yes, they agreed, and I can show proof if asked'),
     );
+    // What is saved as proof, with this business's name.
+    expect(
+      within(whatsapp).getByText(
+        'I confirm these contacts agreed to receive WhatsApp messages from Sunrise Dental, and I can provide proof on request.',
+      ),
+    ).toBeTruthy();
     await user.type(
       within(whatsapp).getByLabelText('How and when did they agree?'),
       'Signed our paper form, 2026',
     );
     await user.click(
-      within(screen.getByRole('group', { name: 'Email' })).getByLabelText(/^I'm not sure/),
+      within(screen.getByRole('group', { name: 'Email' })).getByLabelText(
+        "No / not sure: don't send them marketing messages",
+      ),
     );
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     await user.click(screen.getByRole('button', { name: 'Import 6 rows' }));

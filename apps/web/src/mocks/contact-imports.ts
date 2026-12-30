@@ -13,7 +13,6 @@
  * - Downloads (error report, export file) are served from `{API}/__mock-downloads/{id}`.
  */
 import {
-  CONSENT_BASIS_OPTIONS,
   CONSENT_CHANNELS,
   CONTACT_EXPORT_COLUMNS,
   SIGNED_LINK_TTL_SECONDS,
@@ -24,6 +23,7 @@ import {
   contactImportSchema,
   createContactImportRequestSchema,
   createContactImportResponseSchema,
+  importConsentStatement,
   neutraliseCsvCell,
   signedDownloadSchema,
   startContactImportRequestSchema,
@@ -329,13 +329,13 @@ function runImport(db: MockDb, record: MockImport, business: MockBusiness): void
     for (const channel of CONSENT_CHANNELS) {
       const chosen = record.consent?.[channel];
       if (chosen?.basis !== 'consented') continue;
-      const label = CONSENT_BASIS_OPTIONS.find((o) => o.value === 'consented')?.label ?? '';
       contact.consents.push({
         id: uuidv7(),
         channel,
         status: 'granted',
         source: 'import',
-        wording: `${label}: ${chosen.note ?? ''}`,
+        // As the API saves it: the approved statement, then the note.
+        wording: `${importConsentStatement(channel, business.name)} ${chosen.note ?? ''}`.trim(),
         ipAddress: null,
         recordedAt: now,
         recordedBy: actor,
