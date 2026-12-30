@@ -142,6 +142,17 @@ async function setUp(business: TestBusiness) {
         submittedAt: new Date(),
       },
     });
+    // Week 7: the instant reply to it.
+    await db.leadReply.create({
+      data: {
+        businessId: business.businessId,
+        leadId: randomUUID(),
+        contactId: target,
+        status: 'sent',
+        channel: 'whatsapp',
+        leadReceivedAt: new Date(),
+      },
+    });
     // Week 5: the touch the contact points at.
     const touch = await db.contactTouch.create({
       data: {
@@ -190,6 +201,7 @@ describe('contacts.erase job', () => {
       metaLeads: 1,
       websiteLeads: 1,
       touches: 1,
+      leadReplies: 1,
       idempotencyRecords: 3,
     });
 
@@ -202,6 +214,7 @@ describe('contacts.erase job', () => {
       expect(await db.metaLead.count()).toBe(0);
       expect(await db.websiteLead.count()).toBe(0);
       expect(await db.contactTouch.count()).toBe(0);
+      expect(await db.leadReply.count()).toBe(0);
       expect(await db.metaLeadPayload.count()).toBe(0);
       expect(await db.contactTagLink.findMany({ select: { contactId: true } })).toEqual([
         { contactId: f.other },
@@ -229,6 +242,7 @@ describe('contacts.erase job', () => {
           metaLeads: 1,
           websiteLeads: 1,
           touches: 1,
+          leadReplies: 1,
           idempotencyRecords: 3,
         },
       });

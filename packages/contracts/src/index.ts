@@ -28,6 +28,7 @@ export * from './shared/events.js';
 export * from './shared/health.js';
 export * from './shared/idempotency.js';
 export * from './shared/lead-forms.js';
+export * from './shared/lead-replies.js';
 export * from './shared/meta-dashboard.js';
 export * from './shared/module-actions.js';
 export * from './shared/money.js';

@@ -67,6 +67,7 @@ export const A_TABLES: readonly BusinessTable[] = [
   a('meta_leads'),
   a('meta_lead_payloads'),
   a('website_leads'),
+  a('lead_replies'),
   a('domain_claims'),
   a('approved_plans'),
   a('approved_plan_items'),

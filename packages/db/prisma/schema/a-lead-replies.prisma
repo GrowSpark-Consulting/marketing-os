@@ -1,0 +1,50 @@
+// Developer A: the instant reply to a new lead (Week 7; V1 plan 3.1; D44).
+//
+// Delete rules (D11, D12): tied to a contact, so RESTRICT; removed with its contact (erase) or by the hard delete.
+
+enum LeadReplyStatus {
+  /// A channel was chosen and its module was asked to send. A retry goes on from here.
+  sending
+  sent
+  /// No channel was possible; `skipped` says why.
+  skipped
+  /// Given up after the last try.
+  failed
+
+  @@map("lead_reply_status")
+}
+
+/// What became of the instant reply to one lead: one row per lead. No message text and no address.
+model LeadReply {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  businessId     String          @map("business_id") @db.Uuid
+  /// meta_leads.id or website_leads.id: two tables, so no foreign key.
+  leadId         String          @map("lead_id") @db.Uuid
+  contactId      String          @map("contact_id") @db.Uuid
+  status         LeadReplyStatus
+  /// The channel of the last try.
+  channel        ConsentChannel?
+  /// Why a channel was not used: { whatsapp?: reason, email?: reason } (contracts LEAD_REPLY_SKIP_REASONS).
+  skipped        Json            @default("{}")
+  /// When we got the lead.
+  leadReceivedAt DateTime        @map("lead_received_at") @db.Timestamptz(3)
+  firstAttemptAt DateTime?       @map("first_attempt_at") @db.Timestamptz(3)
+  /// From leadReceivedAt to firstAttemptAt. The target is a minute.
+  firstAttemptMs Int?            @map("first_attempt_ms")
+  sentAt         DateTime?       @map("sent_at") @db.Timestamptz(3)
+  /// The sending module's ID of its message.
+  messageId      String?         @map("message_id") @db.VarChar(200)
+  /// A short code of the last failure.
+  lastError      String?         @map("last_error") @db.VarChar(100)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  contact  Contact  @relation(fields: [businessId, contactId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([businessId, leadId])
+  // "Did this contact get one a short while ago?"
+  @@index([businessId, contactId, firstAttemptAt])
+  @@index([businessId, leadReceivedAt])
+  @@map("lead_replies")
+}

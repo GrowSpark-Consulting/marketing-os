@@ -94,6 +94,7 @@ model Business {
   metaLeads            MetaLead[]
   metaLeadPayloads     MetaLeadPayload[]
   websiteLeads         WebsiteLead[]
+  leadReplies          LeadReply[]
   contactTouches            ContactTouch[]
   contactSegments           ContactSegment[]
   segmentSnapshots          SegmentSnapshot[]

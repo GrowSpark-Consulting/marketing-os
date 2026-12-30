@@ -15,9 +15,11 @@ import {
   createCampaignPublisher,
   createCampaignSync,
   createGateway,
+  createLeadReplies,
   type PolicySource,
   createPublishSwitch,
   emailAlertHandler,
+  type LeadReplySender,
   metaBusinessEraser,
   type BusinessEraser,
   metaAdImagesSendHandler,
@@ -100,6 +102,8 @@ export interface WorkerDependencies extends InvitationEmailDependencies {
   metaCallbacks: Pick<MetaCallbackStore, 'markBusinessDone'>;
   /** Leads from Meta instant forms (day 16): the lead job, the safety net and the clean-up. */
   metaLeads: MetaLeads;
+  /** Week 7 (D44): the messaging modules' senders of the instant reply (lead-reply-senders.ts). */
+  leadReplySenders: readonly LeadReplySender[];
   /** META_PUBLISH_ENABLED (day 19, D29): one of the two switches of publishing campaigns. */
   metaPublishEnabled: boolean;
   /** `database.platform`: the approval rules (D39). */
@@ -150,6 +154,11 @@ export function jobDefinitions(deps: WorkerDependencies) {
   const erasers: readonly BusinessEraser[] = [
     metaBusinessEraser({ connections: deps.metaConnections }),
   ];
+  // Week 7 (D43, D44): what happens with a new lead. Without a sender there is no instant reply to try.
+  const { platform, leadReplySenders: senders } = deps;
+  const leadConsumers = [
+    ...(senders.length === 0 ? [] : [createLeadReplies({ platform, senders }).consumer]),
+  ];
   return [
     businessDeletionStopHandler({ erasers, vault: deps.vault }),
     businessEraseHandler({
@@ -185,7 +194,7 @@ export function jobDefinitions(deps: WorkerDependencies) {
     metaLeadProcessHandler(deps.metaLeads),
     metaLeadsSafetyNetHandler(deps.metaLeads),
     metaLeadsCleanupHandler(deps.metaLeads),
-    ...eventHandlers([]),
+    ...eventHandlers(leadConsumers),
     metaAdImagesSendHandler(adImages),
     metaAdVideoHandler(adVideos),
     metaCampaignPublishHandler(campaignPublisher),

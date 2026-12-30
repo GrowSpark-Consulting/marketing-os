@@ -53,6 +53,7 @@ import {
   type JobRuntime,
 } from '@marketing-os/queue';
 import { jobDefinitions } from './jobs.js';
+import { leadReplySenders } from './lead-reply-senders.js';
 import { createMaintenance } from './maintenance.js';
 
 const SHUTDOWN_TIMEOUT_MS = 30_000;
@@ -179,6 +180,7 @@ const definitions = jobDefinitions({
   metaConnections,
   metaCallbacks: createMetaCallbackStore(database),
   metaLeads,
+  leadReplySenders,
   metaPublishEnabled: config.metaPublishEnabled,
 });
 const workers = startWorkers({ redisUrl: config.redisUrl, definitions, runtime });

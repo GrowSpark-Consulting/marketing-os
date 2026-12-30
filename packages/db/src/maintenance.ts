@@ -7,7 +7,7 @@
  *
  * - `eraseContact`: "delete my data" for one contact (an Owner-only job). In one transaction, in a
  *   fixed order: tag links, duplicate flags, consent proof and the timeline (both append-only through
- *   the tenant client), its Meta leads with their raw payloads (day 16), its touches (week 5), the business's idempotency
+ *   the tenant client), its Meta leads with their raw payloads (day 16), its touches (week 5), its instant replies (week 7), the business's idempotency
  *   records whose stored response holds the contact or one of its consent, timeline, duplicate or
  *   lead IDs, then the contact. Only a contact whose erase
  *   was requested (`erase_requested_at`) is removed. Returns counts only, never personal data.
@@ -34,6 +34,8 @@ export interface ContactErasureCounts {
   websiteLeads: number;
   /** Week 5: how the person reached the business (D34). */
   touches: number;
+  /** Week 7: instant replies to its leads (D44). */
+  leadReplies: number;
   idempotencyRecords: number;
 }
 
@@ -96,6 +98,7 @@ export function createMaintenanceStore(database: Database): MaintenanceStore {
         // The lead's raw payload goes with it (ON DELETE CASCADE from its lead).
         const leads = await tx.metaLead.deleteMany({ where: owned });
         const websiteLeads = await tx.websiteLead.deleteMany({ where: owned });
+        const leadReplies = await tx.leadReply.deleteMany({ where: owned });
         // The contact points at its touches: let go of them first.
         await tx.contact.update({
           where: { id: contactId, businessId },
@@ -134,6 +137,7 @@ export function createMaintenanceStore(database: Database): MaintenanceStore {
           metaLeads: leads.count,
           websiteLeads: websiteLeads.count,
           touches: touches.count,
+          leadReplies: leadReplies.count,
           idempotencyRecords,
         };
       });

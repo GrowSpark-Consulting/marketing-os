@@ -25,6 +25,7 @@ describe('worker job definitions', () => {
     metaConnections: {} as MetaConnections,
     metaCallbacks: {} as MetaCallbackStore,
     metaLeads: {} as MetaLeads,
+    leadReplySenders: [],
     metaPublishEnabled: false,
     platform: {} as PolicySource,
   });
