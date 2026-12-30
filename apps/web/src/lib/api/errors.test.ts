@@ -72,6 +72,27 @@ describe('AI errors', () => {
     expect(moduleConflictReason(error(400, 'VALIDATION_ERROR', { reason: 'x' }))).toBeUndefined();
   });
 
+  it('names the Week 6 conflict reasons', () => {
+    const paused = error(409, 'CONFLICT', { reason: 'ai_paused_by_owner' });
+    expect(describeError(paused)).toBe(
+      'AI is paused for this business. An Owner can switch it on again.',
+    );
+    // Not our own pause, which our team ends.
+    expect(isAiPaused(paused)).toBe(false);
+    expect(describeError(error(409, 'CONFLICT', { reason: 'domain_taken' }))).toMatch(
+      /already used/,
+    );
+    // The API says what is missing.
+    const notReady = new ApiRequestError({
+      status: 409,
+      code: 'CONFLICT',
+      message: 'Choose a template first.',
+      details: { reason: 'not_ready' },
+      requestId: 'req-1',
+    });
+    expect(describeError(notReady)).toBe('Choose a template first.');
+  });
+
   it('reads field issues of a validation error and shows the first one', () => {
     const invalid = error(400, 'VALIDATION_ERROR', {
       issues: [

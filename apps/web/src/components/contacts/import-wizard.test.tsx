@@ -1,6 +1,7 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { IMPORT_CONSENT_BASES } from './import-adapter';
 import type { ConsentBasisOption, ImportField, ImportPreview, ImportRun } from './import-model';
 import { ImportWizard, type ImportPreviewState, type ImportWizardProps } from './import-wizard';
 
@@ -56,6 +57,7 @@ function renderWizard(props: Partial<ImportWizardProps> = {}) {
       fields={FIELDS}
       consentChannels={['whatsapp', 'email']}
       consentBases={BASES}
+      businessName="Asha Dental"
       run={{ status: 'idle' }}
       canImport
       {...MATCH}
@@ -99,6 +101,7 @@ describe('ImportWizard', () => {
         fields={FIELDS}
         consentChannels={[]}
         consentBases={[]}
+        businessName="Asha Dental"
         run={{ status: 'idle' }}
         canImport
         {...MATCH}
@@ -194,15 +197,15 @@ describe('ImportWizard', () => {
     renderWizard({
       onStart,
       consentBases: [
-        { id: 'consented', label: 'They agreed', needsNote: true },
-        { id: 'unknown', label: "I'm not sure", noConsent: true },
+        { id: 'consented', label: 'Yes, they agreed', needsNote: true },
+        { id: 'unknown', label: 'No / not sure', noConsent: true },
       ],
     });
     await user.click(continueButton());
     const whatsapp = screen.getByRole('group', { name: 'WhatsApp' });
-    await user.click(within(whatsapp).getByLabelText('They agreed'));
+    await user.click(within(whatsapp).getByLabelText('Yes, they agreed'));
     await user.click(
-      within(screen.getByRole('group', { name: 'Email' })).getByLabelText("I'm not sure"),
+      within(screen.getByRole('group', { name: 'Email' })).getByLabelText('No / not sure'),
     );
     await user.click(continueButton());
     expect(screen.getByRole('alert').textContent).toBe(
@@ -221,6 +224,35 @@ describe('ImportWizard', () => {
       { whatsapp: 'consented', email: 'unknown' },
       { whatsapp: 'Paper form at the clinic' },
     );
+  });
+
+  it('asks the approved question and shows, under “Yes”, the statement kept as proof', async () => {
+    const user = userEvent.setup();
+    renderWizard({ consentBases: IMPORT_CONSENT_BASES });
+    await user.click(continueButton());
+    expect(
+      screen.getByRole('heading', {
+        name: 'Have these contacts agreed to receive messages from your business?',
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/^I confirm these contacts agreed/)).toBeNull();
+
+    const whatsapp = within(screen.getByRole('group', { name: 'WhatsApp' }));
+    const email = within(screen.getByRole('group', { name: 'Email' }));
+    const yes = whatsapp.getByRole('radio', { name: /^Yes, they agreed/ });
+    await user.click(yes);
+    await user.click(email.getByRole('radio', { name: /^No \/ not sure/ }));
+    const statement = whatsapp.getByText(
+      'I confirm these contacts agreed to receive WhatsApp messages from Asha Dental, and I can provide proof on request.',
+    );
+    // Read out with the answer it belongs to.
+    expect(yes.getAttribute('aria-describedby')).toBe(statement.id);
+    expect(email.queryByText(/^I confirm/)).toBeNull();
+
+    await user.click(email.getByRole('radio', { name: /^Yes, they agreed/ }));
+    expect(email.getByText(/agreed to receive emails from Asha Dental/)).toBeTruthy();
+    await user.click(whatsapp.getByRole('radio', { name: /^No \/ not sure/ }));
+    expect(whatsapp.queryByText(/^I confirm/)).toBeNull();
   });
 
   it('keeps the choices when going back', async () => {
@@ -264,6 +296,7 @@ describe('ImportWizard', () => {
         fields={FIELDS}
         consentChannels={[]}
         consentBases={[]}
+        businessName="Asha Dental"
         run={running}
         canImport
         {...MATCH}

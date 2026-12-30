@@ -1,13 +1,13 @@
 /**
  * Contact import and export: the contract (shared/contact-imports.ts) ↔ the wizard's view model
  * (import-model.ts) and the export dialog. The server reads the file, matches and imports; this
- * only maps shapes and words. Consent wording is the contract's CONSENT_BASIS_OPTIONS (draft until
- * Raja confirms, D19): nothing here copies it.
+ * only maps shapes and words. Consent wording is the contract's (consent-wording.ts, approved, D19):
+ * nothing here copies it.
  */
 import {
-  CONSENT_BASIS_OPTIONS,
   CONSENT_CHANNELS,
   CONTACT_IMPORT_MATCH_RULE_OPTIONS,
+  IMPORT_CONSENT_OPTIONS,
   LEADS_PRESET,
   type ContactFilters,
   type ContactImport,
@@ -53,11 +53,10 @@ export function importFailureMessage(record: ContactImport): string {
 }
 
 /** The consent choices of the wizard, from the contract's options. */
-export const IMPORT_CONSENT_BASES: readonly ConsentBasisOption[] = CONSENT_BASIS_OPTIONS.map(
+export const IMPORT_CONSENT_BASES: readonly ConsentBasisOption[] = IMPORT_CONSENT_OPTIONS.map(
   (option) => ({
     id: option.value,
     label: option.label,
-    description: option.description,
     noConsent: !option.allowsMessages,
     needsNote: option.value === 'consented',
   }),
@@ -234,7 +233,7 @@ export function toStartImportBody(
   );
   const columns = record.preview?.columns ?? [];
   const consentFor = (channel: (typeof CONSENT_CHANNELS)[number]) => {
-    const basis = CONSENT_BASIS_OPTIONS.find((option) => option.value === consent[channel]);
+    const basis = IMPORT_CONSENT_OPTIONS.find((option) => option.value === consent[channel]);
     // The wizard only continues once every channel has a basis; `unknown` is the safe fallback.
     const value = basis?.value ?? 'unknown';
     const note = notes[channel]?.trim();

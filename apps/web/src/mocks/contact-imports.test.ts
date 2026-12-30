@@ -117,7 +117,10 @@ describe('mock contact import', () => {
     // Row 6 added its tag to the same contact.
     expect([...contact.tags].sort()).toEqual(['Braces', expect.stringMatching(/^Import /), 'VIP']);
     expect(contact.consent.whatsapp?.status).toBe('granted');
-    expect(contact.consent.whatsapp?.wording).toContain('Signed our paper form');
+    // As the API saves it: the approved statement, then the note.
+    expect(contact.consent.whatsapp?.wording).toBe(
+      'I confirm these contacts agreed to receive WhatsApp messages from Sunrise Dental, and I can provide proof on request. Signed our paper form, 2026',
+    );
     expect(contact.consent.email).toBeNull();
 
     const link = await api.getImportErrorReportLink(id, ready.id);

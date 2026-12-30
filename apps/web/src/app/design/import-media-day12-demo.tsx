@@ -2,11 +2,10 @@
 
 import { useState } from 'react';
 import type { BrochureFormat, UploadProgress } from '@/components/brain/brochure-upload';
-import { IMPORT_MATCH_RULES } from '@/components/contacts/import-adapter';
+import { IMPORT_CONSENT_BASES, IMPORT_MATCH_RULES } from '@/components/contacts/import-adapter';
 import {
   ContactExport,
   ImportWizard,
-  type ConsentBasisOption,
   type ExportState,
   type ImportField,
   type ImportPreview,
@@ -24,12 +23,12 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Chip, ChipGroup } from '@/components/ui/chip';
 
-// SAMPLE DATA for design review only. Nothing here calls the API or R2: the import/export contract
-// is Developer A's and pending (contract-requests/contacts-import-export.md); the media contract
+// SAMPLE DATA for design review only. Nothing here calls the API or R2. The consent question, answers
+// and statement are the contract's approved texts (consent-wording.ts), not samples; the media contract
 // is Developer B's and proposed in apps/web/docs/media-library-proposal.md, waiting for A's R2
 // conventions (contract-requests/r2-storage-conventions.md). Every result is simulated here.
 
-const BUSINESS = { locale: 'en-IN', timezone: 'Asia/Kolkata' };
+const BUSINESS = { name: 'Smile Dental (sample)', locale: 'en-IN', timezone: 'Asia/Kolkata' };
 const MB = 1024 * 1024;
 
 // Limits from the Week 2 Backend Plan (day 12), pending the contracts.
@@ -57,24 +56,6 @@ const SAMPLE_FIELDS: readonly ImportField[] = [
   { id: 'city', label: 'City' },
   { id: 'tags', label: 'Tags' },
   { id: 'custom:treatment', label: 'Treatment interest (custom field)' },
-];
-
-const SAMPLE_CONSENT_BASES: readonly ConsentBasisOption[] = [
-  {
-    id: 'form',
-    label: 'They signed up on a form that asked for this',
-    description: 'For example our website, a paper form or a lead form.',
-  },
-  {
-    id: 'customer',
-    label: 'They are customers who agreed when buying',
-  },
-  {
-    id: 'none',
-    label: 'They have not agreed',
-    description: 'They are imported, but not messaged on this channel.',
-    noConsent: true,
-  },
 ];
 
 function samplePreview(fileName: string): ImportPreview {
@@ -311,7 +292,8 @@ function ImportDemo({
       preview={preview}
       fields={SAMPLE_FIELDS}
       consentChannels={['whatsapp', 'email']}
-      consentBases={SAMPLE_CONSENT_BASES}
+      consentBases={IMPORT_CONSENT_BASES}
+      businessName={BUSINESS.name}
       matchRules={IMPORT_MATCH_RULES}
       matchRule={matchRule}
       onMatchRuleChange={setMatchRule}

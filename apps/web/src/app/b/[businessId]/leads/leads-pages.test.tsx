@@ -123,7 +123,7 @@ describe('lead forms', () => {
     expect(screen.queryByRole('button', { name: 'Get forms from Facebook' })).toBeNull();
   });
 
-  it('shows what is missing, then creates the form with the wording typed', async () => {
+  it('shows what is missing, then creates the form with the approved wording', async () => {
     const user = setup();
     const business = renderInBusiness(db, SUNRISE, <NewLeadFormPage />);
     const create = await screen.findByRole('button', { name: 'Create form on Facebook' });
@@ -136,8 +136,11 @@ describe('lead forms', () => {
     const privacy = screen.getByLabelText(/Link to your privacy policy/);
     await user.clear(privacy);
     await user.type(privacy, 'https://example.com/privacy');
-    await user.click(screen.getByRole('checkbox', { name: /WhatsApp/ }));
-    await user.type(screen.getByLabelText(/the exact words people see/), 'Yes, WhatsApp me');
+    const boxes = ['Ask to send WhatsApp messages', 'Ask to send emails'].map((name) =>
+      screen.getByRole<HTMLInputElement>('checkbox', { name: new RegExp(name) }),
+    );
+    expect(boxes.map(({ checked }) => checked)).toEqual([false, false]);
+    for (const box of boxes) await user.click(box);
     await user.click(create);
     await waitFor(() => {
       expect(router.push).toHaveBeenCalledWith(`/b/${business.id}/ads/lead-forms`);
@@ -145,7 +148,14 @@ describe('lead forms', () => {
     const [form] = (await api.listLeadForms(business.id)).data;
     expect(form).toMatchObject({
       name: 'Implants',
-      consent: { whatsapp: { text: 'Yes, WhatsApp me' }, email: null },
+      consent: {
+        whatsapp: {
+          text: 'Yes, Sunrise Dental may send me updates and offers on WhatsApp. I can stop anytime by replying STOP.',
+        },
+        email: {
+          text: 'Yes, Sunrise Dental may email me updates and offers. I can unsubscribe anytime.',
+        },
+      },
     });
   });
 

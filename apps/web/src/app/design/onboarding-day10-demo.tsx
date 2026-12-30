@@ -1,6 +1,6 @@
 'use client';
 
-import type { JobState } from '@marketing-os/contracts';
+import { AD_BUDGET_OPTIONS, type JobState } from '@marketing-os/contracts';
 import { useEffect, useRef, useState } from 'react';
 import { FoundItemsCard, type FoundItemGroup } from '@/components/brain';
 import {
@@ -160,12 +160,8 @@ const SAMPLE_QUESTIONS: readonly OnboardingQuestion[] = [
     label: 'Monthly ad budget',
     kind: 'choice',
     required: false,
-    options: [
-      { value: 'none', label: 'Nothing yet' },
-      { value: 'small', label: 'Under ₹10,000' },
-      { value: 'medium', label: '₹10,000 – ₹50,000' },
-      { value: 'large', label: 'Over ₹50,000' },
-    ],
+    // The contract's ranges, so the demo shows the ones the product asks for.
+    options: AD_BUDGET_OPTIONS,
   },
 ];
 

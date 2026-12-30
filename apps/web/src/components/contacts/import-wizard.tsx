@@ -1,5 +1,6 @@
 'use client';
 
+import { IMPORT_CONSENT_QUESTION, importConsentStatement } from '@marketing-os/contracts';
 import { useId, useState } from 'react';
 import {
   BrochureUpload,
@@ -59,6 +60,8 @@ export type ImportWizardProps = {
   fields: readonly ImportField[];
   consentChannels: readonly ConsentChannel[];
   consentBases: readonly ConsentBasisOption[];
+  /** Named in the statement that is kept as proof of consent. */
+  businessName: string;
   /** What a row matching an existing contact does, chosen before the import starts. */
   matchRules: readonly MatchRuleOption[];
   matchRule: string;
@@ -213,7 +216,7 @@ type ReviewStepsProps = Omit<ImportWizardProps, 'preview'> & { preview: ImportPr
 /** Columns → consent → confirm, all before anything is imported. */
 function ReviewSteps(props: ReviewStepsProps) {
   const { preview, fields, consentChannels, consentBases, locale, onStart, onStartOver } = props;
-  const { matchRules, matchRule, onMatchRuleChange } = props;
+  const { matchRules, matchRule, onMatchRuleChange, businessName } = props;
   const [step, setStep] = useState<'columns' | 'consent' | 'confirm'>('columns');
   const [mapping, setMapping] = useState<Record<number, string | null>>(() =>
     initialMapping(preview, fields),
@@ -342,11 +345,11 @@ function ReviewSteps(props: ReviewStepsProps) {
         <section aria-labelledby="import-consent" className="flex flex-col gap-4">
           <div>
             <h3 id="import-consent" className="text-body font-semibold text-fg">
-              How did these people agree to hear from you?
+              {IMPORT_CONSENT_QUESTION}
             </h3>
             <p className="text-caption text-fg-subtle">
-              Choose for each channel. Only choose a reason you can show if asked. Contacts imported
-              without consent are saved, but cannot be messaged on that channel.
+              Answer for each channel. Contacts imported without consent are saved, but cannot be
+              messaged on that channel.
             </p>
           </div>
           {consentChannels.map((channel) => (
@@ -354,6 +357,7 @@ function ReviewSteps(props: ReviewStepsProps) {
               key={channel}
               channel={channel}
               options={consentBases}
+              statement={importConsentStatement(channel, businessName)}
               value={consent[channel]}
               invalid={showProblems && consent[channel] === undefined}
               onChange={(value) => {
@@ -494,6 +498,7 @@ function ReviewSteps(props: ReviewStepsProps) {
 function ConsentBasisGroup({
   channel,
   options,
+  statement,
   value,
   invalid,
   onChange,
@@ -503,6 +508,8 @@ function ConsentBasisGroup({
 }: {
   channel: ConsentChannel;
   options: readonly ConsentBasisOption[];
+  /** What the person confirms with "Yes". The API saves it as proof, so it is shown to them. */
+  statement: string;
   value: string | undefined;
   invalid: boolean;
   onChange: (value: string) => void;
@@ -512,6 +519,7 @@ function ConsentBasisGroup({
 }) {
   const name = useId();
   const noteId = useId();
+  const statementId = useId();
   const needsNote = options.find((option) => option.id === value)?.needsNote === true;
   return (
     <fieldset
@@ -524,26 +532,37 @@ function ConsentBasisGroup({
       <legend className="px-1 text-body font-semibold text-fg">
         {CONSENT_CHANNEL_LABELS[channel]}
       </legend>
-      {options.map((option) => (
-        <label key={option.id} className="flex cursor-pointer items-start gap-2.5 text-body">
-          <input
-            type="radio"
-            name={name}
-            value={option.id}
-            checked={value === option.id}
-            onChange={() => {
-              onChange(option.id);
-            }}
-            className="mt-1 size-4 shrink-0 accent-brand"
-          />
-          <span className="min-w-0">
-            <span className="text-fg">{option.label}</span>
-            {option.description && (
-              <span className="block text-caption text-fg-subtle">{option.description}</span>
+      {options.map((option) => {
+        const confirms = value === option.id && option.needsNote === true;
+        return (
+          <div key={option.id} className="flex flex-col gap-1">
+            <label className="flex cursor-pointer items-start gap-2.5 text-body">
+              <input
+                type="radio"
+                name={name}
+                value={option.id}
+                checked={value === option.id}
+                aria-describedby={confirms ? statementId : undefined}
+                onChange={() => {
+                  onChange(option.id);
+                }}
+                className="mt-1 size-4 shrink-0 accent-brand"
+              />
+              <span className="min-w-0">
+                <span className="text-fg">{option.label}</span>
+                {option.description && (
+                  <span className="block text-caption text-fg-subtle">{option.description}</span>
+                )}
+              </span>
+            </label>
+            {confirms && (
+              <p id={statementId} className="pl-6 text-caption text-fg-subtle">
+                {statement}
+              </p>
             )}
-          </span>
-        </label>
-      ))}
+          </div>
+        );
+      })}
       {needsNote && (
         <div className="flex flex-col gap-1 pl-6">
           <label htmlFor={noteId} className="text-caption font-semibold text-fg">
