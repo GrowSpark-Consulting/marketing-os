@@ -1,5 +1,5 @@
 import type { Ai } from '@marketing-os/ai';
-import type { BrainMemoryStore } from '@marketing-os/db';
+import type { BrainMemoryStore, MetricsRollupStore } from '@marketing-os/db';
 import type { BusinessErasureStore, MaintenanceStore } from '@marketing-os/db/maintenance';
 import type { SafeFetcher } from '@marketing-os/core/fetch';
 import type { MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
@@ -28,6 +28,7 @@ describe('worker job definitions', () => {
     leadReplySenders: [],
     metaPublishEnabled: false,
     platform: {} as PolicySource,
+    metricsRollup: {} as MetricsRollupStore,
   });
 
   it('registers every job once, on a known queue', () => {
@@ -66,6 +67,9 @@ describe('worker job definitions', () => {
       'meta.leads_cleanup',
       'lead.received',
       'event.deliver',
+      // Week 8: a module's numbers of one day, and the nightly refresh of the dashboard's daily numbers.
+      'module.metrics_reported',
+      'metrics.nightly_refresh',
       // Week 7: the reminder to call a lead that is still New.
       'lead.follow_up_reminder',
       // Day 18: a draft's images to the ad account's image library.

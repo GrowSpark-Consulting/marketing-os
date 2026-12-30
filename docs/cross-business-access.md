@@ -72,6 +72,7 @@ than one business; the last column says exactly which.
 | `aiUsage`         | `creditsByDay`             | one    | credits per day                        |
 | `consentAudit`    | `people`                   | one    | counts of contacts by consent          |
 | `consentAudit`    | `records`                  | one    | counts of consent records              |
+| `metricsRollup`   | `refresh`                  | one    | works out daily counts and sums        |
 | `brainMemory`     | `listHashes`               | one    | hashes of memory chunks                |
 | `brainMemory`     | `replaceSources`           | one    | memory chunks                          |
 | `brainMemory`     | `search`                   | one    | memory chunks                          |

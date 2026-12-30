@@ -8,6 +8,7 @@ import { createPrismaClient, type PrismaClient, type PrismaClientOptions } from 
 import { createConsentAuditStore, type ConsentAuditStore } from './consent-audit.js';
 import { createIdentityStore, type IdentityStore } from './identity.js';
 import { createUserIdempotencyStore, type UserIdempotencyStore } from './idempotency.js';
+import { createMetricsRollupStore, type MetricsRollupStore } from './metrics-rollup.js';
 import { createPlatformStore, type PlatformStore } from './platform.js';
 import { forBusiness, type TenantClient } from './tenant.js';
 
@@ -22,6 +23,8 @@ export interface Database {
   aiUsage: AiUsageStore;
   /** The counts of the consent audit for one business (consent-audit.ts). */
   consentAudit: ConsentAuditStore;
+  /** The daily numbers of leads and customers of one business (metrics-rollup.ts; D45). */
+  metricsRollup: MetricsRollupStore;
   /** Brain search memory: chunk inserts and vector search for one business (brain-memory.ts). */
   brainMemory: BrainMemoryStore;
   /** Idempotency-Key storage for routes that run before any business exists (D15). */
@@ -52,6 +55,7 @@ export function createDatabase(options: DatabaseOptions): Database {
     platform: createPlatformStore(prisma),
     aiUsage: createAiUsageStore(prisma),
     consentAudit: createConsentAuditStore(prisma),
+    metricsRollup: createMetricsRollupStore(prisma),
     brainMemory: createBrainMemoryStore(prisma),
     userIdempotency: createUserIdempotencyStore(prisma),
     close: () => prisma.$disconnect(),

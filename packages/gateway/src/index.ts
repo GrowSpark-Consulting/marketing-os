@@ -60,6 +60,13 @@ export {
   leadFollowUpHandler,
   leadFollowUpJob,
 } from './lead-alerts.js';
+export {
+  createMetricsRollups,
+  METRICS_NIGHTLY_DAYS,
+  metricsNightlyJob,
+  reportModuleMetrics,
+  type MetricsRollups,
+} from './metrics-rollups.js';
 export { type ChannelContactOptions, type ChannelContactResult } from './channel-contacts.js';
 export {
   domainGoLiveJob,

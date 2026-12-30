@@ -1,0 +1,47 @@
+/// The main dashboard's daily numbers (Week 8; D45). What each number means: docs/metrics.md.
+
+/// One number of one day. `contacts` rows are worked out by metrics-rollup.ts from touches, status changes and customers; the
+/// others are what a module reported (contracts moduleMetricsSchema). Meta's numbers stay in ad_metrics_daily.
+model BusinessMetricDaily {
+  id         String       @id @default(uuid(7)) @db.Uuid
+  businessId String       @map("business_id") @db.Uuid
+  /// In the business's timezone.
+  date       DateTime     @db.Date
+  /// contacts | website | messaging | social
+  module     String       @db.VarChar(20)
+  metric     String       @db.VarChar(60)
+  source     TouchSource?
+  campaignId String?      @map("campaign_id") @db.Uuid
+  currency   String?      @db.Char(3)
+  /// metric|source|campaign|currency: one row for each, also where a part is empty.
+  series     String       @db.VarChar(160)
+  /// A count, or minor units when there is a currency.
+  value      BigInt
+  /// As of when. A report that is older than this changes nothing.
+  asOf       DateTime     @map("as_of") @db.Timestamptz(3)
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // ON DELETE CASCADE (D11): worked out from other tables.
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  campaign Campaign? @relation(fields: [businessId, campaignId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([businessId, date, module, series])
+  @@index([businessId, campaignId])
+  @@map("business_metrics_daily")
+}
+
+/// A day of the `contacts` rows that a change made out of date. Written by triggers, taken away by the next refresh.
+model MetricsRefreshMark {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  /// Null: every day (the business's timezone changed).
+  date       DateTime? @db.Date
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([businessId])
+  @@map("metrics_refresh_marks")
+}

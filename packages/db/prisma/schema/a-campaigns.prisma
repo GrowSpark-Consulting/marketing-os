@@ -374,6 +374,7 @@ model Campaign {
   adSets          AdSet[]
   adCreatives     AdCreative[]
   metrics         AdMetricsDaily[]
+  businessMetrics BusinessMetricDaily[]
 
   websiteLeads WebsiteLead[]
 

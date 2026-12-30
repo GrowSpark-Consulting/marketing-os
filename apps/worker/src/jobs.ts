@@ -16,6 +16,7 @@ import {
   createCampaignSync,
   createGateway,
   createLeadReplies,
+  createMetricsRollups,
   type PolicySource,
   createPublishSwitch,
   emailAlertHandler,
@@ -43,7 +44,7 @@ import {
   type MetaConnections,
   type MetaLeads,
 } from '@marketing-os/gateway';
-import type { BrainMemoryStore } from '@marketing-os/db';
+import type { BrainMemoryStore, MetricsRollupStore } from '@marketing-os/db';
 import type { BusinessErasureStore, MaintenanceStore } from '@marketing-os/db/maintenance';
 import type { SafeFetcher } from '@marketing-os/core/fetch';
 import {
@@ -108,6 +109,8 @@ export interface WorkerDependencies extends InvitationEmailDependencies {
   leadReplySenders: readonly LeadReplySender[];
   /** META_PUBLISH_ENABLED (day 19, D29): one of the two switches of publishing campaigns. */
   metaPublishEnabled: boolean;
+  /** Week 8 (D45): works out the daily numbers of leads and customers. */
+  metricsRollup: MetricsRollupStore;
   /** `database.platform`: the approval rules (D39). */
   platform: PolicySource;
 }
@@ -162,6 +165,8 @@ export function jobDefinitions(deps: WorkerDependencies) {
     ...(senders.length === 0 ? [] : [createLeadReplies({ platform, senders }).consumer]),
     leadAlertConsumer,
   ];
+  // Week 8 (D45): the daily numbers of the main dashboard.
+  const rollups = createMetricsRollups({ store: deps.metricsRollup });
   return [
     businessDeletionStopHandler({ erasers, vault: deps.vault }),
     businessEraseHandler({
@@ -197,7 +202,8 @@ export function jobDefinitions(deps: WorkerDependencies) {
     metaLeadProcessHandler(deps.metaLeads),
     metaLeadsSafetyNetHandler(deps.metaLeads),
     metaLeadsCleanupHandler(deps.metaLeads),
-    ...eventHandlers(leadConsumers),
+    ...eventHandlers([...leadConsumers, ...rollups.consumers]),
+    rollups.nightlyHandler(),
     leadFollowUpHandler(),
     metaAdImagesSendHandler(adImages),
     metaAdVideoHandler(adVideos),

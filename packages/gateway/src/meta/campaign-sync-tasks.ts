@@ -50,12 +50,12 @@ const TASKS = {
 } as const;
 export type SyncTask = keyof typeof TASKS;
 
-/** The next 03:00 of the business. */
-async function nextNight(tx: TenantTransaction, from: Date): Promise<Date> {
+/** The next 03:00 of the business, or another time at night. */
+export async function nextNight(tx: TenantTransaction, from: Date, time = '03:00'): Promise<Date> {
   const business = await tx.business.findFirst({ select: { timezone: true } });
   const timezone = business?.timezone ?? 'UTC';
   const today = dayIn(from, timezone);
-  const at = (day: string) => zonedInstant(`${day}T03:00`, timezone);
+  const at = (day: string) => zonedInstant(`${day}T${time}`, timezone);
   return at(today) > from ? at(today) : at(daysBefore(today, -1));
 }
 
