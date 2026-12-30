@@ -8,6 +8,7 @@ import type { Logger, SignInAdapter, TenantDatabase } from '@marketing-os/core';
 import type {
   ConsentAuditStore,
   IdentityStore,
+  MetricsRollupStore,
   PlatformStore,
   UserIdempotencyStore,
 } from '@marketing-os/db';
@@ -37,6 +38,8 @@ export interface AccountDependencies {
   platform: Pick<PlatformStore, 'getSetting' | 'listActionPolicies'>;
   /** The counts of the consent audit (D37), one business at a time. */
   consentAudit: ConsentAuditStore;
+  /** Works out the daily numbers of the main dashboard (D45), one business at a time. */
+  metricsRollup: MetricsRollupStore;
   /** Idempotency-Key storage for POST /businesses and POST /invitations/accept (D15). */
   userIdempotency: UserIdempotencyStore;
   rateLimits: RateLimitStore;

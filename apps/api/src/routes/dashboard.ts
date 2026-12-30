@@ -7,8 +7,8 @@
  * - `newLeadsThisMonth`: created this month;
  * - `customersThisMonth`: lead status customer, became a customer this month (`customerSince`);
  * - `revenueThisMonth`: the sum of those customers' values in the business currency (minor units).
- * `hasActivity` is true once the business has a contact. Ad spend stays 0 until Meta ads (later
- * weeks). "This month" is the calendar month in the business's timezone. The import step is done
+ * `hasActivity` is true once the business has a contact or a campaign. `adSpendThisMonth` is what the
+ * campaigns made here spent this month, in the business currency (week 8). "This month" is the calendar month in the business's timezone. The import step is done
  * once the business has any contact.
  *
  * Next steps, in the order shown: finish onboarding, one per skipped question (done once its Brain
@@ -24,7 +24,7 @@ import {
   type NextStep,
 } from '@marketing-os/contracts';
 import { monthPeriod } from '@marketing-os/ai';
-import { getContext, readStoredBrainFields } from '@marketing-os/core';
+import { getContext, readStoredBrainFields, zonedParts } from '@marketing-os/core';
 import type { RequestHandler } from 'express';
 import { sendJson } from '../http.js';
 import { ensureBrain } from '../services/brain.js';
@@ -63,13 +63,26 @@ export function dashboardSummaryHandler(deps: RouteDependencies): RequestHandler
       leadStatus: 'customer',
       customerSince: thisMonth,
     } as const;
-    const [contacts, newLeads, customers, revenue] = await Promise.all([
+    const { year, month } = zonedParts(deps.now().getTime(), timezone);
+    const [contacts, newLeads, customers, revenue, campaigns, spend] = await Promise.all([
       db.contact.count({ where: active }),
       db.contact.count({ where: { ...active, createdAt: thisMonth } }),
       db.contact.count({ where: customerWhere }),
       db.contact.aggregate({
         where: { ...customerWhere, customerValueCurrency: currency },
         _sum: { customerValueMinor: true },
+      }),
+      db.campaign.count(),
+      db.adMetricsDaily.aggregate({
+        where: {
+          level: 'campaign',
+          currency,
+          date: {
+            gte: new Date(Date.UTC(year, month - 1, 1)),
+            lt: new Date(Date.UTC(year, month, 1)),
+          },
+        },
+        _sum: { spendMinor: true },
       }),
     ]);
     const revenueMinor = Number(revenue._sum.customerValueMinor ?? 0n);
@@ -150,16 +163,15 @@ export function dashboardSummaryHandler(deps: RouteDependencies): RequestHandler
         id: 'create_first_campaign',
         kind: 'create_first_campaign',
         label: 'Create your first campaign',
-        done: false,
+        done: campaigns > 0,
         target: 'meta_campaign_new',
         permission: 'drafts.write',
       }),
     );
 
-    const zero = { amountMinor: 0, currency };
     const summary: DashboardSummary = {
       onboardingStatus: onboarding.status,
-      hasActivity: contacts > 0,
+      hasActivity: contacts > 0 || campaigns > 0,
       timezone,
       periodStart: period.start.toISOString(),
       periodEnd: period.end.toISOString(),
@@ -168,7 +180,7 @@ export function dashboardSummaryHandler(deps: RouteDependencies): RequestHandler
         newLeadsThisMonth: newLeads,
         customersThisMonth: customers,
         revenueThisMonth: { amountMinor: revenueMinor, currency },
-        adSpendThisMonth: zero,
+        adSpendThisMonth: { amountMinor: Number(spend._sum.spendMinor ?? 0n), currency },
       },
       nextSteps: steps,
     };

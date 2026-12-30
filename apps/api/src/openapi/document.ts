@@ -117,6 +117,7 @@ import {
   updateMemberRequestSchema,
   brochureSchema,
   confirmFoundItemsRequestSchema,
+  dashboardActionsSchema,
   dashboardSummarySchema,
   onboardingAnswerRequestSchema,
   onboardingQuestionRequestSchema,
@@ -183,6 +184,8 @@ import {
   searchInterestsQuerySchema,
   searchLocationsQuerySchema,
   explainMetaMetricRequestSchema,
+  mainDashboardQuerySchema,
+  mainDashboardSchema,
   metaDashboardQuerySchema,
   metaDashboardSchema,
   metaMetricExplanationSchema,
@@ -605,6 +608,19 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
     summary: 'The dashboard: this month in numbers and the next steps',
     status: 200,
     response: dashboardSummarySchema,
+  },
+  getMainDashboard: {
+    summary:
+      'The main dashboard, from our own daily numbers (never a live call): headline per currency with the period before, the funnel, leads by source and campaign, Meta Ads, and the website, messaging and social blocks. Without days: the last 30. Meaning of each number: docs/metrics.md',
+    query: mainDashboardQuerySchema,
+    status: 200,
+    response: mainDashboardSchema,
+  },
+  getDashboardActions: {
+    summary:
+      'What to do today: next steps found by fixed rules (no AI), pending approvals, my unread alerts, the latest activity, AI credits',
+    status: 200,
+    response: dashboardActionsSchema,
   },
   listContacts: {
     summary: 'List contacts: search, filters, newest first',

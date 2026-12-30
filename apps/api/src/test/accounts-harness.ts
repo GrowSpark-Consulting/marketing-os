@@ -471,6 +471,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     platform: database.platform,
     consentAudit: database.consentAudit,
     siteHosts: createSiteHostStore(database),
+    metricsRollup: database.metricsRollup,
     userIdempotency: database.userIdempotency,
     rateLimits,
     ai,

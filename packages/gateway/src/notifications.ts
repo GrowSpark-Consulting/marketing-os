@@ -126,7 +126,13 @@ export interface NotificationView {
 }
 
 export interface NotificationsService {
-  list(query: { cursor?: string; limit: number; unread?: boolean }): Promise<{
+  list(query: {
+    cursor?: string;
+    limit: number;
+    unread?: boolean;
+    /** Leaves these types out. */
+    exceptTypes?: readonly string[];
+  }): Promise<{
     data: NotificationView[];
     nextCursor: string | null;
   }>;
@@ -152,13 +158,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function createNotifications(now: () => Date = () => new Date()): NotificationsService {
   return {
-    async list({ cursor, limit, unread }) {
+    async list({ cursor, limit, unread, exceptTypes }) {
       const ctx = getContext();
       const membershipId = await currentMembershipId();
       const rows = await ctx.db.notification.findMany({
         where: {
           membershipId,
           ...(unread === true ? { readAt: null } : {}),
+          ...(exceptTypes === undefined ? {} : { type: { notIn: [...exceptTypes] } }),
           ...(cursor === undefined ? {} : { id: { lt: cursor } }),
         },
         orderBy: { id: 'desc' },

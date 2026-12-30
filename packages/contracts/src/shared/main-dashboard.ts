@@ -45,9 +45,11 @@ export const MAIN_DASHBOARD_LIMITS = Object.freeze({
   nextStepsMax: 5,
 });
 
-const periodRules = <T extends { from?: string | undefined; to?: string | undefined }>(
-  schema: z.ZodType<T>,
-) =>
+const periodRules = <
+  T extends z.ZodObject<{ from: z.ZodType<string | undefined>; to: z.ZodType<string | undefined> }>,
+>(
+  schema: T,
+): T =>
   schema
     .refine((q) => (q.from === undefined) === (q.to === undefined), {
       path: ['to'],

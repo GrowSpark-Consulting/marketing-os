@@ -151,6 +151,7 @@ import {
 } from './lead-response-settings.js';
 import { campaignDraftHandlers } from './campaign-drafts.js';
 import { campaignHandlers } from './campaigns.js';
+import { mainDashboardHandlers } from './main-dashboard.js';
 import { metaDashboardHandlers } from './meta-dashboard.js';
 import { leadFormHandlers } from './lead-forms.js';
 import { scheduledTaskHandlers } from './scheduled-tasks.js';
@@ -662,6 +663,19 @@ export const BUSINESS_ROUTES = [
     operation: 'getDashboardSummary',
     method: 'GET',
     path: '/dashboard/summary',
+    permission: 'business.read',
+  },
+  // Week 8 (D46): the main dashboard, from our own daily numbers.
+  {
+    operation: 'getMainDashboard',
+    method: 'GET',
+    path: '/dashboard',
+    permission: 'business.read',
+  },
+  {
+    operation: 'getDashboardActions',
+    method: 'GET',
+    path: '/dashboard/actions',
     permission: 'business.read',
   },
   // Contacts (day 11; D19; V1 plan 9.1, 9.2). Fixed paths (tags, fields, duplicates) come before
@@ -1433,6 +1447,7 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
   const metaLeadFormsLimit = rateLimit(deps.rateLimits, RATE_LIMITS.metaLeadForms);
   const drafts = campaignDraftHandlers(deps);
   const campaigns = campaignHandlers(deps);
+  const mainDashboard = mainDashboardHandlers(deps);
   const metaDashboard = metaDashboardHandlers(deps);
   const publishLimit = rateLimit(deps.rateLimits, RATE_LIMITS.campaignPublish);
   // Its own: many retries must never use up the pauses.
@@ -1518,6 +1533,8 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     confirmOnboardingScan: [confirmOnboardingScanHandler(deps)],
     retryOnboardingScan: [retryOnboardingScanHandler()],
     getDashboardSummary: [dashboardSummaryHandler(deps)],
+    getMainDashboard: [mainDashboard.read],
+    getDashboardActions: [mainDashboard.actions],
     listContacts: [listContactsHandler],
     createContact: [createContactHandler(deps)],
     listSegments: [segments.list],
