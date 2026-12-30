@@ -1,7 +1,7 @@
 # Events: what a change records, and who may react to it
 
-There is no domain-event bus yet. Day 16 adds the first **domain event**, `lead.received` (below),
-which travels through the outbox as a job. Otherwise a change is recorded in two places, both written
+A **domain event** tells other modules that something happened. There is one so far, `lead.received` (below). It travels
+through the outbox to its consumers (D43). Otherwise a change is recorded in two places, both written
 in the same transaction as the change itself:
 
 - **Contact timeline** (`contact_events`, per contact): what happened to one contact, with the values.
@@ -51,8 +51,7 @@ hold a file name, a storage key, a signed URL or anything from the file.
 
 Every domain event uses one versioned envelope, `DomainEvent<T>` (`packages/contracts/src/shared/events.ts`),
 written with the change in the same transaction and delivered as a job through the outbox (job ID
-`event-{id}`, so it is queued once). Consumers deduplicate on `id`, must be safe to retry, and ignore
-types and versions they do not know. Payloads hold IDs, flags and counts only (rule 8): a consumer reads
+`event-{id}`, so it is queued once). Payloads hold IDs, flags and counts only (rule 8): a consumer reads
 the contact, the consent record or the form through the tenant client of `businessId`.
 
 ```jsonc
@@ -68,14 +67,39 @@ the contact, the consent record or the form through the tenant client of `busine
 }
 ```
 
+### Consumers (Week 7, D43)
+
+```ts
+import { defineEventConsumer } from '@marketing-os/queue';
+
+export const leadScoring = defineEventConsumer<LeadReceivedEvent>({
+  name: 'lead_scoring', // stored with every delivery: never rename it
+  type: 'lead.received',
+  versions: { 1: leadReceivedEventSchema }, // the versions you understand
+  handle: async ({ event, ctx, attempt, willRetry, logger }) => { … },
+});
+```
+
+Add it to `leadConsumers` in `apps/worker/src/jobs.ts`. A new consumer gets the events from then on, not older ones.
+
+| What happens                                       | Result                                                                                             |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| The same event again                               | Ignored: one row per consumer and event ID (`event_deliveries`)                                    |
+| A version you do not list                          | `parked`, a warning in the log. Deliver it after the next deployment                               |
+| `handle` throws                                    | Again after 5 s, 15 s, 1 min, 5 min, 15 min, 1 h, 3 h; other consumers are not affected            |
+| The 8th try fails, or an error that is final (4xx) | `dead`: an error in the log and in Sentry                                                          |
+| The process stops during `handle`                  | It runs again for the same event: your work must be safe to repeat (a unique row, a dedupe key, …) |
+
+`pnpm events:failed --business <id>` shows the counts and what was not delivered. `--retry` delivers those again.
+
 ### `lead.received` (version 1)
 
 Written **once per new lead** that created or matched a contact: by `contacts.fromWebsiteForm` for a website form (day 23), and
 by the Meta lead job (webhook) or the
 15-minute safety net, whichever stores the lead first (the unique Meta lead ID per business makes it
 once). Not written for a lead with no usable phone or email (`no_contact`), for a repeat of a lead, or
-for imported contacts (D24). Job name `lead.received`, queue `default`; today a no-op consumer logs it
-by ID. The WhatsApp instant reply (Developer B) replaces that consumer.
+for imported contacts (D24). Job name `lead.received`, queue `default`. Consumers (D44): `lead_reply`, the instant reply, as
+soon as a messaging module registers a sender, and `lead_alert`, the team's alert and reminder.
 
 | `data` field                                               | Type                                    | Meaning                                                                                                                              |
 | ---------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -94,23 +118,28 @@ by ID. The WhatsApp instant reply (Developer B) replaces that consumer.
 | `meta.via`                                                 | `webhook` \| `safety_net`               | How the lead reached us.                                                                                                             |
 | `website`                                                  | object, left out                        | Only for `website_form`: `{ siteId, formId, submissionId, campaignId, adId }`; the campaign and ad are this business's own, or null. |
 
-**Rules for consumers (the instant reply):**
+**Rules for consumers:**
 
-- Send only through the gateway and only to channels with consent: always check
+- A message to the lead is the instant reply's job (D44). Do not write a second consumer that sends one.
+- Only channels with consent: always check
   `consent.filterEligible` (or the latest consent record), never `consentGiven` alone.
 - Never read or copy the lead's answers into a message log; read the contact by `contactId`.
-- `matched` contacts may already be in a conversation: decide per business setting whether to reply.
+- `matched` contacts may already be in a conversation. The instant reply goes to one person at most once in 24 hours (setting).
 
 ### Lead timeline and activity
 
-| Record                                    | Data                                                                                                                                                                            |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Timeline `ad_lead.received`               | `{ leadId, metaLeadId, formId, metaFormId, formName, metaCampaignId, metaAdsetId, metaAdId, isOrganic, via, outcome, answers: [{ question, answer }], consentGiven, invalid? }` |
-| Timeline `consent.recorded`               | per channel ticked, with the exact wording (source `ad_lead`)                                                                                                                   |
-| Timeline `form.submitted` (day 23)        | `{ leadId, submissionId, siteId, formId, formName, pagePath, outcome, answers, consentGiven, campaignId, adId, utm, invalid?, previousLeadStatus? }`                            |
-| Activity `website.lead_received` (day 23) | `{ submissionId, siteId, formId, contactId, contactOutcome, campaignId, adId, consentWhatsapp, consentEmail }`: IDs and flags only                                              |
-| Activity `meta.lead_received`             | `{ metaLeadId, metaFormId, leadFormId, via, contactOutcome, contactId?, consentWhatsapp, consentEmail }`: IDs and flags only                                                    |
-| Activity `meta.lead_form_created`         | `{ metaFormId, pageExternalId, questionTypes, consentChannels }`                                                                                                                |
-| Activity `meta.lead_forms_refreshed`      | `{ pageExternalId, found, added }`                                                                                                                                              |
-| Activity `meta.lead_webhook_changed`      | `{ pageExternalId, status, failure?, cause }`                                                                                                                                   |
-| Notification `lead.new` (Owner, Admin)    | Title "New lead from Facebook", the form's name only; link to the contact (or the lead when it has no contact)                                                                  |
+| Record                                         | Data                                                                                                                                                                            |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Timeline `ad_lead.received`                    | `{ leadId, metaLeadId, formId, metaFormId, formName, metaCampaignId, metaAdsetId, metaAdId, isOrganic, via, outcome, answers: [{ question, answer }], consentGiven, invalid? }` |
+| Timeline `consent.recorded`                    | per channel ticked, with the exact wording (source `ad_lead`)                                                                                                                   |
+| Timeline `form.submitted` (day 23)             | `{ leadId, submissionId, siteId, formId, formName, pagePath, outcome, answers, consentGiven, campaignId, adId, utm, invalid?, previousLeadStatus? }`                            |
+| Activity `website.lead_received` (day 23)      | `{ submissionId, siteId, formId, contactId, contactOutcome, campaignId, adId, consentWhatsapp, consentEmail }`: IDs and flags only                                              |
+| Activity `meta.lead_received`                  | `{ metaLeadId, metaFormId, leadFormId, via, contactOutcome, contactId?, consentWhatsapp, consentEmail }`: IDs and flags only                                                    |
+| Activity `meta.lead_form_created`              | `{ metaFormId, pageExternalId, questionTypes, consentChannels }`                                                                                                                |
+| Activity `meta.lead_forms_refreshed`           | `{ pageExternalId, found, added }`                                                                                                                                              |
+| Activity `meta.lead_webhook_changed`           | `{ pageExternalId, status, failure?, cause }`                                                                                                                                   |
+| Notification `lead.new` (Owner, Admin)         | Title "New lead from Facebook", the form's name only; link to the contact (or the lead when it has no contact)                                                                  |
+| Notification `lead.call_reminder` (week 7)     | To Owners and Admins, once per lead that is still New after 2 hours (setting)                                                                                                   |
+| Timeline `lead.reply_sent` (week 7)            | `{ leadId, channel }`                                                                                                                                                           |
+| Activity `contact.lead_reply_sent` (week 7)    | `{ leadId, channel, firstAttemptMs }`                                                                                                                                           |
+| Activity `contact.lead_reply_skipped` (week 7) | `{ leadId, reasons: { whatsapp?, email? } }`                                                                                                                                    |
