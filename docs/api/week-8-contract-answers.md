@@ -89,3 +89,14 @@ PATCH /api/v1/businesses/{businessId}/lead-response/settings    Owner, Admin; on
 - `remindAfterHours`: the team is reminded of a lead that is still New after this time.
 - `quietHours`: the reminder waits until the business opens (Brain, opening hours). Nothing changes without opening hours. The
   instant reply to the customer and the "new lead" alert never wait.
+
+## 5. The screen: what is left for you
+
+The screen is in `apps/web/src/app/b/[businessId]/_dashboard/`. The shared shell is unchanged, and nothing in it has to change.
+
+- **Mock mode:** add `...mainDashboardHandlers()` from `_dashboard/mock.ts` to `src/mocks/handlers.ts`. Without it the dashboard shows
+  its error message in mock mode. The real API is not affected.
+- **Contacts list:** read `?leadStatus=new` and `?leadStatus=customer` from the address. The next steps link there; until then the
+  list opens unfiltered.
+- **Settings:** a screen for section 4 (instant reply and reminder of new leads).
+- **Optional:** the Explain dialog exists twice now, on the Meta dashboard and here. Moving one into the shared components is up to you.
