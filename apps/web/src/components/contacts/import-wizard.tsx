@@ -520,7 +520,6 @@ function ConsentBasisGroup({
   const name = useId();
   const noteId = useId();
   const statementId = useId();
-  const needsNote = options.find((option) => option.id === value)?.needsNote === true;
   return (
     <fieldset
       aria-invalid={invalid || undefined}
@@ -556,36 +555,36 @@ function ConsentBasisGroup({
               </span>
             </label>
             {confirms && (
-              <p id={statementId} className="pl-6 text-caption text-fg-subtle">
-                {statement}
-              </p>
+              <>
+                <p id={statementId} className="pl-6 text-caption text-fg-subtle">
+                  {statement}
+                </p>
+                <div className="flex flex-col gap-1 pl-6">
+                  <label htmlFor={noteId} className="text-caption font-semibold text-fg">
+                    How and when did they agree?
+                  </label>
+                  <textarea
+                    id={noteId}
+                    rows={2}
+                    maxLength={CONSENT_NOTE_MAX}
+                    value={note}
+                    aria-invalid={noteInvalid || undefined}
+                    placeholder="For example: signed our paper form at the clinic, Jan–Mar 2026"
+                    onChange={(event) => {
+                      onNoteChange(event.target.value);
+                    }}
+                    className={cx(
+                      'rounded-md border bg-surface px-3 py-2 text-body text-fg',
+                      noteInvalid ? 'border-danger' : 'border-stroke-strong',
+                    )}
+                  />
+                  <span className="text-caption text-fg-subtle">We keep this as proof.</span>
+                </div>
+              </>
             )}
           </div>
         );
       })}
-      {needsNote && (
-        <div className="flex flex-col gap-1 pl-6">
-          <label htmlFor={noteId} className="text-caption font-semibold text-fg">
-            How and when did they agree?
-          </label>
-          <textarea
-            id={noteId}
-            rows={2}
-            maxLength={CONSENT_NOTE_MAX}
-            value={note}
-            aria-invalid={noteInvalid || undefined}
-            placeholder="For example: signed our paper form at the clinic, Jan–Mar 2026"
-            onChange={(event) => {
-              onNoteChange(event.target.value);
-            }}
-            className={cx(
-              'rounded-md border bg-surface px-3 py-2 text-body text-fg',
-              noteInvalid ? 'border-danger' : 'border-stroke-strong',
-            )}
-          />
-          <span className="text-caption text-fg-subtle">We keep this as proof.</span>
-        </div>
-      )}
     </fieldset>
   );
 }
