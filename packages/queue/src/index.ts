@@ -45,6 +45,13 @@ export {
   type EventConsumerArgs,
 } from './events.js';
 export {
+  eventCounts,
+  failedDeliveries,
+  retryFailedDeliveries,
+  type EventCounts,
+  type FailedDelivery,
+} from './event-report.js';
+export {
   BROCHURE_UPLOAD_EXPIRY_MS,
   brainBrochureCleanupJob,
   brainBrochureExtractJob,

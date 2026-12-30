@@ -12,7 +12,8 @@
     "test": "vitest run",
     "ai:resume": "tsx --conditions=@marketing-os/source --env-file-if-exists=../../.env scripts/ai-resume.ts",
     "meta:publish": "tsx --conditions=@marketing-os/source --env-file-if-exists=../../.env scripts/meta-publish.ts",
-    "forwarder:failed": "tsx --conditions=@marketing-os/source --env-file-if-exists=../../.env scripts/forwarder-failed.ts"
+    "forwarder:failed": "tsx --conditions=@marketing-os/source --env-file-if-exists=../../.env scripts/forwarder-failed.ts",
+    "events:failed": "tsx --conditions=@marketing-os/source --env-file-if-exists=../../.env scripts/events-failed.ts"
   },
   "dependencies": {
     "@marketing-os/ai": "workspace:*",

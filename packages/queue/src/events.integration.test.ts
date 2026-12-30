@@ -4,6 +4,7 @@ import { leadReceivedEventSchema, type LeadReceivedEvent } from '@marketing-os/c
 import { ConflictError, ServiceUnavailableError } from '@marketing-os/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { eventCounts, failedDeliveries, retryFailedDeliveries } from './event-report.js';
 import {
   defineEventConsumer,
   EVENT_MAX_ATTEMPTS,
@@ -287,5 +288,69 @@ describe('failures', () => {
     expect(jobAttempts('lead.received')).toBe(10);
     expect(jobAttempts('event.deliver')).toBe(10);
     expect(jobAttempts('email.invitation')).toBeUndefined();
+  });
+});
+
+describe('counts and failed deliveries', () => {
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const counts = () => inBusiness(() => eventCounts(since));
+
+  it('counts per event type and consumer, for this business only', async () => {
+    const bad = consumer('bad', [new Error('x'), new ConflictError('no')]);
+    const run = runner([bad.definition, consumer('good').definition]);
+    await publish(leadEvent());
+    await run.deliver();
+    const bads = () =>
+      counts().then((all) => all.find((c) => c.consumer === 'bad') as (typeof all)[0]);
+    expect(await bads()).toEqual({
+      eventType: 'lead.received',
+      consumer: 'bad',
+      delivered: 0,
+      retried: 1,
+      dead: 0,
+      parked: 0,
+      waiting: 1,
+    });
+    run.clock.now = new Date(run.clock.now.getTime() + 60_000);
+    await expect(run.deliver()).rejects.toThrow();
+    expect(await bads()).toMatchObject({ retried: 1, dead: 1, waiting: 0 });
+    expect((await counts()).find((c) => c.consumer === 'good')).toMatchObject({ delivered: 1 });
+    expect(await inBusiness(() => eventCounts(since), theirs)).toEqual([]);
+    expect(await inBusiness(() => failedDeliveries(10), theirs)).toEqual([]);
+    expect(await inBusiness(() => retryFailedDeliveries(10), theirs)).toBe(0);
+  });
+
+  it('a retry delivers what was given up, once', async () => {
+    const bad = consumer('bad', [new ConflictError('no')]);
+    const run = runner([bad.definition]);
+    await publish(leadEvent());
+    await expect(run.deliver()).rejects.toThrow();
+    expect(await inBusiness(() => failedDeliveries(10))).toMatchObject([
+      { consumer: 'bad', state: 'dead', lastError: 'CONFLICT', attempts: 1 },
+    ]);
+    const retried = await Promise.all([
+      inBusiness(() => retryFailedDeliveries(10)),
+      inBusiness(() => retryFailedDeliveries(10)),
+    ]);
+    expect(retried[0] + retried[1]).toBe(1);
+    run.clock.now = new Date();
+    await run.deliver();
+    expect(bad.seen).toHaveLength(2);
+    expect(await deliveries()).toMatchObject([{ status: 'done', retries: 1 }]);
+    expect(await inBusiness(() => failedDeliveries(10))).toEqual([]);
+  });
+
+  it('finds a delivery whose job is gone, but not one that waits its turn', async () => {
+    await publish(leadEvent());
+    const [dispatch] = eventHandlers([consumer('first').definition]);
+    const logs = captureLogs();
+    await deliverOutbox(businessId, [dispatch], {
+      database,
+      logger: logs.logger,
+      errorReporter: recordingReporter(),
+    });
+    expect(await inBusiness(() => failedDeliveries(10))).toEqual([]);
+    const later = new Date(Date.now() + 2 * 60 * 60 * 1000);
+    expect(await inBusiness(() => failedDeliveries(10, later))).toMatchObject([{ state: 'stuck' }]);
   });
 });
