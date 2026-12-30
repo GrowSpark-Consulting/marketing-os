@@ -5,18 +5,19 @@
  */
 import {
   dashboardActionsSchema,
+  dashboardExplanationSchema,
   dashboardSummarySchema,
   mainDashboardSchema,
   type DashboardActions,
   type MainDashboard,
 } from '@marketing-os/contracts';
-import { monthlySpendLimitSetting } from '@marketing-os/gateway';
+import { monthlySpendLimitSetting, SMART_STEPS_SETTING } from '@marketing-os/gateway';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { expectError } from '../test/accounts-harness.js';
 import { createCampaignHarness, inr, type Business } from '../test/campaign-harness.js';
 import { dashboardFixture, NEW_YORK } from '../test/dashboard-fixture.js';
 
-const { h, newBusiness } = createCampaignHarness();
+const { h, newBusiness, connected, setCap } = createCampaignHarness();
 afterAll(() => h.close());
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
@@ -402,5 +403,194 @@ describe('what to do today', () => {
     expect(view.ai).toMatchObject({ creditsUsed: 0, level: 'ok', paused: false });
     // Another member has their own alerts.
     expect((await actions(b, b.viewer)).alerts).toEqual([]);
+  });
+});
+
+describe('next steps', () => {
+  const kinds = async (b: Business) => (await actions(b)).nextSteps.map((s) => s.kind);
+
+  it('has none for a business with nothing to do', async () => {
+    expect((await actions(await newBusiness())).nextSteps).toEqual([]);
+  });
+
+  it('tells about leads nobody answered, and stops when somebody did', async () => {
+    const b = await newBusiness();
+    const { person } = fixtureOf(b);
+    // Now is the 14th, 17:30.
+    const waiting = await person([['website_form', '2027-01-13T17:29']]);
+    await person([['website_form', '2027-01-13T17:31']]); // not 24 hours yet
+    await person([['website_form', '2026-12-01T10:00']]); // long ago
+    await person([['import', '2027-01-10T10:00']], { source: 'import' });
+    await person([['manual', '2027-01-10T10:00']], { deletedAt: NOW });
+    expect((await actions(b)).nextSteps).toEqual([
+      {
+        kind: 'leads_waiting',
+        title: '1 lead is still New after more than 24 hours',
+        detail: 'Call or message them today, then change their status to Contacted.',
+        link: `/b/${b.id}/contacts/${waiting.id}`,
+        linkLabel: 'Open the lead',
+        permission: 'drafts.write',
+      },
+    ]);
+    const second = await person([['meta_lead_ad', '2027-01-11T10:00']]);
+    expect((await actions(b)).nextSteps[0]).toMatchObject({
+      title: '2 leads are still New after more than 24 hours',
+      link: `/b/${b.id}/contacts?leadStatus=new`,
+    });
+    await waiting.contacted('2027-01-14T10:00');
+    await second.contacted('2027-01-14T10:00');
+    expect(await kinds(b)).toEqual([]);
+  });
+
+  it('tells when leads got more expensive, but not from a handful of leads', async () => {
+    const b = await newBusiness();
+    const { campaign } = fixtureOf(b);
+    const [a, few] = [await campaign('Check-up'), await campaign('Tourists', NEW_YORK)];
+    // The last 7 full days are the 7th to the 13th.
+    await a.day('2027-01-06', { spend: 50_000, leads: 5 });
+    await a.day('2027-01-13', { spend: 70_000, leads: 5 });
+    await a.day('2027-01-14', { spend: 900_000, leads: 1 }); // today is not over
+    await few.day('2027-01-06', { spend: 100, leads: 4 });
+    await few.day('2027-01-13', { spend: 9_000, leads: 5 });
+    expect((await actions(b)).nextSteps).toMatchObject([
+      {
+        kind: 'cost_per_lead_up',
+        title: 'Cost per lead is up 40% this week',
+        detail: 'A lead cost ₹140 in the last 7 days and ₹100 the week before.',
+        link: `/b/${b.id}/ads/dashboard`,
+      },
+    ]);
+    // The threshold is a setting.
+    await h.database.forBusiness(b.id).businessSetting.create({
+      data: {
+        businessId: b.id,
+        key: SMART_STEPS_SETTING,
+        value: { leadWaitingHours: 24, costPerLeadUpPercent: 41, costPerLeadMinLeads: 5 },
+      },
+    });
+    expect(await kinds(b)).toEqual([]);
+  });
+
+  it('tells about ad accounts without a limit, campaigns that stopped and a lost connection', async () => {
+    const b = await connected();
+    const db = h.database.forBusiness(b.id);
+    await db.connectedAsset.updateMany({
+      where: { kind: 'ad_account', selected: true },
+      data: { spendCapMinor: null },
+    });
+    expect(await kinds(b)).toEqual(['no_monthly_limit', 'no_meta_spending_limit']);
+    await setCap(b, 5_000_000);
+    await db.connectedAsset.updateMany({
+      where: { kind: 'ad_account', selected: true },
+      data: { spendCapMinor: 9_000_000n },
+    });
+    expect(await kinds(b)).toEqual([]);
+
+    const { campaign, person } = fixtureOf(b);
+    const failed = await campaign('Whitening', undefined, { status: 'failed' });
+    await (await person([['manual', '2027-01-10T10:00']])).bought('2027-01-11T10:00');
+    expect((await actions(b)).nextSteps).toMatchObject([
+      {
+        kind: 'ads_need_attention',
+        title: '“Whitening” needs your attention',
+        link: `/b/${b.id}/ads/campaigns/${failed.id}`,
+      },
+      { kind: 'customers_without_value', title: 'Add what 1 new customer paid' },
+    ]);
+    await db.connectedAccount.updateMany({ data: { status: 'needs_reconnect' } });
+    expect((await kinds(b))[0]).toBe('reconnect_facebook');
+  });
+});
+
+describe('explain', () => {
+  const ANSWER = {
+    explanation: 'You had 4 leads, up from 2. One more came from your website form.',
+    next_steps: ['Call the lead you added by hand.'],
+  };
+  let b: Business;
+  beforeEach(async () => {
+    h.aiProvider.reset();
+    b = await newBusiness();
+    const { campaign, person } = fixtureOf(b);
+    const a = await campaign('Check-up');
+    await a.day('2027-01-05', { spend: 20_000, reach: 1000, clicks: 40, leads: 2 });
+    await a.day('2027-01-08', { spend: 30_000, reach: 1600, clicks: 40, leads: 4 });
+    const more = { name: 'Asha Kumar', email: 'asha@example.com', city: 'Madurai' };
+    await (
+      await person([['meta_lead_ad', '2027-01-08T10:00', a.id]], more)
+    ).bought('2027-01-09T10:00', [150_000, 'INR']);
+    await person([['meta_lead_ad', '2027-01-05T10:00', a.id]]);
+    await person([['website_form', '2027-01-06T10:00']]);
+    for (const day of ['09', '10', '11']) await person([['website_form', `2027-01-${day}T10:00`]]);
+  });
+  const ask = (more: object = {}, as = b.editor) =>
+    b.call('post', '/dashboard/explain', { metric: 'leads', ...WEEK, ...more }, as);
+  const answered = async (more: object = {}) => {
+    const res = await ask(more);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    return dashboardExplanationSchema.parse(res.body);
+  };
+  const tasks = async () =>
+    (await h.database.forBusiness(b.id).aiUsage.findMany()).map((row) => row.task);
+
+  it('explains from the dashboard’s own numbers, and names no person', async () => {
+    h.aiProvider.answerJson(ANSWER);
+    expect(await answered()).toEqual({
+      metric: 'leads',
+      period: WEEK,
+      previousPeriod: { from: '2027-01-01', to: '2027-01-07' },
+      currency: 'INR',
+      attribution: 'last',
+      explanation: ANSWER.explanation,
+      nextSteps: ANSWER.next_steps,
+      explainedAt: NOW.toISOString(),
+      cached: false,
+      credits: 10,
+    });
+    const input = h.aiProvider.calls[0]?.input ?? '';
+    expect(input).toContain('Leads: 4 (before: 2, up 100 %)');
+    expect(input).toContain('Website form: leads: 3 (before: 1)');
+    expect(input).toContain('Campaign "Check-up": leads: 1 (before: 1)');
+    expect(input).toContain('Total spend: ₹300 (before: ₹200, up 50 %)');
+    expect(input).not.toMatch(/Asha|asha@|Madurai|\+91|Draft Co/);
+    expect(await tasks()).toEqual(['dashboard.explain']);
+  });
+
+  it('is free for 24 hours; another number, attribution or period is another question', async () => {
+    h.aiProvider.answerJson(ANSWER, ANSWER, ANSWER, ANSWER);
+    const first = await answered();
+    expect(dashboardExplanationSchema.parse((await ask({}, b.owner)).body)).toEqual({
+      ...first,
+      cached: true,
+      credits: 0,
+    });
+    expect((await answered({ metric: 'costPerCustomer' })).cached).toBe(false);
+    expect((await answered({ metric: 'costPerCustomer', attribution: 'first' })).cached).toBe(
+      false,
+    );
+    h.clock.now = new Date(NOW.getTime() + 24 * 3_600_000);
+    expect((await answered()).cached).toBe(false);
+    expect(await tasks()).toHaveLength(4);
+  });
+
+  it('is refused before the AI is asked: nothing to explain, a Viewer, bad input, another business', async () => {
+    const early = { from: '2026-01-01', to: '2026-01-02' };
+    expectError(await ask(early), 409, 'CONFLICT', 'no_numbers');
+    expectError(await ask({ metric: 'spend', currency: 'USD' }), 409, 'CONFLICT', 'no_numbers');
+    expectError(await ask({}, b.viewer), 403, 'FORBIDDEN');
+    expectError(await ask({ metric: 'mood' }), 400, 'VALIDATION_ERROR');
+    expectError(await ask({ to: undefined }), 400, 'VALIDATION_ERROR');
+    expectError(await ask({}, (await newBusiness()).owner), 404, 'NOT_FOUND');
+    expect(h.aiProvider.calls).toEqual([]);
+  });
+
+  it('says so when AI is down or invents a number, and keeps nothing', async () => {
+    h.aiProvider.failWith('unavailable');
+    expectError(await ask(), 503, 'SERVICE_UNAVAILABLE', 'ai_unavailable');
+    h.aiProvider.reset();
+    const invented = { ...ANSWER, explanation: 'You had 987 leads.' };
+    h.aiProvider.answerJson(invented, invented);
+    expectError(await ask(), 503, 'SERVICE_UNAVAILABLE', 'ai_answer_unusable');
+    expect(await h.database.forBusiness(b.id).metaMetricExplanation.count()).toBe(0);
   });
 });

@@ -678,6 +678,14 @@ export const BUSINESS_ROUTES = [
     path: '/dashboard/actions',
     permission: 'business.read',
   },
+  {
+    operation: 'explainDashboardNumber',
+    method: 'POST',
+    path: '/dashboard/explain',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { metric: 'leads', from: '2026-12-01', to: '2026-12-28' },
+  },
   // Contacts (day 11; D19; V1 plan 9.1, 9.2). Fixed paths (tags, fields, duplicates) come before
   // `/contacts/:contactId`, so they are never read as a contact ID.
   { operation: 'listContacts', method: 'GET', path: '/contacts', permission: 'business.read' },
@@ -1535,6 +1543,7 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     getDashboardSummary: [dashboardSummaryHandler(deps)],
     getMainDashboard: [mainDashboard.read],
     getDashboardActions: [mainDashboard.actions],
+    explainDashboardNumber: [mainDashboard.explain],
     listContacts: [listContactsHandler],
     createContact: [createContactHandler(deps)],
     listSegments: [segments.list],

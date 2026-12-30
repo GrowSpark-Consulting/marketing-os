@@ -4,16 +4,24 @@
  *
  *   GET  …/dashboard            any member
  *   GET  …/dashboard/actions    any member
+ *   POST …/dashboard/explain    Owner, Admin, Editor (drafts.write): uses AI credits
  */
 import {
   dashboardActionsSchema,
+  dashboardExplanationSchema,
+  explainDashboardRequestSchema,
   MAIN_DASHBOARD_LIMITS,
   mainDashboardQuerySchema,
   mainDashboardSchema,
   type DashboardActions,
 } from '@marketing-os/contracts';
 import { getContext } from '@marketing-os/core';
-import { createMetricsRollups, readMainDashboard } from '@marketing-os/gateway';
+import {
+  createDashboardExplain,
+  createMetricsRollups,
+  readMainDashboard,
+  readSmartSteps,
+} from '@marketing-os/gateway';
 import type { RequestHandler } from 'express';
 import { parseInput, sendJson } from '../http.js';
 import { readActivity } from './activity.js';
@@ -25,8 +33,10 @@ const NOT_ALERTS = ['approval.requested', 'broadcast.waiting'];
 export function mainDashboardHandlers(deps: RouteDependencies): {
   read: RequestHandler;
   actions: RequestHandler;
+  explain: RequestHandler;
 } {
   const rollups = createMetricsRollups({ store: deps.metricsRollup, now: deps.now });
+  const explain = createDashboardExplain({ ai: deps.ai, refresh: rollups.refresh, now: deps.now });
   return {
     read: async (req, res) => {
       const query = parseInput(mainDashboardQuerySchema, req.query);
@@ -35,6 +45,10 @@ export function mainDashboardHandlers(deps: RouteDependencies): {
     },
     actions: async (_req, res) => {
       sendJson(res, dashboardActionsSchema, await readActions(deps));
+    },
+    explain: async (req, res) => {
+      const input = parseInput(explainDashboardRequestSchema, req.body);
+      sendJson(res, dashboardExplanationSchema, await explain(input));
     },
   };
 }
@@ -57,7 +71,7 @@ async function readActions(deps: RouteDependencies): Promise<DashboardActions> {
     deps.ai.usage(),
   ]);
   return {
-    nextSteps: [],
+    nextSteps: await readSmartSteps(deps.now(), usage),
     approvals: {
       pending: waiting,
       items: approvals.map(({ id, title, expiresAt }) => ({

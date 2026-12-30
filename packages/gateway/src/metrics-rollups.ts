@@ -41,7 +41,7 @@ export const metricsNightlyJob = jobType({
 
 export interface MetricsRollups {
   /** Works out what changed. Cheap when nothing did. */
-  refresh(): Promise<void>;
+  refresh: () => Promise<void>;
   consumers: ReturnType<typeof rollupConsumers>;
   nightlyHandler(): ReturnType<typeof nightlyHandler>;
 }

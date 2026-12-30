@@ -272,7 +272,9 @@ export {
   type PublishSwitch,
 } from './meta/publish-switch.js';
 export { readMetaDashboard } from './meta/meta-dashboard.js';
+export { createDashboardExplain } from './dashboard-explain.js';
 export { readMainDashboard } from './main-dashboard.js';
+export { readSmartSteps, SMART_STEPS_SETTING } from './smart-steps.js';
 export { createMetaExplain } from './meta/meta-explain.js';
 export { CAMPAIGN_GOAL_FLAGS } from './meta/campaign-goals.js';
 export { getAdSpendLimit, setAdSpendLimit } from './meta/spend-limits.js';

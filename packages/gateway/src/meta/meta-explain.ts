@@ -1,7 +1,7 @@
 /**
  * "Explain" on a number of the Meta Ads dashboard (Week 3 plan day 21; V1 plan 3.9; D31). The question and
  * the check of the answer are in packages/ai (dashboard-explain.ts); here: what the AI may know, and the
- * copy that is kept so the same question costs credits once in 24 hours.
+ * copy that is kept so the same question costs credits once in 24 hours (../explanations.ts).
  *
  * The AI gets our stored numbers and the campaigns' names. Never a lead, a contact, an ad account's name or
  * anything else about a person. It only writes text: whatever it suggests, a person does it on the screens
@@ -15,8 +15,9 @@ import type {
   Money,
 } from '@marketing-os/contracts';
 import { explainNumber, type Ai } from '@marketing-os/ai';
-import { ConflictError, getContext, ValidationError } from '@marketing-os/core';
+import { ConflictError, ValidationError } from '@marketing-os/core';
 import { moneyText } from '../ad-spend.js';
+import { createExplanations } from '../explanations.js';
 import { dateOf } from './ad-metrics.js';
 import { asked, unusable } from './campaign-ai.js';
 import {
@@ -33,7 +34,6 @@ import {
   type Period,
 } from './meta-dashboard.js';
 
-const KEPT_MS = 24 * 60 * 60 * 1000;
 /** The campaigns that spent most, in both periods together, tell the story. */
 const CAMPAIGNS_TOLD = 12;
 const BY_HAND = 'compare the numbers of your campaigns yourself.';
@@ -51,7 +51,7 @@ const LABEL: Record<MetaDashboardMetric, string> = {
 };
 const METRICS = Object.keys(LABEL) as MetaDashboardMetric[];
 
-const dayText = (day: string) =>
+export const dayText = (day: string) =>
   new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'UTC' }).format(dateOf(day));
 
 function valueText(metric: MetaDashboardMetric, value: Money | number | null): string {
@@ -61,7 +61,7 @@ function valueText(metric: MetaDashboardMetric, value: Money | number | null): s
   return metric === 'ctr' ? `${text} %` : text;
 }
 
-const changeText = (percent: number | null) =>
+export const changeText = (percent: number | null) =>
   percent === null
     ? 'cannot be compared'
     : percent === 0
@@ -81,8 +81,7 @@ type Input = Omit<ExplainMetaMetricRequest, 'currency'> & { currency?: string | 
 
 export function createMetaExplain(options: { ai: Pick<Ai, 'generateJson'>; now?: () => Date }) {
   const now = options.now ?? (() => new Date());
-  /** Asked twice at the same moment (a double click): one question to the AI. */
-  const underWay = new Map<string, Promise<MetaMetricExplanation>>();
+  const keep = createExplanations(now);
 
   async function factsOf(
     metric: MetaDashboardMetric,
@@ -128,55 +127,6 @@ export function createMetaExplain(options: { ai: Pick<Ai, 'generateJson'>; now?:
     return lines;
   }
 
-  async function explain(
-    { metric }: Input,
-    period: Period,
-    currency: string,
-    totals: { now: MetaMetrics; before: MetaMetrics },
-  ): Promise<MetaMetricExplanation> {
-    const ctx = getContext();
-    const { db } = ctx;
-    const businessId = ctx.requireBusinessId();
-    const at = now();
-    const previousPeriod = periodBefore(period);
-    const key = {
-      businessId,
-      metric,
-      currency,
-      periodFrom: dateOf(period.from),
-      periodTo: dateOf(period.to),
-    };
-    const old = new Date(at.getTime() - KEPT_MS);
-    const kept = await db.metaMetricExplanation.findFirst({
-      where: { ...key, explainedAt: { gt: old } },
-    });
-    const view = { metric, period, previousPeriod, currency };
-    if (kept !== null) {
-      return {
-        ...view,
-        explanation: kept.explanation,
-        nextSteps: kept.nextSteps,
-        explainedAt: kept.explainedAt.toISOString(),
-        cached: true,
-        credits: 0,
-      };
-    }
-    const facts = await factsOf(metric, period, previousPeriod, currency, totals);
-    const answer = await asked(BY_HAND, () =>
-      explainNumber(options.ai, { number: LABEL[metric], facts }),
-    );
-    if (answer === null) throw unusable(BY_HAND);
-    const { explanation, nextSteps, credits } = answer;
-    const data = { explanation, nextSteps, explainedAt: at };
-    await db.metaMetricExplanation.upsert({
-      where: { businessId_metric_currency_periodFrom_periodTo: key },
-      create: { ...key, ...data },
-      update: data,
-    });
-    await db.metaMetricExplanation.deleteMany({ where: { explainedAt: { lte: old } } });
-    return { ...view, ...data, explainedAt: at.toISOString(), cached: false, credits };
-  }
-
   return async (input: Input): Promise<MetaMetricExplanation> => {
     const period = { from: input.from, to: input.to };
     const previous = periodBefore(period);
@@ -195,14 +145,18 @@ export function createMetaExplain(options: { ai: Pick<Ai, 'generateJson'>; now?:
         details: { reason: 'no_numbers' },
       });
     }
-    const key = [getContext().requireBusinessId(), input.metric, period.from, period.to, currency];
-    const running = underWay.get(key.join('|'));
-    if (running !== undefined) return { ...(await running), cached: true, credits: 0 };
-    const work = explain(input, period, currency, {
-      now: metricsOf(totalOf(days, period), currency),
-      before: metricsOf(totalOf(days, previous), currency),
-    }).finally(() => underWay.delete(key.join('|')));
-    underWay.set(key.join('|'), work);
-    return work;
+    const { metric } = input;
+    const answer = await keep({ metric, currency, period }, async () => {
+      const facts = await factsOf(metric, period, previous, currency, {
+        now: metricsOf(totalOf(days, period), currency),
+        before: metricsOf(totalOf(days, previous), currency),
+      });
+      const text = await asked(BY_HAND, () =>
+        explainNumber(options.ai, { number: LABEL[metric], facts }),
+      );
+      if (text === null) throw unusable(BY_HAND);
+      return text;
+    });
+    return { metric, period, previousPeriod: previous, currency, ...answer };
   };
 }

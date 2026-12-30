@@ -118,7 +118,9 @@ import {
   brochureSchema,
   confirmFoundItemsRequestSchema,
   dashboardActionsSchema,
+  dashboardExplanationSchema,
   dashboardSummarySchema,
+  explainDashboardRequestSchema,
   onboardingAnswerRequestSchema,
   onboardingQuestionRequestSchema,
   onboardingStateSchema,
@@ -621,6 +623,13 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
       'What to do today: next steps found by fixed rules (no AI), pending approvals, my unread alerts, the latest activity, AI credits',
     status: 200,
     response: dashboardActionsSchema,
+  },
+  explainDashboardNumber: {
+    summary:
+      'AI explains a headline number or a step of the funnel in plain words, with up to 3 suggestions (Owner, Admin, Editor); the same question is free for 24 hours. 409 no_numbers; 503 ai_paused, ai_unavailable, ai_answer_unusable',
+    body: explainDashboardRequestSchema,
+    status: 200,
+    response: dashboardExplanationSchema,
   },
   listContacts: {
     summary: 'List contacts: search, filters, newest first',
