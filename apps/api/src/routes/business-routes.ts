@@ -208,6 +208,14 @@ import {
   listDomainsHandler,
   updateDomainHandler,
 } from '../modules/website/domains.js';
+import {
+  createFormHandler,
+  deleteFormHandler,
+  getFormHandler,
+  listFormSubmissionsHandler,
+  listFormsHandler,
+  updateFormHandler,
+} from '../modules/website/forms.js';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -1303,6 +1311,47 @@ export const BUSINESS_ROUTES = [
     path: '/sites/:siteId/domains/:domainId',
     permission: 'business.settings',
   },
+  // Website module, day 27: forms of contact form sections (contracts modules/website/forms.ts). Developer B.
+  { operation: 'listForms', method: 'GET', path: '/forms', permission: 'business.read' },
+  {
+    operation: 'createForm',
+    method: 'POST',
+    path: '/forms',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: {
+      name: 'Book a visit',
+      fields: [
+        { id: 'phone', label: 'Phone', type: 'phone', required: true, contactField: 'phone' },
+      ],
+      successMessage: 'Thank you. We will call you soon.',
+    },
+  },
+  {
+    operation: 'getForm',
+    method: 'GET',
+    path: '/forms/:websiteFormId',
+    permission: 'business.read',
+  },
+  {
+    operation: 'updateForm',
+    method: 'PATCH',
+    path: '/forms/:websiteFormId',
+    permission: 'drafts.write',
+    sampleBody: { version: 1, name: 'Book a check-up' },
+  },
+  {
+    operation: 'deleteForm',
+    method: 'DELETE',
+    path: '/forms/:websiteFormId',
+    permission: 'drafts.write',
+  },
+  {
+    operation: 'listFormSubmissions',
+    method: 'GET',
+    path: '/forms/:websiteFormId/submissions',
+    permission: 'business.read',
+  },
   {
     operation: 'writePageSectionWithAi',
     method: 'POST',
@@ -1894,6 +1943,12 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     checkSiteDomain: [checkDomainHandler(deps)],
     goLiveSiteDomain: [goLiveDomainHandler(deps)],
     deleteSiteDomain: [deleteDomainHandler(deps)],
+    listForms: [listFormsHandler],
+    createForm: [createFormHandler],
+    getForm: [getFormHandler],
+    updateForm: [updateFormHandler],
+    deleteForm: [deleteFormHandler],
+    listFormSubmissions: [listFormSubmissionsHandler],
     getMetaConnection: [getMetaConnectionHandler(deps)],
     startMetaConnection: [
       rateLimit(deps.rateLimits, RATE_LIMITS.metaConnect),

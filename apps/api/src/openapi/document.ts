@@ -15,6 +15,14 @@ import {
   addDomainRequestSchema,
   domainGoLiveRequestSchema,
   siteDomainListSchema,
+  createFormRequestSchema,
+  formListSchema,
+  formSchema,
+  formStartResponseSchema,
+  formSubmissionListSchema,
+  publicFormSubmitRequestSchema,
+  publicFormSubmitResponseSchema,
+  updateFormRequestSchema,
   siteDomainSchema,
   updateDomainRequestSchema,
   rollbackSiteRequestSchema,
@@ -1093,6 +1101,36 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
     summary: 'Remove the domain: off the website at once, the address given up (Owner, Admin)',
     status: 204,
   },
+  listForms: {
+    summary: 'The business’s forms, with the pages that show them',
+    status: 200,
+    response: formListSchema,
+  },
+  createForm: {
+    summary:
+      'Create a form (Owner, Admin, Editor). The consent wording is ours; it reaches visitors at the next publish. 409 form_limit_reached',
+    body: createFormRequestSchema,
+    status: 201,
+    response: formSchema,
+  },
+  getForm: { summary: 'One form', status: 200, response: formSchema },
+  updateForm: {
+    summary:
+      'Change a form (Owner, Admin, Editor); visitors see it at the next publish. 409 draft_changed',
+    body: updateFormRequestSchema,
+    status: 200,
+    response: formSchema,
+  },
+  deleteForm: {
+    summary: 'Delete a form (?version=). 409 form_in_use while a page or a live site shows it',
+    status: 204,
+  },
+  listFormSubmissions: {
+    summary:
+      'A form’s submissions, newest first; spam is kept with its reason only, never the IP address',
+    status: 200,
+    response: formSubmissionListSchema,
+  },
   writePageSectionWithAi: {
     summary:
       'A proposal of one section’s words from a wish (content.everyday); saves nothing. 400 section_not_ai_writable; 409 draft_changed, ai_no_proposal',
@@ -1688,6 +1726,47 @@ export function buildOpenApiDocument(): JsonObject {
         pathParams: [],
         errors: [400, 401, 503],
         secured: false,
+      },
+    ),
+  };
+
+  // Forms on customers' websites (day 27): public, called by the visitor's browser from a live site.
+  const publicForm = {
+    tags: ['Webhooks'],
+    pathParams: ['formId'],
+    secured: false,
+  };
+  paths['/public/forms/{formId}/start'] = {
+    post: operation(
+      'startPublicForm',
+      {
+        summary:
+          'A signed start token, when the form is first shown; the fill time is measured with it',
+        status: 200,
+        response: formStartResponseSchema,
+      },
+      {
+        ...publicForm,
+        description:
+          'No sign-in. The business and site come from the Origin (the site’s live domain); CORS allows only that origin, without credentials. Unknown origin, a form that is not on the live site: 404.',
+        errors: [404, 503],
+      },
+    ),
+  };
+  paths['/public/forms/{formId}/submissions'] = {
+    post: operation(
+      'submitPublicForm',
+      {
+        summary: 'A visitor’s answers: always 202 received, also for spam and repeats',
+        body: publicFormSubmitRequestSchema,
+        status: 202,
+        response: publicFormSubmitResponseSchema,
+      },
+      {
+        ...publicForm,
+        description:
+          'No sign-in. The business from the Origin, the form from the site’s live version; the body never names a business. 400 with details.fields (a message per field key). 5 a minute per IP and form, 60 a minute per form: 429. Body at most 64 KB.',
+        errors: [400, 404, 413, 429, 503],
       },
     ),
   };

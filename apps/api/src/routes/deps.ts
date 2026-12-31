@@ -16,6 +16,7 @@ import type { MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
 import type { MetaForwarderStore } from '@marketing-os/db/meta-forwarder';
 import type { MetaWebhookStore } from '@marketing-os/db/meta-webhooks';
 import type { SiteHostStore } from '@marketing-os/db/site-hosts';
+import type { PublicFormLimits } from '../modules/website/public-forms.js';
 import type {
   Approvals,
   CampaignDrafts,
@@ -96,6 +97,11 @@ export interface AccountDependencies {
   siteHosts: SiteHostStore;
   /** Developer B's website domains (Week 4 day 26). Without it the domain routes that need Vercel answer 503. */
   websiteDomains?: WebsiteDomainDependencies;
+  /**
+   * Developer B's public form endpoint (Week 4 day 27): the key of the start tokens (FORMS_TOKEN_SECRET) and the limits.
+   * Without it, or with a null key, the public form routes answer 503.
+   */
+  publicForms?: { tokenKey: Buffer | null; limits?: PublicFormLimits };
   /** Clock, for tests. Default: the system clock. */
   now?: () => Date;
 }

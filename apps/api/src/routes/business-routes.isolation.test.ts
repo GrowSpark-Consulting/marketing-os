@@ -203,6 +203,19 @@ beforeAll(async () => {
     },
   });
   rowsOfB.domainId = domainB.id;
+  // Week 4 day 27: a website form of B (contact form sections).
+  const websiteFormB = await h.database.forBusiness(businessB).form.create({
+    data: {
+      businessId: businessB,
+      name: 'B website form',
+      fields: [
+        { id: 'phone', label: 'Phone', type: 'phone', required: true, contactField: 'phone' },
+      ],
+      submitLabel: 'Send',
+      successMessage: 'Thanks',
+    },
+  });
+  rowsOfB.websiteFormId = websiteFormB.id;
   // Day 11: two contacts with the same phone (a duplicate flag), a tag and a custom field in B.
   const contactB = async (name: string) => {
     const res = await request(h.app)
