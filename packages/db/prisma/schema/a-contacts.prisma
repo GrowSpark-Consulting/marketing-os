@@ -288,6 +288,8 @@ model ContactEvent {
 
   // The timeline: newest first, cursor on id.
   @@index([businessId, contactId, id(sort: Desc)])
+  // Status changes of a period (metrics-rollup.ts).
+  @@index([businessId, type, occurredAt])
   @@map("contact_events")
 }
 

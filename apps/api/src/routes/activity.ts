@@ -10,9 +10,11 @@ import {
   activityListSchema,
   listActivityQuerySchema,
   type ActivityEntry,
+  type ActivityList,
   type ActivityModule,
 } from '@marketing-os/contracts';
 import { getContext } from '@marketing-os/core';
+import type { TenantClient } from '@marketing-os/db';
 import type { RequestHandler } from 'express';
 import { parseInput, sendJson } from '../http.js';
 
@@ -49,8 +51,8 @@ function ofModule(module: ActivityModule) {
 
 export const listActivityHandler: RequestHandler = async (req, res) => {
   const query = parseInput(listActivityQuerySchema, req.query);
-  const rows = await getContext().db.activityLog.findMany({
-    where: {
+  const page = await readActivity(
+    {
       ...(query.cursor === undefined ? {} : { id: { lt: query.cursor } }),
       ...(query.module === undefined ? {} : ofModule(query.module)),
       ...(query.actorType === undefined ? {} : { actorType: query.actorType }),
@@ -66,10 +68,24 @@ export const listActivityHandler: RequestHandler = async (req, res) => {
             },
           }),
     },
+    query.limit,
+  );
+  sendJson(res, activityListSchema, page);
+};
+
+type ActivityWhere = NonNullable<Parameters<TenantClient['activityLog']['findMany']>[0]>['where'];
+
+/** The newest entries first; also the main dashboard's "latest activity". */
+export async function readActivity(
+  where: ActivityWhere & object,
+  limit: number,
+): Promise<ActivityList> {
+  const rows = await getContext().db.activityLog.findMany({
+    where,
     orderBy: { id: 'desc' },
-    take: query.limit + 1,
+    take: limit + 1,
   });
-  const page = rows.slice(0, query.limit);
+  const page = rows.slice(0, limit);
   const names = await memberNames(
     page.flatMap((row) => (row.actorUserId === null ? [] : [row.actorUserId])),
   );
@@ -90,8 +106,5 @@ export const listActivityHandler: RequestHandler = async (req, res) => {
     requestId: row.requestId,
     createdAt: row.createdAt.toISOString(),
   }));
-  sendJson(res, activityListSchema, {
-    data,
-    nextCursor: rows.length > query.limit ? (page.at(-1)?.id ?? null) : null,
-  });
-};
+  return { data, nextCursor: rows.length > limit ? (page.at(-1)?.id ?? null) : null };
+}

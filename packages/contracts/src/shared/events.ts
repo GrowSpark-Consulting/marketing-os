@@ -10,9 +10,11 @@
  *
  * Day 16: `lead.received`, written once per new lead from a Meta instant form (source
  * `meta_lead_ad`). Day 23: also for a website form, with source `website_form` (D33).
- * Imported contacts never write it (D24). The WhatsApp instant reply (Developer B, later) consumes it.
+ * Week 8: `module.metrics_reported`, a module's numbers of one day for the main dashboard (D46).
+ * Imported contacts never write `lead.received` (D24). The WhatsApp instant reply (Developer B, later) consumes it.
  */
 import { z } from 'zod';
+import { METRIC_MODULES, moduleMetricsSchema } from './metrics.js';
 
 const uuid = z.uuid();
 const isoDate = z.iso.datetime({ offset: false });
@@ -48,7 +50,7 @@ export const domainEventEnvelopeSchema = z.looseObject({
 export type DomainEventEnvelope = z.infer<typeof domainEventEnvelopeSchema>;
 
 /** The event types written today. */
-export const DOMAIN_EVENT_TYPES = ['lead.received'] as const;
+export const DOMAIN_EVENT_TYPES = ['lead.received', 'module.metrics_reported'] as const;
 export type DomainEventType = (typeof DOMAIN_EVENT_TYPES)[number];
 
 // ---- lead.received (version 1) --------------------------------------------------------------------
@@ -113,3 +115,13 @@ export const leadReceivedEventSchema = domainEventSchema(leadReceivedDataSchema)
   source: z.enum(LEAD_RECEIVED_SOURCES),
 });
 export type LeadReceivedEvent = z.infer<typeof leadReceivedEventSchema>;
+
+// ---- module.metrics_reported (version 1) ----------------------------------------------------------
+
+/** One day of one module, whole (metrics.ts). `source` is the module, `entityId` the business. */
+export const moduleMetricsReportedEventSchema = domainEventSchema(moduleMetricsSchema).extend({
+  type: z.literal('module.metrics_reported'),
+  version: z.literal(1),
+  source: z.enum(METRIC_MODULES),
+});
+export type ModuleMetricsReportedEvent = z.infer<typeof moduleMetricsReportedEventSchema>;

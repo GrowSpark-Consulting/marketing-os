@@ -25,7 +25,9 @@
  *   and a running lead campaign got no lead for this long. Missing or unreadable → 24.
  * - `lead_reply.returning_contact` (week 7, D44): { hours: 24 }: at most one instant reply per contact in this time.
  * - `lead_reply.follow_up_reminder` (week 7, D44): { hours: 2 | null }: the team is reminded once when a new lead is still New
- *   after this time; null: never. Both: missing or unreadable → these numbers.
+ *   after this time; null: never.
+ * - `lead_reply.quiet_hours` (week 8, D44): { enabled: true }: that reminder waits for the next opening time. All three:
+ *   missing or unreadable → these values; changed in lead-response-settings.ts.
  * - `notifications.email_alerts` (jobs/email-alert.ts): false turns the approval emails off.
  */
 import {
@@ -67,6 +69,7 @@ export const noLeadsAlertSchema = z.object({ hours: z.int().min(1).max(720) });
 export const DEFAULT_NO_LEADS_ALERT: z.infer<typeof noLeadsAlertSchema> = { hours: 24 };
 export const LEAD_REPLY_RETURNING_SETTING = 'lead_reply.returning_contact';
 export const LEAD_FOLLOW_UP_SETTING = 'lead_reply.follow_up_reminder';
+export const LEAD_QUIET_HOURS_SETTING = 'lead_reply.quiet_hours';
 /** One row per ad account, by Meta's ID: the limit outlives a disconnect (D27). */
 export const monthlySpendLimitSetting = (adAccountExternalId: string) =>
   `ads.monthly_spend_cap:${adAccountExternalId}`;

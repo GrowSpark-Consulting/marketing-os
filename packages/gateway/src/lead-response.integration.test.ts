@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   LEAD_REPLY_MAX_AGE_HOURS,
+  WEEKDAYS,
   type LeadReplyChannel,
   type WebsiteFormSubmission,
 } from '@marketing-os/contracts';
@@ -23,7 +24,11 @@ import { leadAlertConsumer, leadFollowUpHandler } from './lead-alerts.js';
 import { createLeadReplies, leadReplyTimes } from './lead-reply.js';
 import { APPROVER_ROLES, notifyRoles } from './notifications.js';
 import type { PolicySource } from './policy-table.js';
-import { LEAD_FOLLOW_UP_SETTING, LEAD_REPLY_RETURNING_SETTING } from './settings.js';
+import {
+  LEAD_FOLLOW_UP_SETTING,
+  LEAD_QUIET_HOURS_SETTING,
+  LEAD_REPLY_RETURNING_SETTING,
+} from './settings.js';
 import { fakeLeadReplySender, type FakeLeadReplySender } from './testing.js';
 import {
   activityOf,
@@ -60,7 +65,7 @@ const service = (platform: PolicySource = database.platform) =>
 async function deliver(replies = service()) {
   const jobs = [
     ...eventHandlers([replies.consumer, leadAlertConsumer], () => clock.now),
-    leadFollowUpHandler(),
+    leadFollowUpHandler(() => clock.now),
   ];
   const runtime = { database, logger: silentLogger, errorReporter: noopErrorReporter };
   const { businessId } = business;
@@ -475,6 +480,73 @@ describe('the team', () => {
     wait(3 * HOUR);
     await deliver();
     expect(await notes('lead.call_reminder')).toEqual([]);
+  });
+
+  /** Open every day from 10:00 to 19:00, India. */
+  const openingHours = () =>
+    db((d) =>
+      d.businessBrain.updateMany({
+        data: {
+          fields: {
+            'contact.openingHours': {
+              value: {
+                days: WEEKDAYS.map((day) => ({
+                  day,
+                  closed: false,
+                  opens: '10:00',
+                  closes: '19:00',
+                })),
+                note: null,
+              },
+              source: 'person',
+              updatedAt: new Date().toISOString(),
+              updatedByType: 'user',
+              updatedByUserId: null,
+            },
+          },
+        },
+      }),
+    );
+  /** 23:00 in India; the reminder would come at 01:00. */
+  const LATE = new Date('2027-01-04T17:30:00.000Z');
+
+  it('is told of a lead at night at once, and reminded when the business opens', async () => {
+    await openingHours();
+    clock.now = LATE;
+    await lead(visitor(), ['whatsapp']);
+    await deliver();
+    expect(await notes('lead.new')).toHaveLength(1);
+    expect(whatsapp.sent).toHaveLength(1);
+    wait(2 * HOUR);
+    await deliver();
+    expect(await notes('lead.call_reminder')).toEqual([]);
+    const task = await db((d) =>
+      d.scheduledTask.findFirstOrThrow({ where: { kind: 'lead.follow_up_reminder' } }),
+    );
+    expect(task).toMatchObject({
+      status: 'scheduled',
+      runAt: new Date('2027-01-05T04:30:00.000Z'),
+    });
+    clock.now = new Date('2027-01-05T04:30:00.000Z');
+    await deliver();
+    expect(await notes('lead.call_reminder')).toHaveLength(1);
+  });
+
+  it('is reminded at night when quiet hours are off, or nobody said when the business is open', async () => {
+    clock.now = LATE;
+    await lead(visitor(), []);
+    await deliver();
+    wait(2 * HOUR);
+    await deliver();
+    expect(await notes('lead.call_reminder')).toHaveLength(1);
+
+    await openingHours();
+    await setting(LEAD_QUIET_HOURS_SETTING, { enabled: false });
+    await lead(visitor(), []);
+    await deliver();
+    wait(2 * HOUR);
+    await deliver();
+    expect(await notes('lead.call_reminder')).toHaveLength(2);
   });
 
   it('the hours are a setting; null turns the reminder off', async () => {

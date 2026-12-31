@@ -1,6 +1,10 @@
 /**
  * The instant reply to a new lead (V1 plan 3.1; Week 7; D44). Used by the backend and the WhatsApp and email modules
- * (docs/api/week-7-contract-answers.md); there is no endpoint yet.
+ * (docs/api/week-7-contract-answers.md).
+ *
+ * Base: /api/v1/businesses/{businessId}
+ * GET   …/lead-response/settings                                              → leadResponseSettingsSchema   (any member)
+ * PATCH …/lead-response/settings   updateLeadResponseSettingsRequestSchema    → leadResponseSettingsSchema   (Owner, Admin)
  */
 import { z } from 'zod';
 
@@ -55,3 +59,28 @@ export const LEAD_REPLY_RETURNING_HOURS = 24;
 /** Business setting `lead_reply.follow_up_reminder`: remind the team when a lead is still New; null: never. */
 export const leadFollowUpReminderSchema = z.object({ hours: z.int().min(1).max(168).nullable() });
 export const LEAD_FOLLOW_UP_HOURS = 2;
+
+/**
+ * Business setting `lead_reply.quiet_hours`: the reminder waits for the Business Brain's next opening time when it would come
+ * while the business is closed. The alert of a new lead and the reply to the customer never wait.
+ */
+export const leadQuietHoursSchema = z.object({ enabled: z.boolean() });
+
+export const leadResponseSettingsSchema = z.strictObject({
+  /** The same contact gets the next instant reply after this many hours at the earliest. */
+  replyAgainAfterHours: leadReplyReturningSchema.shape.hours,
+  /** The team is reminded when a lead is still New after this many hours; null: never. */
+  remindAfterHours: leadFollowUpReminderSchema.shape.hours,
+  /** Reminders wait for the opening hours. Without opening hours in the Business Brain nothing waits. */
+  quietHours: leadQuietHoursSchema.shape.enabled,
+});
+export type LeadResponseSettings = z.infer<typeof leadResponseSettingsSchema>;
+/** Only what changes. */
+export const updateLeadResponseSettingsRequestSchema = leadResponseSettingsSchema
+  .partial()
+  .refine((value) => Object.values(value).some((v) => v !== undefined), {
+    error: 'Send at least one setting.',
+  });
+export type UpdateLeadResponseSettingsRequest = z.infer<
+  typeof updateLeadResponseSettingsRequestSchema
+>;

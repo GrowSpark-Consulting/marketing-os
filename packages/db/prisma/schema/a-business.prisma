@@ -108,6 +108,8 @@ model Business {
   metaAdImages         MetaAdImage[]
   metaAdVideos         MetaAdVideo[]
   campaigns            Campaign[]
+  metricsDaily         BusinessMetricDaily[]
+  metricsRefreshMarks  MetricsRefreshMark[]
   adSets               AdSet[]
   adMetricsDaily       AdMetricsDaily[]
   metricExplanations   MetaMetricExplanation[]

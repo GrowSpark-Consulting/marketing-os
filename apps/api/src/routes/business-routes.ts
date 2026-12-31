@@ -145,8 +145,13 @@ import {
 import { getJobHandler } from './jobs.js';
 import { getAdSpendLimitHandler, setAdSpendLimitHandler } from './ad-spend.js';
 import { getAutonomyHandler, updateAutonomyHandler } from './autonomy.js';
+import {
+  getLeadResponseSettingsHandler,
+  updateLeadResponseSettingsHandler,
+} from './lead-response-settings.js';
 import { campaignDraftHandlers } from './campaign-drafts.js';
 import { campaignHandlers } from './campaigns.js';
+import { mainDashboardHandlers } from './main-dashboard.js';
 import { metaDashboardHandlers } from './meta-dashboard.js';
 import { leadFormHandlers } from './lead-forms.js';
 import { scheduledTaskHandlers } from './scheduled-tasks.js';
@@ -256,6 +261,20 @@ export const BUSINESS_ROUTES = [
     path: '/autonomy',
     permission: 'business.settings',
     sampleBody: { autonomyLevel: 'assist' },
+  },
+  // Around a new lead: instant reply limit, the team's reminder, quiet hours (week 8; D44).
+  {
+    operation: 'getLeadResponseSettings',
+    method: 'GET',
+    path: '/lead-response/settings',
+    permission: 'business.read',
+  },
+  {
+    operation: 'updateLeadResponseSettings',
+    method: 'PATCH',
+    path: '/lead-response/settings',
+    permission: 'business.settings',
+    sampleBody: { quietHours: false },
   },
   // AI (day 5; V1 plan 9.8): usage and estimates for every member, heavy-notice choices for those
   // who can create drafts, the AI test for Owner and Admin.
@@ -645,6 +664,27 @@ export const BUSINESS_ROUTES = [
     method: 'GET',
     path: '/dashboard/summary',
     permission: 'business.read',
+  },
+  // Week 8 (D46): the main dashboard, from our own daily numbers.
+  {
+    operation: 'getMainDashboard',
+    method: 'GET',
+    path: '/dashboard',
+    permission: 'business.read',
+  },
+  {
+    operation: 'getDashboardActions',
+    method: 'GET',
+    path: '/dashboard/actions',
+    permission: 'business.read',
+  },
+  {
+    operation: 'explainDashboardNumber',
+    method: 'POST',
+    path: '/dashboard/explain',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { metric: 'leads', from: '2026-12-01', to: '2026-12-28' },
   },
   // Contacts (day 11; D19; V1 plan 9.1, 9.2). Fixed paths (tags, fields, duplicates) come before
   // `/contacts/:contactId`, so they are never read as a contact ID.
@@ -1415,6 +1455,7 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
   const metaLeadFormsLimit = rateLimit(deps.rateLimits, RATE_LIMITS.metaLeadForms);
   const drafts = campaignDraftHandlers(deps);
   const campaigns = campaignHandlers(deps);
+  const mainDashboard = mainDashboardHandlers(deps);
   const metaDashboard = metaDashboardHandlers(deps);
   const publishLimit = rateLimit(deps.rateLimits, RATE_LIMITS.campaignPublish);
   // Its own: many retries must never use up the pauses.
@@ -1437,6 +1478,8 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     revokeInvitation: [revokeInvitationHandler(deps)],
     getAutonomy: [getAutonomyHandler(deps)],
     updateAutonomy: [updateAutonomyHandler(deps)],
+    getLeadResponseSettings: [getLeadResponseSettingsHandler],
+    updateLeadResponseSettings: [updateLeadResponseSettingsHandler],
     getAiUsage: [getAiUsageHandler(deps)],
     estimateAi: [estimateAiHandler(deps)],
     listAiReminders: [listAiRemindersHandler(deps)],
@@ -1498,6 +1541,9 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     confirmOnboardingScan: [confirmOnboardingScanHandler(deps)],
     retryOnboardingScan: [retryOnboardingScanHandler()],
     getDashboardSummary: [dashboardSummaryHandler(deps)],
+    getMainDashboard: [mainDashboard.read],
+    getDashboardActions: [mainDashboard.actions],
+    explainDashboardNumber: [mainDashboard.explain],
     listContacts: [listContactsHandler],
     createContact: [createContactHandler(deps)],
     listSegments: [segments.list],

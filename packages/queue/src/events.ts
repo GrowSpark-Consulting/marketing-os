@@ -32,7 +32,7 @@ import { UnrecoverableError } from 'bullmq';
 import { z } from 'zod';
 import { defineJob, failureCode, isFinal } from './define-job.js';
 import { jobPayloadBaseSchema, jobType } from './job-type.js';
-import { leadReceivedJob } from './jobs/domain-events.js';
+import { leadReceivedJob, moduleMetricsReportedJob } from './jobs/domain-events.js';
 import { enqueueInTransaction } from './outbox.js';
 
 /** The waits before the 2nd, 3rd, … try. Eight tries in about four and a half hours. */
@@ -220,15 +220,16 @@ export function eventHandlers(
   if (byName.size !== consumers.length) throw new Error('Two event consumers share a name.');
   const consumersOf = (type: string) => consumers.filter((consumer) => consumer.type === type);
 
+  const dispatched = async (event: DomainEventEnvelope, logger: Logger) => {
+    const wanted = consumersOf(event.type);
+    const added = await dispatch(event, wanted);
+    const { id: eventId, type: eventType } = event;
+    logger.info({ eventId, eventType, consumers: wanted.length, added }, 'event dispatched');
+    return { consumers: wanted.length, added };
+  };
+
   return [
-    defineJob(leadReceivedJob, async ({ payload, logger }) => {
-      const { event } = payload;
-      const wanted = consumersOf(event.type);
-      const added = await dispatch(event, wanted);
-      const { id: eventId, type: eventType } = event;
-      logger.info({ eventId, eventType, consumers: wanted.length, added }, 'event dispatched');
-      return { consumers: wanted.length, added };
-    }),
+    defineJob(leadReceivedJob, ({ payload, logger }) => dispatched(payload.event, logger)),
     defineJob(eventDeliverJob, async ({ payload, logger }) => {
       const { db } = getContext();
       const { deliveryId, attempt } = payload;
@@ -256,5 +257,6 @@ export function eventHandlers(
         now,
       });
     }),
+    defineJob(moduleMetricsReportedJob, ({ payload, logger }) => dispatched(payload.event, logger)),
   ] as const;
 }

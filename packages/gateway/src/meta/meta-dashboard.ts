@@ -306,7 +306,7 @@ async function monthOf(account: AdAccountRef, now: Date): Promise<AdAccountView[
 }
 
 /** The ad accounts the business chose, and those of the campaigns shown. */
-async function adAccountsOf(campaigns: readonly DashboardCampaign[], now: Date) {
+export async function adAccountsOf(campaigns: readonly DashboardCampaign[], now: Date) {
   const accounts = new Map<string, AdAccountRef & { name: string }>();
   for (const row of campaigns) {
     const { adAccountExternalId, currency, timezone, adAccountName: name } = row;
@@ -394,7 +394,7 @@ export async function readFatigue(
 
 // ---- Best and worst -------------------------------------------------------------------------------------------
 
-function bestAndWorst(
+export function bestAndWorst(
   rows: readonly { row: DashboardCampaign; sums: Sums }[],
   currency: string,
 ): Pick<MetaDashboardCurrency, 'best' | 'worst' | 'bestWorstNote'> {

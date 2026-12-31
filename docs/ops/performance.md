@@ -16,8 +16,11 @@ whole request through the real app (sign-in, permission, query, response), the f
 | One contact                           | 16 ms       | 17 ms       | 150 ms               |
 | Tags with counts                      | 45 ms       | 48 ms       | 300 ms               |
 | Consent audit                         | 77 ms       | 81 ms       | 1,000 ms             |
-| Main dashboard                        | 32 ms       | 33 ms       | 300 ms               |
-| Meta dashboard, 40 campaigns, 60 days | 24 ms       | 26 ms       | 500 ms               |
+| Main dashboard, 90 days, 40 campaigns | 36 ms       | 40 ms       | 300 ms               |
+| Main dashboard, what to do today      | 61 ms       | 66 ms       | 300 ms               |
+| Main dashboard, the first time ever   | 1,365 ms    |             | 10,000 ms            |
+| Dashboard summary                     | 47 ms       | 62 ms       | 300 ms               |
+| Meta dashboard, 40 campaigns, 90 days | 27 ms       | 28 ms       | 500 ms               |
 | Segment preview, count and first page | 25 to 60 ms | 26 to 61 ms | 300 ms (CI 1,500 ms) |
 | Import of 50,000 rows                 | 107 s       |             | 240 s                |
 

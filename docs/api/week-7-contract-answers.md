@@ -130,6 +130,23 @@ In the log you also find `undeliverable` and `too_late` (the lead is more than 2
   the form) or drop it. For a form with no usable phone or email (`no_contact`) there is no event, so only yours tells the team.
 - `lead.call_reminder` comes once when the contact is still New after 2 hours. Changing the lead's status on the
   contact stops it. Nothing to build besides the new type.
+- Since Week 8 the reminder waits for the opening hours (quiet hours, D44).
+
+**The settings** (Week 8) are ready for a screen:
+
+```
+GET   /api/v1/businesses/{businessId}/lead-response/settings          any member
+PATCH /api/v1/businesses/{businessId}/lead-response/settings          Owner, Admin; send only what changes
+→ { "replyAgainAfterHours": 24, "remindAfterHours": 2, "quietHours": true }
+```
+
+| Field                  | Meaning                                                                                  | Allowed          |
+| ---------------------- | ---------------------------------------------------------------------------------------- | ---------------- |
+| `replyAgainAfterHours` | One contact gets at most one instant reply in this many hours                            | 1 to 720         |
+| `remindAfterHours`     | Remind the team when a lead is still New after this many hours; `null`: never            | 1 to 168, `null` |
+| `quietHours`           | Reminders wait for the opening hours in the Business Brain; without hours, nothing waits | `true`, `false`  |
+
+New in `ACTIVITY_ACTIONS`: `contacts.lead_response_changed` (module `contacts`), metadata `{ changes: { <field>: { from, to } } }`.
 
 ## 5. Your own consumers later (automations, Week 8)
 

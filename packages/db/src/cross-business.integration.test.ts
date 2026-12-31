@@ -125,6 +125,7 @@ describe('the list in docs/cross-business-access.md', () => {
       'meta-callbacks.ts',
       'meta-forwarder.ts',
       'meta-webhooks.ts',
+      'metrics-rollup.ts',
       'outbox-relay.ts',
       'platform.ts',
       'raw.ts',

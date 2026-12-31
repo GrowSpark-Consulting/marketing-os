@@ -32,6 +32,7 @@ import {
   WRITE_PIECE_BYTES,
 } from './s3-storage.js';
 import type { BusinessFilesStorage, RangeStorage, Storage } from './storage.js';
+import { testBusinesses } from './test-cleanup/registry.js';
 
 const config: StorageConfig | undefined = storageConfigFromEnv(process.env);
 if (config === undefined) {
@@ -45,6 +46,8 @@ const noDatabase = { forBusiness: () => ({}) } as unknown as TenantDatabase;
 
 const BUSINESS_A = randomUUID();
 const BUSINESS_B = randomUUID();
+// No database here that would show them to the clean-up.
+for (const id of [BUSINESS_A, BUSINESS_B]) testBusinesses().add(id);
 
 function as<T>(businessId: string, fn: () => Promise<T>): Promise<T> {
   return runWithContext(

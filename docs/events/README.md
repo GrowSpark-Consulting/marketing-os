@@ -1,6 +1,6 @@
 # Events: what a change records, and who may react to it
 
-A **domain event** tells other modules that something happened. There is one so far, `lead.received` (below). It travels
+A **domain event** tells other modules that something happened. There are two: `lead.received` and `module.metrics_reported` (below). It travels
 through the outbox to its consumers (D43). Otherwise a change is recorded in two places, both written
 in the same transaction as the change itself:
 
@@ -98,8 +98,9 @@ Written **once per new lead** that created or matched a contact: by `contacts.fr
 by the Meta lead job (webhook) or the
 15-minute safety net, whichever stores the lead first (the unique Meta lead ID per business makes it
 once). Not written for a lead with no usable phone or email (`no_contact`), for a repeat of a lead, or
-for imported contacts (D24). Job name `lead.received`, queue `default`. Consumers (D44): `lead_reply`, the instant reply, as
-soon as a messaging module registers a sender, and `lead_alert`, the team's alert and reminder.
+for imported contacts (D24). Job name `lead.received`, queue `default`. Consumers: `lead_reply`, the instant reply, as
+soon as a messaging module registers a sender, `lead_alert`, the team's alert and reminder (D44), and `dashboard_leads`, which
+updates the dashboard's daily numbers (D45).
 
 | `data` field                                               | Type                                    | Meaning                                                                                                                              |
 | ---------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -125,6 +126,21 @@ soon as a messaging module registers a sender, and `lead_alert`, the team's aler
   `consent.filterEligible` (or the latest consent record), never `consentGiven` alone.
 - Never read or copy the lead's answers into a message log; read the contact by `contactId`.
 - `matched` contacts may already be in a conversation. The instant reply goes to one person at most once in 24 hours (setting).
+
+### `module.metrics_reported` (version 1, Week 8, D46)
+
+The numbers of **one day of one module**, for the main dashboard. Sent by the website, messaging and social modules with
+`reportModuleMetrics(tx, …)` from `@marketing-os/gateway`, never by hand. How to send: `docs/api/week-8-contract-answers.md`. The
+keys: `docs/metrics.md`. `source` is the module and `entityId` the business.
+
+| `data` field | Type                                 | Meaning                                                              |
+| ------------ | ------------------------------------ | -------------------------------------------------------------------- |
+| `module`     | `website` \| `messaging` \| `social` | Whose numbers                                                        |
+| `date`       | `2027-02-03`                         | A day in the business's timezone                                     |
+| `asOf`       | ISO 8601, UTC                        | When they were counted. The newest report of a day wins              |
+| `metrics`    | `[{ key, value, currency? }]`        | 1 to 50. `value` is the whole day; `currency` for money only, always |
+
+Consumer: `dashboard_metrics`, which stores them in `business_metrics_daily`. A repeat changes nothing. Numbers only, never names.
 
 ### Lead timeline and activity
 

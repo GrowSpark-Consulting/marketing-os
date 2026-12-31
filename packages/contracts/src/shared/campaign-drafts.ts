@@ -533,11 +533,8 @@ export const campaignDraftSchema = z.strictObject({
   id: uuid,
   status: campaignDraftStatusSchema,
   schemaVersion: z.int().positive(),
-  /**
-   * Goes up with every saved change, not with a new check. Send it with …/submit (campaigns.ts). Always sent.
-   * Optional only in this type, until the web test for a draft without it (campaign-submit.test.tsx) is changed.
-   */
-  version: z.int().positive().optional(),
+  /** Goes up with every saved change, not with a new check. Send it with …/submit (campaigns.ts). */
+  version: z.int().positive(),
   adAccount: draftAdAccountSchema,
   /** Every goal, and whether it can be chosen for this business now. */
   goals: z.array(z.strictObject({ goal: campaignGoalSchema, available: z.boolean() })),

@@ -51,6 +51,8 @@ model ContactTouch {
   // The same event is one touch; also finds a repeat by its ref.
   @@unique([businessId, source, ref, contactId])
   @@index([businessId, contactId, occurredAt])
+  // The leads of a period (metrics-rollup.ts).
+  @@index([businessId, occurredAt])
   @@index([businessId, campaignId])
   @@index([businessId, adId])
   @@map("contact_touches")

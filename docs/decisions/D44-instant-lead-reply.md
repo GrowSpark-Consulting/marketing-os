@@ -24,6 +24,12 @@
 9. **The team is told apart from the reply:** also when no message was possible. Owners and Admins get `lead.new` once per lead,
    and `lead.call_reminder` once when the contact's status is still New after 2 hours (setting `lead_reply.follow_up_reminder`,
    `null` turns it off). Changing the status stops it.
+10. **Quiet hours** (Week 8, on by default, setting `lead_reply.quiet_hours`). A reminder that would come while the business is closed
+    waits for its next opening time: the opening hours of the Business Brain, in the business's timezone. Looked at when the
+    reminder is due, so changed hours count. No opening hours, or closed every day: it comes as planned. `lead.new` and the reply
+    to the customer never wait.
+11. **The settings** are read and changed at `…/lead-response/settings` (everyone reads; Owner and Admin change; every change is in
+    the activity log as `contacts.lead_response_changed`).
 
 ## Erasing a contact
 
@@ -31,8 +37,7 @@
 
 ## Open
 
-- Raja: 24 hours between instant replies to one person, and 2 hours until the reminder. There are no quiet hours: a lead at
-  23:00 is followed by a reminder at 01:00.
-- The two settings have no screen or endpoint yet.
+- Raja: 24 hours between instant replies to one person, and 2 hours until the reminder.
+- The settings have no screen yet.
 - "The assigned member" comes when leads can be assigned; until then Owners and Admins.
 - The time a lead needs to reach us from Meta is not in the measured time.

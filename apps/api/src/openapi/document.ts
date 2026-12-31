@@ -112,10 +112,15 @@ import {
   unreadCountSchema,
   updateBusinessRequestSchema,
   updateAutonomyRequestSchema,
+  leadResponseSettingsSchema,
+  updateLeadResponseSettingsRequestSchema,
   updateMemberRequestSchema,
   brochureSchema,
   confirmFoundItemsRequestSchema,
+  dashboardActionsSchema,
+  dashboardExplanationSchema,
   dashboardSummarySchema,
+  explainDashboardRequestSchema,
   onboardingAnswerRequestSchema,
   onboardingQuestionRequestSchema,
   onboardingStateSchema,
@@ -181,6 +186,8 @@ import {
   searchInterestsQuerySchema,
   searchLocationsQuerySchema,
   explainMetaMetricRequestSchema,
+  mainDashboardQuerySchema,
+  mainDashboardSchema,
   metaDashboardQuerySchema,
   metaDashboardSchema,
   metaMetricExplanationSchema,
@@ -302,6 +309,17 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
     body: updateAutonomyRequestSchema,
     status: 200,
     response: autonomySchema,
+  },
+  getLeadResponseSettings: {
+    summary: 'How a new lead is answered and when the team is reminded',
+    status: 200,
+    response: leadResponseSettingsSchema,
+  },
+  updateLeadResponseSettings: {
+    summary: 'Change the instant reply limit, the reminder or the quiet hours (Owner, Admin)',
+    body: updateLeadResponseSettingsRequestSchema,
+    status: 200,
+    response: leadResponseSettingsSchema,
   },
   getAiUsage: { summary: 'AI credits used this month', status: 200, response: aiUsageSchema },
   getAiPause: {
@@ -592,6 +610,26 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
     summary: 'The dashboard: this month in numbers and the next steps',
     status: 200,
     response: dashboardSummarySchema,
+  },
+  getMainDashboard: {
+    summary:
+      'The main dashboard, from our own daily numbers (never a live call): headline per currency with the period before, the funnel, leads by source and campaign, Meta Ads, and the website, messaging and social blocks. Without days: the last 30. Meaning of each number: docs/metrics.md',
+    query: mainDashboardQuerySchema,
+    status: 200,
+    response: mainDashboardSchema,
+  },
+  getDashboardActions: {
+    summary:
+      'What to do today: next steps found by fixed rules (no AI), pending approvals, my unread alerts, the latest activity, AI credits',
+    status: 200,
+    response: dashboardActionsSchema,
+  },
+  explainDashboardNumber: {
+    summary:
+      'AI explains a headline number or a step of the funnel in plain words, with up to 3 suggestions (Owner, Admin, Editor); the same question is free for 24 hours. 409 no_numbers; 503 ai_paused, ai_unavailable, ai_answer_unusable',
+    body: explainDashboardRequestSchema,
+    status: 200,
+    response: dashboardExplanationSchema,
   },
   listContacts: {
     summary: 'List contacts: search, filters, newest first',

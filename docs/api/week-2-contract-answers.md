@@ -136,7 +136,7 @@ media library: `docs/api/storage-conventions.md`. Events: `docs/events/README.md
      (`custom:{fieldId}`).
 5. **Existing contacts step:** `matchRule`, labels in `CONTACT_IMPORT_MATCH_RULE_OPTIONS`:
    `fill_empty` (default, recommended), `skip`, `create_duplicate`. Two contacts are never merged.
-6. **Consent step:** per channel (WhatsApp, email) for the whole import, `CONSENT_BASIS_OPTIONS`.
+6. **Consent step:** per channel (WhatsApp, email) for the whole import, `IMPORT_CONSENT_OPTIONS` (D19).
    `consented` needs the exact wording (`note`). An import never replaces a consent record a contact
    already has. **Wording approved by Raja, 30 Dec 2026** (D19): use `IMPORT_CONSENT_OPTIONS`, see `week-6-contract-answers.md`, section 11.
 7. **Start:** `POST /imports/{id}/start` `{ mapping, consent, matchRule? }` → 202 `importing`.
@@ -538,7 +538,7 @@ suggestedMapping }`. Empty headers get "Column C". First sheet.
 6. Same rules enforced (`field_mapped_twice` on `['mapping', i, 'field']`, `identifier_missing`); no
    name column required.
 7. WhatsApp and email only.
-8. `CONSENT_BASIS_OPTIONS`: `consented` (needs a note: how and when), `not_consented`, `unknown`;
+8. `CONSENT_BASES`: `consented` (needs a note: how and when), `unknown`, and `not_consented` (older imports; the screen shows `IMPORT_CONSENT_OPTIONS`);
    the last two mean no messages. Approved wording since 30 Dec 2026: `IMPORT_CONSENT_OPTIONS` (D19).
 9. `POST …/imports/{id}/start` `{ mapping, consent: { whatsapp, email } }`, Idempotency-Key accepted.
 10. `drafts.write` (Owner, Admin, Editor).

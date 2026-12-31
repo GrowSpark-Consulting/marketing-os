@@ -250,6 +250,7 @@ const app = createApp({
     // Object storage (D20; day 9): 503 for file routes when STORAGE_ENDPOINT is not set.
     storage: createStorageFromEnv(logger),
     siteHosts: createSiteHostStore(database),
+    metricsRollup: database.metricsRollup,
   },
 });
 

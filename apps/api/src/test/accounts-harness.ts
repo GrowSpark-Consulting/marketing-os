@@ -7,9 +7,8 @@
  * `deliverEmails()` runs those businesses' pending outbox rows in-process through runJob (the same
  * checks and context as the worker), with the email job writing into `emails`.
  *
- * Every run uses its own user IDs and emails, so runs never collide. Rows stay in the local
- * database (the API cannot use the raw client to clean up, CLAUDE.md rule 3); `pnpm db:reset`
- * clears them, and CI starts from an empty database.
+ * Every run uses its own user IDs and emails, so runs never collide. The businesses, users and files a test file created are
+ * deleted when it is done (`setupFiles` in vitest.config.ts).
  */
 import { randomBytes, randomUUID, type KeyObject } from 'node:crypto';
 import { Writable } from 'node:stream';
@@ -472,6 +471,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     platform: database.platform,
     consentAudit: database.consentAudit,
     siteHosts: createSiteHostStore(database),
+    metricsRollup: database.metricsRollup,
     userIdempotency: database.userIdempotency,
     rateLimits,
     ai,
@@ -544,7 +544,12 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     const sub = `${run}-${label}`;
     const email = `${label}.${run}@example.com`;
     const issue = (claims: Partial<TestTokenClaims> = {}) =>
-      signIn.issueToken({ sub, email, name: `User ${label}`, ...claims });
+      signIn.issueToken({
+        ...{ sub, email, name: `User ${label}` },
+        // Longer than the slowest test file on a busy machine: a token of 5 minutes ran out in one that took 301 seconds.
+        expiresInSeconds: 3600,
+        ...claims,
+      });
     return {
       sub,
       email,

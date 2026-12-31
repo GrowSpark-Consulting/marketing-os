@@ -374,6 +374,7 @@ model Campaign {
   adSets          AdSet[]
   adCreatives     AdCreative[]
   metrics         AdMetricsDaily[]
+  businessMetrics BusinessMetricDaily[]
 
   websiteLeads WebsiteLead[]
 
@@ -526,7 +527,7 @@ model AdMetricsDaily {
 model MetaMetricExplanation {
   id          String   @id @default(uuid(7)) @db.Uuid
   businessId  String   @map("business_id") @db.Uuid
-  /// contracts META_DASHBOARD_METRICS.
+  /// contracts META_DASHBOARD_METRICS, or `main.<metric>.<attribution>` for the main dashboard (D46).
   metric      String   @db.VarChar(40)
   currency    String   @db.Char(3)
   periodFrom  DateTime @map("period_from") @db.Date

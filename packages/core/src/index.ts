@@ -12,6 +12,7 @@ export * from './forwarder.js';
 export * from './brain-fields.js';
 export * from './phone.js';
 export * from './time.js';
+export * from './opening-hours.js';
 export * from './csv.js';
 export * from './contacts.js';
 export * from './contact-match.js';

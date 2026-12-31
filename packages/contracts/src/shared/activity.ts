@@ -146,6 +146,11 @@ export const ACTIVITY_ACTIONS = [
   'contact.lead_reply_sent',
   /** System. entity contact; metadata { leadId, reasons: { whatsapp?, email? } } (LEAD_REPLY_SKIP_REASONS) */
   'contact.lead_reply_skipped',
+  /**
+   * An Owner or Admin changed the lead response settings (Week 8). entity business; metadata
+   * { changes: { replyAgainAfterHours | remindAfterHours | quietHours: { from, to } } }
+   */
+  'contacts.lead_response_changed',
   /** entity contact_duplicate; metadata { contactIds, matchedOn } */
   'contact.duplicate_dismissed',
   /** entity contact_tag; metadata { from, to } (tag names) */

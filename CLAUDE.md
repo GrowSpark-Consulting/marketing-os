@@ -68,7 +68,8 @@ Precedence when sources disagree: (1) V1 Project Plan and the decisions in `docs
 ## Code quality
 
 22. TypeScript strict. No any without a comment explaining why.
-23. Every endpoint has tests: success, invalid input, wrong role, and another business's data.
+23. Every endpoint has tests: success, invalid input, wrong role, and another business's data. Tests delete what they create: the
+    shared clean-up in `packages/db/src/test-cleanup` does it, and fails a run that leaves a business behind.
 24. Small pull requests, conventional commit messages. **Merge to `main` only through a pull request with green CI.** Never push directly to `main` and never force-push it. (GitHub branch protection is not available on our plan, so this rule is enforced by us, not by GitHub.)
 25. One error format: { error: { code, message, details?, requestId } }. Error codes are listed under API conventions below.
 26. When unsure about schema, security or scope: stop and ask. Do not guess.

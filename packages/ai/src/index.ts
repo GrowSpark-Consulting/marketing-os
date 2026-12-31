@@ -108,6 +108,7 @@ export {
 } from './campaign-ai.js';
 export {
   DASHBOARD_EXPLAIN_AI_TASK,
+  MAIN_DASHBOARD_EXPLAIN_AI_TASK,
   explainNumber,
   readExplanation,
   type ExplainNumberInput,
@@ -123,6 +124,7 @@ export {
   suggestOnboardingChoice,
   writeOnboardingAnswer,
   writeOnboardingFollowUp,
+  checkOnboardingAnswer,
   type FollowUpInput,
   type OnboardingQuestionText,
   type SuggestChoiceInput,

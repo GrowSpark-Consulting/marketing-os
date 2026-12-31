@@ -10,6 +10,10 @@ const a = (table: string, more: Partial<BusinessTable> = {}): BusinessTable => (
 
 export const A_TABLES: readonly BusinessTable[] = [
   a('business_settings'),
+  // Before contacts, so deleted after them: letting go of a contact's touches writes marks.
+  a('metrics_refresh_marks', {
+    export: { skip: 'days to work out again; made anew by the import itself (D45)' },
+  }),
   a('feature_flags'),
   a('memberships'),
   a('invitations'),
@@ -41,6 +45,7 @@ export const A_TABLES: readonly BusinessTable[] = [
   a('ad_creatives'),
   a('ads'),
   a('ad_metrics_daily'),
+  a('business_metrics_daily'),
   a('meta_metric_explanations', { export: { skip: 'AI answers kept 24 hours (D31)' } }),
   a('contact_custom_fields'),
   a('contact_tags'),

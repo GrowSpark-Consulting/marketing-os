@@ -254,7 +254,13 @@ describe('import guard', async () => {
   const relativePath = (file: string) => relative(repoRoot, file).replace(/\\/g, '/');
   const subpathSource = (module: string) => `(['"])${escape(module)}\\1`;
   const withoutAllowedSubpathImports = (file: string, text: string): string => {
-    let out = text;
+    // The clean-up of what tests create runs in every package's tests, by path: nothing of it can be imported.
+    let out = /(?:^|\/)vitest\.config\.ts$/.test(relativePath(file))
+      ? text.replace(
+          /'(?:\.\.\/)+(?:packages\/)?db\/src\/test-cleanup\/(?:setup-file|global-setup)\.ts'/g,
+          "''",
+        )
+      : text;
     for (const [module, folders] of Object.entries(guard.ALLOWED_SUBPATH_IMPORTERS)) {
       if (folders.some((folder) => relativePath(file).startsWith(folder))) {
         out = out.replace(new RegExp(subpathSource(module), 'g'), "''");

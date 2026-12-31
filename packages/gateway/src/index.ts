@@ -39,6 +39,7 @@ export {
   updateNotificationPreferences,
 } from './notification-preferences.js';
 export { getAutonomy, updateAutonomy } from './autonomy.js';
+export { readLeadResponseSettings, updateLeadResponseSettings } from './lead-response-settings.js';
 export { listPolicies, policyOf, type PolicySource } from './policy-table.js';
 export { contactEraseAction, contactEraseJob } from './contact-erase.js';
 export { contacts } from './contacts-service.js';
@@ -59,6 +60,13 @@ export {
   leadFollowUpHandler,
   leadFollowUpJob,
 } from './lead-alerts.js';
+export {
+  createMetricsRollups,
+  METRICS_NIGHTLY_DAYS,
+  metricsNightlyJob,
+  reportModuleMetrics,
+  type MetricsRollups,
+} from './metrics-rollups.js';
 export { type ChannelContactOptions, type ChannelContactResult } from './channel-contacts.js';
 export {
   domainGoLiveJob,
@@ -264,6 +272,9 @@ export {
   type PublishSwitch,
 } from './meta/publish-switch.js';
 export { readMetaDashboard } from './meta/meta-dashboard.js';
+export { createDashboardExplain } from './dashboard-explain.js';
+export { readMainDashboard } from './main-dashboard.js';
+export { readSmartSteps, SMART_STEPS_SETTING } from './smart-steps.js';
 export { createMetaExplain } from './meta/meta-explain.js';
 export { CAMPAIGN_GOAL_FLAGS } from './meta/campaign-goals.js';
 export { getAdSpendLimit, setAdSpendLimit } from './meta/spend-limits.js';

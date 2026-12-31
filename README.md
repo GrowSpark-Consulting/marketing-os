@@ -38,6 +38,9 @@ from the web app.
 `pnpm test` runs unit tests and integration tests. The integration tests use the real PostgreSQL and
 Redis, so **Docker must be running** (`pnpm infra:up`); they read `DATABASE_URL` and `REDIS_URL` from
 `.env`. Packages are tested one after another, because their integration tests share the database.
+What a test file creates (businesses, users, files) is deleted when it is done, whatever way it was made; a run that leaves a
+business behind fails (`packages/db/src/test-cleanup`). A new package with database tests adds the same lines to its
+`vitest.config.ts`.
 CI runs the same tests against service containers. The real-signal shutdown test is skipped
 on Windows (see `docs/week-1-summary.md`).
 
