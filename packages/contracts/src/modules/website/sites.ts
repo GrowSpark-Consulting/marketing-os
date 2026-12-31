@@ -40,7 +40,14 @@ export const SITE_LIMITS = Object.freeze({
 });
 
 /** Fonts the renderer ships. `noto_sans` also covers Hindi, Tamil, Gujarati and the other Indian scripts. */
-export const SITE_FONTS = ['inter', 'poppins', 'lato', 'merriweather', 'playfair_display', 'noto_sans'] as const;
+export const SITE_FONTS = [
+  'inter',
+  'poppins',
+  'lato',
+  'merriweather',
+  'playfair_display',
+  'noto_sans',
+] as const;
 export const siteFontSchema = z.enum(SITE_FONTS);
 
 const hexColor = z.string().regex(/^#[0-9a-f]{6}$/, { error: 'Use #rrggbb in lower case.' });
@@ -55,7 +62,9 @@ export const siteThemeSchema = z.strictObject({
 export type SiteTheme = z.infer<typeof siteThemeSchema>;
 
 /** Meta Pixel ID: digits only (review W7). */
-export const metaPixelIdSchema = z.string().regex(/^\d{5,20}$/, { error: 'A Pixel ID is 5 to 20 digits.' });
+export const metaPixelIdSchema = z
+  .string()
+  .regex(/^\d{5,20}$/, { error: 'A Pixel ID is 5 to 20 digits.' });
 /** GA4 measurement ID: `G-` and letters or digits (review W7). */
 export const ga4IdSchema = z
   .string()

@@ -11,7 +11,12 @@ import {
   sectionMediaIds,
   type SectionType,
 } from './sections.js';
-import { ga4IdSchema, metaPixelIdSchema, siteSlugSchema, updateSiteRequestSchema } from './sites.js';
+import {
+  ga4IdSchema,
+  metaPixelIdSchema,
+  siteSlugSchema,
+  updateSiteRequestSchema,
+} from './sites.js';
 import { siteSnapshotSchema } from './snapshot.js';
 
 const uuid = '0193b8a0-0000-7000-8000-000000000001';
@@ -80,16 +85,24 @@ describe('the section library', () => {
   });
 
   it('refuses unknown types, unknown versions and unknown fields', () => {
-    expect(sectionContentSchema.safeParse({ type: 'html', version: 1, html: '<b>x</b>' }).success).toBe(false);
+    expect(
+      sectionContentSchema.safeParse({ type: 'html', version: 1, html: '<b>x</b>' }).success,
+    ).toBe(false);
     expect(sectionContentSchema.safeParse({ ...oneOfEach.cta, version: 2 }).success).toBe(false);
-    expect(sectionContentSchema.safeParse({ ...oneOfEach.hero, customCss: 'body{}' }).success).toBe(false);
-    expect(sectionContentSchema.safeParse({ ...oneOfEach.hero, layout: 'free' }).success).toBe(false);
+    expect(sectionContentSchema.safeParse({ ...oneOfEach.hero, customCss: 'body{}' }).success).toBe(
+      false,
+    );
+    expect(sectionContentSchema.safeParse({ ...oneOfEach.hero, layout: 'free' }).success).toBe(
+      false,
+    );
   });
 
   it('takes pictures as media IDs only', () => {
     const byAddress = { ...oneOfEach.hero, image: { url: 'https://evil.example/x.png' } };
     expect(sectionContentSchema.safeParse(byAddress).success).toBe(false);
-    expect(sectionContentSchema.safeParse({ ...oneOfEach.hero, image: { mediaId: 'x' } }).success).toBe(false);
+    expect(
+      sectionContentSchema.safeParse({ ...oneOfEach.hero, image: { mediaId: 'x' } }).success,
+    ).toBe(false);
   });
 
   it('lists the media a section uses', () => {
@@ -147,7 +160,11 @@ describe('rich text', () => {
         type: 'paragraph',
         children: [
           { type: 'text', text: 'We are ', bold: true },
-          { type: 'link', href: '/about', children: [{ type: 'text', text: 'family run', italic: true }] },
+          {
+            type: 'link',
+            href: '/about',
+            children: [{ type: 'text', text: 'family run', italic: true }],
+          },
         ],
       },
       { type: 'list', ordered: false, items: [[{ type: 'text', text: 'Open Sundays' }]] },
@@ -156,7 +173,9 @@ describe('rich text', () => {
   });
 
   it('has no HTML node and no unsafe link', () => {
-    expect(richTextSchema.safeParse([{ type: 'html', value: '<script>x</script>' }]).success).toBe(false);
+    expect(richTextSchema.safeParse([{ type: 'html', value: '<script>x</script>' }]).success).toBe(
+      false,
+    );
     const badLink = [
       {
         type: 'paragraph',
@@ -173,7 +192,9 @@ describe('rich text', () => {
       },
     ];
     expect(richTextSchema.safeParse(nested).success).toBe(false);
-    expect(richTextSchema.safeParse([{ type: 'heading', level: 1, children: [] }]).success).toBe(false);
+    expect(richTextSchema.safeParse([{ type: 'heading', level: 1, children: [] }]).success).toBe(
+      false,
+    );
   });
 
   it('refuses control characters', () => {
@@ -204,7 +225,10 @@ describe('page paths', () => {
 
   it('checks the path in the create request', () => {
     const base = { draftVersion: 3, title: 'Diwali offer' };
-    expect(createPageRequestSchema.safeParse({ ...base, path: '/offers/diwali', kind: 'landing' }).success).toBe(true);
+    expect(
+      createPageRequestSchema.safeParse({ ...base, path: '/offers/diwali', kind: 'landing' })
+        .success,
+    ).toBe(true);
     expect(createPageRequestSchema.safeParse({ ...base, path: '/blog' }).success).toBe(false);
   });
 });
@@ -223,14 +247,19 @@ describe('site settings', () => {
   it('needs the draft version and a change', () => {
     expect(updateSiteRequestSchema.safeParse({ draftVersion: 2 }).success).toBe(false);
     expect(updateSiteRequestSchema.safeParse({ name: 'x' }).success).toBe(false);
-    expect(updateSiteRequestSchema.safeParse({ draftVersion: 2, name: 'Sunrise' }).success).toBe(true);
+    expect(updateSiteRequestSchema.safeParse({ draftVersion: 2, name: 'Sunrise' }).success).toBe(
+      true,
+    );
   });
 
   it('passes the go-live confirmation on in a publish', () => {
     expect(
-      publishSiteRequestSchema.safeParse({ draftVersion: 4, confirm: true, summaryVersion: 'abc' }).success,
+      publishSiteRequestSchema.safeParse({ draftVersion: 4, confirm: true, summaryVersion: 'abc' })
+        .success,
     ).toBe(true);
-    expect(publishSiteRequestSchema.safeParse({ draftVersion: 4, confirm: false }).success).toBe(false);
+    expect(publishSiteRequestSchema.safeParse({ draftVersion: 4, confirm: false }).success).toBe(
+      false,
+    );
   });
 });
 
@@ -260,14 +289,25 @@ describe('domains', () => {
   });
 
   it('needs the origin for mode 2 only', () => {
-    expect(addDomainRequestSchema.safeParse({ domain: 'abc.com', mode: 'full_site' }).success).toBe(true);
-    expect(addDomainRequestSchema.safeParse({ domain: 'abc.com', mode: 'folder_proxy' }).success).toBe(false);
+    expect(addDomainRequestSchema.safeParse({ domain: 'abc.com', mode: 'full_site' }).success).toBe(
+      true,
+    );
     expect(
-      addDomainRequestSchema.safeParse({ domain: 'abc.com', mode: 'folder_proxy', originHost: 'origin.abc.com' })
-        .success,
+      addDomainRequestSchema.safeParse({ domain: 'abc.com', mode: 'folder_proxy' }).success,
+    ).toBe(false);
+    expect(
+      addDomainRequestSchema.safeParse({
+        domain: 'abc.com',
+        mode: 'folder_proxy',
+        originHost: 'origin.abc.com',
+      }).success,
     ).toBe(true);
     expect(
-      addDomainRequestSchema.safeParse({ domain: 'abc.com', mode: 'folder_proxy', originHost: '10.0.0.5' }).success,
+      addDomainRequestSchema.safeParse({
+        domain: 'abc.com',
+        mode: 'folder_proxy',
+        originHost: '10.0.0.5',
+      }).success,
     ).toBe(false);
   });
 });
@@ -290,9 +330,12 @@ describe('forms', () => {
   });
 
   it('never takes consent wording from the builder', () => {
-    expect(createFormRequestSchema.safeParse({ ...form, consents: [{ channel: 'whatsapp', wording: 'x' }] }).success).toBe(
-      false,
-    );
+    expect(
+      createFormRequestSchema.safeParse({
+        ...form,
+        consents: [{ channel: 'whatsapp', wording: 'x' }],
+      }).success,
+    ).toBe(false);
   });
 
   it('takes nothing from the visitor that decides the business, site or wording', () => {
@@ -305,12 +348,19 @@ describe('forms', () => {
       honeypot: '',
     };
     expect(publicFormSubmitRequestSchema.safeParse(body).success).toBe(true);
-    expect(publicFormSubmitRequestSchema.safeParse({ ...body, businessId: uuid }).success).toBe(false);
+    expect(publicFormSubmitRequestSchema.safeParse({ ...body, businessId: uuid }).success).toBe(
+      false,
+    );
     expect(publicFormSubmitRequestSchema.safeParse({ ...body, siteId: uuid }).success).toBe(false);
     expect(
-      publicFormSubmitRequestSchema.safeParse({ ...body, consents: [{ channel: 'whatsapp', wording: 'x' }] }).success,
+      publicFormSubmitRequestSchema.safeParse({
+        ...body,
+        consents: [{ channel: 'whatsapp', wording: 'x' }],
+      }).success,
     ).toBe(false);
-    expect(publicFormSubmitRequestSchema.safeParse({ ...body, answers: { 'Bad Key': 'x' } }).success).toBe(false);
+    expect(
+      publicFormSubmitRequestSchema.safeParse({ ...body, answers: { 'Bad Key': 'x' } }).success,
+    ).toBe(false);
   });
 });
 
@@ -328,7 +378,14 @@ describe('the published snapshot', () => {
       tracking: { metaPixelId: null, ga4Id: 'G-AB12CD34EF' },
       whatsappNumber: '+919840012345',
     },
-    business: { name: 'Sunrise Dental', phone: null, email: null, address: null, hours: null, city: 'Chennai' },
+    business: {
+      name: 'Sunrise Dental',
+      phone: null,
+      email: null,
+      address: null,
+      hours: null,
+      city: 'Chennai',
+    },
     menu: [{ title: 'Home', path: '/' }],
     pages: [
       {
@@ -358,7 +415,12 @@ describe('the published snapshot', () => {
     const hero = snapshot.pages[0]?.sections[0];
     const withDraftPicture = {
       ...snapshot,
-      pages: [{ ...snapshot.pages[0], sections: [{ ...hero, content: { ...hero?.content, image: { mediaId: uuid } } }] }],
+      pages: [
+        {
+          ...snapshot.pages[0],
+          sections: [{ ...hero, content: { ...hero?.content, image: { mediaId: uuid } } }],
+        },
+      ],
     };
     expect(siteSnapshotSchema.safeParse(withDraftPicture).success).toBe(false);
     expect(siteSnapshotSchema.safeParse({ ...snapshot, businessId: uuid }).success).toBe(false);
