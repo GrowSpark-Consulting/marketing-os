@@ -18,6 +18,7 @@ import { metaDashboardHandlers } from './meta-dashboard';
 import { notificationHandlers } from './notifications';
 import { onboardingHandlers } from './onboarding';
 import { spendLimitHandlers } from './spend-limits';
+import { websiteHandlers } from './website';
 import type { MockGroup } from './config';
 
 /** The handlers of each mock group (one group per contract file in packages/contracts). */
@@ -39,6 +40,7 @@ const GROUP_HANDLERS: Record<MockGroup, readonly RequestHandler[]> = {
   onboarding: onboardingHandlers,
   // The summary, and the main dashboard (Week 8): a new business, with nothing to do yet.
   dashboard: [...dashboardHandlers, ...mainDashboardHandlers()],
+  website: websiteHandlers,
 };
 
 export function handlersFor(groups: readonly MockGroup[]): RequestHandler[] {

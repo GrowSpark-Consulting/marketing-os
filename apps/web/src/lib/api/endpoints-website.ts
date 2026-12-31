@@ -1,0 +1,262 @@
+/**
+ * Website module routes, day 23 (contracts modules/website/sites.ts, pages.ts): sites, pages, the menu, the section
+ * editor and section templates. Every change sends the site's draft version; 409 `draft_changed` means somebody else
+ * saved since.
+ */
+import {
+  pageSchema,
+  sectionTemplateListSchema,
+  sectionTemplateSchema,
+  siteListSchema,
+  sitePageListSchema,
+  siteSchema,
+  type AddSectionRequest,
+  type CreatePageRequest,
+  type CreateSectionTemplateRequest,
+  type CreateSiteRequest,
+  type DuplicatePageRequest,
+  type Page,
+  type ReorderSectionsRequest,
+  type SectionTemplate,
+  type SectionType,
+  type Site,
+  type SitePageList,
+  type UpdateNavigationRequest,
+  type UpdatePageRequest,
+  type UpdateSectionRequest,
+  type UpdateSiteRequest,
+} from '@marketing-os/contracts';
+import { apiRequest, type GetToken } from './client';
+
+const enc = encodeURIComponent;
+const base = (businessId: string) => `/businesses/${enc(businessId)}`;
+const sitePath = (businessId: string, siteId: string) => `${base(businessId)}/sites/${enc(siteId)}`;
+const pagePath = (businessId: string, siteId: string, pageId: string) =>
+  `${sitePath(businessId, siteId)}/pages/${enc(pageId)}`;
+const sectionsPath = (businessId: string, siteId: string, pageId: string) =>
+  `${pagePath(businessId, siteId, pageId)}/sections`;
+
+export function createWebsiteEndpoints(getToken: GetToken) {
+  return {
+    listSites: (businessId: string, signal?: AbortSignal) =>
+      apiRequest(getToken, {
+        path: `${base(businessId)}/sites`,
+        method: 'GET',
+        query: { limit: 100 },
+        schema: siteListSchema,
+        ...(signal ? { signal } : {}),
+      }),
+
+    createSite: (
+      businessId: string,
+      body: CreateSiteRequest,
+      idempotencyKey: string,
+    ): Promise<Site> =>
+      apiRequest(getToken, {
+        path: `${base(businessId)}/sites`,
+        method: 'POST',
+        body,
+        idempotencyKey,
+        schema: siteSchema,
+      }),
+
+    getSite: (businessId: string, siteId: string, signal?: AbortSignal): Promise<Site> =>
+      apiRequest(getToken, {
+        path: sitePath(businessId, siteId),
+        method: 'GET',
+        schema: siteSchema,
+        ...(signal ? { signal } : {}),
+      }),
+
+    updateSite: (businessId: string, siteId: string, body: UpdateSiteRequest): Promise<Site> =>
+      apiRequest(getToken, {
+        path: sitePath(businessId, siteId),
+        method: 'PATCH',
+        body,
+        schema: siteSchema,
+      }),
+
+    listPages: (businessId: string, siteId: string, signal?: AbortSignal): Promise<SitePageList> =>
+      apiRequest(getToken, {
+        path: `${sitePath(businessId, siteId)}/pages`,
+        method: 'GET',
+        schema: sitePageListSchema,
+        ...(signal ? { signal } : {}),
+      }),
+
+    createPage: (
+      businessId: string,
+      siteId: string,
+      body: CreatePageRequest,
+      idempotencyKey: string,
+    ): Promise<Page> =>
+      apiRequest(getToken, {
+        path: `${sitePath(businessId, siteId)}/pages`,
+        method: 'POST',
+        body,
+        idempotencyKey,
+        schema: pageSchema,
+      }),
+
+    getPage: (
+      businessId: string,
+      siteId: string,
+      pageId: string,
+      signal?: AbortSignal,
+    ): Promise<Page> =>
+      apiRequest(getToken, {
+        path: pagePath(businessId, siteId, pageId),
+        method: 'GET',
+        schema: pageSchema,
+        ...(signal ? { signal } : {}),
+      }),
+
+    updatePage: (
+      businessId: string,
+      siteId: string,
+      pageId: string,
+      body: UpdatePageRequest,
+    ): Promise<Page> =>
+      apiRequest(getToken, {
+        path: pagePath(businessId, siteId, pageId),
+        method: 'PATCH',
+        body,
+        schema: pageSchema,
+      }),
+
+    duplicatePage: (
+      businessId: string,
+      siteId: string,
+      pageId: string,
+      body: DuplicatePageRequest,
+      idempotencyKey: string,
+    ): Promise<Page> =>
+      apiRequest(getToken, {
+        path: `${pagePath(businessId, siteId, pageId)}/duplicate`,
+        method: 'POST',
+        body,
+        idempotencyKey,
+        schema: pageSchema,
+      }),
+
+    deletePage: (
+      businessId: string,
+      siteId: string,
+      pageId: string,
+      draftVersion: number,
+    ): Promise<void> =>
+      apiRequest(getToken, {
+        path: pagePath(businessId, siteId, pageId),
+        method: 'DELETE',
+        query: { draftVersion },
+        schema: undefined,
+      }),
+
+    updateNavigation: (
+      businessId: string,
+      siteId: string,
+      body: UpdateNavigationRequest,
+    ): Promise<SitePageList> =>
+      apiRequest(getToken, {
+        path: `${sitePath(businessId, siteId)}/navigation`,
+        method: 'PUT',
+        body,
+        schema: sitePageListSchema,
+      }),
+
+    addSection: (
+      businessId: string,
+      siteId: string,
+      pageId: string,
+      body: AddSectionRequest,
+      idempotencyKey: string,
+    ): Promise<Page> =>
+      apiRequest(getToken, {
+        path: sectionsPath(businessId, siteId, pageId),
+        method: 'POST',
+        body,
+        idempotencyKey,
+        schema: pageSchema,
+      }),
+
+    updateSection: (
+      businessId: string,
+      siteId: string,
+      pageId: string,
+      sectionId: string,
+      body: UpdateSectionRequest,
+    ): Promise<Page> =>
+      apiRequest(getToken, {
+        path: `${sectionsPath(businessId, siteId, pageId)}/${enc(sectionId)}`,
+        method: 'PATCH',
+        body,
+        schema: pageSchema,
+      }),
+
+    duplicateSection: (
+      businessId: string,
+      siteId: string,
+      pageId: string,
+      sectionId: string,
+      draftVersion: number,
+      idempotencyKey: string,
+    ): Promise<Page> =>
+      apiRequest(getToken, {
+        path: `${sectionsPath(businessId, siteId, pageId)}/${enc(sectionId)}/duplicate`,
+        method: 'POST',
+        body: { draftVersion },
+        idempotencyKey,
+        schema: pageSchema,
+      }),
+
+    reorderSections: (
+      businessId: string,
+      siteId: string,
+      pageId: string,
+      body: ReorderSectionsRequest,
+    ): Promise<Page> =>
+      apiRequest(getToken, {
+        path: `${sectionsPath(businessId, siteId, pageId)}/order`,
+        method: 'PUT',
+        body,
+        schema: pageSchema,
+      }),
+
+    deleteSection: (
+      businessId: string,
+      siteId: string,
+      pageId: string,
+      sectionId: string,
+      draftVersion: number,
+    ): Promise<Page> =>
+      apiRequest(getToken, {
+        path: `${sectionsPath(businessId, siteId, pageId)}/${enc(sectionId)}`,
+        method: 'DELETE',
+        query: { draftVersion },
+        schema: pageSchema,
+      }),
+
+    listTemplates: (businessId: string, type?: SectionType) =>
+      apiRequest(getToken, {
+        path: `${base(businessId)}/section-templates`,
+        method: 'GET',
+        query: { type, limit: 100 },
+        schema: sectionTemplateListSchema,
+      }),
+
+    createTemplate: (
+      businessId: string,
+      body: CreateSectionTemplateRequest,
+      idempotencyKey: string,
+    ): Promise<SectionTemplate> =>
+      apiRequest(getToken, {
+        path: `${base(businessId)}/section-templates`,
+        method: 'POST',
+        body,
+        idempotencyKey,
+        schema: sectionTemplateSchema,
+      }),
+  };
+}
+
+export type WebsiteEndpoints = ReturnType<typeof createWebsiteEndpoints>;
