@@ -1,4 +1,5 @@
 import type { RequestHandler } from 'msw';
+import { mainDashboardHandlers } from '@/app/b/[businessId]/_dashboard/mock';
 import { accountHandlers } from './accounts';
 import { activityHandlers } from './activity';
 import { aiHandlers } from './ai';
@@ -34,7 +35,8 @@ const GROUP_HANDLERS: Record<MockGroup, readonly RequestHandler[]> = {
   media: mediaHandlers,
   'meta-dashboard': metaDashboardHandlers,
   onboarding: onboardingHandlers,
-  dashboard: dashboardHandlers,
+  // The summary, and the main dashboard (Week 8): a new business, with nothing to do yet.
+  dashboard: [...dashboardHandlers, ...mainDashboardHandlers()],
 };
 
 export function handlersFor(groups: readonly MockGroup[]): RequestHandler[] {

@@ -97,6 +97,14 @@ describe('contacts list page', () => {
     expect(await screen.findByText('Ananya Krishnan')).toBeTruthy(); // tagged Braces
   });
 
+  it('opens filtered by ?leadStatus= (the dashboard links there)', async () => {
+    renderIn('Sunrise Dental', <ContactsPage initialLeadStatus="customer" />);
+    const status = await screen.findByRole<HTMLSelectElement>('combobox', {
+      name: 'Lead status',
+    });
+    expect(status.value).toBe('customer');
+  });
+
   it('adds a contact and opens it; shows the server’s phone error on the field', async () => {
     const user = userEvent.setup({ delay: null });
     const business = renderIn('Sunrise Dental', <ContactsPage />);

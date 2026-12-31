@@ -4,6 +4,7 @@ import {
   hasPermission,
   type ContactExport as ContactExportRecord,
   type ContactTag,
+  type LeadStatus,
 } from '@marketing-os/contracts';
 import type { Route } from 'next';
 import Link from 'next/link';
@@ -56,9 +57,13 @@ async function allTags(api: Endpoints, businessId: string, signal?: AbortSignal)
   return tags;
 }
 
-const startFilters = (tag: string | undefined): ContactFilters => ({
+const startFilters = (
+  tag: string | undefined,
+  leadStatus: LeadStatus | undefined,
+): ContactFilters => ({
   ...EMPTY_FILTERS,
   tag: tag ?? '',
+  leadStatus: leadStatus ?? '',
 });
 
 export type ContactsPageProps = {
@@ -66,13 +71,19 @@ export type ContactsPageProps = {
   deletedContactId?: string | undefined;
   /** A tag name to filter by at first (`?tag=`), e.g. the tag of an import. */
   initialTag?: string | undefined;
+  /** A lead status to filter by at first (`?leadStatus=`), e.g. from the dashboard's next steps. */
+  initialLeadStatus?: LeadStatus | undefined;
 };
 
 /**
  * Contacts & Leads (D19): the list with its filters and cursor pages, the open duplicate count and
  * "Add contact" for members with `drafts.write`. After a delete, an Undo restores the contact.
  */
-export function ContactsPage({ deletedContactId, initialTag }: ContactsPageProps) {
+export function ContactsPage({
+  deletedContactId,
+  initialTag,
+  initialLeadStatus,
+}: ContactsPageProps) {
   const { business } = useBusiness();
   const api = useApi();
   const router = useRouter();
@@ -81,7 +92,9 @@ export function ContactsPage({ deletedContactId, initialTag }: ContactsPageProps
   const canExport = hasPermission(business.role, 'contacts.export');
   const base = `/b/${business.id}/contacts`;
 
-  const [filters, setFilters] = useState<ContactFilters>(() => startFilters(initialTag));
+  const [filters, setFilters] = useState<ContactFilters>(() =>
+    startFilters(initialTag, initialLeadStatus),
+  );
   const [tags, setTags] = useState<ContactTag[]>([]);
   const [duplicateCount, setDuplicateCount] = useState(0);
   const [list, setList] = useState<ContactListState>({ status: 'loading' });
@@ -192,7 +205,11 @@ export function ContactsPage({ deletedContactId, initialTag }: ContactsPageProps
         if (controller.signal.aborted) return;
         setTags(loadedTags);
         setDuplicateCount(count.open);
-        await fetchFirst(startFilters(initialTag), loadedTags, controller.signal);
+        await fetchFirst(
+          startFilters(initialTag, initialLeadStatus),
+          loadedTags,
+          controller.signal,
+        );
       } catch (error) {
         if (!controller.signal.aborted) setList({ status: 'error', message: describeError(error) });
       }
@@ -200,7 +217,7 @@ export function ContactsPage({ deletedContactId, initialTag }: ContactsPageProps
     return () => {
       controller.abort();
     };
-  }, [api, business.id, fetchFirst, initialTag]);
+  }, [api, business.id, fetchFirst, initialTag, initialLeadStatus]);
 
   const changeFilters = (next: ContactFilters) => {
     setFilters(next);
