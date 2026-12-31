@@ -10,7 +10,8 @@
  *   does not fit is left out and counted; a page without any section is kept empty for the user.
  * - Every page is written first, then the draft changes in one transaction (its version goes up once), so a failure
  *   half way leaves the draft as it was. The Contact page also gets the business's contact details from the Brain.
- * - A run after the generation finished writes nothing. On a final failure the row says so in a sentence.
+ * - A run after the generation finished writes nothing. On the last failed attempt, or when the worker crashed twice, the
+ *   row says so in a sentence.
  */
 import { randomUUIDv7 } from 'node:crypto';
 import { readBrainTextSources, type Ai } from '@marketing-os/ai';
@@ -81,7 +82,7 @@ export function siteGenerateHandler(deps: SiteGenerateDependencies) {
   const now = deps.now ?? (() => new Date());
   return defineJob(
     siteGenerateJob,
-    async ({ payload, jobId, ctx }): Promise<SiteGenerateResult> => {
+    async ({ payload, jobId, ctx, willRetry }): Promise<SiteGenerateResult> => {
       const generation = await ctx.db.siteGeneration.findFirst({
         where: { id: payload.generationId },
       });
@@ -132,24 +133,42 @@ export function siteGenerateHandler(deps: SiteGenerateDependencies) {
       const written: WrittenPage[] = [];
       let leftOut = 0;
       let credits = 0;
-      for (const page of plan) {
-        const result = await writePage(deps.ai, {
-          plan: page,
-          facts,
-          wish: generation.instruction,
-          jobId,
-        });
-        credits += result.credits;
-        leftOut += result.leftOut;
-        const sections =
-          page.path === '/contact'
-            ? [...result.sections, { id: randomUUIDv7(), hidden: false, content: contactDetails() }]
-            : result.sections;
-        written.push({ plan: page, sections });
-        await ctx.db.siteGeneration.update({
-          where: { id: generation.id },
-          data: { pagesWritten: written.length, sectionsLeftEmpty: leftOut, creditsUsed: credits },
-        });
+      try {
+        for (const page of plan) {
+          const result = await writePage(deps.ai, {
+            plan: page,
+            facts,
+            wish: generation.instruction,
+            jobId,
+          });
+          credits += result.credits;
+          leftOut += result.leftOut;
+          const sections =
+            page.path === '/contact'
+              ? [
+                  ...result.sections,
+                  { id: randomUUIDv7(), hidden: false, content: contactDetails() },
+                ]
+              : result.sections;
+          written.push({ plan: page, sections });
+          await ctx.db.siteGeneration.update({
+            where: { id: generation.id },
+            data: {
+              pagesWritten: written.length,
+              sectionsLeftEmpty: leftOut,
+              creditsUsed: credits,
+            },
+          });
+        }
+      } catch (error) {
+        // The last attempt: say so on the row. A retry starts the pages again.
+        if (!willRetry(error)) {
+          await ctx.db.siteGeneration.updateMany({
+            where: { id: generation.id, state: { in: ['queued', 'planning', 'writing'] } },
+            data: { state: 'failed', failureReason: FAILED, finishedAt: now() },
+          });
+        }
+        throw error;
       }
 
       return ctx.db.$transaction(async (tx) => {

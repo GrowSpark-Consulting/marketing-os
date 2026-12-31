@@ -112,8 +112,8 @@ describe('site.generate', () => {
     expect(after.pages.map((p) => [p.path, p.menuOrder])).toEqual([
       ['/', 0],
       ['/about', 1],
-      ['/contact', 2],
-      ['/services', 3],
+      ['/contact', 3],
+      ['/services', 2],
     ]);
     const home = after.pages.find((p) => p.path === '/');
     expect(home?.sections).toMatchObject([{ content: { heading: 'Mine' } }]);
