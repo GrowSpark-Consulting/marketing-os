@@ -45,6 +45,7 @@ import { createMetaCallbackStore } from '@marketing-os/db/meta-callbacks';
 import { createMetaForwarderStore } from '@marketing-os/db/meta-forwarder';
 import { resumeOverdueDeletions } from './jobs/business-deletion/overdue.js';
 import { createOutboxRelayStore } from '@marketing-os/db/outbox-relay';
+import { createTaskRecoveryStore } from '@marketing-os/db/task-recovery';
 import {
   createOutboxRelay,
   createQueues,
@@ -56,6 +57,7 @@ import { createBacklogWatch } from './backlog-watch.js';
 import { jobDefinitions } from './jobs.js';
 import { leadReplySenders } from './lead-reply-senders.js';
 import { createMaintenance } from './maintenance.js';
+import { recoverLostTasks } from './task-recovery.js';
 
 const SHUTDOWN_TIMEOUT_MS = 30_000;
 
@@ -194,6 +196,7 @@ const relay = createOutboxRelay({
   errorReporter,
 });
 relay.start();
+const taskRecovery = createTaskRecoveryStore(database);
 // Day 11: hourly clean-up of expired idempotency records (stored responses may hold contact details).
 const maintenance = createMaintenance({
   store: maintenanceStore,
@@ -201,6 +204,8 @@ const maintenance = createMaintenance({
   // Week 5 (D36): deletions of a business that an outage stopped.
   resumeDeletions: (now) =>
     resumeOverdueDeletions({ store: businessErasure, database, logger, now }),
+  // D49: scheduled tasks whose job Redis lost.
+  recoverTasks: () => recoverLostTasks({ store: taskRecovery, queues, database }),
 });
 maintenance.start();
 // Week 10: tells us when work does not get through (docs/ops/monitoring.md).

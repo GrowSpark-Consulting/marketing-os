@@ -9,6 +9,7 @@
  */
 import type { Logger } from '@marketing-os/core';
 import type { MaintenanceStore } from '@marketing-os/db/maintenance';
+import type { TaskRecoveryCounts } from './task-recovery.js';
 
 export const MAINTENANCE_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -17,6 +18,8 @@ export interface MaintenanceOptions {
   logger: Logger;
   /** Queues the deletions of businesses that stand still again (D36); how many. */
   resumeDeletions?: (now: Date) => Promise<number>;
+  /** Queues scheduled tasks again whose job Redis lost (D49). */
+  recoverTasks?: () => Promise<TaskRecoveryCounts>;
   now?: () => Date;
   intervalMs?: number;
 }
@@ -48,6 +51,14 @@ export function createMaintenance(options: MaintenanceOptions): Maintenance {
       if (resumed > 0) options.logger.warn({ resumed }, 'business deletions resumed');
     } catch (error) {
       options.logger.warn({ err: error }, 'business deletions not checked; retried next hour');
+    }
+    try {
+      const counts = await options.recoverTasks?.();
+      if (counts !== undefined && counts.requeued + counts.failed > 0) {
+        options.logger.warn(counts, 'scheduled tasks without a job');
+      }
+    } catch (error) {
+      options.logger.warn({ err: error }, 'scheduled tasks not compared; retried next hour');
     }
   }
 

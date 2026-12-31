@@ -103,6 +103,7 @@ export {
 } from './outbox.js';
 export {
   queueTaskRun,
+  requeueLostRun,
   scheduleTask,
   taskRunJobId,
   type ScheduleTaskOptions,

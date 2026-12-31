@@ -19,7 +19,11 @@ import { getContext, NotFoundError, recordActivity, ValidationError } from '@mar
 import { queueTaskRun, taskRunJobId } from '@marketing-os/queue';
 import { userNames } from '../approvals.js';
 import type { Gateway } from '../gateway.js';
-import { assertStartNotHeld } from '../meta/campaign-schedule.js';
+import {
+  assertStartNotHeld,
+  holdStoppedStart,
+  liftStoppedStart,
+} from '../meta/campaign-schedule.js';
 import {
   applyChange,
   assertChangeAllowed,
@@ -29,6 +33,7 @@ import {
   hasPendingChange,
   loadTask,
   needsApprovalRules,
+  RESTART_STOPPED_ACTION,
   SCHEDULED_TASK_CHANGE_ACTION,
   TASK_INCLUDE,
   taskConflict,
@@ -161,7 +166,7 @@ export function createScheduledTasks(options: ScheduledTasksOptions): ScheduledT
     throw taskConflict(current.hidden ? 'system_task' : 'invalid_state', current.status);
   }
 
-  /** Pause and cancel: no new run; they stop work, so no approval is needed. */
+  /** Pause and cancel: no new run; they stop work, so no approval is needed. A campaign's start: D48. */
   async function stop(taskId: string, action: 'pause' | 'cancel'): Promise<ScheduledTaskView> {
     const row = await load(taskId);
     assertStatus(row, action);
@@ -174,17 +179,29 @@ export function createScheduledTasks(options: ScheduledTasksOptions): ScheduledT
             : { status: 'cancelled', queueJobId: null, nextRunAt: null },
       });
       if (result.count === 0) return false;
+      const held = await holdStoppedStart(tx, row.id, now());
       await recordActivity(
         action === 'pause' ? 'scheduled_task.paused' : 'scheduled_task.cancelled',
         { type: 'scheduled_task', id: row.id },
         null,
-        { kind: row.kind, from: row.status },
+        { kind: row.kind, from: row.status, ...(held ? { hold: 'start_stopped' } : {}) },
         tx,
       );
       return true;
     });
     if (!changed) return lostRace(taskId);
     return view(taskId);
+  }
+
+  /** The policy table and the spend limits, for a start that an Owner or Admin stopped (D48). */
+  async function authorizeRestart(row: TaskRow, runAt: Date | null) {
+    const decided = await options.gateway.authorize({
+      type: RESTART_STOPPED_ACTION,
+      input: { taskId: row.id, taskTitle: row.title, runAt: runAt?.toISOString() ?? null },
+    });
+    // The table says `runs` for those who get here.
+    if (decided.outcome !== 'allowed') throw taskConflict('approval_pending', row.status);
+    return { selfApproved: decided.selfApproved, autopilot: decided.autopilot, liftsHold: true };
   }
 
   /**
@@ -200,9 +217,11 @@ export function createScheduledTasks(options: ScheduledTasksOptions): ScheduledT
   ): Promise<TaskActionResult> {
     const at = now();
     assertChangeAllowed(row, kind, runAt, pattern, at);
-    await assertStartNotHeld(row.id, kind);
+    const { lifts } = await assertStartNotHeld(row.id, kind, at);
     let meta = {};
-    if (needsApprovalRules(row)) {
+    if (lifts) {
+      meta = await authorizeRestart(row, runAt);
+    } else if (needsApprovalRules(row)) {
       const decided = await options.gateway.authorize(
         {
           type: SCHEDULED_TASK_CHANGE_ACTION,
@@ -299,13 +318,14 @@ export function createScheduledTasks(options: ScheduledTasksOptions): ScheduledT
     async resume(taskId) {
       const row = await load(taskId);
       assertStatus(row, 'resume');
-      await assertStartNotHeld(row.id, 'resume');
       const at = now();
+      const { lifts } = await assertStartNotHeld(row.id, 'resume', at);
       const due = row.nextRunAt === null || row.nextRunAt.getTime() <= at.getTime();
       // The approved time passed while paused: running it now is a new time, so the approval
       // rules apply (a run now).
       if (due && needsApprovalRules(row)) return change(row, 'run_now', null, null);
       const runAt = due || row.nextRunAt === null ? at : row.nextRunAt;
+      if (lifts) await authorizeRestart(row, runAt);
       const jobId = taskRunJobId(row.id);
       const changed = await getContext().db.$transaction(async (tx) => {
         const result = await tx.scheduledTask.updateMany({
@@ -314,11 +334,17 @@ export function createScheduledTasks(options: ScheduledTasksOptions): ScheduledT
         });
         if (result.count === 0) return false;
         await queueTaskRun(tx, row, runAt, jobId);
+        if (lifts) await liftStoppedStart(tx, row.id);
         await recordActivity(
           'scheduled_task.resumed',
           { type: 'scheduled_task', id: row.id },
           null,
-          { kind: row.kind, from: row.status, runAt: runAt.toISOString() },
+          {
+            kind: row.kind,
+            from: row.status,
+            runAt: runAt.toISOString(),
+            ...(lifts ? { holdLifted: 'start_stopped' } : {}),
+          },
           tx,
         );
         return true;

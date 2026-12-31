@@ -53,9 +53,10 @@ A bad deploy is rolled back on Render; the data stays.
 5. **Point the app at it:** `DATABASE_URL` and `DIRECT_URL` on the API and the worker. In the API's Shell, or from a
    computer with those two values: `pnpm db:check-hosted` must end with "All checks passed".
 6. **Empty Redis**, because its jobs belong to the time after the backup: make a new Key Value instance and set its
-   address on both services. The outbox queues again what had not been sent. **Scheduled tasks are the gap:** a task
-   whose job was already in Redis (a planned campaign start, the 15-minute check for leads) does not come back by itself.
-   See "What is still missing".
+   address on both services. The outbox queues again what had not been sent. Scheduled tasks (a planned campaign start,
+   the 15-minute check for leads) come back by themselves: the worker looks for missing jobs when it starts and every
+   hour (D49). **What was due in the meantime runs at once**, so look at Scheduled Tasks of each business first and pause
+   what should not. Tasks that were just running when Redis was lost stay "running": check those by hand.
 7. **Start the API, check `/api/v1/ready`, sign in.** Then start the worker with `META_PUBLISH_ENABLED=false`.
 8. **Compare with Facebook before publishing again.** Campaigns made after the backup exist on Facebook and not here.
    Look in Ads Manager, stop what should not run, then switch publishing on.
@@ -85,12 +86,12 @@ against it from a computer, write the time into this file, delete the project. I
 
 ## 6. What is still missing
 
-| Gap                                                      | Plan                                                                                                                                                                                                     | Who         |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| Scheduled tasks are not queued again when Redis was lost | A check in the worker's hourly maintenance: tasks that were due more than an hour ago and have no job are queued again. It reads the task IDs of every business, so it needs approval (CLAUDE.md rule 8) | Dev A, Raja |
-| Files have no backup                                     | A second R2 bucket with a nightly copy, or accept it for V1: clients have their originals                                                                                                                | Raja        |
-| A second person who can restore                          | Give access to Supabase, Render and the password manager, and let them run the first rehearsal                                                                                                           | Raja        |
-| Erase requests after the backup have to be found by hand | Good enough while there are few clients                                                                                                                                                                  | Dev A       |
+| Gap                                                         | Plan                                                                                           | Who   |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ----- |
+| A task that was running when Redis was lost stays "running" | Seen in Scheduled Tasks. Not started again by itself, because half of its work may be done     | Dev A |
+| Files have no backup                                        | A second R2 bucket with a nightly copy, or accept it for V1: clients have their originals      | Raja  |
+| A second person who can restore                             | Give access to Supabase, Render and the password manager, and let them run the first rehearsal | Raja  |
+| Erase requests after the backup have to be found by hand    | Good enough while there are few clients                                                        | Dev A |
 
 ## Sources
 

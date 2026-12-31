@@ -56,6 +56,7 @@ Dev B's review found that a campaign stopped by "Pause all" or by the monthly li
 - Members may still pause it, change its budget, move its start or delete what was made: none of these starts it.
 - Switched on in Ads Manager it runs, because we do not undo what is done there (D30), and it stays on hold here.
 - Campaigns that "Pause all" or the limit stopped before this migration were put on hold by it.
+- **31 Dec 2026 (D48):** an Owner or Admin who pauses or cancels a campaign's planned start puts it on hold as well.
 
 ## Draft versions
 

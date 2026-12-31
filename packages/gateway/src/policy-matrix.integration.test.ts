@@ -65,6 +65,8 @@ const EXPECTED: Record<string, Row> = {
   // A pause saves money: people and the system at once; the AI always asks (D30).
   'meta.campaign.pause': ['rrrr', 'aaa'],
   'meta.campaigns.pause_all': ['rrnr', 'aaa'],
+  // Stopped by an Owner or Admin: only they start it again (D48).
+  'meta.campaign.restart_stopped': ['rrnn', 'nnn'],
   // Reaches many people.
   'whatsapp.broadcast': ['ccaa', 'aal'],
   'email.broadcast': ['ccaa', 'aal'],

@@ -103,6 +103,38 @@ export async function queueTaskRun(
   return jobId;
 }
 
+/**
+ * A new run for a task whose job is gone (D49), at its own time, or now when that has passed. `queueJobId`: the job that
+ * was looked for. False when there is nothing to do: the task moved on meanwhile, or its job is still on its way (its
+ * outbox row is not sent yet).
+ */
+export async function requeueLostRun(
+  tx: OutboxWriter & Pick<TenantTransaction, 'scheduledTask'>,
+  { taskId, queueJobId }: { taskId: string; queueJobId: string | null },
+): Promise<boolean> {
+  if (queueJobId !== null) {
+    const unsent = await tx.outboxEvent.findFirst({
+      where: { jobId: queueJobId, sentAt: null },
+      select: { id: true },
+    });
+    if (unsent !== null) return false;
+  }
+  const waiting = { id: taskId, status: 'scheduled', queueJobId } as const;
+  const task = await tx.scheduledTask.findFirst({
+    where: waiting,
+    select: { id: true, kind: true, payload: true, runAt: true, nextRunAt: true },
+  });
+  if (task === null) return false;
+  const jobId = taskRunJobId(task.id);
+  const { count } = await tx.scheduledTask.updateMany({
+    where: waiting,
+    data: { queueJobId: jobId },
+  });
+  if (count === 0) return false;
+  await queueTaskRun(tx, task, task.nextRunAt ?? task.runAt, jobId);
+  return true;
+}
+
 /** The running task back in line for `runAt` after its job failed for good (JobType `restartAfterMs`). */
 export async function restartTask(
   tx: OutboxWriter & Pick<TenantTransaction, 'scheduledTask'>,

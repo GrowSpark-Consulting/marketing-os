@@ -340,6 +340,7 @@ export {
   type TaskActionResult,
 } from './scheduled-tasks/registry.js';
 export {
+  restartStoppedAction,
   SCHEDULED_TASK_CHANGE_ACTION,
   scheduledTaskChangeAction,
   scheduledTaskChangeHandler,

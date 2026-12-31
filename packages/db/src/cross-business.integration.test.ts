@@ -16,6 +16,7 @@ import * as metaForwarder from './meta-forwarder.js';
 import { createMetaWebhookStore } from './meta-webhooks.js';
 import * as outboxRelay from './outbox-relay.js';
 import { createSiteHostStore } from './site-hosts.js';
+import { createTaskRecoveryStore } from './task-recovery.js';
 import { createTemporaryDatabase, type TemporaryDatabase } from './testing.js';
 import { createVaultStore } from './vault-store.js';
 
@@ -72,6 +73,7 @@ describe('the list in docs/cross-business-access.md', () => {
         ...names('meta-webhooks', createMetaWebhookStore(database)),
         ...names('meta-forwarder', metaForwarder.createMetaForwarderStore(database)),
         ...names('site-hosts', createSiteHostStore(database)),
+        ...names('task-recovery', createTaskRecoveryStore(database)),
         'testing.createTemporaryDatabase',
         // Its own functions are the tenant client and `close`.
         ...Object.entries(database).flatMap(([store, value]: [string, unknown]) =>
@@ -131,6 +133,7 @@ describe('the list in docs/cross-business-access.md', () => {
       'raw.ts',
       'seed-businesses.ts',
       'site-hosts.ts',
+      'task-recovery.ts',
       'tenant.ts',
       'vault-store.ts',
     ]);
@@ -246,6 +249,53 @@ describe('what they give away', () => {
         .count,
     ).toBe(2);
     expect((await store.resolveBusinessByHost('mine.example.com'))?.businessId).toBe(mine);
+  });
+
+  it('task-recovery: the IDs of tasks that wait for a run, page by page, and nothing of what they are', async () => {
+    const store = createTaskRecoveryStore(database);
+    const task = async (businessId: string, status: 'scheduled' | 'paused' | 'running' | 'done') =>
+      (
+        await database.forBusiness(businessId).scheduledTask.create({
+          data: {
+            businessId,
+            module: 'brain',
+            kind: 'test.task',
+            title: 'Secret title',
+            payload: { secret: 'payload' },
+            status,
+            runAt: now,
+            nextRunAt: now,
+            timezone: 'Asia/Kolkata',
+            createdByType: 'system',
+            queueJobId: `job-${status}`,
+          },
+        })
+      ).id;
+    const own = await task(mine, 'scheduled');
+    await task(mine, 'paused');
+    await task(mine, 'running');
+    await task(theirs, 'done');
+    const other = await task(theirs, 'scheduled');
+    const suspended = await task(gone, 'scheduled');
+
+    const seen = (businessId: string, taskId: string) => ({
+      taskId,
+      businessId,
+      kind: 'test.task',
+      queueJobId: 'job-scheduled',
+    });
+    await database.forBusiness(gone).business.updateMany({ data: { status: 'suspended' } });
+    const first = await store.listScheduledRuns({ afterId: null, limit: 1 });
+    expect(first).toEqual([seen(mine, own)]);
+    expect(await store.listScheduledRuns({ afterId: own, limit: 10 })).toEqual([
+      seen(theirs, other),
+    ]);
+    expect(await store.listScheduledRuns({ afterId: other, limit: 10 })).toEqual([]);
+    // Back again: its tasks are looked at again.
+    await database.forBusiness(gone).business.updateMany({ data: { status: 'active' } });
+    expect(await store.listScheduledRuns({ afterId: other, limit: 10 })).toEqual([
+      seen(gone, suspended),
+    ]);
   });
 
   it('meta-forwarder: only the Page IDs with leads on; a claim learns yes or no', async () => {
