@@ -82,9 +82,12 @@ const under = (path: string, base: string) => path === base || path.startsWith(`
 export function pagePathProblem(path: string, kind: PageKind): string | null {
   if (kind === 'page') {
     const reserved = RESERVED_PATHS.find((r) => under(path, r));
-    return reserved === undefined ? null : `${reserved} is kept for the website itself. Choose another path.`;
+    return reserved === undefined
+      ? null
+      : `${reserved} is kept for the website itself. Choose another path.`;
   }
-  if (!path.startsWith(`${OFFERS_PATH}/`)) return `Landing and campaign pages go under ${OFFERS_PATH}/.`;
+  if (!path.startsWith(`${OFFERS_PATH}/`))
+    return `Landing and campaign pages go under ${OFFERS_PATH}/.`;
   return null;
 }
 
@@ -247,7 +250,9 @@ export const sectionTemplateListQuerySchema = z.object({
 export const createSectionTemplateRequestSchema = z
   .strictObject({
     name: lineText(80).pipe(z.string().min(1)),
-    fromSection: z.strictObject({ siteId: z.uuid(), pageId: z.uuid(), sectionId: z.uuid() }).optional(),
+    fromSection: z
+      .strictObject({ siteId: z.uuid(), pageId: z.uuid(), sectionId: z.uuid() })
+      .optional(),
     content: sectionContentSchema.optional(),
   })
   .refine((body) => (body.fromSection === undefined) !== (body.content === undefined), {

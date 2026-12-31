@@ -40,7 +40,15 @@ import { lineText, multilineText } from './content.js';
 
 const isoDate = z.iso.datetime({ offset: false });
 
-export const FORM_FIELD_TYPES = ['text', 'long_text', 'phone', 'email', 'number', 'choice', 'date'] as const;
+export const FORM_FIELD_TYPES = [
+  'text',
+  'long_text',
+  'phone',
+  'email',
+  'number',
+  'choice',
+  'date',
+] as const;
 export const formFieldTypeSchema = z.enum(FORM_FIELD_TYPES);
 export type FormFieldType = z.infer<typeof formFieldTypeSchema>;
 
@@ -71,7 +79,10 @@ export const formFieldSchema = z
     required: z.boolean(),
     placeholder: lineText(100).optional(),
     /** Only for `choice`. */
-    options: z.array(lineText(100).pipe(z.string().min(1))).max(FORM_LIMITS.choiceOptions).optional(),
+    options: z
+      .array(lineText(100).pipe(z.string().min(1)))
+      .max(FORM_LIMITS.choiceOptions)
+      .optional(),
     /** Where the answer goes on the contact; null: kept in the timeline only. */
     contactField: z.enum(WEBSITE_FORM_CONTACT_FIELDS).nullable(),
     /** Only with `custom_field`: a text custom field of this business. */
@@ -96,14 +107,19 @@ const fieldList = z
   })
   .refine(
     (fields) => {
-      const targets = fields.flatMap((f) => (f.contactField === null ? [] : [f.customFieldId ?? f.contactField]));
+      const targets = fields.flatMap((f) =>
+        f.contactField === null ? [] : [f.customFieldId ?? f.contactField],
+      );
       return new Set(targets).size === targets.length;
     },
     { error: 'Two fields go to the same contact field.' },
   )
-  .refine((fields) => fields.some((f) => f.contactField === 'phone' || f.contactField === 'email'), {
-    error: 'Ask for a phone number or an email address, or no contact can be made.',
-  });
+  .refine(
+    (fields) => fields.some((f) => f.contactField === 'phone' || f.contactField === 'email'),
+    {
+      error: 'Ask for a phone number or an email address, or no contact can be made.',
+    },
+  );
 
 export const formSchema = z.strictObject({
   id: z.uuid(),
@@ -135,11 +151,15 @@ const formBody = {
   fields: fieldList,
   consentChannels: z
     .array(consentChannelSchema)
-    .refine((channels) => new Set(channels).size === channels.length, { error: 'A channel is listed twice.' }),
+    .refine((channels) => new Set(channels).size === channels.length, {
+      error: 'A channel is listed twice.',
+    }),
   submitLabel: lineText(40).pipe(z.string().min(1)),
   successMessage: multilineText(300).pipe(z.string().min(1)),
   /** Needs the site's WhatsApp number to show. */
-  continueOnWhatsapp: z.strictObject({ message: multilineText(300).pipe(z.string().min(1)) }).nullable(),
+  continueOnWhatsapp: z
+    .strictObject({ message: multilineText(300).pipe(z.string().min(1)) })
+    .nullable(),
 };
 
 export const createFormRequestSchema = z.strictObject({
@@ -222,11 +242,15 @@ export const publicFormSubmitRequestSchema = z.strictObject({
   /** By field key. Checked against the live form's fields, types and `required`. */
   answers: z
     .record(formFieldIdSchema, z.string().max(FORM_LIMITS.answerMax))
-    .refine((answers) => Object.keys(answers).length <= FORM_LIMITS.fields, { error: 'Too many answers.' }),
+    .refine((answers) => Object.keys(answers).length <= FORM_LIMITS.fields, {
+      error: 'Too many answers.',
+    }),
   /** The boxes the visitor ticked. Nothing ticked: `[]`; the form still sends. */
   consents: z
     .array(consentChannelSchema)
-    .refine((channels) => new Set(channels).size === channels.length, { error: 'A channel is listed twice.' }),
+    .refine((channels) => new Set(channels).size === channels.length, {
+      error: 'A channel is listed twice.',
+    }),
   /** The hidden field people do not see. Anything in it: spam. */
   honeypot: z.string().max(500),
 });

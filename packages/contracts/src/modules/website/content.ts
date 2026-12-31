@@ -40,7 +40,8 @@ export const LINK_PROTOCOLS = ['http:', 'https:', 'mailto:', 'tel:'] as const;
 export const LINK_MAX_LENGTH = 2000;
 
 /** A path on the same site: `/`, `/services/cleaning`, `/offers/diwali#form`, `/contact?from=hero`. Never `//host`. */
-const SAME_SITE_PATH = /^\/(?!\/)[A-Za-z0-9\-._~/%]*(?:\?[A-Za-z0-9\-._~%&=+]*)?(?:#[A-Za-z0-9\-._~]*)?$/;
+const SAME_SITE_PATH =
+  /^\/(?!\/)[A-Za-z0-9\-._~/%]*(?:\?[A-Za-z0-9\-._~%&=+]*)?(?:#[A-Za-z0-9\-._~]*)?$/;
 
 /**
  * Whether `href` is a link we allow. It is parsed with `new URL`, and the parsed protocol is compared with the list, so
@@ -64,12 +65,9 @@ export function isSafeHref(href: string): boolean {
   return url.pathname !== '';
 }
 
-export const hrefSchema = z
-  .string()
-  .trim()
-  .refine(isSafeHref, {
-    error: 'Use a link that starts with https://, http://, mailto:, tel: or "/".',
-  });
+export const hrefSchema = z.string().trim().refine(isSafeHref, {
+  error: 'Use a link that starts with https://, http://, mailto:, tel: or "/".',
+});
 
 /** A button or a text link: the words and where it goes. */
 export const linkSchema = z.strictObject({
@@ -115,7 +113,11 @@ const inlines = z.array(richTextInlineSchema).min(1).max(RICH_TEXT_LIMITS.inline
 export const richTextBlockSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('paragraph'), children: inlines }),
   /** Level 1 is the page's own title, so sections use 2 and 3. */
-  z.strictObject({ type: z.literal('heading'), level: z.union([z.literal(2), z.literal(3)]), children: inlines }),
+  z.strictObject({
+    type: z.literal('heading'),
+    level: z.union([z.literal(2), z.literal(3)]),
+    children: inlines,
+  }),
   z.strictObject({
     type: z.literal('list'),
     ordered: z.boolean(),

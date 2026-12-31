@@ -64,7 +64,17 @@ export const RECOMMENDED_DOMAIN_MODES: Readonly<
 });
 
 /** Names that are never a customer's (D6); the platform's own domain is refused by the API from its settings. */
-const RESERVED_SUFFIXES = ['localhost', 'local', 'internal', 'lan', 'home', 'arpa', 'onion', 'invalid', 'test'];
+const RESERVED_SUFFIXES = [
+  'localhost',
+  'local',
+  'internal',
+  'lan',
+  'home',
+  'arpa',
+  'onion',
+  'invalid',
+  'test',
+];
 
 /**
  * A host name as people type it, returned in one form: lower case, no dot at the end, `xn--…` for letters outside a–z
@@ -96,7 +106,10 @@ export const hostNameSchema = z
   .transform((value, ctx) => {
     const host = normaliseHostName(value);
     if (host === null) {
-      ctx.addIssue({ code: 'custom', message: 'Type a domain like abc.com or www.abc.com, without https:// or a path.' });
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Type a domain like abc.com or www.abc.com, without https:// or a path.',
+      });
       return z.NEVER;
     }
     return host;

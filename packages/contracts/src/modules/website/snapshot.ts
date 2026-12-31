@@ -28,7 +28,9 @@ export const publishedFormSchema = z.strictObject({
   id: z.uuid(),
   name: z.string(),
   fields: z.array(formFieldSchema),
-  consents: z.array(z.strictObject({ channel: z.enum(FORM_CONSENT_CHANNELS), wording: z.string() })),
+  consents: z.array(
+    z.strictObject({ channel: z.enum(FORM_CONSENT_CHANNELS), wording: z.string() }),
+  ),
   submitLabel: z.string(),
   successMessage: z.string(),
   /** After sending, offer "Continue on WhatsApp" with this message to the site's number. */
@@ -80,10 +82,19 @@ export const siteSnapshotSchema = z.strictObject({
       logo: publishedImageSchema.nullable(),
     }),
     tracking: z.strictObject({
-      metaPixelId: z.string().regex(/^\d{5,20}$/).nullable(),
-      ga4Id: z.string().regex(/^G-[A-Z0-9]{4,20}$/).nullable(),
+      metaPixelId: z
+        .string()
+        .regex(/^\d{5,20}$/)
+        .nullable(),
+      ga4Id: z
+        .string()
+        .regex(/^G-[A-Z0-9]{4,20}$/)
+        .nullable(),
     }),
-    whatsappNumber: z.string().regex(/^\+[1-9]\d{6,14}$/).nullable(),
+    whatsappNumber: z
+      .string()
+      .regex(/^\+[1-9]\d{6,14}$/)
+      .nullable(),
   }),
   business: publishedBusinessSchema,
   menu: z.array(z.strictObject({ title: z.string(), path: z.string() })),

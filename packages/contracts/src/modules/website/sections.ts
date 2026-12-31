@@ -49,7 +49,11 @@ export const SECTION_TYPE_OPTIONS = Object.freeze([
   { value: 'contact_form', label: 'Form', description: 'A form that adds the person to Contacts' },
   { value: 'cta', label: 'Call to action', description: 'One line and a button' },
   { value: 'map', label: 'Map', description: 'Where to find you' },
-  { value: 'contact_details', label: 'Contact details', description: 'Phone, email, address and hours' },
+  {
+    value: 'contact_details',
+    label: 'Contact details',
+    description: 'Phone, email, address and hours',
+  },
 ] as const satisfies readonly { value: SectionType; label: string; description: string }[]);
 
 export const SECTION_LIMITS = Object.freeze({
@@ -88,7 +92,9 @@ const heading = lineText(120);
 const subheading = multilineText(300);
 const background = z.enum(SECTION_BACKGROUNDS).default('plain');
 const columns = z.union([z.literal(2), z.literal(3), z.literal(4)]);
-const filledRichText = richTextSchema.refine((blocks) => blocks.length > 0, { error: 'Write something.' });
+const filledRichText = richTextSchema.refine((blocks) => blocks.length > 0, {
+  error: 'Write something.',
+});
 /** A money amount as people read it on a site (`₹1,500`, `From ₹999/month`). Text, not a calculation. */
 const priceLabel = lineText(40);
 const items = <T extends z.ZodType>(item: T) => z.array(item).min(1).max(SECTION_LIMITS.items);
@@ -178,7 +184,10 @@ function sectionSchemas<I extends z.ZodType>(image: I) {
           /** "per month", "one time". */
           period: lineText(30).optional(),
           description: multilineText(300).optional(),
-          features: z.array(lineText(120).pipe(z.string().min(1))).max(SECTION_LIMITS.pricingFeatures).default([]),
+          features: z
+            .array(lineText(120).pipe(z.string().min(1)))
+            .max(SECTION_LIMITS.pricingFeatures)
+            .default([]),
           highlighted: z.boolean().default(false),
           button: linkSchema.nullable().default(null),
         }),
@@ -289,16 +298,17 @@ function sectionSchemas<I extends z.ZodType>(image: I) {
 }
 
 /** The content of a section in a draft: one of the twelve, discriminated by `type`. */
-export const sectionContentSchema = z.discriminatedUnion('type', [...sectionSchemas(draftImageSchema)]);
+export const sectionContentSchema = z.discriminatedUnion('type', [
+  ...sectionSchemas(draftImageSchema),
+]);
 export type SectionContent = z.infer<typeof sectionContentSchema>;
 /** What a request or the AI may send: defaults are filled in by the server. */
 export type SectionContentInput = z.input<typeof sectionContentSchema>;
 
 /** The content of a section in a published snapshot: pictures are addresses. */
-export const publishedSectionContentSchema = z.discriminatedUnion(
-  'type',
-  [...sectionSchemas(publishedImageSchema)],
-);
+export const publishedSectionContentSchema = z.discriminatedUnion('type', [
+  ...sectionSchemas(publishedImageSchema),
+]);
 export type PublishedSectionContent = z.infer<typeof publishedSectionContentSchema>;
 
 /** The current version of each section type. A saved section of an older version is upgraded when it is next saved. */
