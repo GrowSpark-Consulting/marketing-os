@@ -37,7 +37,8 @@ export type NavItem = {
     | '/media'
     | '/settings'
     | '/settings/connections'
-    | '/settings/team';
+    | '/settings/team'
+    | '/website';
   /** Active only on this exact path (not on the pages below it). */
   exact?: boolean;
   /** Pages of this item that live under another path. */
@@ -67,7 +68,7 @@ export const NAVIGATION: readonly NavGroup[] = [
         alsoActive: ['/leads'],
       },
       { label: 'Contacts & Leads', icon: 'contacts', path: '/contacts' },
-      { label: 'Website', icon: 'globe' },
+      { label: 'Website', icon: 'globe', path: '/website' },
       { label: 'Blog & SEO', icon: 'document' },
       { label: 'Social Media', icon: 'calendar' },
       { label: 'WhatsApp', icon: 'chat' },

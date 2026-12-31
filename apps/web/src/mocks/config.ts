@@ -23,6 +23,7 @@ export const MOCK_GROUPS = [
   'meta-dashboard',
   'onboarding',
   'dashboard',
+  'website',
 ] as const;
 export type MockGroup = (typeof MOCK_GROUPS)[number];
 
