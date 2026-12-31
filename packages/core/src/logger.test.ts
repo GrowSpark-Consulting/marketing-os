@@ -178,6 +178,31 @@ describe('scrubSecretValues (token shapes in free text, D13)', () => {
     }
   });
 
+  it.each([
+    [
+      'Failing row contains (01a2, Asha Rao, asha@example.com (home), null).',
+      'Failing row contains [Redacted]',
+    ],
+    [
+      'refused: Failing row contains (Asha\nRao, +919840012345).\n    at Parser.parse (parser.js:1)',
+      'refused: Failing row contains [Redacted]\n    at Parser.parse (parser.js:1)',
+    ],
+    [
+      'Invalid `prisma.contact.create()` invocation:\n\n{\n  data: {\n    name: "Asha",\n    source: "x",\n            ~~~\n  }\n}\n\nInvalid value for argument `source`.',
+      'Invalid `prisma.contact.create()` invocation:\n\n[Redacted]\n\nInvalid value for argument `source`.',
+    ],
+    [
+      'Key (business_id, phone)=(01a2, +919840012345) already exists.',
+      'Key (business_id, phone)=[Redacted] already exists.',
+    ],
+    [
+      'invalid input syntax for type integer: "+919840012345"',
+      'invalid input syntax for type integer: [Redacted]',
+    ],
+  ])('takes out what a database error quotes: %s', (text, expected) => {
+    expect(scrubSecretValues(text)).toBe(expected);
+  });
+
   it('leaves ordinary text, IDs and URLs alone', () => {
     for (const text of [
       'Business 01980000-0000-7000-8000-00000000000a created',

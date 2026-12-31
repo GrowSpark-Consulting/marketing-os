@@ -108,6 +108,8 @@ export function brainBrochureExtractHandler(deps: BrainBrochureDependencies) {
       });
       return { outcome: 'drafting', rows: pages.length };
     },
+    ({ payload, ctx }) =>
+      failBrochure(ctx, payload.brochureId, 'extracting', 'extraction_failed', now()),
   );
 }
 

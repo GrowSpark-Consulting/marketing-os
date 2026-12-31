@@ -25,18 +25,45 @@ const ACCOUNT_CODES = new Set([
 ]);
 
 /** Maps an SDK error to an AiProviderError. Exported for tests. */
+/** What we keep of the provider's error: never its text, which can quote the prompt or a part of the key (Week 10). */
+function withoutText(error: Error, code: string | undefined, status: number | undefined): Error {
+  const requestId = error instanceof APIError ? error.requestID : undefined;
+  const parts = [
+    ...(status === undefined ? [] : [`HTTP ${String(status)}`]),
+    ...(code === undefined ? [] : [code]),
+    ...(typeof requestId === 'string' && SHORT_CODE.test(requestId)
+      ? [`request ${requestId}`]
+      : []),
+  ];
+  const kept = new Error(parts.join(', '));
+  kept.name = error.constructor.name;
+  if (error.stack !== undefined) {
+    // Where it happened, without the first lines: they repeat the text.
+    kept.stack = [
+      `${kept.name}: ${kept.message}`,
+      ...error.stack.split('\n').filter((line) => /^\s+at /.test(line)),
+    ].join('\n');
+  }
+  return kept;
+}
+const SHORT_CODE = /^[A-Za-z0-9_.-]{1,64}$/;
+
 export function mapOpenAiError(error: unknown): unknown {
   if (error instanceof AiProviderError) return error;
   if (error instanceof APIConnectionError) {
     // Includes APIConnectionTimeoutError.
-    return new AiProviderError('unavailable', { providerCode: 'connection', cause: error });
+    return new AiProviderError('unavailable', {
+      providerCode: 'connection',
+      cause: withoutText(error, 'connection', undefined),
+    });
   }
   if (!(error instanceof APIError)) return error;
-  const code = error.code ?? error.type ?? undefined;
+  const rawCode = error.code ?? error.type ?? undefined;
+  const code = rawCode !== undefined && SHORT_CODE.test(rawCode) ? rawCode : undefined;
   // `status` is generic on APIError (any after instanceof): read it as a number.
   const rawStatus: unknown = error.status;
   const status = typeof rawStatus === 'number' ? rawStatus : undefined;
-  const options = { providerCode: code, status, cause: error };
+  const options = { providerCode: code, status, cause: withoutText(error, code, status) };
   if (code !== undefined && ACCOUNT_CODES.has(code)) return new AiProviderError('account', options);
   if (error.type !== undefined && ACCOUNT_CODES.has(error.type)) {
     return new AiProviderError('account', options);

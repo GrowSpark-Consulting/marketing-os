@@ -122,5 +122,6 @@ export function brainWebsiteScanHandler(deps: BrainWebsiteScanDependencies) {
       });
       return { outcome: 'drafting', pages: pages.length, patternItems: pattern.length };
     },
+    ({ payload, ctx }) => failScan(ctx, payload.scanId, 'scan_failed', now()),
   );
 }

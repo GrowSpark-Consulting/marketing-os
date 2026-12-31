@@ -177,5 +177,11 @@ export function brainDraftHandler(deps: BrainDraftDependencies) {
       const foundCount = await finish(ctx, work.parent, drafted.items, work.sourceUrl, now());
       return { foundCount, aiCalls: drafted.calls };
     },
+    async ({ payload, ctx }) => {
+      const work = await load(ctx, payload);
+      if (work === undefined) return;
+      if ('scanId' in work.parent) await finish(ctx, work.parent, [], work.sourceUrl, now());
+      else await failBrochure(ctx, work.parent.brochureId, now());
+    },
   );
 }

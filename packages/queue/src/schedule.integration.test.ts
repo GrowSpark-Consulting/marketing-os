@@ -219,3 +219,74 @@ describe('the task row decides which job runs (day 15)', () => {
     expect((await taskRow(taskId))?.status).toBe('done');
   });
 });
+
+describe('a repeating task whose run failed for good (Week 10)', () => {
+  const HOUR = 60 * 60 * 1000;
+  const repeating = jobType({
+    name: 'test.repeating',
+    queue: 'default',
+    actor: 'system',
+    schema: jobPayloadBaseSchema,
+    restartAfterMs: HOUR,
+  });
+
+  async function start() {
+    const task = await asSystem(database, businessId, () =>
+      getContext().db.$transaction((tx) =>
+        scheduleTask(
+          tx,
+          repeating,
+          { businessId, correlationId: 'corr-repeat' },
+          { runAt: new Date(), module: 'brain', title: 'Repeats' },
+        ),
+      ),
+    );
+    return { ...task, data: await payloadOf(task.jobId) };
+  }
+  const payloadOf = async (jobId: string) =>
+    (
+      await asSystem(database, businessId, () =>
+        getContext().db.outboxEvent.findFirst({ where: { jobId } }),
+      )
+    )?.payload;
+  const run = (
+    jobId: string,
+    data: unknown,
+    handler: () => Promise<unknown>,
+    extra: { attemptsMade?: number; crashes?: number } = {},
+  ) =>
+    runJob(
+      defineJob(repeating, handler),
+      { id: jobId, name: repeating.name, data, attemptsMade: 2, maxAttempts: 3, ...extra },
+      { database, logger: captureLogs().logger, errorReporter: recordingReporter() },
+    );
+
+  it('goes back in line with a new job, and that one runs', async () => {
+    const { taskId, jobId, data } = await start();
+    await expect(run(jobId, data, () => Promise.reject(new Error('bug')))).rejects.toThrow();
+    const row = await taskRow(taskId);
+    expect(row).toMatchObject({ status: 'scheduled', lastResult: 'failed' });
+    expect((row?.nextRunAt?.getTime() ?? 0) - Date.now()).toBeGreaterThan(HOUR - 60_000);
+    const next = row?.queueJobId ?? '';
+    expect(next).not.toBe(jobId);
+    // The old job cannot run it a second time.
+    await expect(run(jobId, data, () => Promise.resolve('twice'))).rejects.toThrow(
+      'task_not_current',
+    );
+    await run(next, await payloadOf(next), () => Promise.resolve({ ok: true }));
+    expect((await taskRow(taskId))?.status).toBe('done');
+  });
+
+  it('also when its worker kept dying: the job is not run a fourth time', async () => {
+    const { taskId, jobId, data } = await start();
+    let ran = false;
+    await expect(
+      run(jobId, data, () => Promise.resolve((ran = true)), { attemptsMade: 0, crashes: 3 }),
+    ).rejects.toThrow('worker_crashed');
+    expect(ran).toBe(false);
+    expect(await taskRow(taskId)).toMatchObject({
+      status: 'scheduled',
+      failureReason: 'worker_crashed',
+    });
+  });
+});

@@ -218,6 +218,77 @@ describe('workers', () => {
   });
 });
 
+describe('a worker that dies in the middle of a job (Week 10)', () => {
+  it('the job runs again on the next worker, and is given up loudly when it keeps killing it', async () => {
+    const ownPrefix = `${prefix}-crash`;
+    const own = createQueues({ redisUrl, prefix: ownPrefix });
+    const heard = recordingReporter();
+    const ownLogs = captureLogs();
+    const closed: string[] = [];
+    let runs = 0;
+    /** Runs that never end: their worker "dies" while they run. */
+    let dies = 1;
+    const definition = defineJob(
+      onceJob,
+      () => {
+        runs += 1;
+        return runs <= dies ? new Promise(() => undefined) : Promise.resolve({ ok: true });
+      },
+      ({ payload }) => Promise.resolve(closed.push(payload.key)),
+    );
+    const start = () =>
+      startWorkers({
+        redisUrl,
+        prefix: ownPrefix,
+        definitions: [definition],
+        runtime: { database, logger: ownLogs.logger, errorReporter: heard },
+        stalledCheck: { lockDuration: 1000, stalledInterval: 300 },
+      });
+    const live: Workers[] = [];
+    /** A worker that takes the job and is gone: its lock is not renewed any more. */
+    const crashOne = async () => {
+      const before = runs;
+      const worker = start();
+      await waitFor('the job to start', () => (runs > before ? true : undefined));
+      await worker.close(true);
+    };
+    try {
+      const first = await addJob(own, onceJob, { ...base(), key: randomUUID() });
+      await crashOne();
+      const healthy = start();
+      live.push(healthy);
+      await waitFor('completion', async () =>
+        (await (await own.get('default').getJob(first.jobId))?.getState()) === 'completed'
+          ? true
+          : undefined,
+      );
+      expect(runs).toBe(2);
+      expect(heard.reports).toEqual([]);
+      await healthy.close();
+
+      // This one brings down every worker.
+      dies = Number.POSITIVE_INFINITY;
+      const key = randomUUID();
+      const { jobId } = await addJob(own, onceJob, { ...base(), key });
+      for (let i = 0; i < 3; i += 1) await crashOne();
+      live.push(start());
+      await waitFor('giving up', async () =>
+        (await (await own.get('default').getJob(jobId))?.getState()) === 'failed'
+          ? true
+          : undefined,
+      );
+      expect(runs).toBe(5);
+      expect(closed).toEqual([key]);
+      expect(heard.reports.map((r) => r.tags?.['alert'])).toEqual(['job_crashed_worker']);
+      expect(ownLogs.text()).toContain('a worker died while it ran this job');
+    } finally {
+      for (const worker of live) await worker.close(true);
+      await own.get('default').obliterate({ force: true });
+      await own.close();
+    }
+  }, 60_000);
+});
+
 describe('outbox and relay', () => {
   /** Only this file's businesses: other test files and old local rows are left alone. */
   function scopedStore(): OutboxRelayStore {
@@ -327,6 +398,51 @@ describe('outbox and relay', () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(attempts.get(keyA)).toHaveLength(1);
+  }, 30_000);
+
+  it('rows that cannot be queued never hold up the others, and are reported once (Week 10)', async () => {
+    const keys = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    // The two oldest rows are the bad ones: together they look like Redis being down.
+    const events: Awaited<ReturnType<typeof writeEvent>>[] = [];
+    for (const key of keys) events.push(await writeEvent(key));
+    const bad = new Set(events.slice(0, 2).map((e) => e.outboxEventId));
+    const heard = recordingReporter();
+    let at = Date.now();
+    const relay = createOutboxRelay({
+      store: scopedStore(),
+      enqueue: (row) =>
+        bad.has(row.id) ? Promise.reject(new Error('refused')) : enqueueToQueues(queues)(row),
+      logger: captureLogs().logger,
+      errorReporter: heard,
+      now: () => new Date(at),
+    });
+    for (let i = 0; i < 4; i += 1) {
+      await relay.tick();
+      // Something to queue in every tick, as in real life.
+      events.push(await writeEvent(randomUUID()));
+    }
+    for (const event of events.slice(2, 4)) {
+      expect((await rowOf(event.outboxEventId))?.sentAt).toBeInstanceOf(Date);
+    }
+    expect(heard.reports.map((r) => r.tags?.['alert'])).toEqual([
+      'outbox_event_stuck',
+      'outbox_event_stuck',
+    ]);
+    const triesOf = async () => (await rowOf(events[0]?.outboxEventId ?? ''))?.attempts;
+    const tries = await triesOf();
+    await relay.tick();
+    // Put aside for a minute: not tried in every tick.
+    expect(await triesOf()).toBe(tries);
+    // Tried again later, and queued once nothing is wrong with them any more. No second report.
+    at += 61_000;
+    await relay.tick();
+    expect(await triesOf()).toBe((tries ?? 0) + 1);
+    bad.clear();
+    at += 121_000;
+    await relay.tick();
+    expect((await rowOf(events[0]?.outboxEventId ?? ''))?.sentAt).toBeInstanceOf(Date);
+    expect((await rowOf(events[1]?.outboxEventId ?? ''))?.sentAt).toBeInstanceOf(Date);
+    expect(heard.reports).toHaveLength(2);
   }, 30_000);
 
   it('gives background job types their BullMQ priority; others get none (day 9)', async () => {

@@ -64,7 +64,8 @@
     "db:status": "prisma migrate status",
     "db:reset": "tsx scripts/local-only.ts migrate reset",
     "db:seed": "tsx scripts/local-only.ts db seed",
-    "db:check-hosted": "tsx --env-file-if-exists=../../.env scripts/check-hosted.ts"
+    "db:check-hosted": "tsx --env-file-if-exists=../../.env scripts/check-hosted.ts",
+    "db:rehearse-restore": "tsx --env-file-if-exists=../../.env scripts/restore-rehearsal.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "~7.10.1",

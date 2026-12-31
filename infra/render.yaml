@@ -151,6 +151,9 @@ services:
     buildCommand: >-
       npx --yes pnpm@11.10.0 install --frozen-lockfile --prod=false &&
       npx --yes pnpm@11.10.0 --filter "@marketing-os/api..." --filter "@marketing-os/worker..." run build
+    # The API's pre-deploy runs the migrations, and both services deploy at the same time: the new worker starts
+    # only when they are in the database (10 minutes at most). Changes nothing itself (docs/ops/migration-safety.md).
+    preDeployCommand: node packages/db/scripts/wait-for-migrations.mjs
     startCommand: node --enable-source-maps apps/worker/dist/server.js
     # The worker waits up to 30 s for running jobs on shutdown.
     maxShutdownDelaySeconds: 60
@@ -169,6 +172,9 @@ services:
           property: connectionString
       # The same values as on the API (entered again; see the top of this file).
       - key: DATABASE_URL
+        sync: false
+      # Only for the pre-deploy check above (read only).
+      - key: DIRECT_URL
         sync: false
       - key: VAULT_MASTER_KEYS
         sync: false

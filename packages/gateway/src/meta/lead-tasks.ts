@@ -57,6 +57,20 @@ export async function ensureCleanup(tx: TenantTransaction, dueAt: Date): Promise
   });
 }
 
+/** A waiting task at another time (a new job through the outbox). Nothing happens when it no longer waits. */
+export async function moveTask(
+  tx: TenantTransaction,
+  task: { id: string; kind: string; payload: unknown },
+  runAt: Date,
+): Promise<void> {
+  const jobId = taskRunJobId(task.id);
+  const moved = await tx.scheduledTask.updateMany({
+    where: { id: task.id, status: 'scheduled' },
+    data: { runAt, nextRunAt: runAt, queueJobId: jobId },
+  });
+  if (moved.count === 1) await queueTaskRun(tx, task, runAt, jobId);
+}
+
 /**
  * Sets the running task back to `scheduled` for `runAt` with a new job (through the outbox). False
  * when the row is not running any more (moved on): nothing is queued.

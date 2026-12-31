@@ -916,6 +916,34 @@ describe('payment and the last checks', () => {
     expect((await get(campaign)).status).toBe('active');
   });
 
+  it('the monthly limit is lowered while the campaign is being made: it stays paused (Week 10)', async () => {
+    const campaign = await submit(await ready());
+    // An Admin lowers the limit at the moment Facebook makes the first part.
+    let lowered: Promise<void> | undefined;
+    const routes = { ...META };
+    Object.defineProperty(routes, `POST ${EDGE.campaign}`, {
+      enumerable: true,
+      get: () => {
+        lowered ??= cap(100_000);
+        return created('campaign');
+      },
+    });
+    meta.setRoutes(routes);
+    await h.deliverEmails();
+    expect(lowered).toBeDefined();
+    const stopped = await get(campaign);
+    expect(stopped.problem?.code).toBe('spend_limit');
+    expect(switchedOn()).toEqual([]);
+    // Everything is there once, paused; with room again it is only switched on.
+    for (const step of MADE) expect(createsOf(step), step).toHaveLength(1);
+    await cap(1_000_000_000);
+    meta.setRoutes(META);
+    expect((await act(campaign, 'retry')).status).toBe(202);
+    await h.deliverEmails();
+    expect((await get(campaign)).status).toBe('active');
+    expect(MADE.flatMap(createsOf)).toEqual([]);
+  });
+
   it('the checklist no longer passes, or Facebook stopped the ad account: blocked', async () => {
     const campaign = await submit(await ready());
     const form = h.database.forBusiness(b.id).leadForm;

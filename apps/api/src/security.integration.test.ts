@@ -4,11 +4,14 @@
  * - /health and /ready are never rate-limited (Render polls them);
  * - a store outage lets general limits through (fail open), unlike the invitation limits;
  * - 'trust proxy' (TRUST_PROXY_HOPS): a client cannot choose its own IP with X-Forwarded-For;
+ * - a body that cannot be read is limited too (Week 10);
  * - API responses are never cached (Cache-Control: no-store).
  */
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { RateLimitStore } from './auth/rate-limit.js';
+import { RATE_LIMITS, type RateLimitStore } from './auth/rate-limit.js';
+import { BUSINESS_ROUTES, type BusinessRouteSpec } from './routes/business-routes.js';
 import { createHarness, expectError, type Harness } from './test/accounts-harness.js';
 
 const harnesses: Harness[] = [];
@@ -48,6 +51,75 @@ describe('general rate limit by IP', () => {
         .get('/api/v1/me')
         .set('Authorization', `Bearer ${user.token}`);
       expect(res.status).toBe(200);
+    }
+  });
+});
+
+describe('bodies that cannot be read (Week 10)', () => {
+  const limits = { perIpPerMinute: 2, perUserPerMinute: 1000 };
+
+  it('broken and huge JSON counts against the IP like any other request', async () => {
+    const h = harness({ generalRateLimits: limits });
+    const send = (body: string) =>
+      request(h.app).post('/api/v1/businesses').set('Content-Type', 'application/json').send(body);
+    expectError(await send('{"name":'), 400, 'VALIDATION_ERROR');
+    expectError(await send(`"${'x'.repeat(1_100_000)}"`), 413, 'VALIDATION_ERROR');
+    expectError(await send('{"name":'), 429, 'RATE_LIMITED');
+  });
+
+  it('so does a huge body on the public webhook, which is read before its signature is checked', async () => {
+    const h = harness({ meta: true, generalRateLimits: limits });
+    const send = () =>
+      request(h.app)
+        .post('/api/v1/webhooks/meta')
+        .set('Content-Type', 'application/json')
+        .send(`"${'x'.repeat(1_100_000)}"`);
+    expectError(await send(), 413, 'VALIDATION_ERROR');
+    expectError(await send(), 413, 'VALIDATION_ERROR');
+    expectError(await send(), 429, 'RATE_LIMITED');
+  });
+});
+
+describe('limits of single routes (Week 10)', () => {
+  /** A store in which only this rule's counter of the person is used up. */
+  const usedUp = (rule: { name: string; maxPerUser: number }): RateLimitStore => ({
+    hit: (key) =>
+      Promise.resolve({
+        count: key.startsWith(`rl:${rule.name}:user:`) ? rule.maxPerUser + 1 : 1,
+        resetMs: 60_000,
+      }),
+  });
+
+  it('new businesses: each one gets AI credits that we pay for', async () => {
+    const h = harness({ rateLimits: usedUp(RATE_LIMITS.businessCreate) });
+    const user = h.user('many-businesses');
+    const res = await request(h.app)
+      .post('/api/v1/businesses')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({ name: 'One too many' });
+    expectError(res, 429, 'RATE_LIMITED');
+    expect(Number(res.headers['retry-after'])).toBe(60);
+  });
+
+  it('imports, exports and files of a contact share one', async () => {
+    const h = harness({ rateLimits: usedUp(RATE_LIMITS.contactFiles) });
+    const owner = h.user('many-files');
+    const { id } = await h.createBusiness(owner);
+    for (const operation of [
+      'createContactImport',
+      'createContactExport',
+      'exportContactData',
+      'exportContactConsents',
+    ]) {
+      const route = (BUSINESS_ROUTES as readonly BusinessRouteSpec[]).find(
+        (r) => r.operation === operation,
+      );
+      const path = route?.path.replace(/:\w+/g, randomUUID()) ?? '';
+      const res = await request(h.app)
+        .post(`/api/v1/businesses/${id}${path}`)
+        .set('Authorization', `Bearer ${owner.token}`)
+        .send(route?.sampleBody ?? {});
+      expectError(res, 429, 'RATE_LIMITED');
     }
   });
 });

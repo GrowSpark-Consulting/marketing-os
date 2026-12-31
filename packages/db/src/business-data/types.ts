@@ -15,6 +15,11 @@ export interface BusinessTable {
    * them to null first; the import fills them in a second pass.
    */
   laterColumns?: readonly string[];
+  /**
+   * Only for a table that points at a contact: the section of "export my data" its rows are in (apps/api,
+   * contact-files.ts), or why the person does not get them (D37). Such rows must also go with the contact's erase.
+   */
+  person?: string | { skip: string };
   /** The storage areas its files are in (packages/storage, STORAGE_AREAS). */
   files?: readonly string[];
 }
