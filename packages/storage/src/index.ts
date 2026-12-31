@@ -8,8 +8,12 @@ export * from './keys.js';
 export type * from './storage.js';
 export { StorageConfigError, storageConfigFromEnv, type StorageConfig } from './config.js';
 export {
+  createSitesPublishedReader,
   createSitesPublishedStorage,
   createUnavailableSitesPublishedStorage,
+  sitesReaderConfigFromEnv,
+  type SitesPublishedReader,
+  type SitesReaderConfig,
   hostKey,
   sitesPublishedStorageFrom,
   snapshotKey,
