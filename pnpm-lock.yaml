@@ -54,6 +54,9 @@ importers:
       '@marketing-os/connector-meta':
         specifier: workspace:*
         version: link:../../packages/connectors/meta
+      '@marketing-os/connector-vercel':
+        specifier: workspace:*
+        version: link:../../packages/connectors/vercel
       '@marketing-os/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -207,6 +210,9 @@ importers:
       '@marketing-os/connector-meta':
         specifier: workspace:*
         version: link:../../packages/connectors/meta
+      '@marketing-os/connector-vercel':
+        specifier: workspace:*
+        version: link:../../packages/connectors/vercel
       '@marketing-os/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -273,6 +279,18 @@ importers:
       ioredis:
         specifier: ~6.1.1
         version: 6.1.1
+      zod:
+        specifier: ~4.6.7
+        version: 4.6.7
+
+  packages/connectors/vercel:
+    dependencies:
+      '@marketing-os/contracts':
+        specifier: workspace:*
+        version: link:../../contracts
+      '@marketing-os/core':
+        specifier: workspace:*
+        version: link:../../core
       zod:
         specifier: ~4.6.7
         version: 4.6.7

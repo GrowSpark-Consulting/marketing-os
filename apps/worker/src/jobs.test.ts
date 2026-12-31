@@ -60,6 +60,10 @@ describe('worker job definitions', () => {
       // Week 4 plan day 24: the website module's AI generation.
       'site.generate',
       'site.publish',
+      'domain.go_live',
+      'domain.check',
+      'site.hosts',
+      'site.offline',
       'contacts.erase',
       'contacts.import_preview',
       'contacts.import_run',

@@ -47,7 +47,7 @@ export default async function SitePage(props: Props) {
       <a className="s-skip" href="#main">
         Skip to content
       </a>
-      <SiteHeader snapshot={snapshot} path={path} />
+      <SiteHeader snapshot={snapshot} path={path} folderOnly={entry.serve === 'folder'} />
       <main id="main">
         {!firstIsHero && (
           <div className="s-container s-page-title">

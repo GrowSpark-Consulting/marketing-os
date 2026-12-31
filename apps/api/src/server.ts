@@ -39,11 +39,13 @@ import {
 } from '@marketing-os/gateway';
 import { createQueues } from '@marketing-os/queue';
 import { createSitesPublishedStorageFromEnv, createStorageFromEnv } from '@marketing-os/storage';
+import { createDomainChecks, createVercelDomainsFromEnv } from '@marketing-os/connector-vercel';
 import { createVault } from '@marketing-os/vault';
 import { createApp } from './app.js';
 import { createRateLimitStoreFor } from './infra/rate-limit-store.js';
 import { createRedisProbe } from './infra/redis.js';
 import { initSentry } from '@marketing-os/core';
+import { websiteLockHook } from './modules/website/lock-hook.js';
 import { createWebsiteModule } from './modules/website/publishing.js';
 import { apiActionRegistry } from './services/actions.js';
 import { createShutdown } from './shutdown.js';
@@ -147,6 +149,15 @@ const metaLeads = createMetaLeads({ vault, meta: metaClient });
 // Day 18: the checklist opens the landing page a person typed, only through the safe fetcher (day 9).
 const fetcher = createSafeFetcher();
 const campaignDrafts = createCampaignDrafts({ connections: metaConnections, pages: fetcher });
+// Developer B's website (Week 4 days 24 and 26): published-site storage, Vercel for customers' domains, and the checks
+// that a domain reaches our renderer, through the same safe fetcher.
+const sitesPublished = createSitesPublishedStorageFromEnv();
+const domainChecks = createDomainChecks({ fetcher });
+const websiteDomains = {
+  vercel: createVercelDomainsFromEnv(),
+  checks: domainChecks,
+  sites: sitesPublished,
+};
 
 // The action gateway (day 6): every important action, then the Approvals inbox and notifications.
 const actions = apiActionRegistry({
@@ -155,9 +166,9 @@ const actions = apiActionRegistry({
   campaignDrafts,
   platform: database.platform,
   // Developer B's website module (D33; Week 4 day 24): the facts of a publish. The worker's job builds it.
-  website: createWebsiteModule({ sites: createSitesPublishedStorageFromEnv() }),
+  website: createWebsiteModule({ sites: sitesPublished, checks: domainChecks }),
   // Developer B's modules add theirs here (docs/api/business-deletion.md).
-  lockHooks: [],
+  lockHooks: [websiteLockHook],
   now: () => new Date(),
 });
 const gateway = createGateway({ platform: database.platform, actions });
@@ -253,6 +264,7 @@ const app = createApp({
     // Object storage (D20; day 9): 503 for file routes when STORAGE_ENDPOINT is not set.
     storage: createStorageFromEnv(logger),
     siteHosts: createSiteHostStore(database),
+    websiteDomains,
     metricsRollup: database.metricsRollup,
   },
 });

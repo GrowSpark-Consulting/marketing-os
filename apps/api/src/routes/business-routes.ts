@@ -199,6 +199,15 @@ import {
   publishSiteHandler,
   rollbackSiteHandler,
 } from '../modules/website/publishing.js';
+import {
+  addDomainHandler,
+  checkDomainHandler,
+  deleteDomainHandler,
+  getDomainHandler,
+  goLiveDomainHandler,
+  listDomainsHandler,
+  updateDomainHandler,
+} from '../modules/website/domains.js';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -1245,6 +1254,55 @@ export const BUSINESS_ROUTES = [
     idempotent: true,
     sampleBody: {},
   },
+  // Website module, day 26: a business's own domains (contracts modules/website/domains.ts; D38). Developer B.
+  {
+    operation: 'listSiteDomains',
+    method: 'GET',
+    path: '/sites/:siteId/domains',
+    permission: 'business.read',
+  },
+  {
+    operation: 'addSiteDomain',
+    method: 'POST',
+    path: '/sites/:siteId/domains',
+    permission: 'business.settings',
+    idempotent: true,
+    sampleBody: { domain: 'www.example.com', mode: 'full_site' },
+  },
+  {
+    operation: 'getSiteDomain',
+    method: 'GET',
+    path: '/sites/:siteId/domains/:domainId',
+    permission: 'business.read',
+  },
+  {
+    operation: 'updateSiteDomain',
+    method: 'PATCH',
+    path: '/sites/:siteId/domains/:domainId',
+    permission: 'business.settings',
+    sampleBody: { mode: 'subdomain' },
+  },
+  {
+    operation: 'checkSiteDomain',
+    method: 'POST',
+    path: '/sites/:siteId/domains/:domainId/check',
+    permission: 'drafts.write',
+    sampleBody: {},
+  },
+  {
+    operation: 'goLiveSiteDomain',
+    method: 'POST',
+    path: '/sites/:siteId/domains/:domainId/go-live',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: {},
+  },
+  {
+    operation: 'deleteSiteDomain',
+    method: 'DELETE',
+    path: '/sites/:siteId/domains/:domainId',
+    permission: 'business.settings',
+  },
   {
     operation: 'writePageSectionWithAi',
     method: 'POST',
@@ -1829,6 +1887,13 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     publishSite: [publishSiteHandler(deps)],
     listSiteVersions: [listVersionsHandler],
     rollbackSite: [rollbackSiteHandler(deps)],
+    listSiteDomains: [listDomainsHandler],
+    addSiteDomain: [addDomainHandler(deps)],
+    getSiteDomain: [getDomainHandler],
+    updateSiteDomain: [updateDomainHandler(deps)],
+    checkSiteDomain: [checkDomainHandler(deps)],
+    goLiveSiteDomain: [goLiveDomainHandler(deps)],
+    deleteSiteDomain: [deleteDomainHandler(deps)],
     getMetaConnection: [getMetaConnectionHandler(deps)],
     startMetaConnection: [
       rateLimit(deps.rateLimits, RATE_LIMITS.metaConnect),

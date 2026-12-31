@@ -6,10 +6,13 @@
  * - An Owner or Admin first gets 409 `confirmation_required` with the summary, then sends the same request with
  *   `confirm` and `summaryVersion`; an Editor's and the AI's wait in the Approvals inbox.
  * - A rollback publishes an earlier snapshot again as a new version: history is never rewritten.
- * - Domains come on day 26: until then a site's only address is its free one, and `domain.go_live` is 404.
+ * - Day 26: `domain.go_live` gets its facts here too; a domain's routes are in domains.ts.
  */
 import {
+  DOMAIN_GO_LIVE_ACTION,
+  DOMAIN_MODE_OPTIONS,
   SITE_PUBLISH_ACTION,
+  domainNotReadyReason,
   actionResultSchema,
   paginationQuerySchema,
   publishSiteRequestSchema,
@@ -20,7 +23,8 @@ import {
 } from '@marketing-os/contracts';
 import { NotFoundError, getContext } from '@marketing-os/core';
 import type { TenantClient } from '@marketing-os/db';
-import type { SitePage, WebsiteModule } from '@marketing-os/gateway';
+import type { LiveDomain, SitePage, WebsiteModule } from '@marketing-os/gateway';
+import type { DomainChecks } from '@marketing-os/connector-vercel';
 import type { SitesPublishedStorage } from '@marketing-os/storage';
 import type { RequestHandler, Response } from 'express';
 import { z } from 'zod';
@@ -59,8 +63,36 @@ async function snapshotPages(
   return parsed.success ? parsed.data.pages.map(({ path, title }) => ({ path, title })) : null;
 }
 
-/** What the gateway needs to decide on a publish (D33). Runs in the current business's context. */
-export function createWebsiteModule(deps: { sites: SitesPublishedStorage }): WebsiteModule {
+const modeLabelOf = (mode: string) =>
+  DOMAIN_MODE_OPTIONS.find((option) => option.value === mode)?.label ?? mode;
+
+/** The free address and the site's live domains, as the person who decides sees them. */
+async function liveDomains(
+  db: Pick<TenantClient, 'siteDomain'>,
+  site: { id: string; slug: string },
+): Promise<LiveDomain[]> {
+  const rows = await db.siteDomain.findMany({
+    where: { siteId: site.id, live: 'live' },
+    orderBy: { domain: 'asc' },
+  });
+  return [
+    { domain: freeHostOf(site.slug), modeLabel: FREE_ADDRESS_LABEL, originAddress: null },
+    ...rows.map((row) => ({
+      domain: row.domain,
+      modeLabel: modeLabelOf(row.mode),
+      originAddress: row.mode === 'folder_proxy' ? row.originHost : null,
+    })),
+  ];
+}
+
+/**
+ * What the gateway needs to decide on a publish or a domain (D33). Runs in the current business's context. `checks`: the
+ * client's own server of a mode 2 domain is looked up again when it goes live (D3); without it that domain is not ready.
+ */
+export function createWebsiteModule(deps: {
+  sites: SitesPublishedStorage;
+  checks?: DomainChecks;
+}): WebsiteModule {
   return {
     async sitePublishFacts({ siteId, rollbackToVersionId }) {
       const db = getContext().db;
@@ -71,9 +103,7 @@ export function createWebsiteModule(deps: { sites: SitesPublishedStorage }): Web
         siteName: site.name,
         publishedBefore: versions > 0,
         draftVersion: site.draftVersion,
-        domains: [
-          { domain: freeHostOf(site.slug), modeLabel: FREE_ADDRESS_LABEL, originAddress: null },
-        ],
+        domains: await liveDomains(db, site),
       };
       if (rollbackToVersionId === undefined) {
         return { ...facts, pages: await visiblePages(db, siteId) };
@@ -89,10 +119,49 @@ export function createWebsiteModule(deps: { sites: SitesPublishedStorage }): Web
         rollbackToNumber: pages === null ? null : version.number,
       };
     },
-    // Domains come on day 26: until then no domain of this business can be found (404).
-    domainGoLiveFacts: () => Promise.resolve(null),
+    async domainGoLiveFacts({ domainId }) {
+      const db = getContext().db;
+      const row = await db.siteDomain.findFirst({ where: { id: domainId } });
+      if (row === null) return null;
+      const site = await db.site.findFirst({ where: { id: row.siteId, deletedAt: null } });
+      if (site === null) return null;
+      const live =
+        site.liveVersionId === null
+          ? null
+          : await db.siteVersion.findFirst({ where: { id: site.liveVersionId } });
+      const pages = live === null ? [] : await snapshotPages(deps.sites, site.id, live.number);
+      // A waiting change of a live domain is what goes live (D5).
+      const mode = row.pendingMode ?? row.mode;
+      const originHost = row.pendingMode === null ? row.originHost : row.pendingOriginHost;
+      let notReadyReason = domainNotReadyReason({ ...row, mode });
+      if (notReadyReason === null && mode === 'folder_proxy') {
+        const origin =
+          originHost === null || deps.checks === undefined
+            ? 'not_found'
+            : await deps.checks.checkOrigin(originHost);
+        if (origin !== 'public') {
+          notReadyReason = domainNotReadyReason({ mode, verification: 'failed', ssl: row.ssl });
+        }
+      }
+      return {
+        domain: row.domain,
+        modeLabel: modeLabelOf(mode),
+        originAddress: mode === 'folder_proxy' ? originHost : null,
+        siteId: site.id,
+        siteName: site.name,
+        publishedVersion: live?.number ?? null,
+        pages: pages ?? [],
+        notReadyReason,
+      };
+    },
     async onApprovalRequested(tx, action, { approvalId }) {
-      if (action.type !== SITE_PUBLISH_ACTION) return;
+      if (action.type === DOMAIN_GO_LIVE_ACTION) {
+        await tx.siteDomain.updateMany({
+          where: { id: action.input.domainId, live: { not: 'live' } },
+          data: { live: 'waiting_approval', approvalId },
+        });
+        return;
+      }
       await tx.site.updateMany({
         where: { id: action.input.siteId },
         data: {
@@ -103,7 +172,13 @@ export function createWebsiteModule(deps: { sites: SitesPublishedStorage }): Web
       });
     },
     async onQueued(tx, action) {
-      if (action.type !== SITE_PUBLISH_ACTION) return;
+      if (action.type === DOMAIN_GO_LIVE_ACTION) {
+        await tx.siteDomain.updateMany({
+          where: { id: action.input.domainId, live: { not: 'live' } },
+          data: { live: 'going_live' },
+        });
+        return;
+      }
       await tx.site.updateMany({
         where: { id: action.input.siteId },
         data: { publishState: 'queued', publishFailure: null },
@@ -112,7 +187,7 @@ export function createWebsiteModule(deps: { sites: SitesPublishedStorage }): Web
   };
 }
 
-async function sendActionResult(
+export async function sendActionResult(
   deps: Pick<RouteDependencies, 'approvals'>,
   res: Response,
   result: Awaited<ReturnType<RouteDependencies['gateway']['execute']>>,

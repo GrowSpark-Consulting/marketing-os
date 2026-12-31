@@ -18,10 +18,36 @@ const SECURITY_HEADERS = [
   { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
 ];
 
+/**
+ * Where pages load our CSS, JavaScript and fonts from (`SITES_ASSET_ORIGIN`, set at build time), e.g.
+ * `https://assets.sites.example.com`. Needed for domains in folder mode: there `/_next/…` on the client's domain is the
+ * client's own server, not us. Empty: the page's own host (enough for the free address and whole-site domains).
+ */
+function assetOrigin(): string | undefined {
+  const value = process.env.SITES_ASSET_ORIGIN?.trim();
+  if (value === undefined || value === '') return undefined;
+  const url = new URL(value);
+  if (url.protocol !== 'https:' || url.pathname !== '/' || url.search !== '') {
+    throw new Error('SITES_ASSET_ORIGIN must be an https:// origin without a path.');
+  }
+  return url.origin;
+}
+
+const assetPrefix = assetOrigin();
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  headers: () => Promise.resolve([{ source: '/:path*', headers: SECURITY_HEADERS }]),
+  ...(assetPrefix === undefined ? {} : { assetPrefix }),
+  headers: () =>
+    Promise.resolve([
+      { source: '/:path*', headers: SECURITY_HEADERS },
+      // Fonts are loaded across origins when SITES_ASSET_ORIGIN is set; our build files are public anyway.
+      {
+        source: '/_next/static/:path*',
+        headers: [{ key: 'Access-Control-Allow-Origin', value: '*' }],
+      },
+    ]),
 };
 
 export default nextConfig;

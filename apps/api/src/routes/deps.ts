@@ -29,6 +29,7 @@ import type { Queues } from '@marketing-os/queue';
 import type { Storage } from '@marketing-os/storage';
 import type { Vault } from '@marketing-os/vault';
 import type { GeneralRateLimits, RateLimitStore } from '../auth/rate-limit.js';
+import type { WebsiteDomainDependencies } from '../modules/website/domains.js';
 
 export interface AccountDependencies {
   /** Undefined when sign-in is not configured (no Clerk keys locally): routes answer 503. */
@@ -93,6 +94,8 @@ export interface AccountDependencies {
   storage?: Storage;
   /** From a host name to the business and site shown there, for public website addresses (D38). */
   siteHosts: SiteHostStore;
+  /** Developer B's website domains (Week 4 day 26). Without it the domain routes that need Vercel answer 503. */
+  websiteDomains?: WebsiteDomainDependencies;
   /** Clock, for tests. Default: the system clock. */
   now?: () => Date;
 }

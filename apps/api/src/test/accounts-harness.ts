@@ -38,6 +38,7 @@ import {
 } from '@marketing-os/connector-meta/testing';
 import { createVault, type Vault } from '@marketing-os/vault';
 import { createAi, createFakeProvider, type Ai, type FakeProvider } from '@marketing-os/ai';
+import type { WebsiteDomainDependencies } from '../modules/website/domains.js';
 import { createWebsiteModule } from '../modules/website/publishing.js';
 import { withPrivateAiPause } from '@marketing-os/ai/testing';
 import {
@@ -239,6 +240,8 @@ export interface HarnessOptions {
   storage?: Storage & RangeStorage;
   /** What downloads Meta's suggested pictures (day 22). Default: nothing does. */
   files?: Pick<SafeFetcher, 'fetch'>;
+  /** Day 26: Vercel and the domain checks of the website's domains (fakes). Default: none, those routes answer 503. */
+  websiteDomains?: WebsiteDomainDependencies;
   /** Day 22: this deployment shares its Meta app. Default: off. `hub`: what a spoke asks. */
   forwarder?: {
     mode: 'hub' | 'spoke';
@@ -474,7 +477,10 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     queues,
     campaignDrafts:
       meta?.campaignDrafts ?? createCampaignDrafts({ connections: null, now: () => clock.now }),
-    website: createWebsiteModule({ sites: createSitesPublishedStorageFromEnv() }),
+    website: createWebsiteModule({
+      sites: createSitesPublishedStorageFromEnv(),
+      ...(options.websiteDomains === undefined ? {} : { checks: options.websiteDomains.checks }),
+    }),
     now: () => clock.now,
   });
 
@@ -484,6 +490,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     platform: database.platform,
     consentAudit: database.consentAudit,
     siteHosts: createSiteHostStore(database),
+    ...(options.websiteDomains === undefined ? {} : { websiteDomains: options.websiteDomains }),
     metricsRollup: database.metricsRollup,
     userIdempotency: database.userIdempotency,
     rateLimits,

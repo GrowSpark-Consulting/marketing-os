@@ -7,7 +7,7 @@
  * 2. The snapshot is written to sites-published. A run again that finds it written publishes those bytes.
  * 3. In one transaction: the site's free address is claimed and live (D38; 409 `domain_taken` refuses the publish), the
  *    version becomes the live one, and the activity is logged.
- * 4. Last, the host map entry: the renderer shows the new version from then on.
+ * 4. Last, the host map entries of the free address and every live domain: the renderer shows the new version from then on.
  *
  * A draft that changed since the request (its version on the screen) is not published: the site says why. So does a
  * picture or form that was deleted. Infrastructure errors are retried; on the last attempt the site says it failed.
@@ -16,7 +16,6 @@ import { createHash, randomUUIDv7 } from 'node:crypto';
 import {
   DOMAIN_TAKEN_REASON,
   SITE_PUBLISH_ACTION,
-  hostMapEntrySchema,
   siteSnapshotSchema,
   type SiteSnapshot,
 } from '@marketing-os/contracts';
@@ -25,6 +24,7 @@ import { claimDomain, markDomainLive, sitePublishJob } from '@marketing-os/gatew
 import { defineJob } from '@marketing-os/queue';
 import { snapshotKey, type SitesPublishedStorage, type Storage } from '@marketing-os/storage';
 import type { JsonInput } from '../brain/rows.js';
+import { siteHostEntries, writeHostEntries } from './hosts.js';
 import { buildDraftSnapshot, PublishRefusedError } from './snapshot.js';
 
 export interface SitePublishDependencies {
@@ -88,7 +88,10 @@ export function sitePublishHandler(deps: SitePublishDependencies) {
         // 1. The version: reserved by this job, or found again on a re-run.
         let version = await db.siteVersion.findFirst({ where: { jobId } });
         if (version !== null && site.liveVersionId === version.id) {
-          await writeHost(freeHost, site.id, version.number, version.publishedAt);
+          await writeHostEntries(
+            deps.sites,
+            await siteHostEntries(db, site.id, deps.platformDomain, version.publishedAt),
+          );
           return { versionId: version.id, number: version.number };
         }
 
@@ -211,8 +214,11 @@ export function sitePublishHandler(deps: SitePublishDependencies) {
           );
         });
 
-        // 4. The host map, last.
-        await writeHost(freeHost, site.id, number, publishedAt);
+        // 4. The host map, last: the free address and every live domain (day 26).
+        await writeHostEntries(
+          deps.sites,
+          await siteHostEntries(db, site.id, deps.platformDomain, publishedAt),
+        );
         return { versionId: reserved.id, number };
       } catch (error) {
         if (error instanceof PublishRefusedError) return refuse(site.id, error.message);
@@ -237,22 +243,4 @@ export function sitePublishHandler(deps: SitePublishDependencies) {
         data: { publishState: 'failed', publishFailure: FAILED },
       }),
   );
-
-  async function writeHost(
-    host: string,
-    siteId: string,
-    versionNumber: number,
-    at: Date,
-  ): Promise<void> {
-    const entry = hostMapEntrySchema.parse({
-      host,
-      siteId,
-      versionNumber,
-      serve: 'full_site',
-      originHost: null,
-      canonicalOrigin: `https://${host}`,
-      updatedAt: at.toISOString(),
-    });
-    await deps.sites.putHost(host, new TextEncoder().encode(JSON.stringify(entry)));
-  }
 }
