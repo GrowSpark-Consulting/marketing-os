@@ -18,25 +18,30 @@ let otherBusinessId: string;
 let otherMediaId: string;
 let ownMediaId: string;
 
-beforeAll(async () => {
-  businessId = (await h.createBusiness(owner, 'Website')).id;
+/** A business of its own for each group of tests: a business has at most 5 sites. */
+async function freshBusiness(name: string): Promise<void> {
+  businessId = (await h.createBusiness(owner, name)).id;
   await h.addMember(businessId, owner, editor, 'editor');
   await h.addMember(businessId, owner, viewer, 'viewer');
-  otherBusinessId = (await h.createBusiness(stranger, 'Other website')).id;
-  const image = (business: string) => ({
-    businessId: business,
-    kind: 'image' as const,
-    status: 'ready' as const,
-    fileName: 'hero.png',
-    contentType: 'image/png',
-    sizeBytes: 1024,
-    width: 1200,
-    height: 800,
-    storageKey: `businesses/${business}/media/01950000-0000-7000-8000-000000000001/original.png`,
-  });
   ownMediaId = (
     await h.database.forBusiness(businessId).mediaAsset.create({ data: image(businessId) })
   ).id;
+}
+
+const image = (business: string) => ({
+  businessId: business,
+  kind: 'image' as const,
+  status: 'ready' as const,
+  fileName: 'hero.png',
+  contentType: 'image/png',
+  sizeBytes: 1024,
+  width: 1200,
+  height: 800,
+  storageKey: `businesses/${business}/media/01950000-0000-7000-8000-000000000001/original.png`,
+});
+
+beforeAll(async () => {
+  otherBusinessId = (await h.createBusiness(stranger, 'Other website')).id;
   otherMediaId = (
     await h.database
       .forBusiness(otherBusinessId)
@@ -70,6 +75,8 @@ async function homeOf(site: Site): Promise<Page> {
 const hero = (heading = 'Gentle dental care') => ({ type: 'hero', version: 1, heading });
 
 describe('sites', () => {
+  beforeAll(() => freshBusiness('Website sites'));
+
   it('creates a site with a home page in the menu, from the Brain, at version 1', async () => {
     const site = await newSite();
     expect(site).toMatchObject({
@@ -150,6 +157,8 @@ describe('sites', () => {
 });
 
 describe('pages and the menu', () => {
+  beforeAll(() => freshBusiness('Website pages'));
+
   it('adds, renames, hides, duplicates and deletes pages; paths are unique and reserved paths refused', async () => {
     const site = await newSite('Pages');
     const created = await call('post', editor, `/sites/${site.id}/pages`, {
@@ -241,6 +250,8 @@ describe('pages and the menu', () => {
 });
 
 describe('the section editor', () => {
+  beforeAll(() => freshBusiness('Website sections'));
+
   it('adds, edits, hides, duplicates, reorders and deletes sections', async () => {
     const site = await newSite('Sections');
     const home = await homeOf(site);
@@ -349,6 +360,8 @@ describe('the section editor', () => {
 });
 
 describe('section templates', () => {
+  beforeAll(() => freshBusiness('Website templates'));
+
   it('lists our starters, saves a section as a template and inserts it', async () => {
     const site = await newSite('Templates');
     const home = await homeOf(site);
