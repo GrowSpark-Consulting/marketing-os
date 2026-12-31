@@ -149,6 +149,36 @@ beforeAll(async () => {
     },
   });
   rowsOfB.mediaId = mediaB.id;
+  // Week 4 day 23: a site in Business B, its home page, one section and a saved section template.
+  const siteB = await request(h.app)
+    .post(`/api/v1/businesses/${businessB}/sites`)
+    .set('Authorization', `Bearer ${ownerB.token}`)
+    .send({ name: 'B site' });
+  expect(siteB.status, JSON.stringify(siteB.body)).toBe(201);
+  const siteOfB = siteB.body as { id: string; draftVersion: number };
+  rowsOfB.siteId = siteOfB.id;
+  const pagesB = await request(h.app)
+    .get(`/api/v1/businesses/${businessB}/sites/${siteOfB.id}/pages`)
+    .set('Authorization', `Bearer ${ownerB.token}`);
+  rowsOfB.pageId = (pagesB.body as { data: { id: string }[] }).data[0]?.id ?? '';
+  const sectionB = await request(h.app)
+    .post(`/api/v1/businesses/${businessB}/sites/${siteOfB.id}/pages/${rowsOfB.pageId}/sections`)
+    .set('Authorization', `Bearer ${ownerB.token}`)
+    .send({
+      draftVersion: siteOfB.draftVersion,
+      content: { type: 'hero', version: 1, heading: 'B hero' },
+    });
+  expect(sectionB.status, JSON.stringify(sectionB.body)).toBe(201);
+  rowsOfB.sectionId = (sectionB.body as { sections: { id: string }[] }).sections[0]?.id ?? '';
+  const templateB = await request(h.app)
+    .post(`/api/v1/businesses/${businessB}/section-templates`)
+    .set('Authorization', `Bearer ${ownerB.token}`)
+    .send({
+      name: 'B template',
+      content: { type: 'cta', version: 1, heading: 'B', button: { label: 'Go', href: '/' } },
+    });
+  expect(templateB.status, JSON.stringify(templateB.body)).toBe(201);
+  rowsOfB.templateId = (templateB.body as { id: string }).id;
   // Day 11: two contacts with the same phone (a duplicate flag), a tag and a custom field in B.
   const contactB = async (name: string) => {
     const res = await request(h.app)

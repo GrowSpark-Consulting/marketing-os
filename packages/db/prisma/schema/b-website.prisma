@@ -1,0 +1,334 @@
+// Developer B: the website module (Week 4 plan days 23 to 27; contracts packages/contracts/src/modules/website/).
+//
+// Delete rules (D11, D12): sites, pages, templates and forms are business content (CASCADE with the business).
+// Between business tables every key is composite `(business_id, parent_id)`, never SET NULL. Published versions are
+// history: a site with versions is never hard-deleted while they exist (RESTRICT). Form submissions hold personal
+// data: removed by the contact's erase and by the business hard delete, IP address and browser cleared after 90 days.
+
+enum SiteKind {
+  website
+  landing
+
+  @@map("site_kind")
+}
+
+enum SitePublishState {
+  idle
+  queued
+  waiting_approval
+  failed
+
+  @@map("site_publish_state")
+}
+
+enum PageKind {
+  page
+  landing
+  campaign
+
+  @@map("page_kind")
+}
+
+enum SiteVersionKind {
+  publish
+  rollback
+
+  @@map("site_version_kind")
+}
+
+enum SiteGenerationState {
+  queued
+  planning
+  writing
+  done
+  failed
+
+  @@map("site_generation_state")
+}
+
+enum DomainMode {
+  full_site
+  folder_proxy
+  folder_rewrite
+  subdomain
+
+  @@map("domain_mode")
+}
+
+enum DomainVerificationState {
+  pending
+  verified
+  failed
+
+  @@map("domain_verification_state")
+}
+
+enum DomainSslState {
+  pending
+  issued
+  failed
+
+  @@map("domain_ssl_state")
+}
+
+enum DomainLiveState {
+  not_live
+  waiting_approval
+  going_live
+  live
+
+  @@map("domain_live_state")
+}
+
+enum FormSubmissionOutcome {
+  created
+  matched
+  no_contact
+  spam
+
+  @@map("form_submission_outcome")
+}
+
+/// A website or a separate landing site. Every change of the site, its pages or their order raises `draft_version`
+/// in the same transaction (review W8).
+model Site {
+  businessId        String           @map("business_id") @db.Uuid
+  id                String           @id @default(uuid(7)) @db.Uuid
+  name              String           @db.VarChar(80)
+  kind              SiteKind         @default(website)
+  /// The free address is `{slug}.{platform domain}`; unique on the platform through domain_claims (D38).
+  slug              String           @db.VarChar(40)
+  /// siteThemeSchema: colours, font, logo media ID.
+  theme             Json
+  metaPixelId       String?          @map("meta_pixel_id") @db.VarChar(20)
+  ga4Id             String?          @map("ga4_id") @db.VarChar(24)
+  whatsappNumber    String?          @map("whatsapp_number") @db.VarChar(16)
+  whatsappMessage   String           @default("") @map("whatsapp_message") @db.VarChar(300)
+  draftVersion      Int              @default(1) @map("draft_version")
+  publishState      SitePublishState @default(idle) @map("publish_state")
+  publishApprovalId String?          @map("publish_approval_id") @db.Uuid
+  publishFailure    String?          @map("publish_failure") @db.VarChar(300)
+  /// The version visitors see. No foreign key: the version row points back to the site.
+  liveVersionId     String?          @map("live_version_id") @db.Uuid
+  createdByUserId   String?          @map("created_by_user_id") @db.Uuid
+  deletedAt         DateTime?        @map("deleted_at") @db.Timestamptz(3)
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business    Business         @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  pages       SitePage[]
+  versions    SiteVersion[]
+  domains     SiteDomain[]
+  generations SiteGeneration[]
+  submissions FormSubmission[]
+
+  @@unique([businessId, id])
+  @@index([businessId, deletedAt, createdAt])
+  @@map("sites")
+}
+
+/// A page of a site's draft. `sections` is an array of sectionSchema, validated by the section library on every save.
+model SitePage {
+  businessId      String   @map("business_id") @db.Uuid
+  id              String   @id @default(uuid(7)) @db.Uuid
+  siteId          String   @map("site_id") @db.Uuid
+  path            String   @db.VarChar(200)
+  title           String   @db.VarChar(80)
+  kind            PageKind @default(page)
+  hidden          Boolean  @default(false)
+  /// Place in the menu, 0 first; null: not in the menu.
+  menuOrder       Int?     @map("menu_order")
+  /// pageSeoSchema.
+  seo             Json
+  whatsappMessage String?  @map("whatsapp_message") @db.VarChar(300)
+  sections        Json     @default("[]")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  // Composite key (D12): pages go with their site.
+  site     Site     @relation(fields: [businessId, siteId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([businessId, id])
+  @@unique([businessId, siteId, path])
+  @@index([businessId, siteId, menuOrder])
+  @@map("site_pages")
+}
+
+/// A section the business saved to insert again. Our starter templates are code (contracts), not rows.
+model SectionTemplate {
+  businessId      String   @map("business_id") @db.Uuid
+  id              String   @id @default(uuid(7)) @db.Uuid
+  name            String   @db.VarChar(80)
+  type            String   @db.VarChar(40)
+  /// sectionContentSchema.
+  content         Json
+  createdByUserId String?  @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([businessId, id])
+  @@index([businessId, type, createdAt])
+  @@map("section_templates")
+}
+
+/// A published version: immutable. The snapshot itself is in the sites-published bucket at `snapshot_key`.
+model SiteVersion {
+  businessId        String          @map("business_id") @db.Uuid
+  id                String          @id @default(uuid(7)) @db.Uuid
+  siteId            String          @map("site_id") @db.Uuid
+  number            Int
+  kind              SiteVersionKind @default(publish)
+  rolledBackFrom    Int?            @map("rolled_back_from")
+  draftVersion      Int?            @map("draft_version")
+  /// SHA-256 of the snapshot, hex.
+  contentHash       String          @map("content_hash") @db.Char(64)
+  snapshotKey       String          @map("snapshot_key") @db.VarChar(300)
+  pageCount         Int             @map("page_count")
+  /// The forms of this version as published, so the public endpoint checks answers and takes the consent wording
+  /// from what visitors saw (review F2): publishedFormSchema[].
+  forms             Json            @default("[]")
+  publishedByKind   String          @map("published_by_kind") @db.VarChar(10)
+  publishedByUserId String?         @map("published_by_user_id") @db.Uuid
+  approvalId        String?         @map("approval_id") @db.Uuid
+  /// The publish job: a job run twice makes one version (review P3).
+  jobId             String          @map("job_id") @db.VarChar(100)
+  publishedAt       DateTime        @default(now()) @map("published_at") @db.Timestamptz(3)
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  // History (D11): a site with published versions is not hard-deleted.
+  site     Site     @relation(fields: [businessId, siteId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([businessId, id])
+  @@unique([businessId, siteId, number])
+  @@unique([businessId, jobId])
+  @@index([businessId, siteId, publishedAt(sort: Desc)])
+  @@map("site_versions")
+}
+
+/// One run of the AI site generation (`content.website`).
+model SiteGeneration {
+  businessId        String              @map("business_id") @db.Uuid
+  id                String              @id @default(uuid(7)) @db.Uuid
+  siteId            String              @map("site_id") @db.Uuid
+  state             SiteGenerationState @default(queued)
+  pagesPlanned      Int                 @default(0) @map("pages_planned")
+  pagesWritten      Int                 @default(0) @map("pages_written")
+  sectionsLeftEmpty Int                 @default(0) @map("sections_left_empty")
+  replaceExisting   Boolean             @default(false) @map("replace_existing")
+  instruction       String?             @db.VarChar(500)
+  failureReason     String?             @map("failure_reason") @db.VarChar(300)
+  creditsUsed       Decimal             @default(0) @map("credits_used") @db.Decimal(12, 2)
+  requestedByUserId String?             @map("requested_by_user_id") @db.Uuid
+  startedAt         DateTime            @default(now()) @map("started_at") @db.Timestamptz(3)
+  finishedAt        DateTime?           @map("finished_at") @db.Timestamptz(3)
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  site     Site     @relation(fields: [businessId, siteId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([businessId, id])
+  @@index([businessId, siteId, startedAt(sort: Desc)])
+  @@map("site_generations")
+}
+
+/// A business's own domain on a site (Week 4 plan day 26). Which business holds an address on the platform is
+/// domain_claims (D38); this row is the site's set-up of it.
+model SiteDomain {
+  businessId        String                  @map("business_id") @db.Uuid
+  id                String                  @id @default(uuid(7)) @db.Uuid
+  siteId            String                  @map("site_id") @db.Uuid
+  /// normaliseHostName form.
+  domain            String                  @db.VarChar(253)
+  mode              DomainMode
+  originHost        String?                 @map("origin_host") @db.VarChar(253)
+  verification      DomainVerificationState @default(pending)
+  ssl               DomainSslState          @default(pending)
+  live              DomainLiveState         @default(not_live)
+  approvalId        String?                 @map("approval_id") @db.Uuid
+  /// dnsRecordSchema[] as Vercel last asked for them.
+  dnsRecords        Json                    @default("[]") @map("dns_records")
+  /// A change of a live domain that waits to go live (review D5).
+  pendingMode       DomainMode?             @map("pending_mode")
+  pendingOriginHost String?                 @map("pending_origin_host") @db.VarChar(253)
+  lastCheckedAt     DateTime?               @map("last_checked_at") @db.Timestamptz(3)
+  liveAt            DateTime?               @map("live_at") @db.Timestamptz(3)
+  createdAt         DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime                @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  site     Site     @relation(fields: [businessId, siteId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([businessId, id])
+  @@unique([businessId, domain])
+  @@index([businessId, siteId])
+  @@map("site_domains")
+}
+
+/// A form used by contact_form sections. Changes reach visitors at the next publish (site_versions.forms).
+model Form {
+  businessId              String    @map("business_id") @db.Uuid
+  id                      String    @id @default(uuid(7)) @db.Uuid
+  name                    String    @db.VarChar(100)
+  /// formFieldSchema[].
+  fields                  Json
+  /// Channels with a consent box; the wording is formConsentText, set when published.
+  consentChannels         String[]  @default([]) @map("consent_channels") @db.VarChar(20)
+  submitLabel             String    @map("submit_label") @db.VarChar(40)
+  successMessage          String    @map("success_message") @db.VarChar(300)
+  continueWhatsappMessage String?   @map("continue_whatsapp_message") @db.VarChar(300)
+  version                 Int       @default(1)
+  createdByUserId         String?   @map("created_by_user_id") @db.Uuid
+  deletedAt               DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business    Business         @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  submissions FormSubmission[]
+
+  @@unique([businessId, id])
+  @@index([businessId, deletedAt, createdAt])
+  @@map("forms")
+}
+
+/// One submission of a form on a live site. Personal data: the contact's erase deletes these rows, and the IP address
+/// and browser are cleared after 90 days (review F11).
+model FormSubmission {
+  businessId    String                @map("business_id") @db.Uuid
+  id            String                @id @default(uuid(7)) @db.Uuid
+  /// The visitor's submissionId: the same one again is the same submission (review F6).
+  submissionId  String                @map("submission_id") @db.Uuid
+  formId        String                @map("form_id") @db.Uuid
+  siteId        String                @map("site_id") @db.Uuid
+  siteVersionId String?               @map("site_version_id") @db.Uuid
+  pagePath      String                @map("page_path") @db.VarChar(2000)
+  /// { fieldId, label, value }[].
+  answers       Json
+  consents      String[]              @default([]) @db.VarChar(20)
+  outcome       FormSubmissionOutcome
+  contactId     String?               @map("contact_id") @db.Uuid
+  spamReason    String?               @map("spam_reason") @db.VarChar(20)
+  utm           Json                  @default("{}")
+  ip            String?               @db.VarChar(45)
+  userAgent     String?               @map("user_agent") @db.VarChar(500)
+  createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  form     Form     @relation(fields: [businessId, formId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  site     Site     @relation(fields: [businessId, siteId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  // The contact's erase takes its submissions with it (review F11). Null: spam, or no phone or email.
+  contact  Contact? @relation(fields: [businessId, contactId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([businessId, id])
+  @@unique([businessId, submissionId])
+  @@index([businessId, formId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([businessId, contactId])
+  @@index([businessId, createdAt])
+  @@map("form_submissions")
+}

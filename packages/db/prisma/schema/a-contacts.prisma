@@ -133,6 +133,7 @@ model Contact {
   duplicatesB  ContactDuplicate[] @relation("ContactDuplicateB")
   metaLeads    MetaLead[]
   websiteLeads WebsiteLead[]
+  formSubmissions FormSubmission[]
   leadReplies  LeadReply[]
   touches            ContactTouch[]             @relation("ContactTouches")
   snapshots          SegmentSnapshotRecipient[]
