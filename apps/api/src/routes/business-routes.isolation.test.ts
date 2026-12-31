@@ -193,6 +193,16 @@ beforeAll(async () => {
     },
   });
   rowsOfB.versionId = versionB.id;
+  // Week 4 day 26: a domain of B's site (the row only; Vercel is not called here).
+  const domainB = await h.database.forBusiness(businessB).siteDomain.create({
+    data: {
+      businessId: businessB,
+      siteId: siteOfB.id,
+      domain: `isolation-${siteOfB.id.slice(-12)}.example.com`,
+      mode: 'subdomain',
+    },
+  });
+  rowsOfB.domainId = domainB.id;
   // Day 11: two contacts with the same phone (a duplicate flag), a tag and a custom field in B.
   const contactB = async (name: string) => {
     const res = await request(h.app)

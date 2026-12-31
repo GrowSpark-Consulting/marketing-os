@@ -21,6 +21,7 @@ import {
   loadConfig,
   type Config,
 } from '@marketing-os/core';
+import { createVercelDomainsFromEnv } from '@marketing-os/connector-vercel';
 import { createSafeFetcher } from '@marketing-os/core/fetch';
 import { createSitesPublishedStorageFromEnv, createStorageFromEnv } from '@marketing-os/storage';
 import { createDatabase } from '@marketing-os/db';
@@ -176,6 +177,7 @@ const definitions = jobDefinitions({
   // Object storage (D20): brochures and media; every call is 503 when STORAGE_ENDPOINT is empty.
   storage: createStorageFromEnv(logger),
   sitesPublished: createSitesPublishedStorageFromEnv(),
+  vercel: createVercelDomainsFromEnv(),
   // Day 11: the contact erase job ("delete my data").
   maintenance: maintenanceStore,
   businessErasure,

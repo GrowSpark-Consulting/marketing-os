@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { hrefSchema, isSafeHref, richTextSchema } from './content.js';
-import { addDomainRequestSchema, normaliseHostName } from './domains.js';
+import {
+  addDomainRequestSchema,
+  DOMAIN_CHECK_PATH,
+  domainCheckBody,
+  domainNotReadyReason,
+  domainRewriteRules,
+  normaliseHostName,
+} from './domains.js';
 import { createFormRequestSchema, publicFormSubmitRequestSchema } from './forms.js';
 import { createPageRequestSchema, pagePathProblem, pagePathSchema } from './pages.js';
 import { publishSiteRequestSchema } from './publishing.js';
@@ -429,5 +436,51 @@ describe('the published snapshot', () => {
       pages: [{ ...snapshot.pages[0], sections: [{ ...hero, hidden: true }] }],
     };
     expect(siteSnapshotSchema.safeParse(withHidden).success).toBe(false);
+  });
+});
+
+describe('domains (day 26)', () => {
+  it('says what is missing before a domain can go live', () => {
+    const base = {
+      mode: 'full_site' as const,
+      verification: 'verified' as const,
+      ssl: 'issued' as const,
+    };
+    expect(domainNotReadyReason(base)).toBeNull();
+    expect(domainNotReadyReason({ ...base, ssl: 'pending' })).toMatch(/certificate/);
+    expect(domainNotReadyReason({ ...base, verification: 'pending' })).toMatch(/DNS records/);
+    expect(
+      domainNotReadyReason({ ...base, mode: 'folder_rewrite', verification: 'pending' }),
+    ).toMatch(/rewrite rule/);
+    expect(domainNotReadyReason({ ...base, mode: 'folder_proxy', verification: 'failed' })).toMatch(
+      /not a public address/,
+    );
+  });
+
+  it('writes rewrite rules only for a plain host name', () => {
+    const rules = domainRewriteRules('fwd--0123456789abcdef.sites.example.com');
+    expect(rules.map((r) => r.target)).toEqual([
+      'nginx',
+      'apache',
+      'vercel',
+      'netlify',
+      'wordpress',
+    ]);
+    expect(
+      rules.every(
+        (r) =>
+          r.text.includes('https://fwd--0123456789abcdef.sites.example.com/') ||
+          r.text.includes('https://fwd--0123456789abcdef.sites.example.com;'),
+      ),
+    ).toBe(true);
+    expect(JSON.parse(rules[2]?.text ?? '')).toHaveProperty('rewrites');
+    for (const bad of ['evil.com;\nlocation /', 'a b.com', 'x.com/../', '', 'x..com']) {
+      expect(domainRewriteRules(bad)).toEqual([]);
+    }
+  });
+
+  it('answers the check page with the host', () => {
+    expect(DOMAIN_CHECK_PATH).toBe('/offers/.well-known/marketing-os-check');
+    expect(domainCheckBody('abc.com')).toBe('marketing-os-check abc.com');
   });
 });

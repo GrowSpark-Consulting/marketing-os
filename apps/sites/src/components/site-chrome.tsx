@@ -4,12 +4,13 @@ import type { SiteSnapshot } from '@marketing-os/contracts';
 import { WhatsappIcon } from './icons';
 import { Picture } from './picture';
 import { SiteLink } from './site-link';
+import { isInFolders } from '../lib/host';
 import { whatsappUrl } from '../lib/pages';
 
-function MenuLinks({ snapshot, path }: { snapshot: SiteSnapshot; path: string }) {
+function MenuLinks({ menu, path }: { menu: SiteSnapshot['menu']; path: string }) {
   return (
     <ul>
-      {snapshot.menu.map((item) => (
+      {menu.map((item) => (
         <li key={item.path}>
           <SiteLink href={item.path}>
             <span aria-current={item.path === path ? 'page' : undefined}>{item.title}</span>
@@ -20,8 +21,21 @@ function MenuLinks({ snapshot, path }: { snapshot: SiteSnapshot; path: string })
   );
 }
 
-export function SiteHeader({ snapshot, path }: { snapshot: SiteSnapshot; path: string }) {
+/**
+ * `folderOnly`: a domain in folder mode, where only `/blog` and `/offers` are ours; the menu then shows only those pages
+ * (the client's own site has its own menu).
+ */
+export function SiteHeader({
+  snapshot,
+  path,
+  folderOnly = false,
+}: {
+  snapshot: SiteSnapshot;
+  path: string;
+  folderOnly?: boolean;
+}) {
   const logo = snapshot.site.theme.logo;
+  const menu = folderOnly ? snapshot.menu.filter((item) => isInFolders(item.path)) : snapshot.menu;
   return (
     <header className="s-header">
       <div className="s-container s-header-inner">
@@ -37,17 +51,17 @@ export function SiteHeader({ snapshot, path }: { snapshot: SiteSnapshot; path: s
             />
           )}
         </Link>
-        {snapshot.menu.length > 0 && (
+        {menu.length > 0 && (
           <>
             <nav aria-label="Main" className="s-nav-wide">
-              <MenuLinks snapshot={snapshot} path={path} />
+              <MenuLinks menu={menu} path={path} />
             </nav>
             <details className="s-menu">
               <summary aria-label="Menu">
                 <span aria-hidden="true">☰</span>
               </summary>
               <nav aria-label="Main">
-                <MenuLinks snapshot={snapshot} path={path} />
+                <MenuLinks menu={menu} path={path} />
               </nav>
             </details>
           </>

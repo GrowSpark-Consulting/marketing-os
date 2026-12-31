@@ -177,6 +177,7 @@ export const siteDomainListSchema = z.strictObject({
   /** The modes to offer first, from the scanned site platform. */
   recommendedModes: z.array(domainModeSchema),
 });
+export type SiteDomainList = z.infer<typeof siteDomainListSchema>;
 
 const originRule = {
   check: (body: { mode: DomainMode; originHost: string | null }) =>
@@ -210,5 +211,114 @@ export const DOMAIN_CONFLICT_REASONS = [
   'domain_exists',
 ] as const;
 
+/**
+ * The check page (day 26): the renderer answers this path on every host with `domainCheckBody(host)`, the host it was asked
+ * for. Under `/offers`, so a rewrite rule (mode 3) sends it to us too. Fetched over HTTPS through a customer's domain, it
+ * shows that DNS or the rewrite rule works and that the certificate is valid.
+ */
+export const DOMAIN_CHECK_PATH = '/offers/.well-known/marketing-os-check';
+
+export function domainCheckBody(host: string): string {
+  return `marketing-os-check ${host}`;
+}
+
 /** 400 `details.reason`: the client's own server is not a public address (D2). Show `message`. */
 export const ORIGIN_NOT_PUBLIC_REASON = 'origin_not_public';
+
+// ---- Shared by the API, the worker and the screen ---------------------------------------------------------------------
+
+/** What a domain's state means for going live: null when it can, else the step that is missing, in a sentence. */
+export function domainNotReadyReason(domain: {
+  mode: DomainMode;
+  verification: (typeof DOMAIN_VERIFICATION_STATES)[number];
+  ssl: (typeof DOMAIN_SSL_STATES)[number];
+}): string | null {
+  if (domain.verification === 'failed') {
+    return domain.mode === 'folder_proxy'
+      ? 'The address of your own server is not a public address, so visitors cannot be sent there. Check it and save it again.'
+      : 'This address cannot be used here. Remove it and add another one.';
+  }
+  if (domain.verification === 'pending') {
+    return domain.mode === 'folder_rewrite'
+      ? 'Add the rewrite rule to your server, then check again.'
+      : 'Add the DNS records shown at your domain provider, then check again. Changes can take a few hours to show.';
+  }
+  if (domain.ssl !== 'issued') {
+    return 'The security certificate is not ready yet. It usually comes a few minutes after the DNS records work.';
+  }
+  return null;
+}
+
+const SAFE_HOST = /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/;
+
+/**
+ * The ready-to-paste rules of mode 3: `/blog` and `/offers` of the client's server go to `targetHost`, our host for that
+ * domain, with that host as the `Host` header. Built only from `targetHost`, which must be a plain host name; anything
+ * else gives no rules, so nothing a person typed can end up in a server's config.
+ */
+export function domainRewriteRules(targetHost: string): z.infer<typeof rewriteRuleSchema>[] {
+  if (!SAFE_HOST.test(targetHost) || targetHost.includes('..')) return [];
+  const t = targetHost;
+  return [
+    {
+      target: 'nginx',
+      label: 'Nginx',
+      text: [
+        'location ~ ^/(blog|offers)(/|$) {',
+        `    proxy_pass https://${t};`,
+        `    proxy_set_header Host ${t};`,
+        '    proxy_ssl_server_name on;',
+        '}',
+      ].join('\n'),
+    },
+    {
+      target: 'apache',
+      label: 'Apache',
+      text: [
+        'SSLProxyEngine on',
+        'ProxyPreserveHost Off',
+        `ProxyPass "/blog" "https://${t}/blog"`,
+        `ProxyPassReverse "/blog" "https://${t}/blog"`,
+        `ProxyPass "/offers" "https://${t}/offers"`,
+        `ProxyPassReverse "/offers" "https://${t}/offers"`,
+      ].join('\n'),
+    },
+    {
+      target: 'vercel',
+      label: 'Vercel (vercel.json)',
+      text: JSON.stringify(
+        {
+          rewrites: [
+            { source: '/blog', destination: `https://${t}/blog` },
+            { source: '/blog/:path*', destination: `https://${t}/blog/:path*` },
+            { source: '/offers', destination: `https://${t}/offers` },
+            { source: '/offers/:path*', destination: `https://${t}/offers/:path*` },
+          ],
+        },
+        null,
+        2,
+      ),
+    },
+    {
+      target: 'netlify',
+      label: 'Netlify (_redirects)',
+      text: [
+        `/blog         https://${t}/blog          200!`,
+        `/blog/*       https://${t}/blog/:splat   200!`,
+        `/offers       https://${t}/offers        200!`,
+        `/offers/*     https://${t}/offers/:splat 200!`,
+      ].join('\n'),
+    },
+    {
+      target: 'wordpress',
+      label: 'WordPress (.htaccess, above the WordPress lines; your host must allow proxying)',
+      text: [
+        '<IfModule mod_rewrite.c>',
+        'RewriteEngine On',
+        'SSLProxyEngine on',
+        `RewriteRule ^(blog|offers)(/.*)?$ https://${t}/$1$2 [P,L]`,
+        '</IfModule>',
+      ].join('\n'),
+    },
+  ];
+}

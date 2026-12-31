@@ -47,6 +47,7 @@ import {
 import type { BrainMemoryStore, MetricsRollupStore } from '@marketing-os/db';
 import type { BusinessErasureStore, MaintenanceStore } from '@marketing-os/db/maintenance';
 import type { SafeFetcher } from '@marketing-os/core/fetch';
+import { createDomainChecks, type VercelDomains } from '@marketing-os/connector-vercel';
 import {
   eventHandlers,
   invitationEmailHandler,
@@ -86,6 +87,13 @@ import {
 import { mediaCleanupHandler } from './jobs/media/cleanup.js';
 import { mediaProcessHandler } from './jobs/media/process.js';
 import { siteGenerateHandler } from './jobs/website/generate.js';
+import {
+  domainCheckHandler,
+  domainGoLiveHandler,
+  siteHostsHandler,
+  siteOfflineHandler,
+  websiteBusinessEraser,
+} from './jobs/website/domains.js';
 import { sitePublishConfigFromEnv, sitePublishHandler } from './jobs/website/publish.js';
 import type { MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
 
@@ -99,6 +107,8 @@ export interface WorkerDependencies extends InvitationEmailDependencies {
   storage: Storage & RangeStorage & BusinessFilesStorage;
   /** Published websites and their host map (Week 4 day 24): the website module's publish job. */
   sitesPublished: SitesPublishedStorage;
+  /** Customers' domains on the sites Vercel project (Week 4 day 26). Null: no token on this deployment. */
+  vercel?: VercelDomains | null;
   /** The maintenance store (day 11): the contact erase job. */
   maintenance: Pick<MaintenanceStore, 'eraseContact'>;
   /** Week 5 (D36): deleting a whole business. */
@@ -161,8 +171,16 @@ export function jobDefinitions(deps: WorkerDependencies) {
   });
   // Week 5 (D36): what each module takes down when its business is deleted. Developer B's modules are added here
   // (docs/api/business-deletion.md).
+  // Developer B's website (Week 4 day 26): domains, the host map, and what a deletion takes down.
+  const websiteDomains = {
+    sites: deps.sitesPublished,
+    checks: createDomainChecks({ fetcher: deps.fetcher }),
+    vercel: deps.vercel ?? null,
+    platformDomain: sitePublishConfigFromEnv().platformDomain,
+  };
   const erasers: readonly BusinessEraser[] = [
     metaBusinessEraser({ connections: deps.metaConnections }),
+    websiteBusinessEraser(websiteDomains),
   ];
   // Week 7 (D43, D44): what happens with a new lead. Without a sender there is no instant reply to try.
   const { platform, leadReplySenders: senders } = deps;
@@ -200,6 +218,10 @@ export function jobDefinitions(deps: WorkerDependencies) {
       sites: deps.sitesPublished,
       ...sitePublishConfigFromEnv(),
     }),
+    domainGoLiveHandler(websiteDomains),
+    domainCheckHandler(websiteDomains),
+    siteHostsHandler(websiteDomains),
+    siteOfflineHandler(websiteDomains),
     contactEraseHandler({ maintenance: deps.maintenance }),
     contactImportPreviewHandler({ storage: deps.storage, ai: deps.ai }),
     contactImportRunHandler({ storage: deps.storage, ai: deps.ai }),

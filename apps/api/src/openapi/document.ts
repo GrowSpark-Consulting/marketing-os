@@ -12,6 +12,11 @@
  */
 import {
   publishSiteRequestSchema,
+  addDomainRequestSchema,
+  domainGoLiveRequestSchema,
+  siteDomainListSchema,
+  siteDomainSchema,
+  updateDomainRequestSchema,
   rollbackSiteRequestSchema,
   siteVersionListSchema,
   generateSiteRequestSchema,
@@ -1050,6 +1055,43 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
     body: rollbackSiteRequestSchema,
     status: 202,
     response: actionResultSchema,
+  },
+  listSiteDomains: {
+    summary:
+      'The site’s own domains with their DNS records, rewrite rules and state, and the modes to offer first for the scanned site platform',
+    status: 200,
+    response: siteDomainListSchema,
+  },
+  addSiteDomain: {
+    summary:
+      'Connect a domain (Owner, Admin): added to the sites Vercel project and checked once; 409 domain_exists, domain_taken; 400 origin_not_public; 503 until Vercel is set up',
+    body: addDomainRequestSchema,
+    status: 201,
+    response: siteDomainSchema,
+  },
+  getSiteDomain: { summary: 'One domain', status: 200, response: siteDomainSchema },
+  updateSiteDomain: {
+    summary:
+      'Change the mode or the own server (Owner, Admin); for a live domain it waits as pendingChange until it goes live again',
+    body: updateDomainRequestSchema,
+    status: 200,
+    response: siteDomainSchema,
+  },
+  checkSiteDomain: {
+    summary: 'Check DNS, the certificate and the own server now',
+    status: 200,
+    response: siteDomainSchema,
+  },
+  goLiveSiteDomain: {
+    summary:
+      'Put the domain live through the action gateway (domain.go_live): Owner or Admin confirm the summary (409 confirmation_required), an Editor’s waits in the Approvals inbox; 409 domain_not_ready, site_not_published, domain_taken',
+    body: domainGoLiveRequestSchema,
+    status: 202,
+    response: actionResultSchema,
+  },
+  deleteSiteDomain: {
+    summary: 'Remove the domain: off the website at once, the address given up (Owner, Admin)',
+    status: 204,
   },
   writePageSectionWithAi: {
     summary:
