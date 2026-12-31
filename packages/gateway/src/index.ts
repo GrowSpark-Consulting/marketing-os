@@ -159,6 +159,7 @@ export {
   type SegmentRow,
   type Segments,
 } from './segments/service.js';
+export { createSegmentSuggest } from './segments/suggest.js';
 export { asSystem, asSystemIn } from './system-context.js';
 export {
   AI_TEST_TASK,

@@ -725,6 +725,14 @@ export const BUSINESS_ROUTES = [
     },
   },
   {
+    operation: 'suggestSegment',
+    method: 'POST',
+    path: '/contacts/segments/suggest',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { sentence: 'Leads from Chennai this month' },
+  },
+  {
     operation: 'getSegment',
     method: 'GET',
     path: '/contacts/segments/:segmentId',
@@ -1452,7 +1460,7 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
   const deletion = businessDeletionHandlers(deps);
   const tasks = scheduledTaskHandlers(deps);
   const leads = leadFormHandlers(deps);
-  const segments = createSegmentHandlers({ now: deps.now });
+  const segments = createSegmentHandlers({ now: deps.now, ai: deps.ai });
   const metaLeadFormsLimit = rateLimit(deps.rateLimits, RATE_LIMITS.metaLeadForms);
   const drafts = campaignDraftHandlers(deps);
   const campaigns = campaignHandlers(deps);
@@ -1551,6 +1559,7 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     listSegments: [segments.list],
     createSegment: [segments.create],
     previewSegment: [segments.preview],
+    suggestSegment: [segments.suggest],
     getSegment: [segments.get],
     updateSegment: [segments.update],
     deleteSegment: [segments.remove],

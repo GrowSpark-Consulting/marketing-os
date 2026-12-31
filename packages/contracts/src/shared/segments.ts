@@ -5,6 +5,7 @@
  * GET    …/segments                         ?cursor&limit → segmentListSchema            (any member)
  * POST   …/segments                         createSegmentRequestSchema → 201 segmentSchema (Owner, Admin, Editor)
  * POST   …/segments/preview                 previewSegmentRequestSchema → segmentPreviewSchema (any member)
+ * POST   …/segments/suggest                 suggestSegmentRequestSchema → segmentSuggestionSchema (Owner, Admin, Editor)
  * GET    …/segments/{segmentId}             → segmentSchema                              (any member)
  * PATCH  …/segments/{segmentId}             updateSegmentRequestSchema → segmentSchema   (Owner, Admin, Editor)
  * DELETE …/segments/{segmentId}             → 204                                        (Owner, Admin, Editor)
@@ -20,6 +21,10 @@
  * - A tag, custom field, choice or campaign that is gone makes a segment unusable until it is changed (`issues` is not
  *   empty): its count and contacts, and every broadcast to it, answer 409 `segment_needs_attention`. It would
  *   otherwise quietly reach other people, e.g. when an excluded tag is deleted.
+ *
+ * - `suggest`: AI turns a plain sentence into rules, to fill the builder with. Nothing is saved: the person checks the rules
+ *   and saves them with POST …/segments. A light AI task. When AI cannot help: 503 with `details.reason` `ai_paused`,
+ *   `ai_unavailable` or `ai_answer_unusable`, 409 `ai_paused_by_owner`, 429; the builder keeps working by hand.
  *
  * Sending to a segment is server code, not an endpoint: docs/api/week-5-contract-answers.md.
  *
@@ -53,6 +58,8 @@ export const SEGMENT_LIMITS = Object.freeze({
   tagsPerRule: 20,
   /** Contacts in a preview. */
   previewContacts: 20,
+  /** The sentence AI makes rules from. */
+  sentenceMax: 300,
 });
 
 export const SEGMENT_CONFLICT_REASONS = [
@@ -328,6 +335,28 @@ export const segmentPreviewSchema = z.strictObject({
   contacts: z.array(contactListItemSchema),
 });
 export type SegmentPreview = z.infer<typeof segmentPreviewSchema>;
+
+/** One sentence: "leads from Meta this month who haven't been contacted". */
+export const suggestSegmentRequestSchema = z.strictObject({
+  sentence: z.string().trim().min(3).max(SEGMENT_LIMITS.sentenceMax),
+});
+export type SuggestSegmentRequest = z.infer<typeof suggestSegmentRequestSchema>;
+export const segmentSuggestionSchema = z.strictObject({
+  /** Null: nothing in the sentence can be said with these rules. */
+  suggestion: z
+    .strictObject({
+      name: z.string(),
+      rules: segmentRulesSchema,
+      /** One or two sentences: how the sentence was read. */
+      why: z.string(),
+    })
+    .nullable(),
+  /** Parts of the sentence no rule covers. Show them: the segment is wider than what was asked for. */
+  leftOut: z.array(z.string()),
+  /** AI credits this used. */
+  credits: z.int().nonnegative(),
+});
+export type SegmentSuggestion = z.infer<typeof segmentSuggestionSchema>;
 
 export const listSegmentContactsQuerySchema = paginationQuerySchema.extend({
   cursor: uuid.optional(),
