@@ -150,3 +150,78 @@ export function sitesPublishedStorageFrom(
     ? createUnavailableSitesPublishedStorage()
     : createSitesPublishedStorage(config);
 }
+
+// ---- The renderer's side: read only -----------------------------------------------------------------------------------
+
+/** What `apps/sites` reads: never a write, and nothing outside the sites-published bucket. */
+export interface SitesPublishedReader {
+  getHost(host: string): Promise<Uint8Array | null>;
+  getSnapshot(siteId: string, versionNumber: number): Promise<Uint8Array | null>;
+}
+
+export interface SitesReaderConfig {
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+}
+
+/**
+ * The renderer's configuration: the storage endpoint and region, the sites-published bucket, and a key of its own that
+ * can only read that bucket (`SITES_READ_ACCESS_KEY_ID`, `SITES_READ_SECRET_ACCESS_KEY`). Undefined when any is missing,
+ * so the renderer answers "not available" instead of failing to start. The secret is never logged.
+ */
+export function sitesReaderConfigFromEnv(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): SitesReaderConfig | undefined {
+  const value = (name: string) => {
+    const raw = env[name]?.trim();
+    return raw === undefined || raw === '' ? undefined : raw;
+  };
+  const endpoint = value('STORAGE_ENDPOINT');
+  const region = value('STORAGE_REGION');
+  const bucket = value('STORAGE_SITES_BUCKET');
+  const accessKeyId = value('SITES_READ_ACCESS_KEY_ID');
+  const secretAccessKey = value('SITES_READ_SECRET_ACCESS_KEY');
+  if (
+    endpoint === undefined ||
+    region === undefined ||
+    bucket === undefined ||
+    accessKeyId === undefined ||
+    secretAccessKey === undefined ||
+    !/^https?:\/\//.test(endpoint)
+  ) {
+    return undefined;
+  }
+  return { endpoint, region, bucket, accessKeyId, secretAccessKey };
+}
+
+export function createSitesPublishedReader(config: SitesReaderConfig): SitesPublishedReader {
+  const client = new S3Client({
+    endpoint: config.endpoint,
+    region: config.region,
+    credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
+    forcePathStyle: true,
+    requestChecksumCalculation: 'WHEN_REQUIRED',
+    responseChecksumValidation: 'WHEN_REQUIRED',
+    maxAttempts: 2,
+    requestHandler: { connectionTimeout: 3_000, requestTimeout: 10_000 },
+  });
+  async function read(Key: string): Promise<Uint8Array | null> {
+    try {
+      const result = await client.send(new GetObjectCommand({ Bucket: config.bucket, Key }));
+      return result.Body === undefined
+        ? new Uint8Array()
+        : await result.Body.transformToByteArray();
+    } catch (error) {
+      if (statusOf(error) === 404) return null;
+      throw new ServiceUnavailableError(undefined, { cause: error });
+    }
+  }
+  return {
+    // A host that is not in its stored form is not in the map.
+    getHost: (host) => (HOST.test(host) ? read(hostKey(host)) : Promise.resolve(null)),
+    getSnapshot: (siteId, versionNumber) => read(snapshotKey(siteId, versionNumber)),
+  };
+}

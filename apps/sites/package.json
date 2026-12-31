@@ -1,0 +1,30 @@
+{
+  "name": "@marketing-os/sites",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Renderer of customers' published websites (Next.js App Router). Reads published snapshots only. Owner: Developer B",
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --filter @marketing-os/storage... run build && next dev --port 3100",
+    "build": "pnpm --filter @marketing-os/storage... run build && next build",
+    "start": "next start --port 3100",
+    "typecheck": "next typegen && tsc --noEmit -p tsconfig.json",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@marketing-os/contracts": "workspace:*",
+    "@marketing-os/storage": "workspace:*",
+    "next": "~16.5.1",
+    "react": "~19.3.1",
+    "react-dom": "~19.3.1"
+  },
+  "devDependencies": {
+    "@next/eslint-plugin-next": "~16.5.1",
+    "@types/react": "~19.3.3",
+    "@types/react-dom": "~19.3.0",
+    "eslint-plugin-react-hooks": "~7.1.1"
+  }
+}
