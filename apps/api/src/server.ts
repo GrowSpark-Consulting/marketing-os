@@ -45,6 +45,7 @@ import { createApp } from './app.js';
 import { createRateLimitStoreFor } from './infra/rate-limit-store.js';
 import { createRedisProbe } from './infra/redis.js';
 import { initSentry } from '@marketing-os/core';
+import { FormTokenConfigError, formTokenKeyFromEnv } from './modules/website/public-forms.js';
 import { websiteLockHook } from './modules/website/lock-hook.js';
 import { createWebsiteModule } from './modules/website/publishing.js';
 import { apiActionRegistry } from './services/actions.js';
@@ -153,6 +154,21 @@ const campaignDrafts = createCampaignDrafts({ connections: metaConnections, page
 // that a domain reaches our renderer, through the same safe fetcher.
 const sitesPublished = createSitesPublishedStorageFromEnv();
 const domainChecks = createDomainChecks({ fetcher });
+// The public form endpoint's start tokens (day 27): FORMS_TOKEN_SECRET, platform config. A short one stops the start.
+function readFormTokenKey(): Buffer | null {
+  try {
+    return formTokenKeyFromEnv(process.env, config.appEnv, (message) => {
+      logger.warn(message);
+    });
+  } catch (error) {
+    if (error instanceof FormTokenConfigError) {
+      process.stderr.write(`${error.message}\n`);
+      process.exit(1);
+    }
+    throw error;
+  }
+}
+const publicForms = { tokenKey: readFormTokenKey() };
 const websiteDomains = {
   vercel: createVercelDomainsFromEnv(),
   checks: domainChecks,
@@ -265,6 +281,7 @@ const app = createApp({
     storage: createStorageFromEnv(logger),
     siteHosts: createSiteHostStore(database),
     websiteDomains,
+    publicForms,
     metricsRollup: database.metricsRollup,
   },
 });

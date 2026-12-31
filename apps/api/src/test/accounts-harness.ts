@@ -38,6 +38,7 @@ import {
 } from '@marketing-os/connector-meta/testing';
 import { createVault, type Vault } from '@marketing-os/vault';
 import { createAi, createFakeProvider, type Ai, type FakeProvider } from '@marketing-os/ai';
+import type { PublicFormLimits } from '../modules/website/public-forms.js';
 import type { WebsiteDomainDependencies } from '../modules/website/domains.js';
 import { createWebsiteModule } from '../modules/website/publishing.js';
 import { withPrivateAiPause } from '@marketing-os/ai/testing';
@@ -242,6 +243,8 @@ export interface HarnessOptions {
   files?: Pick<SafeFetcher, 'fetch'>;
   /** Day 26: Vercel and the domain checks of the website's domains (fakes). Default: none, those routes answer 503. */
   websiteDomains?: WebsiteDomainDependencies;
+  /** Day 27: the public form endpoint's limits. The token key is always a fixed test key. */
+  publicFormLimits?: PublicFormLimits;
   /** Day 22: this deployment shares its Meta app. Default: off. `hub`: what a spoke asks. */
   forwarder?: {
     mode: 'hub' | 'spoke';
@@ -491,6 +494,10 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     consentAudit: database.consentAudit,
     siteHosts: createSiteHostStore(database),
     ...(options.websiteDomains === undefined ? {} : { websiteDomains: options.websiteDomains }),
+    publicForms: {
+      tokenKey: Buffer.alloc(32, 7),
+      ...(options.publicFormLimits === undefined ? {} : { limits: options.publicFormLimits }),
+    },
     metricsRollup: database.metricsRollup,
     userIdempotency: database.userIdempotency,
     rateLimits,

@@ -203,6 +203,19 @@ beforeAll(async () => {
     },
   });
   rowsOfB.domainId = domainB.id;
+  // Week 4 day 27: a website form of B (contact form sections).
+  const websiteFormB = await h.database.forBusiness(businessB).form.create({
+    data: {
+      businessId: businessB,
+      name: 'B website form',
+      fields: [
+        { id: 'phone', label: 'Phone', type: 'phone', required: true, contactField: 'phone' },
+      ],
+      submitLabel: 'Send',
+      successMessage: 'Thanks',
+    },
+  });
+  rowsOfB.websiteFormId = websiteFormB.id;
   // Day 11: two contacts with the same phone (a duplicate flag), a tag and a custom field in B.
   const contactB = async (name: string) => {
     const res = await request(h.app)
@@ -407,6 +420,12 @@ describe('business route registry', () => {
         'POST /api/v1/forwarder/pages/release',
         'POST /api/v1/forwarder/pages/sync',
         'POST /api/v1/forwarder/events',
+        // Forms on customers' websites (day 27): no sign-in, the business from the page's Origin; tested in
+        // modules/website/forms.integration.test.ts.
+        'OPTIONS /api/v1/public/forms/:formId/start',
+        'OPTIONS /api/v1/public/forms/:formId/submissions',
+        'POST /api/v1/public/forms/:formId/start',
+        'POST /api/v1/public/forms/:formId/submissions',
       ].sort(),
     );
   });
