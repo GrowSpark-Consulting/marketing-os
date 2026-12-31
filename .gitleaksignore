@@ -32,3 +32,7 @@ e27448c68eec0a3cf16bfdac54f7f176a0f1bdfb:packages/core/src/logger.test.ts:generi
 # Day 14 (26 Dec 2026): the post-merge review note quoted the same reviewed fake Meta app secret in a
 # branch commit; the value was removed from the note in the next commit.
 baaa0846297580b5599f7399b66f4e8aa46bf6db:docs/reviews/post-merge-53-58.md:generic-api-key:17
+# Week 10 (31 Dec 2026): three invented tokens (Page, LinkedIn, WhatsApp) of the same leak test. Later commits mark the lines.
+5f4675fdbe1a8484feba4a28c43653969976dc72:apps/api/src/secrets.leak.integration.test.ts:generic-api-key:35
+5f4675fdbe1a8484feba4a28c43653969976dc72:apps/api/src/secrets.leak.integration.test.ts:generic-api-key:37
+5f4675fdbe1a8484feba4a28c43653969976dc72:apps/api/src/secrets.leak.integration.test.ts:generic-api-key:39
