@@ -275,7 +275,8 @@ describe('the month of the ad account', () => {
     add({ resultDays: [{ day: thisMonth, spentMinor: 85_000, leads: 1 }] });
     open();
     const card = await part('This month');
-    expect(card.getByText(/₹850.00/)).toBeTruthy();
+    // The spent line only: on a month's last day the forecast is the same amount.
+    expect(card.getByText(/₹850.00 spent of/)).toBeTruthy();
     expect(card.getByRole('meter').getAttribute('aria-valuenow')).toBe('85');
     expect(card.getByText(/also campaigns made in Ads Manager/)).toBeTruthy();
   });
