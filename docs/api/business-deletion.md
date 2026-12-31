@@ -14,6 +14,10 @@ b('site_files', { files: ['media'] }),                               // has file
 
 - **Children before parents**: a table comes before the tables it points at.
 - Two tables that point at each other: name the column that is cleared first in `laterColumns`.
+- **A table about a contact** (it has a `contact_id`): a foreign key to `contacts`, and `person` in its line: the section of
+  "export my data" its rows are in (`apps/api/src/services/contact-files.ts`), or `{ skip: 'why the person does not get
+them' }`. Its rows must also go with the contact's erase: `onDelete: Cascade`, or one line in
+  `packages/db/src/maintenance.ts` (Developer A). Three tests fail while one of these is missing.
 - Add the same row to the table in `docs/decisions/D25-business-export.md`.
 - CI (`business-data.test.ts`) fails while something is missing or in the wrong order, and says which table.
 

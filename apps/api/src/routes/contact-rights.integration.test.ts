@@ -5,6 +5,7 @@
 import { randomUUID, randomUUIDv7 } from 'node:crypto';
 import type { ActivityList, ConsentAudit, Contact, SignedDownload } from '@marketing-os/contracts';
 import { getContext, runWithContext } from '@marketing-os/core';
+import { personSections } from '@marketing-os/db';
 import { consent, contacts } from '@marketing-os/gateway';
 import { createUnavailableStorage } from '@marketing-os/storage';
 import request from 'supertest';
@@ -129,6 +130,78 @@ describe('export my data', () => {
     expect(text).not.toContain('Somebody Else');
     expect(text).not.toContain('cr-editor');
     expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-7/);
+  });
+
+  it('has every section the list of business tables names, for a lead from Facebook too (Week 10)', async () => {
+    const { id } = await add({ name: 'Complete Person', phone: '98400 54321' });
+    await inBusiness(async () => {
+      const { db } = getContext();
+      const tag = await db.contactTag.create({
+        data: { businessId, name: 'Brochure sent', nameKey: 'brochure sent' },
+      });
+      await db.contactTagLink.create({ data: { businessId, contactId: id, tagId: tag.id } });
+      await db.contactConsent.create({
+        data: {
+          businessId,
+          contactId: id,
+          channel: 'email',
+          status: 'granted',
+          source: 'ad_lead',
+          wording: 'Yes, email me.',
+          recordedByType: 'system',
+        },
+      });
+      await db.contactTouch.create({
+        data: {
+          businessId,
+          contactId: id,
+          source: 'meta_lead_ad',
+          ref: 'lead:complete',
+          occurredAt: new Date(),
+        },
+      });
+      await db.metaLead.create({
+        data: {
+          businessId,
+          metaLeadId: '5009001001',
+          metaFormId: '4009001001',
+          metaPageId: '2009001001',
+          contactId: id,
+          contactOutcome: 'matched',
+          consentEmail: true,
+          via: 'webhook',
+          submittedAt: new Date(),
+        },
+      });
+      await db.websiteLead.create({
+        data: {
+          businessId,
+          submissionId: randomUUID(),
+          siteId: randomUUID(),
+          formId: randomUUID(),
+          pagePath: '/complete',
+          contactId: id,
+          outcome: 'matched',
+          submittedAt: new Date(),
+        },
+      });
+    });
+    const { text } = await download(`/${id}/export`);
+    /** What each table must show of this person. A table without a line here fails: add it, and its section. */
+    const shows: Record<string, string> = {
+      contact_tag_links: 'Contact,,Tags,Brochure sent',
+      contact_consents: 'Yes, email me.',
+      contact_events: 'Timeline,',
+      contact_touches: 'How they reached us,',
+      meta_leads: 'Facebook lead form,Agreed to messages on: Email',
+      website_leads: 'Website form,Page: /complete',
+    };
+    const expected = personSections();
+    expect(expected.map((s) => s.table).sort()).toEqual(Object.keys(shows).sort());
+    for (const { table, section } of expected) {
+      expect(text, table).toContain(shows[table]);
+      expect(text, section).toMatch(new RegExp(`^${section},`, 'm'));
+    }
   });
 
   it('is logged without personal data, and its file is deleted after an hour', async () => {

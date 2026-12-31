@@ -43,6 +43,7 @@ export {
   type IdempotencyStore,
   type UserIdempotencyStore,
 } from './idempotency.js';
+export { personSections } from './business-data/index.js';
 export { normaliseDomain, normaliseHost } from './host-name.js';
 export { JSON_VALUE_MISSING } from './json.js';
 export { APPEND_ONLY_MODELS, TenantIsolationError, type TenantClient } from './tenant.js';
