@@ -365,12 +365,12 @@ model Campaign {
   updatedAt               DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   // Delete rules (D11): see the file comment. Composite keys (D12).
-  business        Business              @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  draft           CampaignDraft         @relation(fields: [businessId, draftId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
-  approval        Approval?             @relation("CampaignPublishApproval", fields: [businessId, approvalId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
-  scheduledTask   ScheduledTask?        @relation(fields: [businessId, scheduledTaskId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  business        Business         @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  draft           CampaignDraft    @relation(fields: [businessId, draftId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  approval        Approval?        @relation("CampaignPublishApproval", fields: [businessId, approvalId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  scheduledTask   ScheduledTask?   @relation(fields: [businessId, scheduledTaskId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
   /// RESTRICT (D11): history, like the approval of the publish.
-  pendingApproval Approval?             @relation("CampaignChangeApproval", fields: [businessId, pendingApprovalId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  pendingApproval Approval?        @relation("CampaignChangeApproval", fields: [businessId, pendingApprovalId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
   adSets          AdSet[]
   adCreatives     AdCreative[]
   metrics         AdMetricsDaily[]

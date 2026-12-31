@@ -83,23 +83,23 @@ enum ContactDuplicateStatus {
 /// (CHECK in the migration). Search uses trigram GIN indexes that start with business_id
 /// (btree_gin + pg_trgm in the `extensions` schema).
 model Contact {
-  id                    String         @id @default(uuid(7)) @db.Uuid
-  businessId            String         @map("business_id") @db.Uuid
-  name                  String?        @db.VarChar(200)
+  id                    String        @id @default(uuid(7)) @db.Uuid
+  businessId            String        @map("business_id") @db.Uuid
+  name                  String?       @db.VarChar(200)
   /// E.164, e.g. +919840011111.
-  phone                 String?        @db.VarChar(16)
+  phone                 String?       @db.VarChar(16)
   /// Trimmed and lower-cased.
-  email                 String?        @db.VarChar(254)
-  city                  String?        @db.VarChar(100)
+  email                 String?       @db.VarChar(254)
+  city                  String?       @db.VarChar(100)
   source                ContactSource
-  leadStatus            LeadStatus     @default(new) @map("lead_status")
+  leadStatus            LeadStatus    @default(new) @map("lead_status")
   /// Only while lead_status is customer (CHECK): minor units + ISO currency (rule 16).
-  customerValueMinor    BigInt?        @map("customer_value_minor")
-  customerValueCurrency String?        @map("customer_value_currency") @db.Char(3)
+  customerValueMinor    BigInt?       @map("customer_value_minor")
+  customerValueCurrency String?       @map("customer_value_currency") @db.Char(3)
   /// When the contact last became a customer (dashboard "customers this month").
-  customerSince         DateTime?      @map("customer_since") @db.Timestamptz(3)
+  customerSince         DateTime?     @map("customer_since") @db.Timestamptz(3)
   /// Values by custom field ID (contracts customFieldValuesSchema).
-  customFields          Json           @default("{}") @map("custom_fields")
+  customFields          Json          @default("{}") @map("custom_fields")
   /// Where the person came from (week 5, D34): the earliest and the latest touch.
   firstTouchId          String?        @map("first_touch_id") @db.Uuid
   lastTouchId           String?        @map("last_touch_id") @db.Uuid
@@ -113,27 +113,27 @@ model Contact {
   /// stays the proof. Senders still ask consent.filterEligible.
   whatsappConsent       ConsentStatus? @map("whatsapp_consent")
   emailConsent          ConsentStatus? @map("email_consent")
-  createdByType         ActorType      @map("created_by_type")
+  createdByType         ActorType     @map("created_by_type")
   /// Not a foreign key (D11).
-  createdByUserId       String?        @map("created_by_user_id") @db.Uuid
+  createdByUserId       String?       @map("created_by_user_id") @db.Uuid
   /// Soft delete for undo (rule 19), restorable for 30 days.
-  deletedAt             DateTime?      @map("deleted_at") @db.Timestamptz(3)
+  deletedAt             DateTime?     @map("deleted_at") @db.Timestamptz(3)
   /// "Delete my data" was asked: hidden at once, never restorable; the erase job removes the row.
-  eraseRequestedAt      DateTime?      @map("erase_requested_at") @db.Timestamptz(3)
-  createdAt             DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt             DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  eraseRequestedAt      DateTime?     @map("erase_requested_at") @db.Timestamptz(3)
+  createdAt             DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   // ON DELETE RESTRICT (D11): personal data and consent proof; removed only by the erase or
   // hard-delete job.
-  business           Business                   @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  tagLinks           ContactTagLink[]
-  consents           ContactConsent[]
-  events             ContactEvent[]
-  duplicatesA        ContactDuplicate[]         @relation("ContactDuplicateA")
-  duplicatesB        ContactDuplicate[]         @relation("ContactDuplicateB")
-  metaLeads          MetaLead[]
-  websiteLeads       WebsiteLead[]
-  leadReplies        LeadReply[]
+  business     Business           @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tagLinks     ContactTagLink[]
+  consents     ContactConsent[]
+  events       ContactEvent[]
+  duplicatesA  ContactDuplicate[] @relation("ContactDuplicateA")
+  duplicatesB  ContactDuplicate[] @relation("ContactDuplicateB")
+  metaLeads    MetaLead[]
+  websiteLeads WebsiteLead[]
+  leadReplies  LeadReply[]
   touches            ContactTouch[]             @relation("ContactTouches")
   snapshots          SegmentSnapshotRecipient[]
   // DEFERRABLE INITIALLY DEFERRED in the migration: a contact and its first touch point at each other.

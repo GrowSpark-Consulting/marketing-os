@@ -66,57 +66,57 @@ enum ScheduledTaskResult {
 /// run now and retry it. Written by scheduleTask(...) together with the job, through the outbox; the
 /// worker updates it when the job starts, finishes or fails. Contract: contracts shared/scheduled-tasks.ts.
 model ScheduledTask {
-  id                String               @id @default(uuid(7)) @db.Uuid
-  businessId        String               @map("business_id") @db.Uuid
+  id              String               @id @default(uuid(7)) @db.Uuid
+  businessId      String               @map("business_id") @db.Uuid
   /// The module that scheduled it, e.g. social, media (contracts SCHEDULED_TASK_MODULES).
-  module            String               @db.VarChar(32)
+  module          String               @db.VarChar(32)
   /// The job name, e.g. media.cleanup.
-  kind              String               @db.VarChar(100)
-  title             String               @db.VarChar(200)
-  status            ScheduledTaskStatus  @default(scheduled)
+  kind            String               @db.VarChar(100)
+  title           String               @db.VarChar(200)
+  status          ScheduledTaskStatus  @default(scheduled)
   /// The job payload (IDs and small settings only, rule 8), kept to queue run now and retry.
-  payload           Json
-  runAt             DateTime             @map("run_at") @db.Timestamptz(3)
+  payload         Json
+  runAt           DateTime             @map("run_at") @db.Timestamptz(3)
   /// 5-field cron pattern for a repeating task, read in `timezone`; null for a one-off task.
-  repeatPattern     String?              @map("repeat_pattern") @db.VarChar(100)
+  repeatPattern   String?              @map("repeat_pattern") @db.VarChar(100)
   /// The business timezone the run time and pattern were set in (CLAUDE.md rule 15).
-  timezone          String               @db.VarChar(64)
-  nextRunAt         DateTime?            @map("next_run_at") @db.Timestamptz(3)
-  lastRunAt         DateTime?            @map("last_run_at") @db.Timestamptz(3)
-  lastResult        ScheduledTaskResult? @map("last_result")
+  timezone        String               @db.VarChar(64)
+  nextRunAt       DateTime?            @map("next_run_at") @db.Timestamptz(3)
+  lastRunAt       DateTime?            @map("last_run_at") @db.Timestamptz(3)
+  lastResult      ScheduledTaskResult? @map("last_result")
   /// A short code (e.g. SERVICE_UNAVAILABLE), never a message with customer data.
-  failureReason     String?              @map("failure_reason") @db.VarChar(200)
-  createdByType     ActorType            @map("created_by_type")
+  failureReason   String?              @map("failure_reason") @db.VarChar(200)
+  createdByType   ActorType            @map("created_by_type")
   /// Who created it (or the user the AI acted for). Not a foreign key: history (D11).
-  createdByUserId   String?              @map("created_by_user_id") @db.Uuid
+  createdByUserId String?              @map("created_by_user_id") @db.Uuid
   /// The approval the task needs, if any (V1 plan 9.7).
-  approvalId        String?              @map("approval_id") @db.Uuid
+  approvalId      String?              @map("approval_id") @db.Uuid
   /// Day 15: the approval of the last reschedule or run now asked for this task (an approval-class
   /// task changed by someone who cannot approve). Pending while that approval is; set in the same
   /// transaction as the approval, so two requests can never both wait. Cleared when it is applied.
-  pendingApprovalId String?              @map("pending_approval_id") @db.Uuid
+  pendingApprovalId String?            @map("pending_approval_id") @db.Uuid
   /// The current BullMQ job (delayed, repeat or run-now), to remove or replace it.
-  queueJobId        String?              @map("queue_job_id") @db.VarChar(200)
+  queueJobId      String?              @map("queue_job_id") @db.VarChar(200)
   /// A system task (e.g. the daily Meta token-health check, day 13): recorded for rule 8 but hidden
   /// from Module 6's list and actions, because the team must not pause or cancel it.
-  hidden            Boolean              @default(false)
-  createdAt         DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt         DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  hidden          Boolean              @default(false)
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   // ON DELETE RESTRICT (D11 item 5): the registry records what ran and why it failed (history); the
   // hard-delete job removes it explicitly.
-  business        Business  @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   // Composite key (D12): the approval is always of the same business. RESTRICT: approvals are history.
-  approval        Approval? @relation("TaskApproval", fields: [businessId, approvalId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  approval Approval? @relation("TaskApproval", fields: [businessId, approvalId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
   // Composite key (D12), RESTRICT like the one above: approvals are history.
   pendingApproval Approval? @relation("TaskPendingChange", fields: [businessId, pendingApprovalId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
 
   /// Day 19: the campaign this task starts.
   campaigns Campaign[]
 
-  @@unique([businessId, id])
   // Module 6 list: by status and next run; filters by module and creation.
   @@index([businessId, status, nextRunAt])
   @@index([businessId, module, createdAt])
+  @@unique([businessId, id])
   @@map("scheduled_tasks")
 }

@@ -37,8 +37,8 @@ model User {
   updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   memberships        Membership[]
-  invitationsCreated Invitation[]         @relation("InvitationInvitedBy")
-  invitationsUsed    Invitation[]         @relation("InvitationAcceptedBy")
+  invitationsCreated Invitation[]  @relation("InvitationInvitedBy")
+  invitationsUsed    Invitation[]  @relation("InvitationAcceptedBy")
   idempotencyKeys    UserIdempotencyKey[]
 
   @@unique([provider, providerUserId])
@@ -64,8 +64,8 @@ model Membership {
   // the "delete my data" job removes memberships first (and keeps every business an Owner).
   user     User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
-  aiNoticePreferences     AiNoticePreference[]
-  notifications           Notification[]
+  aiNoticePreferences AiNoticePreference[]
+  notifications       Notification[]
   notificationPreferences NotificationPreference[]
 
   @@unique([businessId, userId])
@@ -101,7 +101,7 @@ model Invitation {
   // ON DELETE RESTRICT (D11): same, for who accepted.
   acceptedBy User?    @relation("InvitationAcceptedBy", fields: [acceptedByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
-  @@unique([businessId, id])
   @@index([businessId, email])
+  @@unique([businessId, id])
   @@map("invitations")
 }

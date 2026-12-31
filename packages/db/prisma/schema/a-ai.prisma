@@ -40,22 +40,22 @@ model AiModelDefault {
 /// Each AI task's cost tier, credits per unit and notice settings. Global (docs/global-tables.md).
 /// Credits charged for a call = credits_per_unit × units (one request, one image, one page…).
 model AiFeatureTier {
-  id               String   @id @default(uuid(7)) @db.Uuid
-  task             String   @unique @db.VarChar(64)
+  id                String   @id @default(uuid(7)) @db.Uuid
+  task              String   @unique @db.VarChar(64)
   /// The name users see on the usage card and the heavy-task notice, e.g. "Website builder".
-  label            String   @db.VarChar(100)
-  tier             AiTier
-  creditsPerUnit   Int      @map("credits_per_unit")
+  label             String   @db.VarChar(100)
+  tier              AiTier
+  creditsPerUnit    Int      @map("credits_per_unit")
   /// What one unit is: request, image, page, post.
-  unit             String   @db.VarChar(32)
+  unit              String   @db.VarChar(32)
   /// Largest size an estimate or a call may ask for.
-  maxUnits         Int      @default(1) @map("max_units")
+  maxUnits          Int      @default(1) @map("max_units")
   /// Shows the heavy-task notice (estimated credits, Continue / Cancel) before it runs.
-  showsHeavyNotice Boolean  @default(false) @map("shows_heavy_notice")
+  showsHeavyNotice  Boolean  @default(false) @map("shows_heavy_notice")
   /// Revenue-critical work (instant lead replies) keeps running at 100% of the allowance.
-  revenueCritical  Boolean  @default(false) @map("revenue_critical")
-  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revenueCritical   Boolean  @default(false) @map("revenue_critical")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("ai_feature_tiers")
 }
@@ -64,30 +64,30 @@ model AiFeatureTier {
 /// images, our estimated cost and the credits charged. Users see credits only, never tokens or cost
 /// (V1 plan 9.8). Never holds prompts or outputs.
 model AiUsage {
-  id                  String   @id @default(uuid(7)) @db.Uuid
-  businessId          String   @map("business_id") @db.Uuid
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  businessId         String   @map("business_id") @db.Uuid
   /// The user the call was made for, if any. Not a foreign key: usage history must outlive a user,
   /// and "delete my data" clears this column instead of deleting usage (D11).
-  userId              String?  @map("user_id") @db.Uuid
-  task                String   @db.VarChar(64)
-  tier                AiTier
-  provider            String   @db.VarChar(32)
-  model               String   @db.VarChar(100)
-  inputTokens         Int      @default(0) @map("input_tokens")
-  cachedInputTokens   Int      @default(0) @map("cached_input_tokens")
-  outputTokens        Int      @default(0) @map("output_tokens")
-  images              Int      @default(0)
-  audioSeconds        Int      @default(0) @map("audio_seconds")
-  units               Int      @default(1)
+  userId             String?  @map("user_id") @db.Uuid
+  task               String   @db.VarChar(64)
+  tier               AiTier
+  provider           String   @db.VarChar(32)
+  model              String   @db.VarChar(100)
+  inputTokens        Int      @default(0) @map("input_tokens")
+  cachedInputTokens  Int      @default(0) @map("cached_input_tokens")
+  outputTokens       Int      @default(0) @map("output_tokens")
+  images             Int      @default(0)
+  audioSeconds       Int      @default(0) @map("audio_seconds")
+  units              Int      @default(1)
   /// Our estimated cost in millionths of a US dollar (D14: an AI call costs fractions of a cent).
-  estimatedCostMicros Int      @map("estimated_cost_micros")
-  costCurrency        String   @default("USD") @map("cost_currency") @db.Char(3)
-  credits             Int
+  estimatedCostMicros Int     @map("estimated_cost_micros")
+  costCurrency       String   @default("USD") @map("cost_currency") @db.Char(3)
+  credits            Int
   /// The BullMQ job that made the call, if any.
-  jobId               String?  @map("job_id") @db.VarChar(200)
-  correlationId       String   @map("correlation_id") @db.VarChar(128)
-  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt           DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  jobId              String?  @map("job_id") @db.VarChar(200)
+  correlationId      String   @map("correlation_id") @db.VarChar(128)
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   // ON DELETE RESTRICT (D11 item 5): AI usage is history; the hard-delete job removes it explicitly.
   business Business @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)

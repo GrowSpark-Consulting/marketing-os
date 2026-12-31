@@ -110,35 +110,35 @@ model LeadForm {
 /// safety net can never create it twice). Holds Meta's IDs and our outcome; the answers are in
 /// meta_lead_payloads for 30 days, and in the contact and its timeline.
 model MetaLead {
-  id              String                 @id @default(uuid(7)) @db.Uuid
-  businessId      String                 @map("business_id") @db.Uuid
-  metaLeadId      String                 @map("meta_lead_id") @db.VarChar(32)
-  metaFormId      String                 @map("meta_form_id") @db.VarChar(32)
-  metaPageId      String                 @map("meta_page_id") @db.VarChar(32)
-  metaAdId        String?                @map("meta_ad_id") @db.VarChar(32)
-  metaAdsetId     String?                @map("meta_adset_id") @db.VarChar(32)
-  metaCampaignId  String?                @map("meta_campaign_id") @db.VarChar(32)
-  isOrganic       Boolean                @default(false) @map("is_organic")
+  id             String                 @id @default(uuid(7)) @db.Uuid
+  businessId     String                 @map("business_id") @db.Uuid
+  metaLeadId     String                 @map("meta_lead_id") @db.VarChar(32)
+  metaFormId     String                 @map("meta_form_id") @db.VarChar(32)
+  metaPageId     String                 @map("meta_page_id") @db.VarChar(32)
+  metaAdId       String?                @map("meta_ad_id") @db.VarChar(32)
+  metaAdsetId    String?                @map("meta_adset_id") @db.VarChar(32)
+  metaCampaignId String?                @map("meta_campaign_id") @db.VarChar(32)
+  isOrganic      Boolean                @default(false) @map("is_organic")
   /// Our form, when we know it.
-  leadFormId      String?                @map("lead_form_id") @db.Uuid
+  leadFormId     String?                @map("lead_form_id") @db.Uuid
   /// The contact it created or matched; null for `no_contact`.
-  contactId       String?                @map("contact_id") @db.Uuid
-  contactOutcome  MetaLeadContactOutcome @map("contact_outcome")
+  contactId      String?                @map("contact_id") @db.Uuid
+  contactOutcome MetaLeadContactOutcome @map("contact_outcome")
   /// Consent given by ticking the form's box for the channel (D19: never from a phone or email alone).
-  consentWhatsapp Boolean                @default(false) @map("consent_whatsapp")
-  consentEmail    Boolean                @default(false) @map("consent_email")
-  via             MetaLeadVia
+  consentWhatsapp Boolean               @default(false) @map("consent_whatsapp")
+  consentEmail    Boolean               @default(false) @map("consent_email")
+  via            MetaLeadVia
   /// Meta's `created_time`: when the person sent the form.
-  submittedAt     DateTime               @map("submitted_at") @db.Timestamptz(3)
-  receivedAt      DateTime               @default(now()) @map("received_at") @db.Timestamptz(3)
-  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  submittedAt    DateTime               @map("submitted_at") @db.Timestamptz(3)
+  receivedAt     DateTime               @default(now()) @map("received_at") @db.Timestamptz(3)
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   // ON DELETE RESTRICT (D11): personal data; removed with its contact (erase) or by the hard delete.
-  business Business         @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  business Business          @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   // Composite keys (D12). RESTRICT: never SET NULL on a composite key (it would clear business_id).
-  form     LeadForm?        @relation(fields: [businessId, leadFormId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
-  contact  Contact?         @relation(fields: [businessId, contactId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  form     LeadForm?         @relation(fields: [businessId, leadFormId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  contact  Contact?          @relation(fields: [businessId, contactId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
   payload  MetaLeadPayload?
 
   @@unique([businessId, metaLeadId])

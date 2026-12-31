@@ -98,9 +98,9 @@ model BrainService {
   // ON DELETE CASCADE (D11): Brain content.
   business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
-  @@unique([businessId, id])
   // The list: oldest first, cursor on id (UUID v7 follows creation time).
   @@index([businessId, deletedAt, id])
+  @@unique([businessId, id])
   @@map("brain_services")
 }
 
@@ -124,8 +124,8 @@ model BrainOffer {
   // ON DELETE CASCADE (D11): Brain content.
   business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
-  @@unique([businessId, id])
   @@index([businessId, deletedAt, id])
+  @@unique([businessId, id])
   @@map("brain_offers")
 }
 
@@ -147,8 +147,8 @@ model BrainAudience {
   // ON DELETE CASCADE (D11): Brain content.
   business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
-  @@unique([businessId, id])
   @@index([businessId, deletedAt, id])
+  @@unique([businessId, id])
   @@map("brain_audiences")
 }
 
@@ -158,20 +158,20 @@ model BrainAudience {
 /// search is exact over one business's chunks (D17; Prisma cannot describe an HNSW index, so one
 /// added by hand would show as drift).
 model BrainChunk {
-  id          String                                 @id @default(uuid(7)) @db.Uuid
-  businessId  String                                 @map("business_id") @db.Uuid
+  id          String                                  @id @default(uuid(7)) @db.Uuid
+  businessId  String                                  @map("business_id") @db.Uuid
   /// What the text came from: a field key (`profile.description`) or an item (`service:<id>`).
-  sourceKey   String                                 @map("source_key") @db.VarChar(100)
+  sourceKey   String                                  @map("source_key") @db.VarChar(100)
   /// Order of the piece within its source.
   position    Int
   content     String
   /// SHA-256 of `content`: unchanged text is not embedded again.
-  contentHash String                                 @map("content_hash") @db.Char(64)
+  contentHash String                                  @map("content_hash") @db.Char(64)
   /// The embedding model (from ai_model_defaults); a model change re-embeds everything.
-  model       String                                 @db.VarChar(100)
+  model       String                                  @db.VarChar(100)
   embedding   Unsupported("extensions.vector(1536)")
-  createdAt   DateTime                               @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime                               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt   DateTime                                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime                                @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   // ON DELETE CASCADE (D11): derived data, rebuilt from the Brain.
   business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
@@ -231,7 +231,7 @@ model BrainWebsiteScan {
   updatedAt         DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   // ON DELETE CASCADE (D11): Brain content.
-  business   Business          @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  business   Business         @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   sources    BrainSourceText[]
   foundItems BrainFoundItem[]
 
@@ -267,7 +267,7 @@ model BrainBrochure {
 
   // ON DELETE CASCADE (D11): Brain content; the file is removed by the DELETE route or the
   // business hard-delete job.
-  business   Business          @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  business   Business         @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   sources    BrainSourceText[]
   foundItems BrainFoundItem[]
 
