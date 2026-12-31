@@ -105,8 +105,7 @@ export function SubmitCampaign({
       openCampaign(now.campaignId);
       return null;
     }
-    // `typeof`: the server always sends it, but the shared type does not promise it yet.
-    if (typeof draft.version === 'number' && now.version === draft.version) return draft.version;
+    if (now.version === draft.version) return draft.version;
     setRefusal(
       notSent(
         'This campaign was changed a moment ago, and nothing was submitted. You see the new version now: check it, then submit again.',

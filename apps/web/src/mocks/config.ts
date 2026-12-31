@@ -18,6 +18,7 @@ export const MOCK_GROUPS = [
   'contact-imports',
   'contacts',
   'lead-forms',
+  'lead-replies',
   'media',
   'meta-dashboard',
   'onboarding',
