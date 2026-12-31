@@ -8,13 +8,13 @@
  *
  * | Call                                                  | Body or query                         | Answer               |
  * | ----------------------------------------------------- | ------------------------------------- | -------------------- |
- * | `GET /pages`                                          |                                       | `pageListSchema`     |
+ * | `GET /pages`                                          |                                       | `sitePageListSchema`     |
  * | `POST /pages`                                         | `createPageRequestSchema`; IK         | 201 `pageSchema`     |
  * | `GET /pages/{pageId}`                                 |                                       | `pageSchema`         |
  * | `PATCH /pages/{pageId}`                               | `updatePageRequestSchema`             | `pageSchema`         |
  * | `POST /pages/{pageId}/duplicate`                      | `duplicatePageRequestSchema`; IK      | 201 `pageSchema`     |
  * | `DELETE /pages/{pageId}`                              | `?draftVersion=`                      | 204                  |
- * | `PUT /navigation`                                     | `updateNavigationRequestSchema`       | `pageListSchema`     |
+ * | `PUT /navigation`                                     | `updateNavigationRequestSchema`       | `sitePageListSchema`     |
  * | `POST /pages/{pageId}/sections`                       | `addSectionRequestSchema`; IK         | 201 `pageSchema`     |
  * | `PATCH /pages/{pageId}/sections/{sectionId}`          | `updateSectionRequestSchema`          | `pageSchema`         |
  * | `POST /pages/{pageId}/sections/{sectionId}/duplicate` | `{ draftVersion }`; IK                | 201 `pageSchema`     |
@@ -129,12 +129,12 @@ export const pageSchema = pageSummarySchema.safeExtend({
 export type Page = z.infer<typeof pageSchema>;
 
 /** All pages of a site, menu pages first in menu order, then the others by path. Not paginated: at most 50. */
-export const pageListSchema = z.strictObject({
+export const sitePageListSchema = z.strictObject({
   data: z.array(pageSummarySchema).max(SITE_LIMITS.pagesPerSite),
   nextCursor: z.null(),
   siteDraftVersion: z.int().positive(),
 });
-export type PageList = z.infer<typeof pageListSchema>;
+export type SitePageList = z.infer<typeof sitePageListSchema>;
 
 const pageTitle = lineText(80).pipe(z.string().min(1));
 
