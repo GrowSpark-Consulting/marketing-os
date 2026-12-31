@@ -27,6 +27,7 @@
 | Lower the budget of a running campaign                                      | runs                        | runs          | approval   | approval   | within limits |
 | Pause a campaign                                                            | runs                        | runs          | approval   | approval   | approval      |
 | Resume, try again, delete one that never ran                                | runs                        | runs          | approval   | approval   | within limits |
+| Start again after an Owner or Admin stopped the planned start (D48)         | runs                        | never         | never      | never      | never         |
 | Broadcast to a segment (WhatsApp, email)                                    | runs after confirming       | approval      | approval   | approval   | within limits |
 | Website or web address live                                                 | runs after confirming       | approval      | approval   | approval   | approval      |
 | Monthly content plan or blog plan                                           | runs                        | approval      | approval   | approval   | approval      |

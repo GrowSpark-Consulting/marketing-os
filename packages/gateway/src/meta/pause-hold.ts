@@ -8,6 +8,9 @@
  *   passed and it runs, or its start is planned again. Until then every other way to start it is refused
  *   with 409 `campaign_on_hold`.
  * - Switching it on in Ads Manager does not lift it: it then runs and is still on hold here.
+ * - `start_stopped` (D48): an Owner or Admin paused or cancelled its planned start in Scheduled Tasks. The same
+ *   hold, except that they may also start the paused task again there, which lifts it (campaign-schedule.ts).
+ *   The API sends it as `pause_all` with its own reason, until Dev B's screens know the new value.
  */
 import { hasPermission, type CampaignHold, type CampaignHoldKind } from '@marketing-os/contracts';
 import { getContext } from '@marketing-os/core';
@@ -16,6 +19,8 @@ import { roleOf } from '../policy.js';
 import { onHold, onHoldError } from './campaign-store.js';
 import { limitUse } from './monthly-limit.js';
 
+/** As the database names it: one more than the API sends (`start_stopped`). */
+type HoldKind = NonNullable<Campaign['holdKind']>;
 type Held = Pick<
   Campaign,
   'holdKind' | 'heldAt' | 'heldByType' | 'heldByUserId' | 'holdReason' | 'status'
@@ -25,17 +30,24 @@ type Held = Pick<
 const WHY = {
   pause_all: '"Pause all campaigns" stopped it.',
   monthly_limit: 'The ad account reached its monthly spend limit.',
-} as const satisfies Record<CampaignHoldKind, string>;
+  start_stopped: 'An Owner or Admin stopped its planned start.',
+} as const satisfies Record<HoldKind, string>;
 const LIFT = {
   pause_all: 'An Owner or Admin has to resume it.',
   monthly_limit:
     'Raise the limit or wait for the new month. Then an Owner or Admin has to resume it.',
-} as const satisfies Record<CampaignHoldKind, string>;
+  start_stopped: 'An Owner or Admin has to resume it.',
+} as const satisfies Record<HoldKind, string>;
+const SENT_AS = {
+  pause_all: 'pause_all',
+  monthly_limit: 'monthly_limit',
+  start_stopped: 'pause_all',
+} as const satisfies Record<HoldKind, CampaignHoldKind>;
 
 export function holdView(row: Held, names: ReadonlyMap<string, string>): CampaignHold | null {
   if (row.holdKind === null || row.heldAt === null || !onHold(row)) return null;
   return {
-    kind: row.holdKind,
+    kind: SENT_AS[row.holdKind],
     at: row.heldAt.toISOString(),
     by: {
       type: row.heldByType ?? 'system',
@@ -46,7 +58,7 @@ export function holdView(row: Held, names: ReadonlyMap<string, string>): Campaig
   };
 }
 
-export const onHoldConflict = (kind: CampaignHoldKind) =>
+export const onHoldConflict = (kind: HoldKind) =>
   onHoldError(`This campaign is on hold. ${WHY[kind]} ${LIFT[kind]}`);
 
 /** While it is on hold nothing goes on, except through `assertMayLift`. */

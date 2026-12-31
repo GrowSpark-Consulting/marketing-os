@@ -45,6 +45,11 @@
       "types": "./dist/site-hosts.d.ts",
       "default": "./dist/site-hosts.js"
     },
+    "./task-recovery": {
+      "@marketing-os/source": "./src/task-recovery.ts",
+      "types": "./dist/task-recovery.d.ts",
+      "default": "./dist/task-recovery.js"
+    },
     "./testing": {
       "@marketing-os/source": "./src/testing.ts",
       "types": "./dist/testing.d.ts",

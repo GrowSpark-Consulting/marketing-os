@@ -159,6 +159,7 @@ export {
   type SegmentRow,
   type Segments,
 } from './segments/service.js';
+export { createSegmentSuggest } from './segments/suggest.js';
 export { asSystem, asSystemIn } from './system-context.js';
 export {
   AI_TEST_TASK,
@@ -339,6 +340,7 @@ export {
   type TaskActionResult,
 } from './scheduled-tasks/registry.js';
 export {
+  restartStoppedAction,
   SCHEDULED_TASK_CHANGE_ACTION,
   scheduledTaskChangeAction,
   scheduledTaskChangeHandler,

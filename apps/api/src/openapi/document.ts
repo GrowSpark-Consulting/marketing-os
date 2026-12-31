@@ -212,6 +212,8 @@ import {
   segmentListSchema,
   segmentPreviewSchema,
   segmentSchema,
+  segmentSuggestionSchema,
+  suggestSegmentRequestSchema,
   updateSegmentRequestSchema,
 } from '@marketing-os/contracts';
 import {
@@ -660,6 +662,13 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
     body: previewSegmentRequestSchema,
     status: 200,
     response: segmentPreviewSchema,
+  },
+  suggestSegment: {
+    summary:
+      'AI turns a plain sentence into segment rules, with how it was read (Owner, Admin, Editor); saves nothing. 503 ai_paused, ai_unavailable, ai_answer_unusable',
+    body: suggestSegmentRequestSchema,
+    status: 200,
+    response: segmentSuggestionSchema,
   },
   getSegment: { summary: 'Get a segment', status: 200, response: segmentSchema },
   updateSegment: {

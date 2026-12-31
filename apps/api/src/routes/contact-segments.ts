@@ -3,6 +3,7 @@
  *   GET    …/contacts/segments                       by name
  *   POST   …/contacts/segments                       create (drafts.write), Idempotency-Key
  *   POST   …/contacts/segments/preview               count and first contacts of rules that are not saved
+ *   POST   …/contacts/segments/suggest               AI turns a sentence into rules, saves nothing (drafts.write)
  *   GET    …/contacts/segments/{segmentId}
  *   PATCH  …/contacts/segments/{segmentId}           (drafts.write)
  *   DELETE …/contacts/segments/{segmentId}           (drafts.write)
@@ -23,11 +24,14 @@ import {
   segmentPresetKeySchema,
   segmentPreviewSchema,
   segmentSchema,
+  segmentSuggestionSchema,
+  suggestSegmentRequestSchema,
   updateSegmentRequestSchema,
   type Segment,
 } from '@marketing-os/contracts';
+import type { Ai } from '@marketing-os/ai';
 import { getContext } from '@marketing-os/core';
-import { createSegments, type SegmentRow } from '@marketing-os/gateway';
+import { createSegments, createSegmentSuggest, type SegmentRow } from '@marketing-os/gateway';
 import type { RequestHandler } from 'express';
 import { parseInput, sendJson, sendNoContent } from '../http.js';
 import { actorView, toListItems } from '../services/contacts.js';
@@ -54,6 +58,7 @@ export interface SegmentHandlers {
   list: RequestHandler;
   create: RequestHandler;
   preview: RequestHandler;
+  suggest: RequestHandler;
   get: RequestHandler<SegmentParams>;
   update: RequestHandler<SegmentParams>;
   remove: RequestHandler<SegmentParams>;
@@ -61,8 +66,12 @@ export interface SegmentHandlers {
   contacts: RequestHandler<SegmentParams>;
 }
 
-export function createSegmentHandlers(options: { now: () => Date }): SegmentHandlers {
+export function createSegmentHandlers(options: {
+  now: () => Date;
+  ai: Pick<Ai, 'generateJson'>;
+}): SegmentHandlers {
   const segments = createSegments(options);
+  const suggestSegment = createSegmentSuggest(options);
   const one = async (row: SegmentRow) => toSegment(row, await namesFor([row]));
 
   const list: RequestHandler = async (req, res) => {
@@ -85,6 +94,10 @@ export function createSegmentHandlers(options: { now: () => Date }): SegmentHand
       ...counted,
       contacts: await toListItems(getContext().db, contacts),
     });
+  };
+  const suggest: RequestHandler = async (req, res) => {
+    const input = parseInput(suggestSegmentRequestSchema, req.body);
+    sendJson(res, segmentSuggestionSchema, await suggestSegment(input));
   };
   const get: RequestHandler<SegmentParams> = async (req, res) => {
     sendJson(res, segmentSchema, await one(await segments.get(req.params.segmentId)));
@@ -109,5 +122,5 @@ export function createSegmentHandlers(options: { now: () => Date }): SegmentHand
       nextCursor,
     });
   };
-  return { list, create, preview, get, update, remove, count, contacts };
+  return { list, create, preview, suggest, get, update, remove, count, contacts };
 }

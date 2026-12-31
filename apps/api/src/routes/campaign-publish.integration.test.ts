@@ -1214,6 +1214,127 @@ describe('a start in the future', () => {
     expect((await get(campaign)).status).toBe('active');
   });
 
+  describe('stopped in Scheduled Tasks (D48)', () => {
+    let admin: TestUser;
+    beforeAll(async () => {
+      admin = h.user('stopped-start-admin');
+      await h.addMember(b.id, b.owner, admin, 'admin');
+    });
+    const on = (c: Campaign, action: string, as = b.owner) =>
+      b.call('post', `/scheduled-tasks/${c.scheduledTaskId ?? ''}/${action}`, {}, as);
+    const done = async (res: ReturnType<typeof on>, status = 200) => {
+      const answer = await res;
+      expect(answer.status, JSON.stringify(answer.body)).toBe(status);
+    };
+    const heldFor = async (c: Campaign) => {
+      for (const action of ['resume', 'run-now']) {
+        expectError(await on(c, action, b.editor), 409, 'CONFLICT', 'campaign_on_hold');
+      }
+      expectError(await act(c, 'resume', b.editor), 409, 'CONFLICT', 'campaign_on_hold');
+      expectError(await act(c, 'retry', b.editor), 409, 'CONFLICT', 'campaign_on_hold');
+    };
+
+    it('paused by an Admin: an Editor cannot start it, an Owner resumes it there', async () => {
+      const { start, campaign } = await planned();
+      await done(on(campaign, 'pause', admin));
+      expect(await get(campaign)).toMatchObject({
+        status: 'scheduled',
+        // Sent as `pause_all` until the screens know the new kind; the reason says what happened.
+        hold: {
+          kind: 'pause_all',
+          by: { type: 'user', name: admin.name },
+          reason:
+            'An Owner or Admin stopped its planned start. An Owner or Admin has to resume it.',
+        },
+        actions: { retry: false, resume: true },
+      });
+      await heldFor(campaign);
+      expect((await task(campaign)).status).toBe('paused');
+      await done(on(campaign, 'resume'));
+      expect(await get(campaign)).toMatchObject({ status: 'scheduled', hold: null });
+      expect(await task(campaign)).toMatchObject({
+        status: 'scheduled',
+        runAt: start.at.toISOString(),
+      });
+      // Free again: what an Editor pauses, an Editor resumes.
+      await done(on(campaign, 'pause', b.editor));
+      expect((await get(campaign)).hold).toBeNull();
+      await done(on(campaign, 'resume', b.editor));
+      // The run from before the pause is refused; the new one starts it.
+      await expect(at(new Date(start.at.getTime() + 60_000))).rejects.toThrow('task_not_current');
+      await act(campaign, 'delete-created');
+      await h.database.forBusiness(b.id).outboxEvent.updateMany({
+        where: { sentAt: null },
+        data: { sentAt: new Date() },
+      });
+    });
+
+    it('run now by an Owner lifts it, within the monthly limit only', async () => {
+      const { campaign } = await planned();
+      await done(on(campaign, 'pause'));
+      await cap(1_000);
+      expectError(await on(campaign, 'run-now'), 409, 'CONFLICT', 'monthly_spend_limit_exceeded');
+      expectError(await on(campaign, 'resume'), 409, 'CONFLICT', 'monthly_spend_limit_exceeded');
+      expect((await get(campaign)).hold).not.toBeNull();
+      await cap(1_000_000_000);
+      await done(on(campaign, 'run-now'));
+      await h.deliverEmails();
+      expect(await get(campaign)).toMatchObject({ status: 'active', hold: null });
+    });
+
+    it('cancelled by an Owner: only an Owner or Admin plans it again, from the campaign', async () => {
+      const { start, campaign } = await planned();
+      await done(on(campaign, 'cancel'));
+      expect(await get(campaign)).toMatchObject({
+        status: 'scheduled',
+        hold: { by: { name: b.owner.name } },
+        actions: { retry: false, resume: true },
+      });
+      expectError(await act(campaign, 'retry', b.editor), 409, 'CONFLICT', 'campaign_on_hold');
+      expectError(await act(campaign, 'resume', b.editor), 409, 'CONFLICT', 'campaign_on_hold');
+      const again = await act(campaign, 'resume', admin);
+      expect(again.status, JSON.stringify(again.body)).toBe(202);
+      // The run it had before the cancel is refused; the campaign itself is planned again.
+      await h.deliverEmails();
+      const plannedAgain = await get(campaign);
+      expect(plannedAgain).toMatchObject({
+        status: 'scheduled',
+        hold: null,
+        startsAt: start.at.toISOString(),
+      });
+      expect(plannedAgain.scheduledTaskId).not.toBe(campaign.scheduledTaskId);
+    });
+
+    it('a request from before the pause cannot start it, whoever approves it', async () => {
+      const { campaign } = await planned();
+      const asked = await on(campaign, 'run-now', b.editor);
+      expect(asked.status, JSON.stringify(asked.body)).toBe(202);
+      const { pendingChange } = asked.body as { pendingChange: { approvalId: string } };
+      await done(on(campaign, 'pause'));
+      const approval = `/approvals/${pendingChange.approvalId}`;
+      expectError(
+        await b.call('post', `${approval}/approve`, {}, b.owner),
+        409,
+        'CONFLICT',
+        'campaign_on_hold',
+      );
+      await b.call('post', `${approval}/cancel`, {}, b.editor);
+      await act(campaign, 'delete-created');
+      await h.deliverEmails();
+      expect(switchedOn()).toEqual([]);
+    });
+
+    it('paused by an Editor, then cancelled by the Owner: from then on it is held', async () => {
+      const { campaign } = await planned();
+      await done(on(campaign, 'pause', b.editor));
+      expect((await get(campaign)).hold).toBeNull();
+      await done(on(campaign, 'cancel'));
+      expect((await get(campaign)).hold).not.toBeNull();
+      await act(campaign, 'delete-created');
+      await h.deliverEmails();
+    });
+  });
+
   it('stopped while it was being made: an Owner’s resume goes on where it stopped', async () => {
     const waiting = await submit(await ready());
     await b.call('post', '/campaigns/pause-all', {}, b.owner);

@@ -37,6 +37,7 @@ interface GuardLists {
   META_WEBHOOKS_MODULE: string;
   META_FORWARDER_MODULE: string;
   SITE_HOSTS_MODULE: string;
+  TASK_RECOVERY_MODULE: string;
   TESTING_MODULE: string;
   ALLOWED_SUBPATH_IMPORTERS: Record<string, string[]>;
   FORBIDDEN_MODULES: string[];
@@ -277,6 +278,7 @@ describe('import guard', async () => {
     ['the Meta lead-webhook store (day 16)', 'META_WEBHOOKS_MODULE', ['apps/api/', 'apps/worker/']],
     ['the forwarder store (day 22)', 'META_FORWARDER_MODULE', ['apps/api/', 'apps/worker/']],
     ['the host name lookup (week 6)', 'SITE_HOSTS_MODULE', ['apps/api/', 'apps/worker/']],
+    ['the scheduled tasks to recover (D49)', 'TASK_RECOVERY_MODULE', ['apps/worker/']],
     [
       'the throwaway database for tests (week 5)',
       'TESTING_MODULE',

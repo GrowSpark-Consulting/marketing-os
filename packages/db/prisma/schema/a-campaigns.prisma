@@ -218,10 +218,12 @@ enum CampaignPauseReason {
   @@map("campaign_pause_reason")
 }
 
-/// Day 21 (D31): what put a campaign on hold (contracts CAMPAIGN_HOLD_KINDS).
+/// Day 21 (D31): what put a campaign on hold. The API sends contracts CAMPAIGN_HOLD_KINDS (pause-hold.ts).
 enum CampaignHoldKind {
   pause_all
   monthly_limit
+  /// An Owner or Admin paused or cancelled its planned start in Scheduled Tasks (D48).
+  start_stopped
 
   @@map("campaign_hold_kind")
 }

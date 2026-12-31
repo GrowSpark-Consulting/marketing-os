@@ -9,7 +9,7 @@
  * The same lists drive packages/db/src/guards.test.ts, which also scans apps/web and apps/sites
  * (linted by Developer B's Next.js config, not by this one).
  *
- * Eight exceptions, each a narrow subpath of packages/db (also listed in CLAUDE.md rule 8 and D14;
+ * Nine exceptions, each a narrow subpath of packages/db (also listed in CLAUDE.md rule 8 and D14;
  * packages/db/src/guards.test.ts checks every importer):
  * - D13: packages/vault may import `@marketing-os/db/vault-store`, the only code that reads the
  *   encrypted secret columns.
@@ -30,6 +30,8 @@
  *   reads the Meta IDs of the Pages linked on this deployment across businesses (D23).
  * - Week 6: apps/api and apps/worker may import `@marketing-os/db/site-hosts`: a visitor's request names a host, not
  *   a business, so finding the website reads the business and site ID of the live claim of that host (D38).
+ * - Week 11: apps/worker alone may import `@marketing-os/db/task-recovery`: after Redis lost its jobs, the hourly pass
+ *   reads the IDs of the scheduled tasks of every business to queue those whose job is gone (D49).
  * - Week 5: two large tests, by name, may import `@marketing-os/db/testing`: a throwaway database (local server only).
  * Nothing else may.
  */
@@ -75,6 +77,10 @@ export const META_FORWARDER_FILES = ['apps/api/**', 'apps/worker/**'];
 export const SITE_HOSTS_MODULE = '@marketing-os/db/site-hosts';
 export const SITE_HOSTS_FILES = ['apps/api/**', 'apps/worker/**'];
 
+/** The scheduled tasks whose job may be lost, and the only files allowed to import it (D49). */
+export const TASK_RECOVERY_MODULE = '@marketing-os/db/task-recovery';
+export const TASK_RECOVERY_FILES = ['apps/worker/**'];
+
 /** The throwaway database for tests and the only files allowed to import it (week 5). */
 export const TESTING_MODULE = '@marketing-os/db/testing';
 export const TESTING_FILES = [
@@ -92,6 +98,7 @@ export const ALLOWED_SUBPATH_IMPORTERS = {
   [META_WEBHOOKS_MODULE]: ['apps/api/', 'apps/worker/'],
   [META_FORWARDER_MODULE]: ['apps/api/', 'apps/worker/'],
   [SITE_HOSTS_MODULE]: ['apps/api/', 'apps/worker/'],
+  [TASK_RECOVERY_MODULE]: ['apps/worker/'],
   [TESTING_MODULE]: TESTING_FILES,
 };
 
@@ -163,6 +170,7 @@ export const workerDatabaseGuardRules = guardRules([
   `!${META_WEBHOOKS_MODULE}`,
   `!${META_FORWARDER_MODULE}`,
   `!${SITE_HOSTS_MODULE}`,
+  `!${TASK_RECOVERY_MODULE}`,
 ]);
 
 /**

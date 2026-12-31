@@ -114,6 +114,13 @@ export {
   type ExplainNumberInput,
 } from './dashboard-explain.js';
 export {
+  SEGMENT_SUGGEST_AI_TASK,
+  readSegmentIdea,
+  suggestSegment,
+  type SegmentIdea,
+  type SuggestSegmentInput,
+} from './segment-suggest.js';
+export {
   ONBOARDING_CHOICE_AI_TASK,
   ONBOARDING_CONTEXT_MAX_CHARS,
   ONBOARDING_FOLLOW_UP_AI_TASK,

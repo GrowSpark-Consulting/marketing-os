@@ -61,6 +61,8 @@
  * On hold (day 21, D31)
  * - "Pause all" and the monthly limit put every campaign they stop on hold: `hold` says what did it, who,
  *   when and why. A pause of one campaign does not.
+ * - So does an Owner or Admin who pauses or cancels a start still to come in Scheduled Tasks (D48): `kind` is
+ *   `pause_all` for now, `reason` says what happened. Resuming or running that task there lifts it, for them.
  * - While `hold` is set, Retry, a resume by an Editor and everything the AI asks for answer 409
  *   `campaign_on_hold`, and approvals asked for before it can no longer resume it.
  * - Only an Owner or Admin lifts it, with …/resume (`actions.resume`), whatever the status is: a paused

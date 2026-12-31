@@ -35,6 +35,7 @@ import { adSpendOf } from '../ad-guardrails.js';
 import {
   adActionOfStart,
   assertStartNotHeld,
+  liftStoppedStart,
   moveCampaignStart,
 } from '../meta/campaign-schedule.js';
 import { metaCampaignStartJob } from '../meta/jobs.js';
@@ -151,6 +152,8 @@ export interface ApplyMeta {
   approvalId?: string;
   selfApproved?: boolean;
   autopilot?: boolean;
+  /** It ends the hold of a campaign whose start an Owner or Admin stopped here (D48). */
+  liftsHold?: boolean;
 }
 
 const ACTIVITY: Record<ScheduledTaskChange, string> = {
@@ -207,6 +210,7 @@ export async function applyChange(
     if (row.kind === metaCampaignStartJob.name && change !== 'retry') {
       await moveCampaignStart(tx, row.id, runFor);
     }
+    if (meta.liftsHold === true) await liftStoppedStart(tx, row.id);
     await recordActivity(
       ACTIVITY[change],
       { type: 'scheduled_task', id: row.id },
@@ -224,6 +228,7 @@ export async function applyChange(
         ...(meta.approvalId === undefined ? {} : { approvalId: meta.approvalId }),
         ...(meta.selfApproved === undefined ? {} : { selfApproved: meta.selfApproved }),
         ...(meta.autopilot === true ? { autopilot: true } : {}),
+        ...(meta.liftsHold === true ? { holdLifted: 'start_stopped' } : {}),
       },
       tx,
     );
@@ -331,8 +336,47 @@ export function scheduledTaskChangeAction(now: () => Date = () => new Date()) {
         now(),
         pendingId,
       );
-      await assertStartNotHeld(row.id, input.change);
+      await assertStartNotHeld(row.id, input.change, now(), pendingId !== null);
     },
+  });
+}
+
+export const RESTART_STOPPED_ACTION = 'meta.campaign.restart_stopped';
+
+const restartInputSchema = z.strictObject({
+  taskId: z.uuid(),
+  taskTitle: z.string().max(200),
+  /** Null: now. */
+  runAt: isoDate.nullable(),
+});
+
+/**
+ * Starting a campaign's planned start again after an Owner or Admin stopped it (D48). Who may is a row of the
+ * policy table (Owner and Admin; nobody else can even ask), and the spend limits are checked for the new start.
+ * The registry applies it itself, so the job below is never queued.
+ */
+export function restartStoppedAction(now: () => Date = () => new Date()) {
+  return defineAction({
+    type: RESTART_STOPPED_ACTION,
+    permission: 'approvals.decide',
+    needsApproval: false,
+    authorizeOnly: true,
+    input: restartInputSchema,
+    job: scheduledTaskChangeJob,
+    toJobPayload: (input, base) => ({
+      ...base,
+      taskId: input.taskId,
+      change: 'run_now' as const,
+      runAt: null,
+      pattern: null,
+    }),
+    describe: (input) => ({
+      title: `Start again: ${input.taskTitle}`.slice(0, 200),
+      summary: 'Start a campaign again whose planned start was stopped.',
+      details: [{ label: 'Task', value: input.taskTitle }],
+    }),
+    adAction: (input) =>
+      adActionOfStart(input.taskId, input.runAt === null ? null : new Date(input.runAt), now()),
   });
 }
 
@@ -349,7 +393,7 @@ export function scheduledTaskChangeHandler(now: () => Date = () => new Date()) {
     let applied = false;
     try {
       assertChangeAllowed(row, payload.change, runAt, payload.pattern, at, payload.approvalId);
-      await assertStartNotHeld(row.id, payload.change);
+      await assertStartNotHeld(row.id, payload.change, at, true);
       applied = await applyChange(row, payload.change, runAt, payload.pattern, at, {
         ...(payload.approvalId === undefined ? {} : { approvalId: payload.approvalId }),
       });

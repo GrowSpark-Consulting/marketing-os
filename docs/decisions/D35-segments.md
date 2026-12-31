@@ -14,6 +14,8 @@ Contract: `packages/contracts/src/shared/segments.ts`. How to send to one: `docs
 - Create, change, delete: `drafts.write` (Owner, Admin, Editor), logged with the name and the changed fields, never the values. Everyone reads.
 - **Four ready segments** are copied into every business (platform setting `contacts.segment_presets`). They are ordinary segments after that.
 
+- **31 Dec 2026 (D47):** AI can turn a plain sentence into rules. It fills the builder; a person checks and saves.
+
 ## Who receives a message
 
 - `segments.resolve` pages through the segment and passes every page through `consent.filterEligible`; the others are counted by reason.

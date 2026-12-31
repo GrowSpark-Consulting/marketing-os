@@ -11,10 +11,11 @@ import {
   segmentListSchema,
   segmentPreviewSchema,
   segmentSchema,
+  segmentSuggestionSchema,
   type Segment,
 } from '@marketing-os/contracts';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createHarness, expectError, type TestUser } from '../test/accounts-harness.js';
 
 const h = createHarness();
@@ -256,5 +257,110 @@ describe('where a contact came from', () => {
     expect(await credit()).toEqual(sold);
     await status({ status: 'lost' });
     expect(await credit()).toEqual([null, null]);
+  });
+});
+
+describe('suggest a segment from a sentence (D47)', () => {
+  const SENTENCE = { sentence: 'A-list people from Chennai who like red' };
+  const rule = (part: object) => ({
+    field: 'city',
+    op: 'is',
+    touch: 'last',
+    channel: 'whatsapp',
+    custom_field: '',
+    values: ['Chennai'],
+    amount: 0,
+    unit: 'days',
+    from: '',
+    to: '',
+    ...part,
+  });
+  const ANSWER = {
+    name: 'A-list in Chennai',
+    why: 'I used your tag A-list.',
+    match: 'all',
+    groups: [
+      { match: 'all', rules: [rule({}), rule({ field: 'tag', op: 'any', values: ['T1'] })] },
+    ],
+    left_out: ['who like red'],
+  };
+  const suggest = (user: TestUser = owner, body: object = SENTENCE, id = businessId) =>
+    call('post', url('/suggest', id), user, body);
+  let vip: string;
+  beforeAll(async () => {
+    // The tests above delete their tag.
+    await contact({ name: 'Divya', phone: '98400 71009', city: 'Chennai', tags: ['A-list'] });
+    const tags = await call('get', `/api/v1/businesses/${businessId}/contacts/tags?q=A-list`);
+    vip = (tags.body as { data: { id: string }[] }).data[0]?.id ?? '';
+  });
+  beforeEach(() => {
+    h.aiProvider.reset();
+  });
+
+  it.each([
+    ['owner', owner],
+    ['admin', admin],
+    ['editor', editor],
+  ])(
+    '%s: gets rules the preview accepts; nothing is saved, no contact is shown to the AI',
+    async (_role, user) => {
+      h.aiProvider.answerJson(ANSWER);
+      const before = await h.database.forBusiness(businessId).contactSegment.count();
+      const res = await suggest(user);
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      const { suggestion, leftOut, credits } = segmentSuggestionSchema.parse(res.body);
+      expect(suggestion).toEqual({
+        name: ANSWER.name,
+        why: ANSWER.why,
+        rules: {
+          match: 'all',
+          items: [
+            { field: 'city', op: 'is', values: ['Chennai'] },
+            { field: 'tag', op: 'any', tagIds: [vip] },
+          ],
+        },
+      });
+      expect([leftOut, credits]).toEqual([['who like red'], 1]);
+      const preview = await call('post', url('/preview'), user, { rules: suggestion?.rules });
+      expect(segmentPreviewSchema.parse(preview.body).contacts.map((c) => c.name)).toEqual([
+        'Divya',
+      ]);
+      expect(await h.database.forBusiness(businessId).contactSegment.count()).toBe(before);
+      const input = h.aiProvider.calls[0]?.input ?? '';
+      expect(input).toContain('T1: A-list');
+      expect(input).not.toMatch(/Asha|Divya|\+91|98400|Pune/);
+    },
+  );
+
+  it('is refused before the AI is asked: a Viewer, bad input, another business', async () => {
+    expectError(await suggest(viewer), 403, 'FORBIDDEN');
+    expectError(await suggest(owner, { sentence: ' a ' }), 400, 'VALIDATION_ERROR');
+    expectError(await suggest(owner, { sentence: 'x'.repeat(301) }), 400, 'VALIDATION_ERROR');
+    expectError(await suggest(owner, { ...SENTENCE, save: true }), 400, 'VALIDATION_ERROR');
+    expectError(await suggest(owner, SENTENCE, otherId), 404, 'NOT_FOUND');
+    expect(h.aiProvider.calls).toEqual([]);
+  });
+
+  it('never shows the names of another business to the AI', async () => {
+    h.aiProvider.answerJson({ ...ANSWER, groups: [] });
+    const res = await suggest(other, SENTENCE, otherId);
+    expect(segmentSuggestionSchema.parse(res.body).suggestion).toBeNull();
+    expect(h.aiProvider.calls[0]?.input).toContain('Tags: none');
+  });
+
+  it('says so when AI is down, answers nonsense or is paused by the Owner', async () => {
+    h.aiProvider.failWith('unavailable');
+    expectError(await suggest(), 503, 'SERVICE_UNAVAILABLE', 'ai_unavailable');
+    h.aiProvider.reset();
+    const nonsense = {
+      ...ANSWER,
+      groups: [{ match: 'all', rules: [rule({ values: ['Mumbai'] })] }],
+    };
+    h.aiProvider.answerJson(nonsense, nonsense);
+    expectError(await suggest(), 503, 'SERVICE_UNAVAILABLE', 'ai_answer_unusable');
+    const pause = `/api/v1/businesses/${businessId}/ai/pause`;
+    expect((await call('put', pause, owner, { paused: true })).status).toBe(200);
+    expectError(await suggest(), 409, 'CONFLICT', 'ai_paused_by_owner');
+    expect((await call('put', pause, owner, { paused: false })).status).toBe(200);
   });
 });
