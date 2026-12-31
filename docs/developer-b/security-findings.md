@@ -84,3 +84,27 @@ All on `main` since #53 to #57.
 - Real Meta sign-in, callbacks and signatures from Meta.
 - Cloudflare R2: bucket policy, CORS, the public address.
 - Screen readers. Labels, roles and keyboard use are covered only by component tests.
+
+## Week 4 website module (day 28, 31 Dec 2026)
+
+A code review with the tests named here, on the draft pull requests #100 to #111. Nothing was checked on a deployed
+renderer or API.
+
+| Area                              | Result                                                                                                                                                                                         |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A host shows only its own site    | The renderer reads the host map entry and checks its host, site and version against the snapshot (`apps/sites`, site-loader tests). The host map is written only from live domain claims       |
+| Public form endpoint: business    | From the `Origin` through the live host claim, never from the body; a form of another business through this host is 404 (`forms.integration.test.ts`)                                          |
+| Public form endpoint: CORS        | Only the live origin of that site, no credentials; any other origin gets no CORS header and 404 (same test)                                                                                    |
+| Public form endpoint: limits      | 5 a minute per IP and form, 60 a minute per form; 429 with `Retry-After` (integration test, and a burst test in `public-forms.test.ts`)                                                        |
+| Spam                              | Honeypot, signed start token, minimum fill time; spam gets the same answer and is stored without answers or IP                                                                                 |
+| Stored content cannot run scripts | Section text is rendered as text, links only `http(s):`, `mailto:`, `tel:` and same-site paths; every page has a script policy with a new nonce, and no script runs without it (`csp.test.ts`) |
+| Folder mode                       | A private or internal own-server address is refused when added and at every check (connector-vercel tests)                                                                                     |
+| IP addresses of visitors          | Cleared 90 days after the submission by a hidden task per business (`form.privacy_cleanup`)                                                                                                    |
+
+Open for Week 4:
+
+| #   | Severity | Finding                                                                                                                                                                                                                           | Owner | Next step                                                                                      |
+| --- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ---------------------------------------------------------------------------------------------- |
+| S10 | Low      | In folder mode (mode 2) the renderer passes other paths to the client's own server by name. If that name later points to a private address, Vercel's network fetches it, not ours. The domain check marks such a domain as failed | B     | Take a domain off the host map when its own server stops being public, not only mark it failed |
+| S11 | Medium   | The renderer's R2 token is described as read-only for `sites-published`; nobody has checked the token's real permissions                                                                                                          | A     | Step 4 of the staging runbook §12                                                              |
+| S12 | Low      | The form limits are defaults in code (`PUBLIC_FORM_LIMITS`), not platform settings yet                                                                                                                                            | B     | Read them from `platform_settings` when the settings reader for B's modules exists             |

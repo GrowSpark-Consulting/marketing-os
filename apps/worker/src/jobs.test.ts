@@ -62,6 +62,7 @@ describe('worker job definitions', () => {
       'site.publish',
       'domain.go_live',
       'domain.check',
+      'form.privacy_cleanup',
       'site.hosts',
       'site.offline',
       'contacts.erase',

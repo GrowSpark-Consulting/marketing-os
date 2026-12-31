@@ -47,6 +47,20 @@ describe('proxy', () => {
     expect(full.headers.get('x-middleware-rewrite')).toBeNull();
   });
 
+  it('gives our pages a script policy with a new nonce, and the client server none', async () => {
+    const first = await handleRequest(request('abc.com', '/about'), loaderOf(entryFixture()));
+    const second = await handleRequest(request('abc.com', '/about'), loaderOf(entryFixture()));
+    const policy = first.headers.get('content-security-policy') ?? '';
+    expect(policy).toMatch(/script-src 'self' 'nonce-[A-Za-z0-9+/=]{24}' 'strict-dynamic'/);
+    expect(policy).toBe(first.headers.get('x-middleware-request-content-security-policy'));
+    expect(second.headers.get('content-security-policy')).not.toBe(policy);
+    const passed = await handleRequest(
+      request('abc.com', '/about'),
+      loaderOf(entryFixture({ serve: 'folder', originHost: 'origin.abc.com' })),
+    );
+    expect(passed.headers.get('content-security-policy')).toBeNull();
+  });
+
   it('never passes a request on without an origin', async () => {
     const entry = entryFixture({ serve: 'folder', originHost: null });
     const response = await handleRequest(request('abc.com', '/about'), loaderOf(entry));

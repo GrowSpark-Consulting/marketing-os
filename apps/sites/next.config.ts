@@ -4,8 +4,8 @@ import type { NextConfig } from 'next';
  * Customers' published sites. Every page is built per request from the host map and the published snapshot
  * (`src/lib/site-loader.ts`), so nothing is prerendered at build time and the build needs no storage access.
  *
- * The CSP here covers framing, plugins, <base> and where forms may post. A script policy needs a nonce for Next.js's
- * own inline scripts plus the Meta Pixel and GA4 hosts; it is part of the Day 28 security pass.
+ * The CSP here covers framing, plugins, <base> and where forms may post, on every response. The script policy, with a
+ * new nonce per page, is set by the proxy (`src/proxy.ts`, `src/lib/csp.ts`).
  */
 const SECURITY_HEADERS = [
   {
