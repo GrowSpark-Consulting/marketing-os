@@ -4,6 +4,16 @@
  * certificate, as if the records had been set; going live is at once (the mock has no worker).
  */
 import {
+  FORM_LIMITS,
+  createFormRequestSchema,
+  formConsentText,
+  formListSchema,
+  formSchema,
+  formSubmissionListSchema,
+  updateFormRequestSchema,
+  type ConsentChannel,
+  type Form,
+  type FormSubmission,
   DOMAIN_MODE_OPTIONS,
   RECOMMENDED_DOMAIN_MODES,
   addDomainRequestSchema,
@@ -87,7 +97,13 @@ type MockGeneration = SiteGeneration & {
 };
 type MockVersion = SiteVersion & { siteId: string; pages: { path: string; title: string }[] };
 type MockDomain = SiteDomain & { checks: number };
+type StoredForm = Omit<Form, 'usedOn' | 'submissionCount' | 'consents'> & {
+  consentChannels: ConsentChannel[];
+  deleted: boolean;
+};
 type State = {
+  forms: StoredForm[];
+  submissions: FormSubmission[];
   domains: MockDomain[];
   versions: MockVersion[];
   sites: Site[];
@@ -149,7 +165,7 @@ const STARTERS: readonly SectionTemplate[] = [
 function stateOf(businessId: string): State {
   let state = states.get(businessId);
   if (state === undefined) {
-    state = { domains: [], versions: [], sites: [], pages: [], templates: [], generations: [] };
+    state = { forms: [], submissions: [], domains: [], versions: [], sites: [], pages: [], templates: [], generations: [] };
     states.set(businessId, state);
   }
   return state;
@@ -157,6 +173,35 @@ function stateOf(businessId: string): State {
 
 export function resetMockWebsite(): void {
   states.clear();
+}
+
+/** Puts submissions in a business's mock state, for tests and the local preview. */
+export function seedMockFormSubmissions(businessId: string, submissions: FormSubmission[]): void {
+  stateOf(businessId).submissions.unshift(...submissions);
+}
+
+function formView(state: State, businessName: string, form: StoredForm): Form {
+  const { consentChannels, deleted: _deleted, ...rest } = form;
+  const usedOn = state.pages.flatMap((page) =>
+    page.sections.some((s) => s.content.type === 'contact_form' && s.content.formId === form.id)
+      ? [{ siteId: page.siteId, pageId: page.id, path: page.path }]
+      : [],
+  );
+  return {
+    ...rest,
+    consents: consentChannels.map((channel) => ({
+      channel,
+      wording: formConsentText(channel, businessName),
+    })),
+    usedOn,
+    submissionCount: state.submissions.filter((s) => s.formId === form.id).length,
+  };
+}
+
+function formOf(state: State, formId: string): StoredForm {
+  const form = state.forms.find((f) => f.id === formId && !f.deleted);
+  if (form === undefined) throw notFound();
+  return form;
 }
 
 function siteOf(state: State, siteId: string): Site {
@@ -1206,5 +1251,110 @@ export const websiteHandlers = [
         return ok(sectionTemplateSchema, template, 201);
       });
     }),
+  ),
+  // ---- Forms (day 27) --------------------------------------------------------------------------
+  http.get<{ businessId: string }>(`${BUSINESS}/forms`, ({ request, params }) =>
+    handle(async () => {
+      await delay();
+      const { business, state } = open(request, params.businessId);
+      return ok(formListSchema, {
+        data: state.forms.filter((f) => !f.deleted).map((f) => formView(state, business.name, f)),
+        nextCursor: null,
+      });
+    }),
+  ),
+
+  http.post<{ businessId: string }>(`${BUSINESS}/forms`, ({ request, params }) =>
+    handle(async () => {
+      await delay();
+      const { auth, db, business, state } = open(request, params.businessId, 'drafts.write');
+      const input = parseInput(createFormRequestSchema, await readBody(request));
+      return idempotent(request, auth, db, () => {
+        if (state.forms.filter((f) => !f.deleted).length >= FORM_LIMITS.formsPerBusiness) {
+          throw conflict('form_limit_reached', 'A business can have at most 50 forms.');
+        }
+        const form: StoredForm = {
+          id: uuidv7(),
+          name: input.name,
+          fields: input.fields,
+          consentChannels: input.consentChannels,
+          submitLabel: input.submitLabel,
+          successMessage: input.successMessage,
+          continueOnWhatsapp: input.continueOnWhatsapp,
+          version: 1,
+          deleted: false,
+          createdAt: now(),
+          updatedAt: now(),
+        };
+        state.forms.push(form);
+        return ok(formSchema, formView(state, business.name, form), 201);
+      });
+    }),
+  ),
+
+  http.get<{ businessId: string; formId: string }>(`${BUSINESS}/forms/:formId`, ({ request, params }) =>
+    handle(async () => {
+      await delay();
+      const { business, state } = open(request, params.businessId);
+      return ok(formSchema, formView(state, business.name, formOf(state, params.formId)));
+    }),
+  ),
+
+  http.patch<{ businessId: string; formId: string }>(
+    `${BUSINESS}/forms/:formId`,
+    ({ request, params }) =>
+      handle(async () => {
+        await delay();
+        const { business, state } = open(request, params.businessId, 'drafts.write');
+        const form = formOf(state, params.formId);
+        const input = parseInput(updateFormRequestSchema, await readBody(request));
+        if (input.version !== form.version) {
+          throw conflict('draft_changed', 'Someone else changed this form. Reload it, then try again.');
+        }
+        if (input.name !== undefined) form.name = input.name;
+        if (input.fields !== undefined) form.fields = input.fields;
+        if (input.consentChannels !== undefined) form.consentChannels = input.consentChannels;
+        if (input.submitLabel !== undefined) form.submitLabel = input.submitLabel;
+        if (input.successMessage !== undefined) form.successMessage = input.successMessage;
+        if (input.continueOnWhatsapp !== undefined) form.continueOnWhatsapp = input.continueOnWhatsapp;
+        form.version += 1;
+        form.updatedAt = now();
+        return ok(formSchema, formView(state, business.name, form));
+      }),
+  ),
+
+  http.delete<{ businessId: string; formId: string }>(
+    `${BUSINESS}/forms/:formId`,
+    ({ request, params }) =>
+      handle(async () => {
+        await delay();
+        const { business, state } = open(request, params.businessId, 'drafts.write');
+        const form = formOf(state, params.formId);
+        if (formView(state, business.name, form).usedOn.length > 0) {
+          throw conflict(
+            'form_in_use',
+            'This form is on a page or a live site. Remove it from those pages and publish, then delete it.',
+          );
+        }
+        if (queryOf(request).version !== String(form.version)) {
+          throw conflict('draft_changed', 'Someone else changed this form. Reload it, then try again.');
+        }
+        form.deleted = true;
+        return noContent();
+      }),
+  ),
+
+  http.get<{ businessId: string; formId: string }>(
+    `${BUSINESS}/forms/:formId/submissions`,
+    ({ request, params }) =>
+      handle(async () => {
+        await delay();
+        const { state } = open(request, params.businessId);
+        if (!state.forms.some((f) => f.id === params.formId)) throw notFound();
+        return ok(formSubmissionListSchema, {
+          data: state.submissions.filter((s) => s.formId === params.formId),
+          nextCursor: null,
+        });
+      }),
   ),
 ];

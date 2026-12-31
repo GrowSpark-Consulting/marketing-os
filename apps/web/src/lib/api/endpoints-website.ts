@@ -44,11 +44,20 @@ import {
   type UpdatePageRequest,
   type UpdateSectionRequest,
   type UpdateSiteRequest,
+  formListSchema,
+  formSchema,
+  formSubmissionListSchema,
+  type CreateFormRequest,
+  type Form,
+  type FormList,
+  type FormSubmissionList,
+  type UpdateFormRequest,
 } from '@marketing-os/contracts';
 import { apiRequest, type GetToken } from './client';
 
 const enc = encodeURIComponent;
 const base = (businessId: string) => `/businesses/${enc(businessId)}`;
+const formPath = (businessId: string, formId: string) => `${base(businessId)}/forms/${enc(formId)}`;
 const sitePath = (businessId: string, siteId: string) => `${base(businessId)}/sites/${enc(siteId)}`;
 const pagePath = (businessId: string, siteId: string, pageId: string) =>
   `${sitePath(businessId, siteId)}/pages/${enc(pageId)}`;
@@ -433,6 +442,67 @@ export function createWebsiteEndpoints(getToken: GetToken) {
         path: domainPath(businessId, siteId, domainId),
         method: 'DELETE',
         schema: undefined,
+      }),
+
+    // Day 27: forms of contact form sections.
+    listForms: (businessId: string, signal?: AbortSignal): Promise<FormList> =>
+      apiRequest(getToken, {
+        path: `${base(businessId)}/forms`,
+        method: 'GET',
+        query: { limit: 100 },
+        schema: formListSchema,
+        ...(signal ? { signal } : {}),
+      }),
+
+    createForm: (
+      businessId: string,
+      body: CreateFormRequest,
+      idempotencyKey: string,
+    ): Promise<Form> =>
+      apiRequest(getToken, {
+        path: `${base(businessId)}/forms`,
+        method: 'POST',
+        body,
+        idempotencyKey,
+        schema: formSchema,
+      }),
+
+    getForm: (businessId: string, formId: string, signal?: AbortSignal): Promise<Form> =>
+      apiRequest(getToken, {
+        path: formPath(businessId, formId),
+        method: 'GET',
+        schema: formSchema,
+        ...(signal ? { signal } : {}),
+      }),
+
+    updateForm: (businessId: string, formId: string, body: UpdateFormRequest): Promise<Form> =>
+      apiRequest(getToken, {
+        path: formPath(businessId, formId),
+        method: 'PATCH',
+        body,
+        schema: formSchema,
+      }),
+
+    deleteForm: (businessId: string, formId: string, version: number): Promise<void> =>
+      apiRequest(getToken, {
+        path: formPath(businessId, formId),
+        method: 'DELETE',
+        query: { version },
+        schema: undefined,
+      }),
+
+    listFormSubmissions: (
+      businessId: string,
+      formId: string,
+      cursor?: string,
+      signal?: AbortSignal,
+    ): Promise<FormSubmissionList> =>
+      apiRequest(getToken, {
+        path: `${formPath(businessId, formId)}/submissions`,
+        method: 'GET',
+        query: { limit: 50, ...(cursor === undefined ? {} : { cursor }) },
+        schema: formSubmissionListSchema,
+        ...(signal ? { signal } : {}),
       }),
   };
 }

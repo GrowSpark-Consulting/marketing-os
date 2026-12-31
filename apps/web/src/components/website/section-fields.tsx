@@ -679,7 +679,7 @@ export function SectionFields({ content, onChange, images, forms }: Props<Sectio
             value={content.formId}
             hint={
               forms.length === 0
-                ? 'Make a form first. Its questions and consent boxes are set there.'
+                ? 'Make a form first, under Website, Forms. Its questions and consent boxes are set there.'
                 : undefined
             }
             onChange={(e) => {
