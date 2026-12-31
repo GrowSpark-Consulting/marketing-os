@@ -22,7 +22,7 @@ import {
   type Config,
 } from '@marketing-os/core';
 import { createSafeFetcher } from '@marketing-os/core/fetch';
-import { createStorageFromEnv } from '@marketing-os/storage';
+import { createSitesPublishedStorageFromEnv, createStorageFromEnv } from '@marketing-os/storage';
 import { createDatabase } from '@marketing-os/db';
 import {
   connectRedisMetaLimiter,
@@ -175,6 +175,7 @@ const definitions = jobDefinitions({
   fetcher,
   // Object storage (D20): brochures and media; every call is 503 when STORAGE_ENDPOINT is empty.
   storage: createStorageFromEnv(logger),
+  sitesPublished: createSitesPublishedStorageFromEnv(),
   // Day 11: the contact erase job ("delete my data").
   maintenance: maintenanceStore,
   businessErasure,

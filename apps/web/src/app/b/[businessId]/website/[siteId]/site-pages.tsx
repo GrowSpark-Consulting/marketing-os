@@ -32,6 +32,7 @@ import {
 } from '@/components/ui';
 import { slugForPath } from '@/components/website/page-path';
 import { SiteGenerationPanel } from '@/components/website/site-generation';
+import { SitePublishing } from '@/components/website/site-publishing';
 import { isDraftChanged, websiteErrorText } from '@/components/website/website-errors';
 import { createWebsiteEndpoints } from '@/lib/api/endpoints-website';
 import { newIdempotencyKey } from '@/lib/api/hooks';
@@ -207,7 +208,7 @@ export function SitePages({ siteId }: { siteId: string }) {
     <div>
       <PageHeader
         title={site.name}
-        description={`${site.freeAddress} · ${site.published === null ? 'Not published yet' : 'Live'}`}
+        description={site.freeAddress}
         actions={
           canEdit ? (
             <Button
@@ -221,6 +222,15 @@ export function SitePages({ siteId }: { siteId: string }) {
             </Button>
           ) : undefined
         }
+      />
+
+      <SitePublishing
+        businessId={business.id}
+        site={site}
+        draftVersion={draftVersion}
+        canEdit={canEdit}
+        api={api}
+        onChanged={() => load()}
       />
 
       <div className="mb-6 flex flex-wrap items-center gap-3">

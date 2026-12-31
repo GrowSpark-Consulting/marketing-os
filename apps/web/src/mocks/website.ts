@@ -5,6 +5,10 @@
 import {
   SITE_LIMITS,
   addSectionRequestSchema,
+  actionResultSchema,
+  publishSiteRequestSchema,
+  rollbackSiteRequestSchema,
+  siteVersionListSchema,
   fromAiSection,
   generateSiteRequestSchema,
   isAiWritableSection,
@@ -36,6 +40,7 @@ import {
   type Page,
   type PageSummary,
   type SiteGeneration,
+  type SiteVersion,
   type Section,
   type SectionTemplate,
   type Site,
@@ -67,7 +72,9 @@ type MockGeneration = SiteGeneration & {
   replaceExisting: boolean;
   applied: boolean;
 };
+type MockVersion = SiteVersion & { siteId: string; pages: { path: string; title: string }[] };
 type State = {
+  versions: MockVersion[];
   sites: Site[];
   pages: StoredPage[];
   templates: SectionTemplate[];
@@ -127,7 +134,7 @@ const STARTERS: readonly SectionTemplate[] = [
 function stateOf(businessId: string): State {
   let state = states.get(businessId);
   if (state === undefined) {
-    state = { sites: [], pages: [], templates: [], generations: [] };
+    state = { versions: [], sites: [], pages: [], templates: [], generations: [] };
     states.set(businessId, state);
   }
   return state;
@@ -252,7 +259,7 @@ function open(
   const auth = authenticate(request, db);
   const { role, business } = requireBusiness(db, auth, businessId);
   if (permission !== undefined) requirePermission(role, permission);
-  return { db, auth, business, state: stateOf(business.id) };
+  return { db, auth, business, role, state: stateOf(business.id) };
 }
 
 /** The mock AI's progress: a page every `perPageMs`; when done, the pages are written into the draft once. */
@@ -301,6 +308,86 @@ function settleGeneration(state: State, generation: MockGeneration): SiteGenerat
   }
   const { siteId: _s, replaceExisting: _r, applied: _a, ...view } = generation;
   return view;
+}
+
+/** The summary an Owner or Admin confirms (D33); its version changes when anything in it changes. */
+function goLiveSummary(
+  site: Site,
+  pages: { path: string; title: string }[],
+  snapshot: { kind: 'draft' | 'published_version'; version: number },
+) {
+  const body = {
+    action: 'site.publish' as const,
+    siteName: site.name,
+    pages,
+    pageCount: pages.length,
+    snapshot,
+    firstPublish: site.published === null,
+    domains: [
+      {
+        domain: site.freeAddress.replace(/^https:\/\//, ''),
+        modeLabel: 'Your free address',
+        originAddress: null,
+      },
+    ],
+  };
+  return { ...body, version: btoa(encodeURIComponent(JSON.stringify(body))).slice(0, 64) };
+}
+
+/** Publishes at once (the mock has no worker): a new version, live. */
+function goLive(
+  state: State,
+  site: Site,
+  pages: { path: string; title: string }[],
+  from: MockVersion | null,
+  userId: string,
+) {
+  const number = state.versions.filter((v) => v.siteId === site.id).length + 1;
+  const version: MockVersion = {
+    id: uuidv7(),
+    siteId: site.id,
+    pages,
+    number,
+    kind: from === null ? 'publish' : 'rollback',
+    rolledBackFrom: from?.number ?? null,
+    draftVersion: from === null ? site.draftVersion : null,
+    contentHash: '0'.repeat(63) + String(number % 10),
+    pageCount: pages.length,
+    publishedBy: { kind: 'member', userId, name: 'You (mock)' },
+    approvalId: null,
+    publishedAt: now(),
+    live: true,
+  };
+  for (const other of state.versions) if (other.siteId === site.id) other.live = false;
+  state.versions.push(version);
+  site.published = {
+    versionId: version.id,
+    number,
+    publishedAt: version.publishedAt,
+    draftChanged: false,
+  };
+  site.publishing = { state: 'idle', approvalId: null, failureReason: null };
+  return { outcome: 'queued' as const, jobId: `site.publish.${version.id}`, selfApproved: true };
+}
+
+function confirmOrRefuse(
+  role: string,
+  summary: ReturnType<typeof goLiveSummary>,
+  input: { confirm?: true | undefined; summaryVersion?: string | undefined },
+): void {
+  if (role !== 'owner' && role !== 'admin') {
+    throw new MockApiError(
+      503,
+      'SERVICE_UNAVAILABLE',
+      'The sample data has no Approvals inbox for websites yet.',
+    );
+  }
+  if (input.confirm !== true || input.summaryVersion !== summary.version) {
+    throw new MockApiError(409, 'CONFLICT', 'Check the summary, then confirm it.', {
+      reason: 'confirmation_required',
+      summary,
+    });
+  }
 }
 
 type SiteParams = { businessId: string; siteId: string };
@@ -762,6 +849,68 @@ export const websiteHandlers = [
         throw conflict('ai_no_proposal', 'AI could not rewrite this section. Try other words.');
       return ok(writeSectionWithAiResponseSchema, { content, creditsUsed: 10 });
     }),
+  ),
+
+  // ---- Publish, versions and rollback (day 24) --------------------------------------------------
+  http.post<SiteParams>(`${SITE}/publish`, ({ request, params }) =>
+    handle(async () => {
+      await delay();
+      const { auth, role, state } = open(request, params.businessId, 'drafts.write');
+      const site = siteOf(state, params.siteId);
+      const input = parseInput(publishSiteRequestSchema, await readBody(request));
+      if (site.draftVersion !== input.draftVersion) {
+        throw new MockApiError(
+          409,
+          'CONFLICT',
+          'This website changed since you opened it. Look at it again, then publish it.',
+          {
+            reason: 'draft_changed',
+            draftVersion: site.draftVersion,
+          },
+        );
+      }
+      const pages = sitePages(state, site.id)
+        .filter((p) => !p.hidden)
+        .map((p) => ({ path: p.path, title: p.title }));
+      confirmOrRefuse(
+        role,
+        goLiveSummary(site, pages, { kind: 'draft', version: site.draftVersion }),
+        input,
+      );
+      return ok(actionResultSchema, goLive(state, site, pages, null, auth.userId), 202);
+    }),
+  ),
+
+  http.get<SiteParams>(`${SITE}/versions`, ({ request, params }) =>
+    handle(async () => {
+      await delay();
+      const { state } = open(request, params.businessId);
+      const site = siteOf(state, params.siteId);
+      const data = state.versions
+        .filter((v) => v.siteId === site.id)
+        .sort((a, b) => b.number - a.number)
+        .map(({ siteId: _s, pages: _p, ...version }) => version);
+      return ok(siteVersionListSchema, { data, nextCursor: null });
+    }),
+  ),
+
+  http.post<SiteParams & { versionId: string }>(
+    `${SITE}/versions/:versionId/rollback`,
+    ({ request, params }) =>
+      handle(async () => {
+        await delay();
+        const { auth, role, state } = open(request, params.businessId, 'drafts.write');
+        const site = siteOf(state, params.siteId);
+        const from = state.versions.find((v) => v.id === params.versionId && v.siteId === site.id);
+        if (from === undefined) throw notFound();
+        const input = parseInput(rollbackSiteRequestSchema, (await readBody(request)) ?? {});
+        confirmOrRefuse(
+          role,
+          goLiveSummary(site, from.pages, { kind: 'published_version', version: from.number }),
+          input,
+        );
+        return ok(actionResultSchema, goLive(state, site, from.pages, from, auth.userId), 202);
+      }),
   ),
 
   // ---- Templates -------------------------------------------------------------------------------

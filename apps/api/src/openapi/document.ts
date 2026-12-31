@@ -11,6 +11,9 @@
  * OpenAPI 3.1 uses JSON Schema 2020-12, which is Zod 4's default `toJSONSchema` target.
  */
 import {
+  publishSiteRequestSchema,
+  rollbackSiteRequestSchema,
+  siteVersionListSchema,
   generateSiteRequestSchema,
   siteGenerationSchema,
   writeSectionWithAiRequestSchema,
@@ -1028,6 +1031,25 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
       'The site’s latest AI generation (read again every 3 seconds until done or failed); 404 when none',
     status: 200,
     response: siteGenerationSchema,
+  },
+  publishSite: {
+    summary:
+      'Publish the draft through the action gateway (site.publish, D33): Owner or Admin get 409 confirmation_required with the summary, then confirm; an Editor’s waits in the Approvals inbox. 409 draft_changed; 503 until published-site storage is set up',
+    body: publishSiteRequestSchema,
+    status: 202,
+    response: actionResultSchema,
+  },
+  listSiteVersions: {
+    summary: 'Published versions of the site, newest first; `live` marks the one visitors see',
+    status: 200,
+    response: siteVersionListSchema,
+  },
+  rollbackSite: {
+    summary:
+      'Publish an earlier version again, as a new version, through the action gateway (same confirmation and approval as a publish)',
+    body: rollbackSiteRequestSchema,
+    status: 202,
+    response: actionResultSchema,
   },
   writePageSectionWithAi: {
     summary:

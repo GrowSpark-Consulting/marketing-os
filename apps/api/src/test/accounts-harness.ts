@@ -38,6 +38,7 @@ import {
 } from '@marketing-os/connector-meta/testing';
 import { createVault, type Vault } from '@marketing-os/vault';
 import { createAi, createFakeProvider, type Ai, type FakeProvider } from '@marketing-os/ai';
+import { createWebsiteModule } from '../modules/website/publishing.js';
 import { withPrivateAiPause } from '@marketing-os/ai/testing';
 import {
   approvalExpireHandler,
@@ -89,6 +90,7 @@ import {
   type Queues,
 } from '@marketing-os/queue';
 import {
+  createSitesPublishedStorageFromEnv,
   assertKeyInBusiness,
   createS3Storage,
   createUnavailableStorage,
@@ -472,6 +474,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     queues,
     campaignDrafts:
       meta?.campaignDrafts ?? createCampaignDrafts({ connections: null, now: () => clock.now }),
+    website: createWebsiteModule({ sites: createSitesPublishedStorageFromEnv() }),
     now: () => clock.now,
   });
 

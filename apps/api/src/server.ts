@@ -38,12 +38,13 @@ import {
   vaultChangeRecorder,
 } from '@marketing-os/gateway';
 import { createQueues } from '@marketing-os/queue';
-import { createStorageFromEnv } from '@marketing-os/storage';
+import { createSitesPublishedStorageFromEnv, createStorageFromEnv } from '@marketing-os/storage';
 import { createVault } from '@marketing-os/vault';
 import { createApp } from './app.js';
 import { createRateLimitStoreFor } from './infra/rate-limit-store.js';
 import { createRedisProbe } from './infra/redis.js';
 import { initSentry } from '@marketing-os/core';
+import { createWebsiteModule } from './modules/website/publishing.js';
 import { apiActionRegistry } from './services/actions.js';
 import { createShutdown } from './shutdown.js';
 
@@ -153,6 +154,8 @@ const actions = apiActionRegistry({
   queues,
   campaignDrafts,
   platform: database.platform,
+  // Developer B's website module (D33; Week 4 day 24): the facts of a publish. The worker's job builds it.
+  website: createWebsiteModule({ sites: createSitesPublishedStorageFromEnv() }),
   // Developer B's modules add theirs here (docs/api/business-deletion.md).
   lockHooks: [],
   now: () => new Date(),

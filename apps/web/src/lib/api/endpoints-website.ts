@@ -4,6 +4,12 @@
  * saved since.
  */
 import {
+  actionResultSchema,
+  siteVersionListSchema,
+  type ActionResult,
+  type PublishSiteRequest,
+  type RollbackSiteRequest,
+  type SiteVersionList,
   siteGenerationSchema,
   writeSectionWithAiResponseSchema,
   type GenerateSiteRequest,
@@ -303,6 +309,49 @@ export function createWebsiteEndpoints(getToken: GetToken) {
         method: 'POST',
         body,
         schema: writeSectionWithAiResponseSchema,
+      }),
+
+    /** Owner or Admin: 409 `confirmation_required` with the summary until `confirm` and `summaryVersion` are sent. */
+    publishSite: (
+      businessId: string,
+      siteId: string,
+      body: PublishSiteRequest,
+      idempotencyKey: string,
+    ): Promise<ActionResult> =>
+      apiRequest(getToken, {
+        path: `${sitePath(businessId, siteId)}/publish`,
+        method: 'POST',
+        body,
+        idempotencyKey,
+        schema: actionResultSchema,
+      }),
+
+    listVersions: (
+      businessId: string,
+      siteId: string,
+      signal?: AbortSignal,
+    ): Promise<SiteVersionList> =>
+      apiRequest(getToken, {
+        path: `${sitePath(businessId, siteId)}/versions`,
+        method: 'GET',
+        query: { limit: 100 },
+        schema: siteVersionListSchema,
+        ...(signal ? { signal } : {}),
+      }),
+
+    rollbackSite: (
+      businessId: string,
+      siteId: string,
+      versionId: string,
+      body: RollbackSiteRequest,
+      idempotencyKey: string,
+    ): Promise<ActionResult> =>
+      apiRequest(getToken, {
+        path: `${sitePath(businessId, siteId)}/versions/${enc(versionId)}/rollback`,
+        method: 'POST',
+        body,
+        idempotencyKey,
+        schema: actionResultSchema,
       }),
   };
 }

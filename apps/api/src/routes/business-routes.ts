@@ -194,6 +194,11 @@ import {
   getGenerationHandler,
   writeSectionWithAiHandler,
 } from '../modules/website/generation.js';
+import {
+  listVersionsHandler,
+  publishSiteHandler,
+  rollbackSiteHandler,
+} from '../modules/website/publishing.js';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -1219,6 +1224,28 @@ export const BUSINESS_ROUTES = [
     permission: 'business.read',
   },
   {
+    operation: 'publishSite',
+    method: 'POST',
+    path: '/sites/:siteId/publish',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { draftVersion: 1 },
+  },
+  {
+    operation: 'listSiteVersions',
+    method: 'GET',
+    path: '/sites/:siteId/versions',
+    permission: 'business.read',
+  },
+  {
+    operation: 'rollbackSite',
+    method: 'POST',
+    path: '/sites/:siteId/versions/:versionId/rollback',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: {},
+  },
+  {
     operation: 'writePageSectionWithAi',
     method: 'POST',
     path: '/sites/:siteId/pages/:pageId/sections/:sectionId/write-with-ai',
@@ -1799,6 +1826,9 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     generateSite: [generateSiteHandler(deps)],
     getSiteGeneration: [getGenerationHandler],
     writePageSectionWithAi: [writeSectionWithAiHandler(deps)],
+    publishSite: [publishSiteHandler(deps)],
+    listSiteVersions: [listVersionsHandler],
+    rollbackSite: [rollbackSiteHandler(deps)],
     getMetaConnection: [getMetaConnectionHandler(deps)],
     startMetaConnection: [
       rateLimit(deps.rateLimits, RATE_LIMITS.metaConnect),

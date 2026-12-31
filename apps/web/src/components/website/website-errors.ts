@@ -1,4 +1,9 @@
-import { WEBSITE_EDIT_CONFLICT_REASONS } from '@marketing-os/contracts';
+import {
+  WEBSITE_CONFLICT_REASONS,
+  WEBSITE_EDIT_CONFLICT_REASONS,
+  goLiveSummarySchema,
+  type GoLiveSummary,
+} from '@marketing-os/contracts';
 import { ApiRequestError, describeError } from '@/lib/api/errors';
 
 const reasonOf = (error: unknown): string | undefined => {
@@ -17,9 +22,19 @@ export function websiteErrorText(error: unknown): string {
   if (
     error instanceof ApiRequestError &&
     reason !== undefined &&
-    (WEBSITE_EDIT_CONFLICT_REASONS as readonly string[]).includes(reason)
+    ((WEBSITE_EDIT_CONFLICT_REASONS as readonly string[]).includes(reason) ||
+      (WEBSITE_CONFLICT_REASONS as readonly string[]).includes(reason))
   ) {
     return error.message;
   }
   return describeError(error);
+}
+
+/** Owner or Admin: the summary of what goes live, to confirm before the same request is sent again (D33). */
+export function goLiveSummaryOf(error: unknown): GoLiveSummary | null {
+  if (reasonOf(error) !== 'confirmation_required' || !(error instanceof ApiRequestError))
+    return null;
+  const details = error.details as { summary?: unknown };
+  const parsed = goLiveSummarySchema.safeParse(details.summary);
+  return parsed.success ? parsed.data : null;
 }

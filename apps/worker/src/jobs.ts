@@ -58,6 +58,7 @@ import {
   type BusinessFilesStorage,
   type RangeStorage,
   type Storage,
+  type SitesPublishedStorage,
 } from '@marketing-os/storage';
 import type { Vault } from '@marketing-os/vault';
 import { businessEraseHandler } from './jobs/business-deletion/erase.js';
@@ -85,6 +86,7 @@ import {
 import { mediaCleanupHandler } from './jobs/media/cleanup.js';
 import { mediaProcessHandler } from './jobs/media/process.js';
 import { siteGenerateHandler } from './jobs/website/generate.js';
+import { sitePublishConfigFromEnv, sitePublishHandler } from './jobs/website/publish.js';
 import type { MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
 
 export interface WorkerDependencies extends InvitationEmailDependencies {
@@ -95,6 +97,8 @@ export interface WorkerDependencies extends InvitationEmailDependencies {
   fetcher: SafeFetcher;
   /** Object storage (packages/storage): brochures (day 9) and media processing (day 12). */
   storage: Storage & RangeStorage & BusinessFilesStorage;
+  /** Published websites and their host map (Week 4 day 24): the website module's publish job. */
+  sitesPublished: SitesPublishedStorage;
   /** The maintenance store (day 11): the contact erase job. */
   maintenance: Pick<MaintenanceStore, 'eraseContact'>;
   /** Week 5 (D36): deleting a whole business. */
@@ -191,6 +195,11 @@ export function jobDefinitions(deps: WorkerDependencies) {
     mediaProcessHandler({ storage: deps.storage }),
     mediaCleanupHandler({ storage: deps.storage }),
     siteGenerateHandler({ ai: deps.ai }),
+    sitePublishHandler({
+      storage: deps.storage,
+      sites: deps.sitesPublished,
+      ...sitePublishConfigFromEnv(),
+    }),
     contactEraseHandler({ maintenance: deps.maintenance }),
     contactImportPreviewHandler({ storage: deps.storage, ai: deps.ai }),
     contactImportRunHandler({ storage: deps.storage, ai: deps.ai }),
