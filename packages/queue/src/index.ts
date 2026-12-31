@@ -88,6 +88,7 @@ export {
   mediaProcessPayloadSchema,
   type MediaProcessPayload,
 } from './jobs/media-process.js';
+export { siteGenerateJob } from './jobs/website.js';
 export {
   invitationEmailHandler,
   invitationEmailJob,

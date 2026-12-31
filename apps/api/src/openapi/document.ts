@@ -11,6 +11,10 @@
  * OpenAPI 3.1 uses JSON Schema 2020-12, which is Zod 4's default `toJSONSchema` target.
  */
 import {
+  generateSiteRequestSchema,
+  siteGenerationSchema,
+  writeSectionWithAiRequestSchema,
+  writeSectionWithAiResponseSchema,
   acceptInvitationRequestSchema,
   acceptInvitationResponseSchema,
   actionResultSchema,
@@ -1012,6 +1016,26 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
     response: sectionTemplateSchema,
   },
   deleteSectionTemplate: { summary: 'Delete a saved template', status: 204 },
+  generateSite: {
+    summary:
+      'Write the draft pages with AI from the accepted Brain (heavy task content.website, per page): 428 AI_CONFIRM_REQUIRED with the estimate until confirmed; 409 draft_changed, generation_running; 400 nothing_to_generate',
+    body: generateSiteRequestSchema,
+    status: 202,
+    response: siteGenerationSchema,
+  },
+  getSiteGeneration: {
+    summary:
+      'The site’s latest AI generation (read again every 3 seconds until done or failed); 404 when none',
+    status: 200,
+    response: siteGenerationSchema,
+  },
+  writePageSectionWithAi: {
+    summary:
+      'A proposal of one section’s words from a wish (content.everyday); saves nothing. 400 section_not_ai_writable; 409 draft_changed, ai_no_proposal',
+    body: writeSectionWithAiRequestSchema,
+    status: 200,
+    response: writeSectionWithAiResponseSchema,
+  },
   getMetaConnection: {
     summary: 'The Meta (Facebook) connection and its token health; never a token',
     status: 200,

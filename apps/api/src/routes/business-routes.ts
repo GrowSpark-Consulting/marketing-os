@@ -189,6 +189,11 @@ import {
   updateSectionHandler,
   updateSiteHandler,
 } from '../modules/website/handlers.js';
+import {
+  generateSiteHandler,
+  getGenerationHandler,
+  writeSectionWithAiHandler,
+} from '../modules/website/generation.js';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -1198,6 +1203,28 @@ export const BUSINESS_ROUTES = [
     path: '/section-templates/:templateId',
     permission: 'drafts.write',
   },
+  // Website module, day 24: AI generation and Write with AI (contracts modules/website/publishing.ts). Developer B.
+  {
+    operation: 'generateSite',
+    method: 'POST',
+    path: '/sites/:siteId/generate',
+    permission: 'drafts.write',
+    idempotent: true,
+    sampleBody: { draftVersion: 1, confirmed: true },
+  },
+  {
+    operation: 'getSiteGeneration',
+    method: 'GET',
+    path: '/sites/:siteId/generation',
+    permission: 'business.read',
+  },
+  {
+    operation: 'writePageSectionWithAi',
+    method: 'POST',
+    path: '/sites/:siteId/pages/:pageId/sections/:sectionId/write-with-ai',
+    permission: 'drafts.write',
+    sampleBody: { draftVersion: 1, instruction: 'Make it shorter' },
+  },
   // Connect with Facebook (day 13; D23). Connected-account changes: Owner + recent sign-in.
   {
     operation: 'getMetaConnection',
@@ -1769,6 +1796,9 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     listSectionTemplates: [listSectionTemplatesHandler],
     createSectionTemplate: [createSectionTemplateHandler],
     deleteSectionTemplate: [deleteSectionTemplateHandler],
+    generateSite: [generateSiteHandler(deps)],
+    getSiteGeneration: [getGenerationHandler],
+    writePageSectionWithAi: [writeSectionWithAiHandler(deps)],
     getMetaConnection: [getMetaConnectionHandler(deps)],
     startMetaConnection: [
       rateLimit(deps.rateLimits, RATE_LIMITS.metaConnect),

@@ -1,9 +1,15 @@
 /**
- * Website module routes, day 23 (contracts modules/website/sites.ts, pages.ts): sites, pages, the menu, the section
- * editor and section templates. Every change sends the site's draft version; 409 `draft_changed` means somebody else
+ * Website module routes, days 23 and 24 (contracts modules/website/sites.ts, pages.ts, publishing.ts): sites, pages, the
+ * menu, the section editor, section templates, AI generation and Write with AI. Every change sends the site's draft version; 409 `draft_changed` means somebody else
  * saved since.
  */
 import {
+  siteGenerationSchema,
+  writeSectionWithAiResponseSchema,
+  type GenerateSiteRequest,
+  type SiteGeneration,
+  type WriteSectionWithAiRequest,
+  type WriteSectionWithAiResponse,
   pageSchema,
   sectionTemplateListSchema,
   sectionTemplateSchema,
@@ -255,6 +261,48 @@ export function createWebsiteEndpoints(getToken: GetToken) {
         body,
         idempotencyKey,
         schema: sectionTemplateSchema,
+      }),
+
+    /** 428 AI_CONFIRM_REQUIRED with the estimate until `confirmed: true`. */
+    generateSite: (
+      businessId: string,
+      siteId: string,
+      body: GenerateSiteRequest,
+      idempotencyKey: string,
+    ): Promise<SiteGeneration> =>
+      apiRequest(getToken, {
+        path: `${sitePath(businessId, siteId)}/generate`,
+        method: 'POST',
+        body,
+        idempotencyKey,
+        schema: siteGenerationSchema,
+      }),
+
+    getGeneration: (
+      businessId: string,
+      siteId: string,
+      signal?: AbortSignal,
+    ): Promise<SiteGeneration> =>
+      apiRequest(getToken, {
+        path: `${sitePath(businessId, siteId)}/generation`,
+        method: 'GET',
+        schema: siteGenerationSchema,
+        ...(signal ? { signal } : {}),
+      }),
+
+    /** A proposal only: nothing is saved until the section is updated with it. */
+    writeSectionWithAi: (
+      businessId: string,
+      siteId: string,
+      pageId: string,
+      sectionId: string,
+      body: WriteSectionWithAiRequest,
+    ): Promise<WriteSectionWithAiResponse> =>
+      apiRequest(getToken, {
+        path: `${sectionsPath(businessId, siteId, pageId)}/${enc(sectionId)}/write-with-ai`,
+        method: 'POST',
+        body,
+        schema: writeSectionWithAiResponseSchema,
       }),
   };
 }

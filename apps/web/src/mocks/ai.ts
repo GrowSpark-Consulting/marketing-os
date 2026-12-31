@@ -331,7 +331,7 @@ function isMuted(state: MockAiState, businessId: string, userId: string, name: s
   );
 }
 
-function estimateFor(
+export function estimateFor(
   state: MockAiState,
   business: MockBusiness,
   userId: string,
