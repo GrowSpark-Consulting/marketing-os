@@ -3,7 +3,7 @@
  * data"), and the proof of their consent. Everything is read in pages and nothing is left out silently.
  *
  * A new module that stores something about a contact adds its section to `contactDataFile`, and names it in the table's
- * line of packages/db/src/business-data (`person`): the tests of both fail while one is missing.
+ * line of `business-data` in the db package (`person`): the tests of both fail while one is missing.
  */
 import { currencyDigits } from '@marketing-os/ai';
 import { touchUtmSchema } from '@marketing-os/contracts';

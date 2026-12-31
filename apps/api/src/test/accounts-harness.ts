@@ -103,6 +103,7 @@ import { createApp } from '../app.js';
 import { apiActionRegistry } from '../services/actions.js';
 import {
   createMemoryRateLimitStore,
+  RATE_LIMITS,
   type GeneralRateLimits,
   type RateLimitStore,
 } from '../auth/rate-limit.js';
@@ -195,6 +196,14 @@ export interface MetaHarness {
   urls(): URL[];
 }
 
+/** One user of a test file makes a business for every test; the limit itself is tested in security.integration.test.ts. */
+const withoutBusinessCreateLimit = (store: RateLimitStore): RateLimitStore => ({
+  hit: (key, windowMs) =>
+    key.includes(RATE_LIMITS.businessCreate.name)
+      ? Promise.resolve({ count: 1, resetMs: windowMs })
+      : store.hit(key, windowMs),
+});
+
 export interface HarnessOptions {
   /**
    * Builds the vault (a fresh test key), the Meta client on recorded responses (no network), the
@@ -203,6 +212,7 @@ export interface HarnessOptions {
   meta?: boolean;
   /** Keeps every log line (level trace) in `logs` and every error sent to Sentry in `reported`. */
   capture?: boolean;
+  /** Default: in memory, without the limit on creating businesses: one user makes one for every test of a file. */
   rateLimits?: RateLimitStore;
   /** Another database, for a test that writes a lot (@marketing-os/db/testing). Default: DATABASE_URL. */
   connectionString?: string;
@@ -441,7 +451,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     }
   };
 
-  const rateLimits = options.rateLimits ?? createMemoryRateLimitStore();
+  const rateLimits = options.rateLimits ?? withoutBusinessCreateLimit(createMemoryRateLimitStore());
   const aiProvider = createFakeProvider();
   const queues = createQueues({ redisUrl: requireEnv('REDIS_URL'), prefix: `test-api-${run}` });
   const ai = createAi({
