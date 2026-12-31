@@ -210,17 +210,22 @@ export function SitePages({ siteId }: { siteId: string }) {
         title={site.name}
         description={site.freeAddress}
         actions={
-          canEdit ? (
-            <Button
-              variant="primary"
-              disabled={busy || atPageLimit}
-              onClick={() => {
-                openForm({ mode: 'new' });
-              }}
-            >
-              Add a page
-            </Button>
-          ) : undefined
+          <div className="flex flex-wrap items-center gap-3">
+            <Link href={`${base}/domains` as Route} className="text-body text-brand underline">
+              Domains
+            </Link>
+            {canEdit ? (
+              <Button
+                variant="primary"
+                disabled={busy || atPageLimit}
+                onClick={() => {
+                  openForm({ mode: 'new' });
+                }}
+              >
+                Add a page
+              </Button>
+            ) : null}
+          </div>
         }
       />
 

@@ -1,8 +1,21 @@
 /**
- * MSW handlers for the website editor routes (contracts modules/website: sites.ts, pages.ts). Kept in memory per
- * business; publishing, domains and forms come with days 24 to 26.
+ * MSW handlers for the website routes (contracts modules/website: sites.ts, pages.ts, publishing.ts, domains.ts). Kept
+ * in memory per business. Domains (day 26): each "Check now" moves a new domain one step, first DNS, then the
+ * certificate, as if the records had been set; going live is at once (the mock has no worker).
  */
 import {
+  DOMAIN_MODE_OPTIONS,
+  RECOMMENDED_DOMAIN_MODES,
+  addDomainRequestSchema,
+  domainGoLiveRequestSchema,
+  domainNotReadyReason,
+  domainRewriteRules,
+  siteDomainListSchema,
+  siteDomainSchema,
+  updateDomainRequestSchema,
+  type DnsRecord,
+  type DomainMode,
+  type SiteDomain,
   SITE_LIMITS,
   addSectionRequestSchema,
   actionResultSchema,
@@ -73,7 +86,9 @@ type MockGeneration = SiteGeneration & {
   applied: boolean;
 };
 type MockVersion = SiteVersion & { siteId: string; pages: { path: string; title: string }[] };
+type MockDomain = SiteDomain & { checks: number };
 type State = {
+  domains: MockDomain[];
   versions: MockVersion[];
   sites: Site[];
   pages: StoredPage[];
@@ -134,7 +149,7 @@ const STARTERS: readonly SectionTemplate[] = [
 function stateOf(businessId: string): State {
   let state = states.get(businessId);
   if (state === undefined) {
-    state = { versions: [], sites: [], pages: [], templates: [], generations: [] };
+    state = { domains: [], versions: [], sites: [], pages: [], templates: [], generations: [] };
     states.set(businessId, state);
   }
   return state;
@@ -315,21 +330,31 @@ function goLiveSummary(
   site: Site,
   pages: { path: string; title: string }[],
   snapshot: { kind: 'draft' | 'published_version'; version: number },
+  domain?: SiteDomain,
 ) {
   const body = {
-    action: 'site.publish' as const,
+    action: domain === undefined ? ('site.publish' as const) : ('domain.go_live' as const),
     siteName: site.name,
     pages,
     pageCount: pages.length,
     snapshot,
-    firstPublish: site.published === null,
-    domains: [
-      {
-        domain: site.freeAddress.replace(/^https:\/\//, ''),
-        modeLabel: 'Your free address',
-        originAddress: null,
-      },
-    ],
+    firstPublish: domain === undefined && site.published === null,
+    domains:
+      domain === undefined
+        ? [
+            {
+              domain: site.freeAddress.replace(/^https:\/\//, ''),
+              modeLabel: 'Your free address',
+              originAddress: null,
+            },
+          ]
+        : [
+            {
+              domain: domain.domain,
+              modeLabel: domain.modeLabel,
+              originAddress: domain.mode === 'folder_proxy' ? domain.originHost : null,
+            },
+          ],
   };
   return { ...body, version: btoa(encodeURIComponent(JSON.stringify(body))).slice(0, 64) };
 }
@@ -390,7 +415,83 @@ function confirmOrRefuse(
   }
 }
 
+// ---- Domains (day 26) ---------------------------------------------------------------------------
+
+const modeLabelOf = (mode: DomainMode) =>
+  DOMAIN_MODE_OPTIONS.find((option) => option.value === mode)?.label ?? mode;
+
+/** A stand-in for our host of a rewrite-rule domain (the real one is a hash of the domain). */
+const rewriteHostOf = (domain: string) =>
+  `fwd--${Array.from(domain)
+    .reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)
+    .toString(16)
+    .padStart(16, '0')
+    .slice(-16)}.${PLATFORM_DOMAIN}`;
+
+function recordsFor(domain: string, mode: DomainMode, ok: boolean): DnsRecord[] {
+  if (mode === 'folder_rewrite') return [];
+  const status = ok ? 'ok' : 'missing';
+  const labels = domain.split('.');
+  const apex = labels.length === 2;
+  const records: DnsRecord[] = apex
+    ? [{ type: 'A', name: '@', value: '76.76.21.21', status }]
+    : [
+        {
+          type: 'CNAME',
+          name: labels.slice(0, -2).join('.'),
+          value: 'cname.vercel-dns.com.',
+          status,
+        },
+      ];
+  if (apex && mode === 'full_site') {
+    records.push({ type: 'CNAME', name: 'www', value: 'cname.vercel-dns.com.', status });
+  }
+  return records;
+}
+
+/** The view of a domain, its derived fields made again from its state. */
+function domainView(domain: MockDomain): SiteDomain {
+  const { checks: _c, ...view } = domain;
+  return siteDomainSchema.parse({
+    ...view,
+    modeLabel: modeLabelOf(view.mode),
+    dnsRecords: recordsFor(view.domain, view.mode, view.verification === 'verified'),
+    rewriteRules:
+      view.mode === 'folder_rewrite' ? domainRewriteRules(rewriteHostOf(view.domain)) : [],
+    notReadyReason: domainNotReadyReason(view),
+  });
+}
+
+function domainOf(state: State, siteId: string, domainId: string): MockDomain {
+  const domain = state.domains.find((d) => d.id === domainId && d.siteId === siteId);
+  if (domain === undefined) throw notFound();
+  return domain;
+}
+
+/** Sample data: an own server that is not a public address. */
+const isPrivateOrigin = (host: string) =>
+  /^(?:10|127|192\.168)\./.test(host) || /(?:^|\.)(?:internal|intranet|corp)(?:\.|$)/.test(host);
+
+function originNotPublic(): MockApiError {
+  return new MockApiError(
+    400,
+    'VALIDATION_ERROR',
+    'The address of your own server must be a public address on the internet, not a private or internal one.',
+    {
+      reason: 'origin_not_public',
+      issues: [
+        {
+          path: ['originHost'],
+          code: 'origin_not_public',
+          message: 'Use a public address, such as origin.abc.com.',
+        },
+      ],
+    },
+  );
+}
+
 type SiteParams = { businessId: string; siteId: string };
+type DomainParams = SiteParams & { domainId: string };
 type PageParams = SiteParams & { pageId: string };
 type SectionParams = PageParams & { sectionId: string };
 
@@ -911,6 +1012,157 @@ export const websiteHandlers = [
         );
         return ok(actionResultSchema, goLive(state, site, from.pages, from, auth.userId), 202);
       }),
+  ),
+
+  // ---- Domains (day 26) ------------------------------------------------------------------------
+  http.get<SiteParams>(`${SITE}/domains`, ({ request, params }) =>
+    handle(async () => {
+      await delay();
+      const { state } = open(request, params.businessId);
+      const site = siteOf(state, params.siteId);
+      return ok(siteDomainListSchema, {
+        data: state.domains.filter((d) => d.siteId === site.id).map(domainView),
+        nextCursor: null,
+        recommendedModes: [...RECOMMENDED_DOMAIN_MODES.none],
+      });
+    }),
+  ),
+
+  http.post<SiteParams>(`${SITE}/domains`, ({ request, params }) =>
+    handle(async () => {
+      await delay();
+      const { auth, db, state } = open(request, params.businessId, 'business.settings');
+      const site = siteOf(state, params.siteId);
+      const input = parseInput(addDomainRequestSchema, await readBody(request));
+      return idempotent(request, auth, db, () => {
+        if (state.domains.some((d) => d.domain === input.domain)) {
+          throw conflict(
+            'domain_exists',
+            'This domain is already connected to one of your websites.',
+          );
+        }
+        if (input.originHost !== null && isPrivateOrigin(input.originHost)) throw originNotPublic();
+        const domain: MockDomain = {
+          checks: 0,
+          id: uuidv7(),
+          siteId: site.id,
+          domain: input.domain,
+          mode: input.mode,
+          modeLabel: modeLabelOf(input.mode),
+          originHost: input.originHost,
+          verification: 'pending',
+          ssl: 'pending',
+          live: 'not_live',
+          approvalId: null,
+          dnsRecords: [],
+          rewriteRules: [],
+          notReadyReason: null,
+          pendingChange: null,
+          lastCheckedAt: now(),
+          liveAt: null,
+          createdAt: now(),
+        };
+        state.domains.push(domain);
+        return ok(siteDomainSchema, domainView(domain), 201);
+      });
+    }),
+  ),
+
+  http.patch<DomainParams>(`${SITE}/domains/:domainId`, ({ request, params }) =>
+    handle(async () => {
+      await delay();
+      const { state } = open(request, params.businessId, 'business.settings');
+      siteOf(state, params.siteId);
+      const domain = domainOf(state, params.siteId, params.domainId);
+      const input = parseInput(updateDomainRequestSchema, await readBody(request));
+      if (input.originHost !== null && isPrivateOrigin(input.originHost)) throw originNotPublic();
+      if (domain.live !== 'not_live') {
+        if ((domain.mode === 'folder_rewrite') !== (input.mode === 'folder_rewrite')) {
+          throw new MockApiError(
+            400,
+            'VALIDATION_ERROR',
+            'A live domain cannot move to or from a rewrite rule. Remove it, then add it again with the new set-up.',
+          );
+        }
+        domain.pendingChange =
+          domain.mode === input.mode && domain.originHost === input.originHost
+            ? null
+            : { mode: input.mode, originHost: input.originHost };
+      } else {
+        domain.mode = input.mode;
+        domain.originHost = input.originHost;
+        domain.verification = 'pending';
+        domain.ssl = 'pending';
+        domain.checks = 0;
+      }
+      return ok(siteDomainSchema, domainView(domain));
+    }),
+  ),
+
+  http.post<DomainParams>(`${SITE}/domains/:domainId/check`, ({ request, params }) =>
+    handle(async () => {
+      await delay(600);
+      const { state } = open(request, params.businessId, 'drafts.write');
+      siteOf(state, params.siteId);
+      const domain = domainOf(state, params.siteId, params.domainId);
+      domain.checks += 1;
+      if (domain.checks >= 1) domain.verification = 'verified';
+      if (domain.checks >= 2) domain.ssl = 'issued';
+      domain.lastCheckedAt = now();
+      return ok(siteDomainSchema, domainView(domain));
+    }),
+  ),
+
+  http.post<DomainParams>(`${SITE}/domains/:domainId/go-live`, ({ request, params }) =>
+    handle(async () => {
+      await delay();
+      const { role, state } = open(request, params.businessId, 'drafts.write');
+      const site = siteOf(state, params.siteId);
+      const domain = domainOf(state, params.siteId, params.domainId);
+      const input = parseInput(domainGoLiveRequestSchema, (await readBody(request)) ?? {});
+      const live = state.versions.find((v) => v.siteId === site.id && v.live);
+      if (live === undefined) {
+        throw conflict(
+          'site_not_published',
+          'Publish the website first, then put its domain live.',
+        );
+      }
+      const reason = domainNotReadyReason(domain);
+      if (reason !== null) throw conflict('domain_not_ready', reason);
+      confirmOrRefuse(
+        role,
+        goLiveSummary(
+          site,
+          live.pages,
+          { kind: 'published_version', version: live.number },
+          domain,
+        ),
+        input,
+      );
+      if (domain.pendingChange !== null) {
+        domain.mode = domain.pendingChange.mode;
+        domain.originHost = domain.pendingChange.originHost;
+        domain.pendingChange = null;
+      }
+      domain.live = 'live';
+      domain.liveAt ??= now();
+      return ok(
+        actionResultSchema,
+        { outcome: 'queued', jobId: `domain.go_live.${domain.id}`, selfApproved: true },
+        202,
+      );
+    }),
+  ),
+
+  http.delete<DomainParams>(`${SITE}/domains/:domainId`, ({ request, params }) =>
+    handle(async () => {
+      await delay();
+      const { state } = open(request, params.businessId, 'business.settings');
+      siteOf(state, params.siteId);
+      const domain = domainOf(state, params.siteId, params.domainId);
+      state.domains = state.domains.filter((d) => d.id !== domain.id);
+      return noContent();
+    }),
   ),
 
   // ---- Templates -------------------------------------------------------------------------------

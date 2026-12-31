@@ -1,9 +1,16 @@
 /**
- * Website module routes, days 23 and 24 (contracts modules/website/sites.ts, pages.ts, publishing.ts): sites, pages, the
- * menu, the section editor, section templates, AI generation and Write with AI. Every change sends the site's draft version; 409 `draft_changed` means somebody else
+ * Website module routes, days 23 to 26 (contracts modules/website/sites.ts, pages.ts, publishing.ts, domains.ts): sites,
+ * pages, the menu, the section editor, section templates, AI generation, Write with AI, publishing and domains. Every change sends the site's draft version; 409 `draft_changed` means somebody else
  * saved since.
  */
 import {
+  siteDomainListSchema,
+  siteDomainSchema,
+  type AddDomainRequest,
+  type DomainGoLiveRequest,
+  type SiteDomain,
+  type SiteDomainList,
+  type UpdateDomainRequest,
   actionResultSchema,
   siteVersionListSchema,
   type ActionResult,
@@ -45,6 +52,10 @@ const base = (businessId: string) => `/businesses/${enc(businessId)}`;
 const sitePath = (businessId: string, siteId: string) => `${base(businessId)}/sites/${enc(siteId)}`;
 const pagePath = (businessId: string, siteId: string, pageId: string) =>
   `${sitePath(businessId, siteId)}/pages/${enc(pageId)}`;
+const domainsPath = (businessId: string, siteId: string) =>
+  `${sitePath(businessId, siteId)}/domains`;
+const domainPath = (businessId: string, siteId: string, domainId: string) =>
+  `${domainsPath(businessId, siteId)}/${enc(domainId)}`;
 const sectionsPath = (businessId: string, siteId: string, pageId: string) =>
   `${pagePath(businessId, siteId, pageId)}/sections`;
 
@@ -352,6 +363,76 @@ export function createWebsiteEndpoints(getToken: GetToken) {
         body,
         idempotencyKey,
         schema: actionResultSchema,
+      }),
+
+    // ---- Domains (day 26; contracts modules/website/domains.ts) -----------------------------------
+    listDomains: (
+      businessId: string,
+      siteId: string,
+      signal?: AbortSignal,
+    ): Promise<SiteDomainList> =>
+      apiRequest(getToken, {
+        path: domainsPath(businessId, siteId),
+        method: 'GET',
+        schema: siteDomainListSchema,
+        ...(signal ? { signal } : {}),
+      }),
+
+    addDomain: (
+      businessId: string,
+      siteId: string,
+      body: AddDomainRequest,
+      idempotencyKey: string,
+    ): Promise<SiteDomain> =>
+      apiRequest(getToken, {
+        path: domainsPath(businessId, siteId),
+        method: 'POST',
+        body,
+        idempotencyKey,
+        schema: siteDomainSchema,
+      }),
+
+    updateDomain: (
+      businessId: string,
+      siteId: string,
+      domainId: string,
+      body: UpdateDomainRequest,
+    ): Promise<SiteDomain> =>
+      apiRequest(getToken, {
+        path: domainPath(businessId, siteId, domainId),
+        method: 'PATCH',
+        body,
+        schema: siteDomainSchema,
+      }),
+
+    checkDomain: (businessId: string, siteId: string, domainId: string): Promise<SiteDomain> =>
+      apiRequest(getToken, {
+        path: `${domainPath(businessId, siteId, domainId)}/check`,
+        method: 'POST',
+        body: {},
+        schema: siteDomainSchema,
+      }),
+
+    goLiveDomain: (
+      businessId: string,
+      siteId: string,
+      domainId: string,
+      body: DomainGoLiveRequest,
+      idempotencyKey: string,
+    ): Promise<ActionResult> =>
+      apiRequest(getToken, {
+        path: `${domainPath(businessId, siteId, domainId)}/go-live`,
+        method: 'POST',
+        body,
+        idempotencyKey,
+        schema: actionResultSchema,
+      }),
+
+    deleteDomain: (businessId: string, siteId: string, domainId: string): Promise<void> =>
+      apiRequest(getToken, {
+        path: domainPath(businessId, siteId, domainId),
+        method: 'DELETE',
+        schema: undefined,
       }),
   };
 }

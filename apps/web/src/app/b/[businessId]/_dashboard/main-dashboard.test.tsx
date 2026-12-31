@@ -124,11 +124,15 @@ describe('the numbers', () => {
     expect(text(results, 'Total spend')).toMatch(/₹360\.00.*80% higher · ₹200\.00 before/);
     expect(text(results, 'Leads')).toMatch(/4.*100% higher \(better\) · 2 before/);
     // A lower cost is good news.
-    expect(text(results, 'Cost per lead')).toMatch(/₹72\.00.*28% lower \(better\) · ₹100\.00 before/);
+    expect(text(results, 'Cost per lead')).toMatch(
+      /₹72\.00.*28% lower \(better\) · ₹100\.00 before/,
+    );
     expect(text(results, 'Revenue')).toMatch(/₹2,000\.00.*100% higher \(better\)/);
     // Not zero: nobody to divide by.
     expect(text(results, 'Cost per customer')).toMatch(/—₹200\.00 before/);
-    expect(screen.getByText('8 Jan 2027 to 14 Jan 2027, compared with 1 Jan 2027 to 7 Jan 2027')).toBeTruthy();
+    expect(
+      screen.getByText('8 Jan 2027 to 14 Jan 2027, compared with 1 Jan 2027 to 7 Jan 2027'),
+    ).toBeTruthy();
   });
 
   it('keeps currencies apart', async () => {
@@ -159,7 +163,14 @@ describe('the numbers', () => {
       '$300.00',
     ]);
     const campaigns = await part('By campaign');
-    expect(cells(campaigns, /Check-up/)).toEqual(['Check-up', '1', '1 (100%)', '0 (0%)', '—', '₹360.00']);
+    expect(cells(campaigns, /Check-up/)).toEqual([
+      'Check-up',
+      '1',
+      '1 (100%)',
+      '0 (0%)',
+      '—',
+      '₹360.00',
+    ]);
     expect(campaigns.getByRole('link', { name: 'Check-up' }).getAttribute('href')).toBe(
       `/b/${id}/ads/campaigns/${CHECKUP}`,
     );
@@ -288,7 +299,9 @@ describe('what to do', () => {
     );
     expect((await part('New alerts')).getByText('Form: Free check-up')).toBeTruthy();
     expect((await part('Latest activity')).getByText('Contact: lead reply sent')).toBeTruthy();
-    expect((await part('AI credits')).getByText(/1,250 of 10,000 used this month \(12%\)/)).toBeTruthy();
+    expect(
+      (await part('AI credits')).getByText(/1,250 of 10,000 used this month \(12%\)/),
+    ).toBeTruthy();
   });
 
   it('a Viewer sees all of it, without Explain and without links to what they may not do', async () => {
@@ -311,7 +324,9 @@ describe('without numbers', () => {
     open(CLINIC, newDashboard, () => quietActions);
     expect(await screen.findByText(/Welcome, Sunrise Dental/)).toBeTruthy();
     expect(screen.getByText('Nothing to report yet')).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Results' })?.textContent ?? '').not.toContain('₹0');
+    expect(screen.queryByRole('region', { name: 'Results' })?.textContent ?? '').not.toContain(
+      '₹0',
+    );
     expect(screen.queryByRole('region', { name: 'What to do next' })).toBeNull();
   });
 
