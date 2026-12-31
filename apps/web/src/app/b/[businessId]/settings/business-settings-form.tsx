@@ -16,6 +16,7 @@ import {
   type BusinessFormErrors,
   type BusinessFormValues,
 } from '@/components/business/business-fields';
+import { LeadResponseCard } from '@/components/leads/lead-response-card';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { PageHeader } from '@/components/ui/page-header';
@@ -118,7 +119,8 @@ function SettingsForm({ business, onSaved }: { business: BusinessResponse; onSav
 
 /**
  * Business settings (Frontend Plan, day 5): name, timezone, currency, locale (Owner and Admin).
- * Below: the AI credit notices the member turned off (every role sees their own; Viewers cannot
+ * Below: how new leads are answered (Week 8, D44; Owner and Admin change it), the AI credit
+ * notices the member turned off (every role sees their own; Viewers cannot
  * change them) and the AI test (Owner and Admin, Week 1 day 5).
  */
 export function BusinessSettingsForm() {
@@ -131,6 +133,11 @@ export function BusinessSettingsForm() {
       />
       {/* A saved change reloads the business; the key resets the form to the saved values. */}
       <SettingsForm key={business.updatedAt} business={business} onSaved={reload} />
+      <LeadResponseCard
+        businessId={business.id}
+        canChange={hasPermission(business.role, 'business.settings')}
+        className="mt-6"
+      />
       <AiRemindersCard
         businessId={business.id}
         business={business}

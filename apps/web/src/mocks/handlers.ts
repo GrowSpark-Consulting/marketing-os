@@ -12,6 +12,7 @@ import { contactImportHandlers } from './contact-imports';
 import { contactHandlers } from './contacts';
 import { dashboardHandlers } from './dashboard';
 import { leadFormHandlers } from './lead-forms';
+import { leadResponseHandlers } from './lead-response';
 import { mediaHandlers } from './media';
 import { metaDashboardHandlers } from './meta-dashboard';
 import { notificationHandlers } from './notifications';
@@ -32,6 +33,7 @@ const GROUP_HANDLERS: Record<MockGroup, readonly RequestHandler[]> = {
   'contact-imports': contactImportHandlers,
   contacts: contactHandlers,
   'lead-forms': leadFormHandlers,
+  'lead-replies': leadResponseHandlers,
   media: mediaHandlers,
   'meta-dashboard': metaDashboardHandlers,
   onboarding: onboardingHandlers,
