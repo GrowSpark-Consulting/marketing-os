@@ -8,6 +8,7 @@ import {
   createFormRequestSchema,
   formConsentText,
   formListSchema,
+  publishedPageLinkListSchema,
   formSchema,
   formSubmissionListSchema,
   updateFormRequestSchema,
@@ -1252,6 +1253,30 @@ export const websiteHandlers = [
       });
     }),
   ),
+  // ---- Published pages (day 27): the draft's offers pages of sites that are live -----------------
+  http.get<{ businessId: string }>(`${BUSINESS}/published-pages`, ({ request, params }) =>
+    handle(async () => {
+      await delay();
+      const { state } = open(request, params.businessId);
+      const all = queryOf(request).kind === 'all';
+      const data = state.sites
+        .filter((site) => site.published !== null)
+        .flatMap((site) =>
+          state.pages
+            .filter((p) => p.siteId === site.id && !p.hidden && (all || p.kind !== 'page'))
+            .map((p) => ({
+              siteId: site.id,
+              siteName: site.name,
+              path: p.path,
+              title: p.title,
+              kind: p.kind,
+              url: `${site.freeAddress}${p.path}`,
+            })),
+        );
+      return ok(publishedPageLinkListSchema, { data, nextCursor: null });
+    }),
+  ),
+
   // ---- Forms (day 27) --------------------------------------------------------------------------
   http.get<{ businessId: string }>(`${BUSINESS}/forms`, ({ request, params }) =>
     handle(async () => {

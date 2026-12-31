@@ -47,6 +47,9 @@ const FAILED =
 
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const encode = (snapshot: SiteSnapshot) => new TextEncoder().encode(JSON.stringify(snapshot));
+/** What `site_versions.pages` keeps of a snapshot: the ad wizard's list of published pages (day 27). */
+const pageLinks = (snapshot: SiteSnapshot) =>
+  snapshot.pages.map(({ path, title, kind }) => ({ path, title, kind }));
 
 /** Sites and platform config from the environment (CLAUDE.md rule 6). */
 export function sitePublishConfigFromEnv(
@@ -127,6 +130,7 @@ export function sitePublishHandler(deps: SitePublishDependencies) {
               snapshotKey: snapshotKey(site.id, number),
               pageCount: built.pages.length,
               forms: forms as JsonInput,
+              pages: pageLinks(built) as JsonInput,
               publishedByKind: payload.userId === undefined ? 'ai' : 'member',
               publishedByUserId: payload.userId ?? null,
               approvalId: payload.approvalId ?? null,
@@ -162,6 +166,7 @@ export function sitePublishHandler(deps: SitePublishDependencies) {
               snapshotKey: snapshotKey(site.id, number),
               pageCount: built.pages.length,
               forms: forms as JsonInput,
+              pages: pageLinks(built) as JsonInput,
               publishedByKind: payload.userId === undefined ? 'ai' : 'member',
               publishedByUserId: payload.userId ?? null,
               approvalId: payload.approvalId ?? null,
@@ -192,6 +197,7 @@ export function sitePublishHandler(deps: SitePublishDependencies) {
               contentHash: sha256(bytes),
               pageCount: built.pages.length,
               forms: forms as JsonInput,
+              pages: pageLinks(built) as JsonInput,
             },
           });
           await claimDomain(ctx, freeHost, site.id, tx);

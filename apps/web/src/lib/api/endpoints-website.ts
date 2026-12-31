@@ -45,6 +45,8 @@ import {
   type UpdateSectionRequest,
   type UpdateSiteRequest,
   formListSchema,
+  publishedPageLinkListSchema,
+  type PublishedPageLinkList,
   formSchema,
   formSubmissionListSchema,
   type CreateFormRequest,
@@ -442,6 +444,20 @@ export function createWebsiteEndpoints(getToken: GetToken) {
         path: domainPath(businessId, siteId, domainId),
         method: 'DELETE',
         schema: undefined,
+      }),
+
+    // Day 27: the pages visitors can open now; by default the landing and campaign pages, for the ad wizard.
+    listPublishedPages: (
+      businessId: string,
+      kind: 'offers' | 'all' = 'offers',
+      signal?: AbortSignal,
+    ): Promise<PublishedPageLinkList> =>
+      apiRequest(getToken, {
+        path: `${base(businessId)}/published-pages`,
+        method: 'GET',
+        query: { kind },
+        schema: publishedPageLinkListSchema,
+        ...(signal ? { signal } : {}),
       }),
 
     // Day 27: forms of contact form sections.

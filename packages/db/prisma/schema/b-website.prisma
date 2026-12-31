@@ -190,6 +190,8 @@ model SiteVersion {
   /// The forms of this version as published, so the public endpoint checks answers and takes the consent wording
   /// from what visitors saw (review F2): publishedFormSchema[].
   forms             Json            @default("[]")
+  /// The visible pages of this version, `{ path, title, kind }[]`: the ad wizard offers its landing pages (day 27).
+  pages             Json            @default("[]")
   publishedByKind   String          @map("published_by_kind") @db.VarChar(10)
   publishedByUserId String?         @map("published_by_user_id") @db.Uuid
   approvalId        String?         @map("approval_id") @db.Uuid

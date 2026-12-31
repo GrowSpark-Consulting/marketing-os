@@ -473,6 +473,32 @@ describe('step 4, lead collection', () => {
     expect(screen.getByText('Not saved yet')).toBeTruthy();
   });
 
+  it('offers the landing pages of the live website and fills the address', async () => {
+    server.use(
+      http.get('*/api/v1/businesses/:businessId/published-pages', () =>
+        HttpResponse.json({
+          data: [
+            {
+              siteId: '019b7400-0000-7000-8000-0000000000a1',
+              siteName: 'Sunrise Dental',
+              path: '/offers/check-up',
+              title: 'Free check-up',
+              kind: 'landing',
+              url: 'https://sunrisedental.in/offers/check-up',
+            },
+          ],
+          nextCursor: null,
+        }),
+      ),
+    );
+    const user = setup();
+    const id = await newDraft({ lead_collection: { method: 'landing_page' } });
+    open(id, 'lead_collection');
+    const pick = await screen.findByLabelText(/A landing page of your website/);
+    await user.selectOptions(pick, 'https://sunrisedental.in/offers/check-up');
+    expect(valueOf(/Address of the page/)).toBe('https://sunrisedental.in/offers/check-up');
+  });
+
   it('refuses an address nobody can open, before sending it', async () => {
     const user = setup();
     const id = await newDraft({ lead_collection: { method: 'landing_page' } });

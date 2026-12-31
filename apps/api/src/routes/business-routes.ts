@@ -208,6 +208,7 @@ import {
   listDomainsHandler,
   updateDomainHandler,
 } from '../modules/website/domains.js';
+import { listPublishedPagesHandler } from '../modules/website/published-pages.js';
 import {
   createFormHandler,
   deleteFormHandler,
@@ -1311,6 +1312,13 @@ export const BUSINESS_ROUTES = [
     path: '/sites/:siteId/domains/:domainId',
     permission: 'business.settings',
   },
+  // Website module, day 27: the pages visitors can open now, for the ad wizard. Developer B.
+  {
+    operation: 'listPublishedPages',
+    method: 'GET',
+    path: '/published-pages',
+    permission: 'business.read',
+  },
   // Website module, day 27: forms of contact form sections (contracts modules/website/forms.ts). Developer B.
   { operation: 'listForms', method: 'GET', path: '/forms', permission: 'business.read' },
   {
@@ -1943,6 +1951,7 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     checkSiteDomain: [checkDomainHandler(deps)],
     goLiveSiteDomain: [goLiveDomainHandler(deps)],
     deleteSiteDomain: [deleteDomainHandler(deps)],
+    listPublishedPages: [listPublishedPagesHandler],
     listForms: [listFormsHandler],
     createForm: [createFormHandler],
     getForm: [getFormHandler],

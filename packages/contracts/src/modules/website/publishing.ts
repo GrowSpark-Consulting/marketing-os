@@ -12,6 +12,15 @@
  * | `GET /versions`                            | `cursor`, `limit`                    | `siteVersionListSchema`             | everyone             |
  * | `POST /versions/{versionId}/rollback`      | `rollbackSiteRequestSchema`; IK      | `actionResultSchema` (shared)       | Owner, Admin, Editor |
  *
+ * And at the business (base `/api/v1/businesses/{businessId}`), day 27:
+ *
+ * | Call                    | Query                                | Answer                          | Who      |
+ * | ----------------------- | ------------------------------------ | ------------------------------- | -------- |
+ * | `GET /published-pages`  | `publishedPagesQuerySchema`          | `publishedPageLinkListSchema`   | everyone |
+ *
+ * - **Published pages** are the pages visitors can open now (the live version of each site), with their full address on the
+ *   site's main domain. The ad wizard (Meta, step 4) offers the landing and campaign pages; our ads add their UTM tags.
+ *
  * - **Generate** is the heavy AI task `content.website` (unit: page). Without `confirmed: true` it answers 428
  *   AI_CONFIRM_REQUIRED with the estimate, as every heavy task (shared `ai.ts`). It writes into the draft only: nothing is
  *   published. A page the AI could not write in the section library's shape is kept with empty sections for the user.
@@ -29,6 +38,7 @@ import { z } from 'zod';
 import { apiListSchema } from '../../shared/api.js';
 import { goLiveConfirmationFields } from '../../shared/website-actions.js';
 import { lineText } from './content.js';
+import { pageKindSchema } from './pages.js';
 import { sectionContentSchema } from './sections.js';
 
 const isoDate = z.iso.datetime({ offset: false });
@@ -132,3 +142,29 @@ export type SiteVersion = z.infer<typeof siteVersionSchema>;
 /** Newest first. */
 export const siteVersionListSchema = apiListSchema(siteVersionSchema);
 export type SiteVersionList = z.infer<typeof siteVersionListSchema>;
+
+// ---- Published pages (day 27) -----------------------------------------------------------------------------------------
+
+/** Kinds to list; left out: landing and campaign pages, what an ad opens. */
+export const publishedPagesQuerySchema = z.strictObject({
+  kind: z.enum(['all', 'offers']).default('offers'),
+});
+
+/** A page visitors can open now. */
+export const publishedPageLinkSchema = z.strictObject({
+  siteId: z.uuid(),
+  siteName: z.string(),
+  path: z.string(),
+  title: z.string(),
+  kind: pageKindSchema,
+  /** The full address on the site's main domain: a live own domain, else the free address. */
+  url: z.url({ protocol: /^https?$/ }),
+});
+export type PublishedPageLink = z.infer<typeof publishedPageLinkSchema>;
+
+/** All of them, sites in the order they were made; no paging (a business has a few sites of at most 50 pages). */
+export const publishedPageLinkListSchema = z.strictObject({
+  data: z.array(publishedPageLinkSchema),
+  nextCursor: z.null(),
+});
+export type PublishedPageLinkList = z.infer<typeof publishedPageLinkListSchema>;

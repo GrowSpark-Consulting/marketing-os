@@ -114,6 +114,8 @@ describe('site.publish', () => {
 
     const after = await read(business, site.id);
     expect(after.versions).toHaveLength(1);
+    // Day 27: the visible pages, for the ad wizard's list of published pages.
+    expect(after.versions[0]?.pages).toEqual([{ path: '/', title: 'Home', kind: 'page' }]);
     expect(after.site).toMatchObject({ liveVersionId: first.versionId, publishState: 'idle' });
     expect(after.claims).toMatchObject([
       { domain: `${site.slug}.${DOMAIN}`, status: 'live', siteId: site.id },
