@@ -7,7 +7,7 @@ import type { Logger } from '@marketing-os/core';
 import { DelayedError, UnrecoverableError, Worker } from 'bullmq';
 import {
   JobPostponedError,
-  LOCKED_JOB_DELAY_MS,
+  MAX_CRASHES,
   runJob,
   type JobDefinition,
   type JobRuntime,
@@ -24,11 +24,14 @@ export interface WorkersOptions {
   runtime: JobRuntime;
   /** Jobs run at once per queue. Default 5. */
   concurrency?: Partial<Record<QueueName, number>>;
+  /** Tests only: notice a dead worker sooner than after 30 seconds. */
+  stalledCheck?: { lockDuration: number; stalledInterval: number };
 }
 
 export interface Workers {
   readonly queues: readonly QueueName[];
-  close(): Promise<void>;
+  /** Waits for running jobs. `force` (tests: a worker that dies) leaves them where they are. */
+  close(force?: boolean): Promise<void>;
 }
 
 /** Throws if two definitions share a job name. */
@@ -68,19 +71,25 @@ export function startWorkers(options: WorkersOptions): Workers {
               data: job.data,
               attemptsMade: job.attemptsMade,
               maxAttempts: job.opts.attempts ?? 1,
+              starts: job.attemptsStarted,
+              crashes: job.stalledCounter,
             },
             options.runtime,
           );
         } catch (error) {
           if (!(error instanceof JobPostponedError)) throw error;
           // Back into the queue for later; BullMQ counts no attempt for a DelayedError.
-          await job.moveToDelayed(Date.now() + LOCKED_JOB_DELAY_MS, token);
+          await job.moveToDelayed(Date.now() + error.delayMs, token);
           throw new DelayedError();
         }
       },
       {
         connection: workerConnection(options.redisUrl),
         concurrency: options.concurrency?.[queue] ?? 5,
+        // runJob gives up a job that keeps crashing the worker, and says so (MAX_CRASHES). BullMQ's own limit would
+        // fail it without a word, and after the second time already.
+        maxStalledCount: MAX_CRASHES + 5,
+        ...options.stalledCheck,
         ...(options.prefix === undefined ? {} : { prefix: options.prefix }),
       },
     );
@@ -89,6 +98,9 @@ export function startWorkers(options: WorkersOptions): Workers {
     worker.on('error', (error) => {
       if (!outage) logger.warn({ err: error, queue }, 'worker connection error');
       outage = true;
+    });
+    worker.on('stalled', (jobId) => {
+      logger.warn({ jobId, queue }, 'a worker died while it ran this job; it runs again');
     });
     worker.on('ready', () => {
       if (outage) logger.info({ queue }, 'worker connection restored');
@@ -99,9 +111,9 @@ export function startWorkers(options: WorkersOptions): Workers {
 
   return {
     queues: queueNames,
-    async close() {
+    async close(force = false) {
       // Waits for running jobs to finish (no new ones start).
-      await Promise.allSettled(workers.map((worker) => worker.close()));
+      await Promise.allSettled(workers.map((worker) => worker.close(force)));
     },
   };
 }

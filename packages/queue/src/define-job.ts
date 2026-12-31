@@ -17,6 +17,13 @@
  * retried with exponential backoff (5 attempts, queues.ts). An AppError for a client-side problem
  * (4xx: not found, allowance reached, invalid input) is final: retrying cannot change it.
  *
+ * While the database cannot be reached a job is not used up (Week 10): after its last attempt it is put back
+ * (JobPostponedError) and looks again every few minutes, for a day. Before, an outage longer than its 30 seconds of
+ * retries ended it, and a repeating task never came back: its row still said `scheduled`.
+ *
+ * A job that was running when its worker died is run again. After MAX_CRASHES times it is given up as
+ * `worker_crashed`, loudly: it probably brings the worker down itself.
+ *
  * Scheduled tasks (rule 8): a job queued by scheduleTask has a scheduled_tasks row (queue_job_id =
  * the job ID). Its status follows the run: `running` at the start, `done` when finished, `failed` with
  * the error code when it will not be retried again. These updates never fail a finished job.
@@ -41,6 +48,7 @@ import { classifyDatabaseError } from '@marketing-os/db';
 import { UnrecoverableError } from 'bullmq';
 import type { z } from 'zod';
 import type { JobPayloadSchema, JobType } from './job-type.js';
+import { restartTask } from './schedule.js';
 
 export interface JobHandlerArgs<P> {
   payload: P;
@@ -48,8 +56,8 @@ export interface JobHandlerArgs<P> {
   /** 1 for the first run. */
   attempt: number;
   /**
-   * Whether a failure with this error will be retried: false on the last attempt and for errors
-   * that are final (4xx AppError, unrecoverable). A handler uses it to record a final failure on its
+   * Whether a failure with this error will be retried: false on the last attempt (unless the database is down: the job
+   * waits for it) and for errors that are final (4xx AppError, unrecoverable). A handler uses it to record a final failure on its
    * own rows (e.g. a scan's `failed` state) before rethrowing.
    */
   willRetry: (error: unknown) => boolean;
@@ -63,13 +71,23 @@ export type JobHandler<P, R> = (args: JobHandlerArgs<P>) => Promise<R>;
 export interface JobDefinition<S extends JobPayloadSchema = JobPayloadSchema, R = unknown> {
   readonly type: JobType<S>;
   readonly handler: JobHandler<z.output<S>, R>;
+  /**
+   * What the job does to its own record when it is given up without running again (`worker_crashed`): the same as its
+   * handler does after a last failure, for example mark an import `failed`. Without it the record would stay `running`.
+   */
+  readonly givenUp?: GivenUp<z.output<S>>;
 }
+
+export type GivenUp<P> = (
+  args: Pick<JobHandlerArgs<P>, 'payload' | 'ctx' | 'logger'>,
+) => Promise<unknown>;
 
 export function defineJob<S extends JobPayloadSchema, R>(
   type: JobType<S>,
   handler: JobHandler<z.output<S>, R>,
+  givenUp?: GivenUp<z.output<S>>,
 ): JobDefinition<S, R> {
-  return Object.freeze({ type, handler });
+  return Object.freeze({ type, handler, ...(givenUp === undefined ? {} : { givenUp }) });
 }
 
 /** What every job run needs from the process (worker or test). */
@@ -88,6 +106,10 @@ export interface JobRun {
   attemptsMade: number;
   /** Total attempts allowed (BullMQ `opts.attempts`). */
   maxAttempts: number;
+  /** How often it was started, also when it was put back or its worker died (BullMQ `attemptsStarted`). */
+  starts?: number;
+  /** How often its worker died, or lost Redis, while it ran (BullMQ `stalledCounter`). */
+  crashes?: number;
 }
 
 /** Why a job was refused before its handler ran. Never retried. */
@@ -96,7 +118,9 @@ export type JobRefusal =
   | 'business_not_found'
   | 'business_suspended'
   /** The scheduled task moved on (paused, cancelled, rescheduled, run already): day 15. */
-  | 'task_not_current';
+  | 'task_not_current'
+  /** Its worker died again and again while it ran (Week 10). */
+  | 'worker_crashed';
 
 /**
  * A job refused before its handler ran; never retried. Not a subclass of BullMQ's
@@ -114,9 +138,21 @@ export class JobRefusedError extends Error {
 /** How long a job of a locked business waits before it looks again (D36). */
 export const LOCKED_JOB_DELAY_MS = 60 * 60 * 1000;
 
-/** Not a failure: the business is locked, the job must be tried again later. The caller puts it back (worker.ts). */
+/** A job whose worker died this often while it ran is not run again. */
+export const MAX_CRASHES = 3;
+/** How long a job waits for the database after its last attempt, and how often (about a day). */
+export const DATABASE_DOWN_DELAY_MS = 5 * 60 * 1000;
+export const DATABASE_DOWN_WAITS = 288;
+
+/** Not a failure: the business is locked, or the database is away. The caller puts the job back for `delayMs` (worker.ts). */
 export class JobPostponedError extends Error {
   override readonly name = 'JobPostponedError';
+  constructor(
+    message: string,
+    readonly delayMs: number,
+  ) {
+    super(message);
+  }
 }
 
 /** The short code BullMQ keeps as the failure reason. */
@@ -133,6 +169,15 @@ export function isFinal(error: unknown): boolean {
     error instanceof UnrecoverableError ||
     error instanceof JobRefusedError ||
     (error instanceof AppError && error.status < 500)
+  );
+}
+
+/** The database itself, not one slow transaction (P2028): that one may never end differently. */
+function databaseIsDown(error: unknown): boolean {
+  return (
+    !(error instanceof AppError) &&
+    classifyDatabaseError(error) === 'unavailable' &&
+    (error as { code?: unknown }).code !== 'P2028'
   );
 }
 
@@ -172,11 +217,25 @@ export async function runJob<S extends JobPayloadSchema, R>(
   let logger = runtime.logger.child(ids);
   const started = Date.now();
 
+  // `starts` is missing when a test runs the job itself: nobody would put it back then.
+  const canWait = run.starts !== undefined && run.starts < run.maxAttempts + DATABASE_DOWN_WAITS;
+  const isLast = (error: unknown) =>
+    isFinal(error) || (attempt >= run.maxAttempts && !(canWait && databaseIsDown(error)));
+
   const fail = (error: unknown): never => {
     const code = failureCode(error);
-    const final = isFinal(error) || attempt >= run.maxAttempts;
+    const final = isLast(error);
+    if (!final && attempt >= run.maxAttempts) {
+      logger.warn({ outcome: 'postponed', code }, 'job waits: the database cannot be reached');
+      throw new JobPostponedError('database_down', DATABASE_DOWN_DELAY_MS);
+    }
     const durationMs = Date.now() - started;
-    if (error instanceof JobRefusedError) {
+    if (error instanceof JobRefusedError && error.reason === 'worker_crashed') {
+      logger.error({ outcome: 'failed', reason: code, crashes: run.crashes }, 'job given up');
+      runtime.errorReporter.captureException(new Error(`Job given up: ${run.name}`), {
+        tags: { alert: 'job_crashed_worker', jobId: run.id, jobName: run.name, queue: type.queue },
+      });
+    } else if (error instanceof JobRefusedError) {
       logger.warn({ outcome: 'refused', reason: code, durationMs }, 'job refused');
     } else if (isExpectedOutage(error) && !final) {
       logger.warn({ outcome: 'retry', code, durationMs }, 'job failed: dependency unavailable');
@@ -221,10 +280,14 @@ export async function runJob<S extends JobPayloadSchema, R>(
     return fail(error);
   }
   if (business === null) return fail(new JobRefusedError('business_not_found'));
-  if (business.status === 'suspended') return fail(new JobRefusedError('business_suspended'));
+  if (business.status === 'suspended') {
+    // A repeating task waits: refused, it would not come back when the business does.
+    if (type.restartAfterMs === undefined) return fail(new JobRefusedError('business_suspended'));
+    throw new JobPostponedError('business_suspended', LOCKED_JOB_DELAY_MS);
+  }
   if (business.deletionDueAt instanceof Date && type.whileLocked !== true) {
     logger.info({ outcome: 'postponed' }, 'job waits: the business is locked');
-    throw new JobPostponedError('business_locked');
+    throw new JobPostponedError('business_locked', LOCKED_JOB_DELAY_MS);
   }
 
   return runWithContext(
@@ -253,6 +316,33 @@ export async function runJob<S extends JobPayloadSchema, R>(
         }
         if (claimed === 0) return fail(new JobRefusedError('task_not_current'));
       }
+      /** The task's row after its last run failed: `failed`, or back in line (restartAfterMs). */
+      const endTask = async (error: unknown) => {
+        const failed = { lastResult: 'failed' as const, failureReason: failureCode(error) };
+        if (taskId !== undefined && type.restartAfterMs !== undefined) {
+          const runAt = new Date(Date.now() + type.restartAfterMs);
+          try {
+            await getContext().db.$transaction((tx) => restartTask(tx, taskId, runAt, failed));
+            return;
+          } catch (restartError) {
+            logger.error({ err: restartError }, 'a repeating task could not be started again');
+          }
+        }
+        await updateScheduledTask(logger, {
+          where: { queueJobId: run.id, status: 'running' },
+          data: { status: 'failed', nextRunAt: null, ...failed },
+        });
+      };
+      if ((run.crashes ?? 0) >= MAX_CRASHES) {
+        const crashed = new JobRefusedError('worker_crashed');
+        try {
+          await definition.givenUp?.({ payload, ctx: getContext(), logger });
+        } catch (error) {
+          logger.error({ err: error }, 'the record of a job that was given up is not closed');
+        }
+        await endTask(crashed);
+        return fail(crashed);
+      }
       logger.info('job started');
       try {
         if (taskId === undefined) {
@@ -266,7 +356,7 @@ export async function runJob<S extends JobPayloadSchema, R>(
           payload,
           jobId: run.id,
           attempt,
-          willRetry: (error: unknown) => !isFinal(error) && attempt < run.maxAttempts,
+          willRetry: (error: unknown) => !isLast(error),
           logger,
           ctx: getContext(),
         });
@@ -277,17 +367,7 @@ export async function runJob<S extends JobPayloadSchema, R>(
         });
         return result;
       } catch (error) {
-        if (isFinal(error) || attempt >= run.maxAttempts) {
-          await updateScheduledTask(logger, {
-            where: { queueJobId: run.id, status: 'running' },
-            data: {
-              status: 'failed',
-              lastResult: 'failed',
-              nextRunAt: null,
-              failureReason: failureCode(error),
-            },
-          });
-        }
+        if (isLast(error)) await endTask(error);
         return fail(error);
       }
     },

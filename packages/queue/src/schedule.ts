@@ -11,8 +11,8 @@
  * job through the outbox: an old delayed job left in Redis can never do the work, and two clicks on
  * "Run now" run the task once.
  *
- * Repeating tasks (`repeat_pattern`) are recorded by the contract but no module creates one yet; the
- * worker's "back to scheduled with the next run" comes with the first repeating task.
+ * A repeating task puts its own row back to `scheduled` at the end of a run (gateway, meta/lead-tasks.ts). When a run
+ * failed for good, `restartTask` does it, for the job types with `restartAfterMs`.
  */
 import { randomUUIDv7 } from 'node:crypto';
 import type { SCHEDULED_TASK_MODULES } from '@marketing-os/contracts';
@@ -101,4 +101,25 @@ export async function queueTaskRun(
       : task.payload;
   await enqueueInTransaction(tx, type, payload as z.input<typeof type.schema>, { jobId, runAt });
   return jobId;
+}
+
+/** The running task back in line for `runAt` after its job failed for good (JobType `restartAfterMs`). */
+export async function restartTask(
+  tx: OutboxWriter & Pick<TenantTransaction, 'scheduledTask'>,
+  taskId: string,
+  runAt: Date,
+  failed: { lastResult: 'failed'; failureReason: string },
+): Promise<void> {
+  const task = await tx.scheduledTask.findFirst({
+    where: { id: taskId, status: 'running' },
+    select: { id: true, kind: true, payload: true },
+  });
+  // It moved on meanwhile (it repeats itself before the rest of its work).
+  if (task === null) return;
+  const jobId = taskRunJobId(task.id);
+  await tx.scheduledTask.update({
+    where: { id: task.id },
+    data: { status: 'scheduled', runAt, nextRunAt: runAt, queueJobId: jobId, ...failed },
+  });
+  await queueTaskRun(tx, task, runAt, jobId);
 }

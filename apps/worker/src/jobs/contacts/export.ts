@@ -74,140 +74,149 @@ async function failExport(
 export function contactExportRunHandler(deps: ContactExportDependencies) {
   const now = deps.now ?? (() => new Date());
   const maxRows = deps.maxRows ?? CONTACT_EXPORT_MAX_ROWS;
-  return defineJob(contactExportRunJob, async ({ payload, ctx, willRetry }) => {
-    const row = await ctx.db.contactExport.findFirst({ where: { id: payload.exportId } });
-    if (row === null || (row.status !== 'queued' && row.status !== 'running')) {
-      return { outcome: 'skipped' as const };
-    }
-    try {
-      await ctx.db.contactExport.update({ where: { id: row.id }, data: { status: 'running' } });
-      const filters = contactFiltersSchema.parse(row.filters);
-      const facts = await businessFacts(ctx.db);
-      const where = { ...ACTIVE, AND: contactFilterConditions(filters, facts) };
-      const total = await ctx.db.contact.count({ where });
-      if (total > maxRows) {
-        await failExport(ctx, row.id, 'too_many_rows', now());
-        return { outcome: 'failed' as const, reason: 'too_many_rows' };
+  return defineJob(
+    contactExportRunJob,
+    async ({ payload, ctx, willRetry }) => {
+      const row = await ctx.db.contactExport.findFirst({ where: { id: payload.exportId } });
+      if (row === null || (row.status !== 'queued' && row.status !== 'running')) {
+        return { outcome: 'skipped' as const };
       }
-
-      const fields = await ctx.db.contactCustomField.findMany({
-        where: { archivedAt: null },
-        orderBy: [{ position: 'asc' }, { id: 'asc' }],
-      });
-      const digits = currencyDigits(facts.currency) ?? 2;
-      const csv = new CsvBuilder().row([
-        ...CONTACT_EXPORT_COLUMNS.map((column) => column.header),
-        ...fields.map((field) => field.label),
-      ]);
-      const when = (date: Date | null | undefined) =>
-        date === null || date === undefined ? '' : localDateTime(date, facts.timezone);
-
-      let cursor: string | undefined;
-      let count = 0;
-      for (;;) {
-        const page: Contact[] = await ctx.db.contact.findMany({
-          where: { ...where, ...(cursor === undefined ? {} : { id: { lt: cursor } }) },
-          orderBy: { id: 'desc' },
-          take: PAGE,
-        });
-        if (page.length === 0) break;
-        const ids = page.map((contact) => contact.id);
-        const [tags, consents] = await Promise.all([
-          tagsOf(ctx.db, ids),
-          latestConsentsOf(ctx.db, ids),
-        ]);
-        for (const contact of page) {
-          const consent = consents.get(contact.id);
-          const values = storedValues(contact);
-          const customer = contact.leadStatus === 'customer' && contact.customerValueMinor !== null;
-          const cells: Record<(typeof CONTACT_EXPORT_COLUMNS)[number]['key'], string> = {
-            name: contact.name ?? '',
-            phone: contact.phone ?? '',
-            email: contact.email ?? '',
-            city: contact.city ?? '',
-            source: contact.source,
-            leadStatus: contact.leadStatus,
-            customerValue: customer ? majorUnits(contact.customerValueMinor ?? 0n, digits) : '',
-            currency: customer ? (contact.customerValueCurrency ?? facts.currency) : '',
-            tags: (tags.get(contact.id) ?? []).join(', '),
-            consentWhatsapp: consent?.whatsapp?.status ?? '',
-            consentWhatsappAt: when(consent?.whatsapp?.recordedAt),
-            consentEmail: consent?.email?.status ?? '',
-            consentEmailAt: when(consent?.email?.recordedAt),
-            createdAt: when(contact.createdAt),
-          };
-          csv.row([
-            ...CONTACT_EXPORT_COLUMNS.map((column) => cells[column.key]),
-            ...fields.map((field) => {
-              const value = values[field.id];
-              if (value === undefined) return '';
-              if (field.type === 'single_choice') {
-                return choicesOf(field).find((choice) => choice.id === value)?.label ?? '';
-              }
-              return String(value);
-            }),
-          ]);
-          count += 1;
+      try {
+        await ctx.db.contactExport.update({ where: { id: row.id }, data: { status: 'running' } });
+        const filters = contactFiltersSchema.parse(row.filters);
+        const facts = await businessFacts(ctx.db);
+        const where = { ...ACTIVE, AND: contactFilterConditions(filters, facts) };
+        const total = await ctx.db.contact.count({ where });
+        if (total > maxRows) {
+          await failExport(ctx, row.id, 'too_many_rows', now());
+          return { outcome: 'failed' as const, reason: 'too_many_rows' };
         }
-        cursor = page.at(-1)?.id;
-        if (page.length < PAGE) break;
-      }
 
-      const key = await deps.storage.write(
-        {
-          area: 'exports',
-          objectId: row.id,
-          name: 'contacts.csv',
-          contentType: 'text/csv; charset=utf-8',
-        },
-        csv.toBytes(),
-      );
-      const finished = now();
-      const local = zonedParts(finished.getTime(), facts.timezone);
-      const day = `${String(local.year)}-${String(local.month).padStart(2, '0')}-${String(local.day).padStart(2, '0')}`;
-      const leadsOnly =
-        filters.leadStatus !== undefined &&
-        filters.leadStatus.length > 0 &&
-        filters.leadStatus.every((status) => status === 'new' || status === 'contacted');
-      const expiresAt = new Date(finished.getTime() + CONTACT_EXPORT_FILE_KEPT_MS);
-      await ctx.db.$transaction(async (tx) => {
-        await tx.contactExport.update({
-          where: { id: row.id },
-          data: {
-            status: 'completed',
-            rowCount: count,
-            storageKey: key,
-            fileName: `${leadsOnly ? 'leads' : 'contacts'}-${day}.csv`,
-            fileExpiresAt: expiresAt,
-            finishedAt: finished,
-            jobId: null,
-          },
+        const fields = await ctx.db.contactCustomField.findMany({
+          where: { archivedAt: null },
+          orderBy: [{ position: 'asc' }, { id: 'asc' }],
         });
-        await recordActivity(
-          'contacts.export_completed',
-          entity(row.id),
-          null,
-          { rowCount: count },
-          tx,
-        );
-        await scheduleTask(
-          tx,
-          contactExportCleanupJob,
+        const digits = currencyDigits(facts.currency) ?? 2;
+        const csv = new CsvBuilder().row([
+          ...CONTACT_EXPORT_COLUMNS.map((column) => column.header),
+          ...fields.map((field) => field.label),
+        ]);
+        const when = (date: Date | null | undefined) =>
+          date === null || date === undefined ? '' : localDateTime(date, facts.timezone);
+
+        let cursor: string | undefined;
+        let count = 0;
+        for (;;) {
+          const page: Contact[] = await ctx.db.contact.findMany({
+            where: { ...where, ...(cursor === undefined ? {} : { id: { lt: cursor } }) },
+            orderBy: { id: 'desc' },
+            take: PAGE,
+          });
+          if (page.length === 0) break;
+          const ids = page.map((contact) => contact.id);
+          const [tags, consents] = await Promise.all([
+            tagsOf(ctx.db, ids),
+            latestConsentsOf(ctx.db, ids),
+          ]);
+          for (const contact of page) {
+            const consent = consents.get(contact.id);
+            const values = storedValues(contact);
+            const customer =
+              contact.leadStatus === 'customer' && contact.customerValueMinor !== null;
+            const cells: Record<(typeof CONTACT_EXPORT_COLUMNS)[number]['key'], string> = {
+              name: contact.name ?? '',
+              phone: contact.phone ?? '',
+              email: contact.email ?? '',
+              city: contact.city ?? '',
+              source: contact.source,
+              leadStatus: contact.leadStatus,
+              customerValue: customer ? majorUnits(contact.customerValueMinor ?? 0n, digits) : '',
+              currency: customer ? (contact.customerValueCurrency ?? facts.currency) : '',
+              tags: (tags.get(contact.id) ?? []).join(', '),
+              consentWhatsapp: consent?.whatsapp?.status ?? '',
+              consentWhatsappAt: when(consent?.whatsapp?.recordedAt),
+              consentEmail: consent?.email?.status ?? '',
+              consentEmailAt: when(consent?.email?.recordedAt),
+              createdAt: when(contact.createdAt),
+            };
+            csv.row([
+              ...CONTACT_EXPORT_COLUMNS.map((column) => cells[column.key]),
+              ...fields.map((field) => {
+                const value = values[field.id];
+                if (value === undefined) return '';
+                if (field.type === 'single_choice') {
+                  return choicesOf(field).find((choice) => choice.id === value)?.label ?? '';
+                }
+                return String(value);
+              }),
+            ]);
+            count += 1;
+          }
+          cursor = page.at(-1)?.id;
+          if (page.length < PAGE) break;
+        }
+
+        const key = await deps.storage.write(
           {
-            businessId: ctx.requireBusinessId(),
-            correlationId: payload.correlationId,
-            ...(payload.userId === undefined ? {} : { userId: payload.userId }),
-            exportId: row.id,
+            area: 'exports',
+            objectId: row.id,
+            name: 'contacts.csv',
+            contentType: 'text/csv; charset=utf-8',
           },
-          { runAt: expiresAt, module: 'contacts', title: 'Delete an expired contact export file' },
+          csv.toBytes(),
         );
-      });
-      return { outcome: 'completed' as const, rowCount: count };
-    } catch (error) {
-      if (!willRetry(error)) await failExport(ctx, row.id, 'export_failed', now());
-      throw error;
-    }
-  });
+        const finished = now();
+        const local = zonedParts(finished.getTime(), facts.timezone);
+        const day = `${String(local.year)}-${String(local.month).padStart(2, '0')}-${String(local.day).padStart(2, '0')}`;
+        const leadsOnly =
+          filters.leadStatus !== undefined &&
+          filters.leadStatus.length > 0 &&
+          filters.leadStatus.every((status) => status === 'new' || status === 'contacted');
+        const expiresAt = new Date(finished.getTime() + CONTACT_EXPORT_FILE_KEPT_MS);
+        await ctx.db.$transaction(async (tx) => {
+          await tx.contactExport.update({
+            where: { id: row.id },
+            data: {
+              status: 'completed',
+              rowCount: count,
+              storageKey: key,
+              fileName: `${leadsOnly ? 'leads' : 'contacts'}-${day}.csv`,
+              fileExpiresAt: expiresAt,
+              finishedAt: finished,
+              jobId: null,
+            },
+          });
+          await recordActivity(
+            'contacts.export_completed',
+            entity(row.id),
+            null,
+            { rowCount: count },
+            tx,
+          );
+          await scheduleTask(
+            tx,
+            contactExportCleanupJob,
+            {
+              businessId: ctx.requireBusinessId(),
+              correlationId: payload.correlationId,
+              ...(payload.userId === undefined ? {} : { userId: payload.userId }),
+              exportId: row.id,
+            },
+            {
+              runAt: expiresAt,
+              module: 'contacts',
+              title: 'Delete an expired contact export file',
+            },
+          );
+        });
+        return { outcome: 'completed' as const, rowCount: count };
+      } catch (error) {
+        if (!willRetry(error)) await failExport(ctx, row.id, 'export_failed', now());
+        throw error;
+      }
+    },
+    ({ payload, ctx }) => failExport(ctx, payload.exportId, 'export_failed', now()),
+  );
 }
 
 /** The file about one contact (D37). Its ID says nothing, so nothing is looked up. */

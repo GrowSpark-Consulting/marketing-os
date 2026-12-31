@@ -10,7 +10,8 @@
  *   the tenant client), its Meta leads with their raw payloads (day 16), its touches (week 5), its instant replies (week 7), the business's idempotency
  *   records whose stored response holds the contact or one of its consent, timeline, duplicate or
  *   lead IDs, then the contact. Only a contact whose erase
- *   was requested (`erase_requested_at`) is removed. Returns counts only, never personal data.
+ *   was requested (`erase_requested_at`) is removed. Returns counts only, never personal data. Of a Meta lead only
+ *   its IDs stay for 30 days (webhook_events), so Meta cannot bring the person back (Week 10).
  * - `deleteExpiredIdempotencyKeys`: the hourly clean-up of stored responses past their 24 hours,
  *   for every business (and the global user-route table). It deletes only expired rows and reads
  *   nothing.
@@ -84,7 +85,10 @@ export function createMaintenanceStore(database: Database): MaintenanceStore {
               where: { businessId, OR: [{ contactAId: contactId }, { contactBId: contactId }] },
               select: { id: true },
             }),
-            tx.metaLead.findMany({ where: owned, select: { id: true } }),
+            tx.metaLead.findMany({
+              where: owned,
+              select: { id: true, metaLeadId: true, metaPageId: true },
+            }),
             tx.websiteLead.findMany({ where: owned, select: { id: true } }),
             tx.contactTouch.findMany({ where: owned, select: { id: true } }),
           ]);
@@ -97,6 +101,27 @@ export function createMaintenanceStore(database: Database): MaintenanceStore {
         const events = await tx.contactEvent.deleteMany({ where: owned });
         // The lead's raw payload goes with it (ON DELETE CASCADE from its lead).
         const leads = await tx.metaLead.deleteMany({ where: owned });
+        // Meta still has the lead: without a trace of it, a repeated webhook or the 15-minute safety net would bring
+        // the person back. So its event stays (or is written) as processed, with IDs only, for the 30 days Meta's
+        // leads can be read; the clean-up of webhook events then removes it. The key is packages/gateway's.
+        const erasedAt = new Date();
+        for (const lead of leadIds) {
+          const eventKey = `leadgen:${lead.metaPageId}:${lead.metaLeadId}`;
+          const marker = {
+            status: 'processed' as const,
+            payload: {},
+            error: null,
+            receivedAt: erasedAt,
+            processedAt: erasedAt,
+          };
+          await tx.webhookEvent.upsert({
+            where: {
+              businessId_platform_eventKey: { businessId, platform: 'meta', eventKey },
+            },
+            create: { businessId, platform: 'meta', eventKey, topic: 'leadgen', ...marker },
+            update: marker,
+          });
+        }
         const websiteLeads = await tx.websiteLead.deleteMany({ where: owned });
         const leadReplies = await tx.leadReply.deleteMany({ where: owned });
         // The contact points at its touches: let go of them first.

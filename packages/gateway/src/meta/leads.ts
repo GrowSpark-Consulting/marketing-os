@@ -67,6 +67,7 @@ import {
   repeatTask,
   SAFETY_NET_INTERVAL_MS,
 } from './lead-tasks.js';
+import { checkTokenSoon } from './token-health.js';
 
 /** The safety net never reads further back than this (Meta and our raw data keep about 30 days). */
 export const SAFETY_NET_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
@@ -96,7 +97,8 @@ export type ProcessOutcome =
 
 export interface StoreResult {
   outcome: 'stored' | 'duplicate';
-  leadId: string;
+  /** Null for a lead whose contact was erased: it is known, and never stored again. */
+  leadId: string | null;
 }
 
 export interface LeadListQuery {
@@ -335,6 +337,29 @@ export function createMetaLeads(options: MetaLeadsOptions): MetaLeads {
     });
   }
 
+  /**
+   * Leads we stored once and that are gone: their contact was erased ("delete my data"). Their webhook event stays
+   * `processed` for 30 days without its lead (eraseContact in packages/db writes it for leads the safety net found),
+   * so neither Meta sending the event again nor the safety net brings the person back (Week 10).
+   */
+  async function erasedLeads(
+    tx: Pick<TenantTransaction, 'webhookEvent'>,
+    pageId: string,
+    unknownLeadIds: readonly string[],
+  ): Promise<Set<string>> {
+    if (unknownLeadIds.length === 0) return new Set();
+    const events = await tx.webhookEvent.findMany({
+      where: {
+        platform: 'meta',
+        status: 'processed',
+        eventKey: { in: unknownLeadIds.map((id) => eventKeyOf(pageId, id)) },
+      },
+      select: { eventKey: true },
+    });
+    const keys = new Set(events.map((event) => event.eventKey));
+    return new Set(unknownLeadIds.filter((id) => keys.has(eventKeyOf(pageId, id))));
+  }
+
   async function storeOnce(
     node: LeadNode,
     source: {
@@ -361,6 +386,10 @@ export function createMetaLeads(options: MetaLeadsOptions): MetaLeads {
       if (existing !== null) {
         await markEvents();
         return { outcome: 'duplicate', leadId: existing.id };
+      }
+      if ((await erasedLeads(tx, source.pageId, [node.id])).has(node.id)) {
+        await markEvents();
+        return { outcome: 'duplicate', leadId: null };
       }
 
       const metaFormId = node.form_id ?? source.formId;
@@ -541,6 +570,12 @@ export function createMetaLeads(options: MetaLeadsOptions): MetaLeads {
     });
   }
 
+  /** Meta no longer accepts the Page's token: the connection is checked now, which tells the Owners (token-health.ts). */
+  async function lookAtConnection(error: MetaApiError): Promise<void> {
+    if (error.kind !== 'token_expired' && error.kind !== 'permission_missing') return;
+    await db().$transaction((tx) => checkTokenSoon(tx, now()));
+  }
+
   /** The business's Page that still sends it leads, with a usable connection; else null. */
   async function subscribedPage(pageId: string) {
     const connection = await db().connectedAccount.findFirst({
@@ -690,6 +725,8 @@ export function createMetaLeads(options: MetaLeadsOptions): MetaLeads {
         });
         return 'duplicate';
       }
+      // Erased meanwhile: not even read from Meta again.
+      if ((await erasedLeads(db(), pageId, [metaLeadId])).has(metaLeadId)) return 'duplicate';
       const page = await subscribedPage(pageId);
       if (page === null) {
         logger.info({ metaLeadId, pageId, outcome: 'page_not_subscribed' }, 'meta lead ignored');
@@ -716,6 +753,7 @@ export function createMetaLeads(options: MetaLeadsOptions): MetaLeads {
         const outage = metaOutage(error);
         if (outage !== null) throw outage;
         logger.warn({ metaLeadId, pageId, metaError: error.kind }, 'meta lead not read');
+        await lookAtConnection(error);
         await markEvent(webhookEventId, 'failed', `meta_${error.kind}`);
         return 'failed';
       }
@@ -801,6 +839,7 @@ export function createMetaLeads(options: MetaLeadsOptions): MetaLeads {
           logger.warn({ leadFormId: form.id, metaError: error.kind }, 'safety net: form not read');
           // Meta is down or slowing us: stop here, the next run continues.
           if (metaOutage(error) !== null) break;
+          await lookAtConnection(error);
           await turnTaken(form.id, false);
           continue;
         }
@@ -813,8 +852,13 @@ export function createMetaLeads(options: MetaLeadsOptions): MetaLeads {
             })
           ).map((l) => l.metaLeadId),
         );
+        const erased = await erasedLeads(
+          db(),
+          form.pageExternalId,
+          nodes.map((n) => n.id).filter((id) => !known.has(id)),
+        );
         for (const node of nodes) {
-          if (known.has(node.id)) continue;
+          if (known.has(node.id) || erased.has(node.id)) continue;
           const result = await store(node, {
             via: 'safety_net',
             pageId: form.pageExternalId,

@@ -103,5 +103,10 @@ export function brainWriteHandler(deps: BrainWriteDependencies) {
         return { draft: { fieldKey, draftId: draft.id, value } };
       });
     },
+    ({ payload, ctx }) =>
+      ctx.db.brainFieldWrite.updateMany({
+        where: { id: payload.writeId, active: true },
+        data: { active: false, releasedAt: now() },
+      }),
   );
 }

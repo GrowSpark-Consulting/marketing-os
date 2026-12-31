@@ -189,6 +189,7 @@ const relay = createOutboxRelay({
   store: createOutboxRelayStore(database),
   enqueue: enqueueToQueues(queues),
   logger,
+  errorReporter,
 });
 relay.start();
 // Day 11: hourly clean-up of expired idempotency records (stored responses may hold contact details).

@@ -7,9 +7,11 @@
  * never removed, and a second run does nothing.
  */
 import { randomUUID } from 'node:crypto';
-import { getContext, recordActivity } from '@marketing-os/core';
+import { leadNodeSchema } from '@marketing-os/connector-meta';
+import { fixture } from '@marketing-os/connector-meta/testing';
+import { createLogger, getContext, recordActivity } from '@marketing-os/core';
 import { createMaintenanceStore } from '@marketing-os/db/maintenance';
-import { contactEraseJob } from '@marketing-os/gateway';
+import { contactEraseJob, createMetaLeads } from '@marketing-os/gateway';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createBrainHarness, type TestBusiness } from '../../test/brain-harness.js';
 import { contactEraseHandler } from './erase.js';
@@ -260,6 +262,79 @@ describe('contacts.erase job', () => {
     expect(await harness.run(handler, { ...harness.base(a), contactId: f.target })).toEqual({
       erased: false,
     });
+  });
+
+  it('an erased person does not come back: Meta still has the lead, and sends it again (Week 10)', async () => {
+    const a = await harness.createBusiness('back');
+    const b = await harness.createBusiness('back-other');
+    const leads = createMetaLeads({ vault: null, meta: null });
+    const node = (id: string) =>
+      leadNodeSchema.parse({ ...(fixture('lead').body as object), id, form_id: '4001001001' });
+    const source = { pageId: '2001001001', formId: '4001001001', adId: null };
+    const fromMeta = (business: TestBusiness, id: string, via: 'webhook' | 'safety_net') =>
+      system(business, () => leads.store(node(id), { ...source, via }));
+    const announced = (id: string) =>
+      system(a, () =>
+        leads.accept({
+          leadId: id,
+          pageId: source.pageId,
+          formId: source.formId,
+          adId: null,
+          createdTime: null,
+        }),
+      );
+    // One lead came by webhook, one was found by the safety net and has no webhook event of its own.
+    expect(await announced('5001001001')).toBe('queued');
+    await fromMeta(a, '5001001001', 'webhook');
+    await fromMeta(a, '5001001002', 'safety_net');
+    const [person, ...more] = await system(a, () =>
+      getContext().db.contact.findMany({ select: { id: true } }),
+    );
+    expect(more).toEqual([]);
+    const contactId = person?.id ?? '';
+    await system(a, () =>
+      getContext().db.contact.update({
+        where: { id: contactId },
+        data: { eraseRequestedAt: new Date(), deletedAt: new Date() },
+      }),
+    );
+    expect(await harness.run(handler, { ...harness.base(a), contactId })).toMatchObject({
+      erased: true,
+      metaLeads: 2,
+    });
+
+    for (const id of ['5001001001', '5001001002']) {
+      expect(await announced(id)).toBe('duplicate');
+      for (const via of ['webhook', 'safety_net'] as const) {
+        expect(await fromMeta(a, id, via)).toEqual({ outcome: 'duplicate', leadId: null });
+      }
+      const processed = await system(a, () =>
+        leads.process({
+          metaLeadId: id,
+          pageId: source.pageId,
+          webhookEventId: randomUUID(),
+          logger: createLogger({ level: 'silent' }),
+        }),
+      );
+      expect(processed).toBe('duplicate');
+    }
+    await system(a, async () => {
+      const db = getContext().db;
+      expect(await db.contact.count()).toBe(0);
+      expect(await db.metaLead.count()).toBe(0);
+      // What stays for 30 days: two IDs, nothing about the person.
+      const events = await db.webhookEvent.findMany();
+      expect(events.map((e) => [e.eventKey, e.status, e.payload]).sort()).toEqual([
+        ['leadgen:2001001001:5001001001', 'processed', {}],
+        ['leadgen:2001001001:5001001002', 'processed', {}],
+      ]);
+      // A new enquiry of the same person is a new lead: they asked again.
+      expect((await leads.store(node('5001001003'), { ...source, via: 'webhook' })).outcome).toBe(
+        'stored',
+      );
+    });
+    // Another business that has the same lead is not touched.
+    expect((await fromMeta(b, '5001001001', 'webhook')).outcome).toBe('stored');
   });
 
   it('never removes a contact whose erase was not requested', async () => {

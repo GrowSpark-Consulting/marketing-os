@@ -62,6 +62,11 @@ export interface JobType<S extends JobPayloadSchema = JobPayloadSchema> {
    * every other job waits, and goes on when the deletion is cancelled.
    */
   readonly whileLocked?: boolean;
+  /**
+   * For a task that repeats itself, or that must happen in the end (a clean-up): when its job failed for good, the
+   * scheduled task goes back in line this much later instead of ending as `failed` (Week 10). Nobody would start it again.
+   */
+  readonly restartAfterMs?: number;
 }
 
 /** The priority of background jobs that a person is not waiting on. */

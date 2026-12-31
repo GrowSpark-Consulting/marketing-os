@@ -1341,6 +1341,57 @@ describe('changes made in Ads Manager', () => {
   });
 });
 
+describe('Facebook stops accepting the connection in the middle of a sync (Week 10)', () => {
+  const connection = () => db().connectedAccount.findFirstOrThrow({ where: { provider: 'meta' } });
+
+  it('asks for a reconnect, tells the Owners once, changes nothing else; the tasks wait', async () => {
+    const c = await live();
+    const before = await connection();
+    // The account answers, the campaigns do not any more.
+    answer({ [`act_${ACCOUNT}/campaigns`]: fixture('error-token-invalid') });
+    try {
+      const task = await sync('status');
+      expect(task?.status).toBe('scheduled');
+      expect(await connection()).toMatchObject({ status: 'needs_reconnect' });
+      expect((await get(c)).status).toBe('active');
+      const mine = await told('meta.connection_needs_reconnect');
+      expect(mine).toHaveLength(1);
+      expect(mine[0]?.link).toBe(`/b/${b.id}/settings/connections`);
+      expect(await told('meta.connection_needs_reconnect', b.editor)).toEqual([]);
+
+      // The next sync and the daily check say it again to nobody.
+      await sync('status');
+      answer({ debug_token: fixture('debug-token-invalid') });
+      await asSystem(() => meta.connections.checkToken(before.id));
+      expect(await told('meta.connection_needs_reconnect')).toHaveLength(1);
+    } finally {
+      await db().connectedAccount.update({
+        where: { id: before.id },
+        data: { status: before.status, reconnectReason: null },
+      });
+      if (before.secretId !== null) {
+        const secretId = before.secretId;
+        await asSystem(() => meta.vault.markStatus(secretId, { status: 'active' }));
+      }
+    }
+  });
+
+  it('a storm of errors from Facebook: every task goes on, nothing is lost or paused', async () => {
+    const c = await live();
+    answer({
+      [`act_${ACCOUNT}`]: down,
+      [`act_${ACCOUNT}/campaigns`]: down,
+      [`act_${ACCOUNT}/insights`]: down,
+    });
+    for (const which of ['status', 'insights', 'resync'] as const) {
+      expect((await sync(which))?.status, which).toBe('scheduled');
+    }
+    expect((await get(c)).status).toBe('active');
+    expect(posts()).toEqual([]);
+    expect((await connection()).status).toBe('active');
+  });
+});
+
 describe('no leads (day 23)', () => {
   const HOUR = 3_600_000;
   const before = (hours: number) => new Date(NOW.getTime() - hours * HOUR);

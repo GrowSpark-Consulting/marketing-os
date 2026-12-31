@@ -83,7 +83,10 @@ export function createBrainHarness(label: string, connectionString = requireEnv(
   async function run<R>(
     definition: JobDefinition,
     data: Record<string, unknown>,
-    attempt = { attemptsMade: 0, maxAttempts: 5 },
+    attempt: { attemptsMade: number; maxAttempts: number; crashes?: number } = {
+      attemptsMade: 0,
+      maxAttempts: 5,
+    },
     id = `job-${randomUUID()}`,
   ): Promise<R> {
     let real: unknown;

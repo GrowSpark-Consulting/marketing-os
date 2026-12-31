@@ -60,7 +60,7 @@ import { codeExchangeError, connectionNotActive, metaNotConfigured, metaOutage }
 import { metaAssetsSyncJob } from './jobs.js';
 import type { ForwarderHub } from './forwarder.js';
 import { releaseLeadPagesOnMeta } from './lead-support.js';
-import { scheduleTokenHealth } from './token-health.js';
+import { changeConnectionStatus, scheduleTokenHealth } from './token-health.js';
 import { toAssetsView, toConnectionView, toDefaultsView } from './views.js';
 
 /** Who started a sync: Refresh (its job, which clears `syncJobId` when done) or the daily check. */
@@ -504,10 +504,10 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
   async function markTokenProblem(connection: ConnectedAccount, problem: MetaTokenProblem) {
     const at = now();
     await db().$transaction(async (tx) => {
+      await changeConnectionStatus(tx, connection.id, 'needs_reconnect');
       await tx.connectedAccount.update({
         where: { id: connection.id },
         data: {
-          status: 'needs_reconnect',
           reconnectReason: problem,
           lastCheckedAt: at,
           syncJobId: null,
@@ -814,10 +814,10 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
       await revokePageTokens();
       await db().$transaction(async (tx) => {
         await markLeadPagesReleased(tx, pages, 'access_removed');
+        await changeConnectionStatus(tx, row.id, 'needs_reconnect');
         await tx.connectedAccount.update({
           where: { id: row.id },
           data: {
-            status: 'needs_reconnect',
             reconnectReason: 'access_removed',
             secretId: null,
             defaultAdAccountId: null,
@@ -1027,6 +1027,7 @@ export function createMetaConnections(options: MetaConnectionsOptions): MetaConn
             reconnectReason: facts.errorSubcode === 463 ? 'token_expired' : 'token_invalid',
           };
       await db().$transaction(async (tx) => {
+        await changeConnectionStatus(tx, connection.id, health.status);
         await tx.connectedAccount.update({
           where: { id: connection.id },
           data: { ...health, missingPermissions: missing, accessExpiresAt, lastCheckedAt: at },
