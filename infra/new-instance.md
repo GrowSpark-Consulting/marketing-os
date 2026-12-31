@@ -46,12 +46,13 @@ Postgres (D8); the Render Blueprint has no database.
 3. **Render**: copy `infra/render.yaml` to the instance's Blueprint file with: names
    `marketing-os-<client>-…`, `APP_ENV: production`, **Key Value `plan: 256mb` (or larger) and no
    `free`**, `maxmemoryPolicy: noeviction` kept, branch `main`. Enter the `sync: false` values on
-   both services.
+   both services (the whole list: `docs/ops/environment.md`). In Settings → Notifications: email or Slack for
+   failures; that is how we hear of a dead worker.
 4. **Vercel**: a project for the instance's web app (staging runbook, step 5), its own domain.
 5. **Clerk**: production instance, domain, keys; `CORS_ORIGINS` and `WEB_APP_URL` = the web address.
 6. **Resend**: verified domain, sending key, `EMAIL_FROM`.
 7. **OpenAI**: the instance's project and key (V1 plan 9.8), spend limit and alerts.
-8. **Sentry**: DSN on both services, alert rules. Errors are always all sent; tracing is sampled at
+8. **Sentry**: DSN on both services, the alerts of `docs/ops/monitoring.md` (section 1). Errors are always all sent; tracing is sampled at
    0.1 by default (`SENTRY_TRACES_SAMPLE_RATE` to change it; never set it above 0.1 on the free
    plan). Set a per-key rate limit under Project Settings → Client Keys (docs/ops/cost-and-limits.md).
    **Storage (R2)**: three buckets `<instance>-<env>-files-private`, `-media-public` and
@@ -90,7 +91,8 @@ Postgres (D8); the Render Blueprint has no database.
        contacts within a minute. `pnpm forwarder:failed` in the hub's API Shell lists what could not be delivered.
     - **New secret:** set it on both sides. What fails in between is tried again by itself.
 11. **Migrations and reference data**: the API deploy runs `prisma migrate deploy` first
-    (`preDeployCommand`). `platform_settings`, `ai_model_defaults` and `ai_feature_tiers` are seeded
+    (`preDeployCommand`); the worker's deploy waits for them. Before a release with a heavy migration:
+    `docs/ops/migration-safety.md`. Backups and restoring: `docs/ops/backup-and-restore.md`. `platform_settings`, `ai_model_defaults` and `ai_feature_tiers` are seeded
     **by the migrations**; `pnpm db:check-hosted` in the API Shell prints "OK reference data in …"
     for each (counts only).
 12. **First Owner**: in the instance's Clerk production application, Restrictions → Sign-up mode

@@ -51,6 +51,7 @@ export const contactImportCleanupJob = jobType({
   actor: 'system',
   schema: jobPayloadBaseSchema.extend({ importId: z.uuid(), stage: z.enum(['upload', 'files']) }),
   jobId: (payload) => `contact-import-cleanup-${payload.stage}-${payload.importId}`,
+  restartAfterMs: 60 * 60 * 1000,
 });
 
 export const contactExportRunJob = jobType({
@@ -67,6 +68,7 @@ export const contactExportCleanupJob = jobType({
   actor: 'system',
   schema: jobPayloadBaseSchema.extend({ exportId: z.uuid() }),
   jobId: (payload) => `contact-export-cleanup-${payload.exportId}`,
+  restartAfterMs: 60 * 60 * 1000,
 });
 
 export const contactFileCleanupJob = jobType({
@@ -75,6 +77,7 @@ export const contactFileCleanupJob = jobType({
   actor: 'system',
   schema: jobPayloadBaseSchema.extend({ fileId: z.uuid() }),
   jobId: (payload) => `contact-file-cleanup-${payload.fileId}`,
+  restartAfterMs: 60 * 60 * 1000,
 });
 
 /** What `contacts.import_run` returns: counts only. */

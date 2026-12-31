@@ -68155,6 +68155,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Optional (D15). A 2xx is replayed for 24 hours with Idempotent-Replayed: true; the same key with a different request is 409 CONFLICT.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {

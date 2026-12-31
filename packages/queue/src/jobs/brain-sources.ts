@@ -42,6 +42,7 @@ export const brainBrochureCleanupJob = jobType({
   actor: 'system',
   schema: jobPayloadBaseSchema.extend({ brochureId: z.uuid() }),
   jobId: (payload) => `brain-brochure-cleanup-${payload.brochureId}`,
+  restartAfterMs: 60 * 60 * 1000,
 });
 
 /** An upload not completed within this time is removed (contracts brain-sources.ts). */

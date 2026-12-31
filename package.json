@@ -35,6 +35,7 @@
     "instance:new": "node infra/scripts/instance.mjs new",
     "instance:delete": "node infra/scripts/instance.mjs delete",
     "db:check-hosted": "pnpm --filter @marketing-os/db run db:check-hosted",
+    "db:rehearse-restore": "pnpm --filter @marketing-os/db run db:rehearse-restore",
     "lint": "node --max-old-space-size=4096 eslint/run-lint.js",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

@@ -807,6 +807,7 @@ export const BUSINESS_ROUTES = [
     method: 'POST',
     path: '/contacts/fields',
     permission: 'business.settings',
+    idempotent: true,
     sampleBody: { label: 'Birthday', type: 'date' },
   },
   {
@@ -1611,6 +1612,7 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
   // Its own: many retries must never use up the pauses.
   const pauseLimit = rateLimit(deps.rateLimits, RATE_LIMITS.campaignPause);
   const targetingLimit = rateLimit(deps.rateLimits, RATE_LIMITS.metaTargeting);
+  const contactFilesLimit = rateLimit(deps.rateLimits, RATE_LIMITS.contactFiles);
   return {
     getBusiness: [getBusinessHandler],
     updateBusiness: [updateBusinessHandler],
@@ -1714,20 +1716,20 @@ function handlersFor(deps: RouteDependencies): Record<BusinessOperation, AnyHand
     listContactDuplicates: [listDuplicatesHandler],
     countContactDuplicates: [countDuplicatesHandler],
     dismissContactDuplicate: [dismissDuplicateHandler(deps)],
-    createContactImport: [createContactImportHandler(deps)],
+    createContactImport: [contactFilesLimit, createContactImportHandler(deps)],
     listContactImports: [listContactImportsHandler],
     getContactImport: [getContactImportHandler],
     completeContactImport: [completeContactImportHandler(deps)],
     startContactImport: [startContactImportHandler(deps)],
     cancelContactImport: [cancelContactImportHandler(deps)],
     getContactImportErrorReportLink: [contactImportErrorReportLinkHandler(deps)],
-    createContactExport: [createContactExportHandler(deps)],
+    createContactExport: [contactFilesLimit, createContactExportHandler(deps)],
     listContactExports: [listContactExportsHandler],
     getContactExport: [getContactExportHandler],
     getContactExportLink: [contactExportLinkHandler(deps)],
     getConsentAudit: [consentAuditHandler(deps)],
-    exportContactData: [contactFileHandler(deps, 'data')],
-    exportContactConsents: [contactFileHandler(deps, 'consent')],
+    exportContactData: [contactFilesLimit, contactFileHandler(deps, 'data')],
+    exportContactConsents: [contactFilesLimit, contactFileHandler(deps, 'consent')],
     getContact: [getContactHandler],
     updateContact: [updateContactHandler()],
     deleteContact: [deleteContactHandler(deps)],
@@ -1846,6 +1848,7 @@ export function businessesRouter(deps: RouteDependencies): Router {
   router.use(...signedIn(deps));
   router.post(
     '/',
+    rateLimit(deps.rateLimits, RATE_LIMITS.businessCreate),
     userIdempotency(deps.userIdempotency, deps.now, deps.logger),
     createBusinessHandler(deps),
   );

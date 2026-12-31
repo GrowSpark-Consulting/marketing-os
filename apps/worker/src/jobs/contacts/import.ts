@@ -212,69 +212,75 @@ async function aiSuggestions(
 
 export function contactImportPreviewHandler(deps: ContactImportDependencies) {
   const now = deps.now ?? (() => new Date());
-  return defineJob(contactImportPreviewJob, async ({ payload, ctx, willRetry, jobId, logger }) => {
-    const row = await ctx.db.contactImport.findFirst({ where: { id: payload.importId } });
-    if (row?.status !== 'reading') return { outcome: 'skipped' as const };
-    let read;
-    try {
-      read = await loadSheet(deps, ctx, row);
-    } catch (error) {
-      if (!willRetry(error)) await failImport(ctx, row.id, 'reading', 'unreadable', now());
-      throw error;
-    }
-    if (!read.ok) {
-      await failImport(ctx, row.id, 'reading', read.reason, now());
-      return { outcome: 'failed' as const, reason: read.reason };
-    }
-    const facts = await businessFacts(ctx.db);
-    const fields = await customFields(ctx);
-    const headerIndex = findHeaderRow(read.rows, fields);
-    if (headerIndex === null) {
-      await failImport(ctx, row.id, 'reading', 'no_header_row', now());
-      return { outcome: 'failed' as const, reason: 'no_header_row' };
-    }
-    const columns = sheetColumns(read.rows, headerIndex);
-    const failure: FailureReason | null =
-      columns.dataRows.length === 0
-        ? 'empty_file'
-        : columns.dataRows.length > CONTACT_IMPORT_MAX_ROWS
-          ? 'too_many_rows'
-          : null;
-    if (failure !== null) {
-      await failImport(ctx, row.id, 'reading', failure, now());
-      return { outcome: 'failed' as const, reason: failure };
-    }
-    const suggestions = suggestByRules(columns, fields, facts.country);
-    if (row.aiMappingAllowed)
-      await aiSuggestions(deps, columns, suggestions, fields, jobId, logger);
+  return defineJob(
+    contactImportPreviewJob,
+    async ({ payload, ctx, willRetry, jobId, logger }) => {
+      const row = await ctx.db.contactImport.findFirst({ where: { id: payload.importId } });
+      if (row?.status !== 'reading') return { outcome: 'skipped' as const };
+      let read;
+      try {
+        read = await loadSheet(deps, ctx, row);
+      } catch (error) {
+        if (!willRetry(error)) await failImport(ctx, row.id, 'reading', 'unreadable', now());
+        throw error;
+      }
+      if (!read.ok) {
+        await failImport(ctx, row.id, 'reading', read.reason, now());
+        return { outcome: 'failed' as const, reason: read.reason };
+      }
+      const facts = await businessFacts(ctx.db);
+      const fields = await customFields(ctx);
+      const headerIndex = findHeaderRow(read.rows, fields);
+      if (headerIndex === null) {
+        await failImport(ctx, row.id, 'reading', 'no_header_row', now());
+        return { outcome: 'failed' as const, reason: 'no_header_row' };
+      }
+      const columns = sheetColumns(read.rows, headerIndex);
+      const failure: FailureReason | null =
+        columns.dataRows.length === 0
+          ? 'empty_file'
+          : columns.dataRows.length > CONTACT_IMPORT_MAX_ROWS
+            ? 'too_many_rows'
+            : null;
+      if (failure !== null) {
+        await failImport(ctx, row.id, 'reading', failure, now());
+        return { outcome: 'failed' as const, reason: failure };
+      }
+      const suggestions = suggestByRules(columns, fields, facts.country);
+      if (row.aiMappingAllowed)
+        await aiSuggestions(deps, columns, suggestions, fields, jobId, logger);
 
-    const width = columns.headers.length;
-    const preview = {
-      sheetName: read.sheetName,
-      columns: columns.headers.map((header, index) => ({ index, header })),
-      rows: columns.dataRows
-        .slice(0, PREVIEW_ROWS)
-        .map((r) => Array.from({ length: width }, (_, i) => cellToText(r.cells[i]).slice(0, 500))),
-      totalRows: columns.dataRows.length,
-      suggestedMapping: suggestions,
-      headerRowNumber: headerIndex + 1,
-      csv: read.csv,
-    };
-    const done = await ctx.db.contactImport.updateMany({
-      where: { id: row.id, status: 'reading' },
-      data: {
-        status: 'preview_ready',
-        preview: preview as unknown as JsonInput,
-        headerRowIndex: headerIndex,
+      const width = columns.headers.length;
+      const preview = {
+        sheetName: read.sheetName,
+        columns: columns.headers.map((header, index) => ({ index, header })),
+        rows: columns.dataRows
+          .slice(0, PREVIEW_ROWS)
+          .map((r) =>
+            Array.from({ length: width }, (_, i) => cellToText(r.cells[i]).slice(0, 500)),
+          ),
         totalRows: columns.dataRows.length,
-        jobId: null,
-      },
-    });
-    return {
-      outcome: done.count === 0 ? ('skipped' as const) : ('preview_ready' as const),
-      rows: preview.totalRows,
-    };
-  });
+        suggestedMapping: suggestions,
+        headerRowNumber: headerIndex + 1,
+        csv: read.csv,
+      };
+      const done = await ctx.db.contactImport.updateMany({
+        where: { id: row.id, status: 'reading' },
+        data: {
+          status: 'preview_ready',
+          preview: preview as unknown as JsonInput,
+          headerRowIndex: headerIndex,
+          totalRows: columns.dataRows.length,
+          jobId: null,
+        },
+      });
+      return {
+        outcome: done.count === 0 ? ('skipped' as const) : ('preview_ready' as const),
+        rows: preview.totalRows,
+      };
+    },
+    ({ payload, ctx }) => failImport(ctx, payload.importId, 'reading', 'unreadable', now()),
+  );
 }
 
 // ---- Run ----------------------------------------------------------------------------------------------
@@ -469,6 +475,11 @@ export function contactImportRunHandler(deps: ContactImportDependencies) {
         }
         throw error;
       }
+    },
+    async ({ payload, ctx }) => {
+      const where = { id: payload.importId, status: 'importing' as const };
+      if ((await ctx.db.contactImport.count({ where })) === 0) return;
+      await finishImport(deps, ctx, payload.importId, 'failed', now());
     },
   );
 }

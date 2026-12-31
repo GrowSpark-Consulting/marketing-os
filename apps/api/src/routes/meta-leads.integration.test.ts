@@ -862,6 +862,139 @@ describe('the safety net and the clean-up', () => {
   }, 45_000);
 });
 
+describe('when things go wrong (Week 10)', () => {
+  const leadsOf = async (b: Business) => leadListSchema.parse((await b.get('/leads')).body).data;
+  const contactsOf = (b: Business) => system(b, () => getContext().db.contact.count());
+  const healthTask = (b: Business) =>
+    system(b, () =>
+      getContext().db.scheduledTask.findFirstOrThrow({
+        where: { kind: 'meta.token_health', status: 'scheduled' },
+      }),
+    );
+  /** The next 15-minute safety net. */
+  async function nextRound(b: Business, routes: Record<string, Recorded | Recorded[]> = {}) {
+    meta.setRoutes(b.routes(routes));
+    h.clock.now = new Date(h.clock.now.getTime() + 16 * 60_000);
+    await drain();
+  }
+
+  it('Meta sends the same event 30 times, at once and again later: one lead, one contact', async () => {
+    const b = await readyBusiness();
+    meta.setRoutes(b.routes());
+    const raw = webhookBody(b.pageId);
+    const burst = await Promise.all(Array.from({ length: 20 }, () => postWebhook(raw)));
+    expect(new Set(burst.map((r) => r.status))).toEqual(new Set([200]));
+    await drain();
+    for (let i = 0; i < 10; i += 1) expect((await postWebhook(raw)).status).toBe(200);
+    await drain();
+    expect(await leadsOf(b)).toHaveLength(1);
+    expect(await contactsOf(b)).toBe(1);
+    expect(await outboxOf(b, 'meta.lead_process')).toHaveLength(1);
+    expect(await outboxOf(b, 'lead.received')).toHaveLength(1);
+  }, 45_000);
+
+  it('events out of order: the older lead arriving last is stored with its own time, and nothing is doubled', async () => {
+    const b = await readyBusiness();
+    const newer = structuredClone(fixture('lead'));
+    Object.assign(newer.body as object, {
+      id: '5001001007',
+      created_time: '2026-12-21T09:00:00+0000',
+    });
+    meta.setRoutes(b.routes({ '5001001007': newer }));
+    // The newer enquiry of the same person first, then the older one, then the newer once more.
+    for (const id of ['5001001007', LEAD_ID, '5001001007']) {
+      expect((await postWebhook(webhookBody(b.pageId, id))).status).toBe(200);
+      await drain();
+    }
+    const leads = await leadsOf(b);
+    expect(leads.map((l) => l.metaLeadId).sort()).toEqual([LEAD_ID, '5001001007']);
+    expect(new Set(leads.map((l) => l.submittedAt)).size).toBe(2);
+    // One person: one contact, whose last touch is still the newer enquiry.
+    expect(await contactsOf(b)).toBe(1);
+    const contact = await system(b, () =>
+      getContext().db.contact.findFirstOrThrow({ include: { lastTouch: true, firstTouch: true } }),
+    );
+    const at = (id: string) => leads.find((l) => l.metaLeadId === id)?.submittedAt;
+    const times = [at(LEAD_ID), at('5001001007')].sort();
+    expect(contact.firstTouch?.occurredAt.toISOString()).toBe(times[0]);
+    expect(contact.lastTouch?.occurredAt.toISOString()).toBe(times[1]);
+  }, 45_000);
+
+  it('Meta is down for a while: the lead waits, and arrives by itself', async () => {
+    const b = await readyBusiness();
+    const start = h.clock.now;
+    try {
+      meta.setRoutes(b.routes({ [LEAD_ID]: fixture('error-server') }));
+      expect((await postWebhook(webhookBody(b.pageId))).status).toBe(200);
+      await expect(drain()).rejects.toThrow('SERVICE_UNAVAILABLE');
+      // That was its last attempt: the job is not run again.
+      await system(b, () =>
+        getContext().db.outboxEvent.updateMany({
+          where: { jobName: 'meta.lead_process' },
+          data: { sentAt: new Date() },
+        }),
+      );
+      expect(await leadsOf(b)).toEqual([]);
+      const event = await system(b, () => getContext().db.webhookEvent.findFirstOrThrow());
+      expect(event).toMatchObject({ status: 'failed', error: 'SERVICE_UNAVAILABLE' });
+      // The form's list is down too: its turn is not used up.
+      await nextRound(b, { [`${FORM_ID}/leads`]: fixture('error-server') });
+      expect(await leadsOf(b)).toEqual([]);
+      const list = structuredClone(fixture('form-leads'));
+      (list.body as { data: unknown[] }).data = [fixture('lead').body];
+      await nextRound(b, { [`${FORM_ID}/leads`]: list });
+      expect((await leadsOf(b)).map((l) => [l.metaLeadId, l.via])).toEqual([
+        [LEAD_ID, 'safety_net'],
+      ]);
+    } finally {
+      h.clock.now = start;
+    }
+  }, 45_000);
+
+  it('Meta refuses the Page: the connection is checked at once, the Owner is told, no lead is lost', async () => {
+    const b = await readyBusiness();
+    const start = h.clock.now;
+    try {
+      // Some hours after the connect: the daily check is still far away.
+      h.clock.now = new Date(start.getTime() + 5 * 60 * 60_000);
+      const planned = (await healthTask(b)).runAt.getTime();
+      expect(planned).toBeGreaterThan(h.clock.now.getTime() + 60 * 60_000);
+      const invalid = fixture('error-token-invalid');
+      const revoked = {
+        [LEAD_ID]: invalid,
+        [`${FORM_ID}/leads`]: invalid,
+        debug_token: fixture('debug-token-invalid'),
+      };
+      meta.setRoutes(b.routes(revoked));
+      expect((await postWebhook(webhookBody(b.pageId))).status).toBe(200);
+      await drain();
+      await drain();
+      expect(await leadsOf(b)).toEqual([]);
+      const view = metaConnectionSchema.parse((await b.get('/connections/meta')).body);
+      expect(view.status).toBe('needs_reconnect');
+      const notices = async (as: TestUser) =>
+        notificationListSchema
+          .parse((await b.get('/notifications?limit=100', as)).body)
+          .data.filter((n) => n.type === 'meta.connection_needs_reconnect');
+      expect(await notices(b.owner)).toHaveLength(1);
+      expect(await notices(b.editor)).toEqual([]);
+
+      // The Owner reconnects: the safety net brings the lead.
+      meta.setRoutes(b.routes());
+      const again = await b.post('/connections/meta/start', {});
+      const state = new URL((again.body as { url: string }).url).searchParams.get('state') ?? '';
+      const done = await b.post('/connections/meta/complete', { code: 'AQBrecordedCode', state });
+      expect(metaConnectionSchema.parse(done.body).status).toBe('active');
+      const list = structuredClone(fixture('form-leads'));
+      (list.body as { data: unknown[] }).data = [fixture('lead').body];
+      await nextRound(b, { [`${FORM_ID}/leads`]: list });
+      expect((await leadsOf(b)).map((l) => l.metaLeadId)).toEqual([LEAD_ID]);
+    } finally {
+      h.clock.now = start;
+    }
+  }, 60_000);
+});
+
 describe('the safety net rotation (day 17)', () => {
   it('takes the least recently checked forms, so every form is checked across runs', async () => {
     const b = await readyBusiness();

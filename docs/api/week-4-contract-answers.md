@@ -19,9 +19,8 @@
 
 `POST …/campaign-drafts/{draftId}/submit` without `version` is 400 since day 23. Your #80 sends it, so nothing changes for the
 screen. Since your #83 (29 Dec 2026) `version` is required in the shared `submitCampaignDraftRequestSchema` too;
-`submitCampaignDraftServerSchema` is now the same schema under the name you import. In `campaignDraftSchema` it is still optional
-(always sent): `campaign-submit.test.tsx`, "submits nothing without the version of the server", feeds the screen a draft without it.
-Please change that test and the `undefined` branch in `submit-campaign.tsx`, and tell me. Then I make it required there too.
+`submitCampaignDraftServerSchema` is now the same schema under the name you import. Since #95 (31 Dec 2026) `version` is required
+in `campaignDraftSchema` as well: the server always sends it, and an answer without it is refused as a wrong answer.
 
 ### 3. A form becomes a contact
 

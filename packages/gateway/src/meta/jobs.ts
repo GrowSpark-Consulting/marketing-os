@@ -27,6 +27,7 @@ export const metaTokenHealthJob = jobType({
     day: z.iso.date(),
   }),
   jobId: (payload) => `meta-token-health-${payload.businessId}-${payload.day}`,
+  restartAfterMs: 60 * 60 * 1000,
 });
 
 export const metaDataDeletionJob = jobType({
@@ -71,6 +72,7 @@ export const metaLeadsSafetyNetJob = jobType({
   queue: 'default',
   actor: 'system',
   schema: jobPayloadBaseSchema,
+  restartAfterMs: 15 * 60 * 1000,
 });
 
 /**
@@ -82,6 +84,7 @@ export const metaLeadsCleanupJob = jobType({
   queue: 'default',
   actor: 'system',
   schema: jobPayloadBaseSchema,
+  restartAfterMs: 60 * 60 * 1000,
 });
 
 // ---- Day 18: campaign drafts ----------------------------------------------------------------------------
@@ -157,7 +160,13 @@ export const metaCampaignChangeJob = jobType({
 });
 /** The hidden system tasks of campaign-sync-tasks.ts. */
 const syncJob = (name: string) =>
-  jobType({ name, queue: 'default', actor: 'system', schema: jobPayloadBaseSchema });
+  jobType({
+    name,
+    queue: 'default',
+    actor: 'system',
+    schema: jobPayloadBaseSchema,
+    restartAfterMs: 60 * 60 * 1000,
+  });
 export const metaCampaignStatusSyncJob = syncJob('meta.campaign_status_sync');
 export const metaInsightsSyncJob = syncJob('meta.insights_sync');
 export const metaInsightsResyncJob = syncJob('meta.insights_resync');

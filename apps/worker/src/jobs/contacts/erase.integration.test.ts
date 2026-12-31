@@ -7,9 +7,11 @@
  * never removed, and a second run does nothing.
  */
 import { randomUUID } from 'node:crypto';
-import { getContext, recordActivity } from '@marketing-os/core';
-import { createMaintenanceStore } from '@marketing-os/db/maintenance';
-import { contactEraseJob } from '@marketing-os/gateway';
+import { leadNodeSchema } from '@marketing-os/connector-meta';
+import { fixture } from '@marketing-os/connector-meta/testing';
+import { createLogger, getContext, recordActivity } from '@marketing-os/core';
+import { BUSINESS_TABLES, createMaintenanceStore } from '@marketing-os/db/maintenance';
+import { contactEraseJob, contacts, createMetaLeads } from '@marketing-os/gateway';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createBrainHarness, type TestBusiness } from '../../test/brain-harness.js';
 import { contactEraseHandler } from './erase.js';
@@ -260,6 +262,172 @@ describe('contacts.erase job', () => {
     expect(await harness.run(handler, { ...harness.base(a), contactId: f.target })).toEqual({
       erased: false,
     });
+  });
+
+  it('an erased person does not come back: Meta still has the lead, and sends it again (Week 10)', async () => {
+    const a = await harness.createBusiness('back');
+    const b = await harness.createBusiness('back-other');
+    const leads = createMetaLeads({ vault: null, meta: null });
+    const node = (id: string) =>
+      leadNodeSchema.parse({ ...(fixture('lead').body as object), id, form_id: '4001001001' });
+    const source = { pageId: '2001001001', formId: '4001001001', adId: null };
+    const fromMeta = (business: TestBusiness, id: string, via: 'webhook' | 'safety_net') =>
+      system(business, () => leads.store(node(id), { ...source, via }));
+    const announced = (id: string) =>
+      system(a, () =>
+        leads.accept({
+          leadId: id,
+          pageId: source.pageId,
+          formId: source.formId,
+          adId: null,
+          createdTime: null,
+        }),
+      );
+    // One lead came by webhook, one was found by the safety net and has no webhook event of its own.
+    expect(await announced('5001001001')).toBe('queued');
+    await fromMeta(a, '5001001001', 'webhook');
+    await fromMeta(a, '5001001002', 'safety_net');
+    const [person, ...more] = await system(a, () =>
+      getContext().db.contact.findMany({ select: { id: true } }),
+    );
+    expect(more).toEqual([]);
+    const contactId = person?.id ?? '';
+    await system(a, () =>
+      getContext().db.contact.update({
+        where: { id: contactId },
+        data: { eraseRequestedAt: new Date(), deletedAt: new Date() },
+      }),
+    );
+    expect(await harness.run(handler, { ...harness.base(a), contactId })).toMatchObject({
+      erased: true,
+      metaLeads: 2,
+    });
+
+    for (const id of ['5001001001', '5001001002']) {
+      expect(await announced(id)).toBe('duplicate');
+      for (const via of ['webhook', 'safety_net'] as const) {
+        expect(await fromMeta(a, id, via)).toEqual({ outcome: 'duplicate', leadId: null });
+      }
+      const processed = await system(a, () =>
+        leads.process({
+          metaLeadId: id,
+          pageId: source.pageId,
+          webhookEventId: randomUUID(),
+          logger: createLogger({ level: 'silent' }),
+        }),
+      );
+      expect(processed).toBe('duplicate');
+    }
+    await system(a, async () => {
+      const db = getContext().db;
+      expect(await db.contact.count()).toBe(0);
+      expect(await db.metaLead.count()).toBe(0);
+      // What stays for 30 days: two IDs, nothing about the person.
+      const events = await db.webhookEvent.findMany();
+      expect(events.map((e) => [e.eventKey, e.status, e.payload]).sort()).toEqual([
+        ['leadgen:2001001001:5001001001', 'processed', {}],
+        ['leadgen:2001001001:5001001002', 'processed', {}],
+      ]);
+      // A new enquiry of the same person is a new lead: they asked again.
+      expect((await leads.store(node('5001001003'), { ...source, via: 'webhook' })).outcome).toBe(
+        'stored',
+      );
+    });
+    // Another business that has the same lead is not touched.
+    expect((await fromMeta(b, '5001001001', 'webhook')).outcome).toBe('stored');
+  });
+
+  it('no detail of the person is left in any table of the business (Week 10)', async () => {
+    const a = await harness.createBusiness('nothing-left');
+    // Unlikely words, so that a match anywhere is this person.
+    const details = ['Zyxwara', '9840077123', 'zyxwara.q@example.com', 'Quillpur', '203.0.113.77'];
+    const leads = createMetaLeads({ vault: null, meta: null });
+    const contactId = await system(a, async () => {
+      const lead = fixture('lead').body as { field_data: { name: string; values: string[] }[] };
+      const told: Record<string, string> = {
+        full_name: 'Zyxwara Rao',
+        phone_number: '+919840077123',
+        email: 'zyxwara.q@example.com',
+        city: 'Quillpur',
+      };
+      const { leadId } = await leads.store(
+        leadNodeSchema.parse({
+          ...lead,
+          id: '5001001077',
+          form_id: '4001001001',
+          field_data: Object.entries(told).map(([name, value]) => ({ name, values: [value] })),
+        }),
+        { via: 'webhook', pageId: '2001001001', formId: '4001001001', adId: null },
+      );
+      const row = await getContext().db.metaLead.findFirstOrThrow({
+        where: { id: leadId ?? '' },
+        select: { contactId: true },
+      });
+      // The same person on the website, with consent, and once more with another name for the duplicate check.
+      for (const name of ['Zyxwara Rao', 'Zyxwara R']) {
+        await contacts.fromWebsiteForm(getContext(), {
+          siteId: randomUUID(),
+          formId: randomUUID(),
+          formName: 'Book a visit',
+          submissionId: randomUUID(),
+          pagePath: '/visit',
+          fields: [
+            { label: 'Name', value: name, contactField: 'name' },
+            { label: 'Phone', value: '98400 77123', contactField: 'phone' },
+            { label: 'Note', value: 'I live in Quillpur', contactField: null },
+          ],
+          consents: [{ channel: 'whatsapp', wording: 'Yes, message me.' }],
+          utm: { source: 'newsletter' },
+          ip: '203.0.113.77',
+          userAgent: 'Test Browser 1.0',
+        });
+      }
+      return row.contactId ?? '';
+    });
+    /** Tables of this business whose rows hold one of the details, read through the tenant client. */
+    const holding = () =>
+      system(a, async () => {
+        const db = getContext().db as unknown as Record<
+          string,
+          { findMany?: () => Promise<unknown[]> }
+        >;
+        const text = (rows: unknown) =>
+          JSON.stringify(rows, (_, v: unknown) => (typeof v === 'bigint' ? String(v) : v));
+        const found: string[] = [];
+        let read = 0;
+        for (const model of Object.keys(db)) {
+          if (model.startsWith('$') || model.startsWith('_')) continue;
+          const rows = await db[model]?.findMany?.().catch((error: unknown) => {
+            // Sealed (secrets) or not a business table.
+            if ((error as Error).name === 'TenantIsolationError') return null;
+            throw error;
+          });
+          if (rows === null || rows === undefined) continue;
+          read += 1;
+          if (details.some((detail) => text(rows).includes(detail))) found.push(model);
+        }
+        // Every business table but the sealed one was looked at.
+        expect(read).toBeGreaterThanOrEqual(BUSINESS_TABLES.length - 1);
+        return found.sort();
+      });
+    expect(await holding()).toEqual(
+      expect.arrayContaining(['contact', 'contactConsent', 'contactEvent', 'metaLeadPayload']),
+    );
+    await system(a, () =>
+      getContext().db.contact.updateMany({
+        data: { eraseRequestedAt: new Date(), deletedAt: new Date() },
+      }),
+    );
+    const everybody = await system(a, () =>
+      getContext().db.contact.findMany({ select: { id: true } }),
+    );
+    expect(everybody.map((c) => c.id)).toContain(contactId);
+    for (const { id } of everybody) {
+      expect(await harness.run(handler, { ...harness.base(a), contactId: id })).toMatchObject({
+        erased: true,
+      });
+    }
+    expect(await holding()).toEqual([]);
   });
 
   it('never removes a contact whose erase was not requested', async () => {

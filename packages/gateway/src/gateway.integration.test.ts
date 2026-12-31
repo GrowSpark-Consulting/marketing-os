@@ -679,6 +679,60 @@ describe('expiry', () => {
   });
 });
 
+describe('everything at the same moment (Week 10)', () => {
+  it('approve, reject and cancel: one wins, and the job is queued only when it was the approval', async () => {
+    const t = await team('races');
+    for (let round = 0; round < 6; round += 1) {
+      const approvalId = await editorBroadcast(t, 40 + round);
+      const clicks = [
+        () => as(t, t.admin, () => approvals.approve(approvalId)),
+        () => as(t, t.owner, () => approvals.reject(approvalId, 'Not now')),
+        () => as(t, t.editor, () => approvals.cancel(approvalId)),
+      ];
+      // Another one first in each round.
+      const order = [...clicks.slice(round % 3), ...clicks.slice(0, round % 3)];
+      const results = await Promise.allSettled(order.map((click) => click()));
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      for (const r of results) {
+        if (r.status === 'rejected') expect(r.reason).toMatchObject({ code: 'CONFLICT' });
+      }
+      const row = await approvalRow(t, approvalId);
+      expect(['approved', 'rejected', 'cancelled']).toContain(row.status);
+      const queued = (await outboxOf(t)).filter(
+        (e) =>
+          e.jobName === 'test.broadcast' &&
+          (e.payload as { recipients?: number }).recipients === 40 + round,
+      );
+      expect(queued).toHaveLength(row.status === 'approved' ? 1 : 0);
+      const log = (await activityOf(database, t.businessId)).filter(
+        (e) => e.entityId === approvalId && e.action !== 'approval.requested',
+      );
+      expect(log.map((e) => e.action)).toEqual([`approval.${row.status}`]);
+    }
+  });
+
+  it('approve and the expiry job at its last second: expired once, never approved', async () => {
+    const t = await team('race-expiry');
+    const approvalId = await editorBroadcast(t);
+    const start = clock.now;
+    try {
+      clock.now = new Date(start.getTime() + 72 * HOUR);
+      const results = await Promise.allSettled([
+        as(t, t.admin, () => approvals.approve(approvalId)),
+        mail.deliver(t.businessId, jobs, now),
+        as(t, t.owner, () => approvals.approve(approvalId)),
+      ]);
+      expect(results.map((r) => r.status)).toEqual(['rejected', 'fulfilled', 'rejected']);
+    } finally {
+      clock.now = start;
+    }
+    expect((await approvalRow(t, approvalId)).status).toBe('expired');
+    expect((await outboxOf(t)).filter((e) => e.jobName === 'test.broadcast')).toEqual([]);
+    const log = await activityOf(database, t.businessId);
+    expect(log.filter((e) => e.action === 'approval.expired')).toHaveLength(1);
+  });
+});
+
 describe('reject and cancel', () => {
   it('reject records the note and tells the requester; nothing is queued', async () => {
     const t = await team('reject');

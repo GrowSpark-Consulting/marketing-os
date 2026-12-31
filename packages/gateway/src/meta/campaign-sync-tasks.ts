@@ -12,7 +12,7 @@
  */
 import { getContext, zonedInstant } from '@marketing-os/core';
 import type { TenantTransaction } from '@marketing-os/db';
-import { queueTaskRun, scheduleTask, taskRunJobId, type JobPayloadBase } from '@marketing-os/queue';
+import { scheduleTask, type JobPayloadBase } from '@marketing-os/queue';
 import { dayIn, daysBefore } from './ad-metrics.js';
 import {
   metaCampaignStatusSyncJob,
@@ -20,7 +20,7 @@ import {
   metaInsightsSyncJob,
   metaNoLeadsCheckJob,
 } from './jobs.js';
-import { hasOtherWaiting, repeatTask } from './lead-tasks.js';
+import { hasOtherWaiting, moveTask, repeatTask } from './lead-tasks.js';
 
 const MINUTE = 60_000;
 export const STATUS_SYNC_MS = 15 * MINUTE;
@@ -80,12 +80,7 @@ export async function ensureCampaignSync(tx: TenantTransaction, from: Date): Pro
     const runAt = await nextRun(tx, task, from);
     if (there !== null) {
       if (there.status !== 'scheduled' || there.runAt.getTime() <= runAt.getTime()) continue;
-      const jobId = taskRunJobId(there.id);
-      const moved = await tx.scheduledTask.updateMany({
-        where: { id: there.id, status: 'scheduled' },
-        data: { runAt, nextRunAt: runAt, queueJobId: jobId },
-      });
-      if (moved.count === 1) await queueTaskRun(tx, there, runAt, jobId);
+      await moveTask(tx, there, runAt);
       continue;
     }
     const { taskId } = await scheduleTask(tx, job, base, {

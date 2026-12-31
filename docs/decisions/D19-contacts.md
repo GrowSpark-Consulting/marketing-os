@@ -111,6 +111,10 @@ the consent rule for many recipients.
   - The `contacts.erase` job (worker, maintenance store) deletes, in one transaction: tag links,
     duplicate flags, consent proof, timeline events, the business's idempotency records whose stored
     response holds any of those IDs, and the contact.
+  - **What stays after an erase, and for how long (Week 10):** of a Facebook lead only its two Meta IDs (lead and Page), for
+    30 days, so that Meta's repeats and the safety net cannot bring the person back; files that were made before the erase:
+    an uploaded import file and its error report (7 days after the import), an export of all contacts (24 hours), a file
+    about one person (1 hour). Nothing else: tests read every table for the person's details.
   - It logs `contact.erased` with counts. Activity entries stay; they hold no personal data, so no
     `activity_log` bypass is needed for contacts.
 - **Idempotency clean-up:** the worker deletes expired idempotency records (both tables) every hour.

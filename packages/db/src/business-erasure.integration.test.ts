@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BUSINESS_TABLES } from './business-data/index.js';
 import { createBusinessErasureStore, type BusinessErasureStore } from './business-erasure.js';
 import { createDatabase, type Database } from './database.js';
+import { createMaintenanceStore } from './maintenance.js';
 import { createTemporaryDatabase, type TemporaryDatabase } from './testing.js';
 
 const ROWS = 3;
@@ -204,6 +205,49 @@ describe('removing a business', () => {
     ]);
   }, 180_000);
 
+  it('leaves nothing of it anywhere else in the database (Week 10)', async () => {
+    const business = await newBusiness(`Leftover${randomUUID().slice(0, 8)}`);
+    const { rows: named } = await sql.query<{ name: string }>(
+      'SELECT name FROM businesses WHERE id = $1',
+      [business.id],
+    );
+    const name = named[0]?.name ?? '';
+    await schedule(business.id, business.userId, now);
+    expect(await store.claim(business.id, now)).toBe(true);
+    await store.eraseRows(business.id);
+    expect(await store.finish(business.id, now)).toBe(true);
+    // Every table there is, platform tables included, as text: only the record of the deletion knows the ID.
+    const { rows: tables } = await sql.query<{ table: string }>(
+      `SELECT tablename AS "table" FROM pg_tables WHERE schemaname = 'public'`,
+    );
+    expect(tables.length).toBeGreaterThan(BUSINESS_TABLES.length);
+    const found: string[] = [];
+    for (const { table } of tables) {
+      const { rows } = await sql.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM "${table}" t
+          WHERE t::text LIKE '%' || $1 || '%' OR ($3 AND t::text LIKE '%' || $2 || '%')`,
+        // The Owner's own account is called the same in this test, and stays: it is a person's, not the business's.
+        [business.id, name, table !== 'users'],
+      );
+      if ((rows[0]?.n ?? 0) > 0) found.push(table);
+    }
+    expect(found).toEqual(['business_deletions']);
+    const { rows: record } = await sql.query<Record<string, unknown>>(
+      'SELECT * FROM business_deletions WHERE deleted_business_id = $1',
+      [business.id],
+    );
+    // IDs and times: nothing that names the business or a person.
+    expect(Object.keys(record[0] ?? {}).sort()).toEqual([
+      'created_at',
+      'deleted_at',
+      'deleted_business_id',
+      'id',
+      'requested_at',
+      'requested_by_user_id',
+      'updated_at',
+    ]);
+  }, 180_000);
+
   it('keeps the activity log append-only for everybody else', async () => {
     const { rows } = await sql.query<{ business_id: string }>(
       'SELECT business_id FROM activity_log LIMIT 1',
@@ -240,4 +284,71 @@ describe('removing a business', () => {
     expect(listed.stop).toEqual([stop]);
     expect(listed.erase).toContain(erase);
   });
+});
+
+describe('erasing one person (Week 10)', () => {
+  /** Every row that belongs to a contact: through each foreign key to it, and to those rows, whatever the table. */
+  async function rowsOf(contactId: string) {
+    const { rows: links } = await sql.query<{ child: string; column: string; parent: string }>(
+      `SELECT c.conrelid::regclass::text AS child, a.attname AS column, c.confrelid::regclass::text AS parent
+         FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+        WHERE c.contype = 'f' AND a.attname <> 'business_id'`,
+    );
+    const found = new Map<string, Set<string>>([['contacts', new Set([contactId])]]);
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const { child, column, parent } of links) {
+        const parents = found.get(parent);
+        // The contact points back at its touches: that is not a row of another person.
+        if (parents === undefined || child === 'contacts') continue;
+        const { rows } = await sql.query<{ id: string }>(
+          `SELECT id FROM "${child}" WHERE "${column}" = ANY ($1::uuid[])`,
+          [[...parents]],
+        );
+        const ids = found.get(child) ?? new Set<string>();
+        const before = ids.size;
+        for (const { id } of rows) ids.add(id);
+        found.set(child, ids);
+        if (ids.size > before) grew = true;
+      }
+    }
+    return found;
+  }
+
+  it('removes every row about the contact in every table, and nobody else’s', async () => {
+    const business = await newBusiness('person');
+    // The rows above point every contact at one touch; in the app a contact points at its own.
+    await sql.query(
+      `UPDATE contacts c SET first_touch_id = t.id, last_touch_id = t.id, customer_first_touch_id = t.id,
+              customer_last_touch_id = t.id
+         FROM contact_touches t WHERE t.contact_id = c.id AND c.business_id = $1`,
+      [business.id],
+    );
+    const { rows: people } = await sql.query<{ id: string }>(
+      'SELECT id FROM contacts WHERE business_id = $1 ORDER BY id',
+      [business.id],
+    );
+    const [person, neighbour] = [people[0]?.id ?? '', people[1]?.id ?? ''];
+    await sql.query(
+      'UPDATE contacts SET erase_requested_at = now(), deleted_at = now() WHERE id = $1',
+      [person],
+    );
+    const mine = await rowsOf(person);
+    const theirs = await rowsOf(neighbour);
+    // Each table about a person has rows of this one: one added later as well.
+    const about = BUSINESS_TABLES.filter((t) => t.person !== undefined).map((t) => t.table);
+    expect(about.filter((table) => (mine.get(table)?.size ?? 0) === 0)).toEqual([]);
+
+    expect(await createMaintenanceStore(database).eraseContact(business.id, person)).not.toBeNull();
+
+    const left: string[] = [];
+    for (const [table, ids] of mine) {
+      const { rows } = await sql.query(`SELECT id FROM "${table}" WHERE id = ANY ($1::uuid[])`, [
+        [...ids],
+      ]);
+      if (rows.length > 0) left.push(table);
+    }
+    expect(left).toEqual([]);
+    expect(await rowsOf(neighbour)).toEqual(theirs);
+  }, 180_000);
 });

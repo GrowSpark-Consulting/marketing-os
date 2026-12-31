@@ -54,6 +54,27 @@ describe('the list of business tables', () => {
     expect(problems).toEqual([]);
   });
 
+  it('every table that points at a contact says so with a foreign key, and what the person gets of it (Week 10)', () => {
+    const about = owned.filter(
+      (model) =>
+        model.name !== 'Contact' &&
+        [...model.fieldLines.keys()].some((field) => /^contact(A|B)?Id$/.test(field)),
+    );
+    const linked = owned.filter(
+      (model) => model.name !== 'Contact' && model.relations.some((r) => r.target === 'Contact'),
+    );
+    // Without a foreign key an erase could leave rows of a person behind without anybody noticing.
+    expect(about.map((m) => m.table).sort()).toEqual(
+      linked
+        .filter((m) => m.relations.some((r) => r.fields !== undefined && r.target === 'Contact'))
+        .map((m) => m.table)
+        .sort(),
+    );
+    // Missing here? Say in `person` which section of "export my data" has the rows (docs/api/business-deletion.md).
+    const declared = BUSINESS_TABLES.filter((t) => t.person !== undefined).map((t) => t.table);
+    expect(declared.sort()).toEqual(about.map((m) => m.table).sort());
+  });
+
   it('is the table list of D25, the business export', () => {
     const text = readFileSync(`${root}docs/decisions/D25-business-export.md`, 'utf8');
     const exported = [...text.matchAll(/^\|\s*\d+\s*\|\s*`([a-z0-9_]+)`/gm)].map((m) => m[1]);

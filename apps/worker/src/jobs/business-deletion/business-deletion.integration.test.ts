@@ -205,6 +205,8 @@ describe('erasing a business', () => {
     });
     expect(await read(business)).toBeNull();
     expect(await filesLeft(business, made)).toBe(0);
+    // Looked for by prefix in every bucket, as the job does: there is nothing under this business's folders.
+    expect(await as(business, () => storage.deleteBusinessFiles())).toBe(0);
     expect(emails.map((message) => message.subject)).toEqual([`${name} was deleted`]);
 
     expect(await read(other)).not.toBeNull();

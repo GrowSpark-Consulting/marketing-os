@@ -11,7 +11,7 @@ import type { Config, Logger, TenantDatabase } from '@marketing-os/core';
 import { FORWARDER_PATH } from '@marketing-os/gateway';
 import { createUnavailableStorage } from '@marketing-os/storage';
 import cors from 'cors';
-import express, { type Express } from 'express';
+import express, { type Express, type RequestHandler } from 'express';
 import helmet from 'helmet';
 import type { ErrorReporter } from '@marketing-os/core';
 import { GENERAL_RATE_LIMITS, ipRateLimit } from './auth/rate-limit.js';
@@ -34,6 +34,26 @@ import {
 } from './routes/meta-webhook.js';
 
 export const JSON_BODY_LIMIT = '1mb';
+const API_BASE = '/api/v1';
+const pathInV1 = (path: string) => path.slice(API_BASE.length);
+
+/** The body as bytes. One that cannot be read (too large, broken) counts against the caller's IP. */
+function rawBody(limit: string, ipLimit: RequestHandler): RequestHandler {
+  const read: RequestHandler = express.raw({ type: () => true, limit });
+  return (req, res, next) => {
+    read(req, res, (error?: unknown) => {
+      if (error === undefined) {
+        next();
+        return;
+      }
+      Promise.resolve(
+        ipLimit(req, res, () => {
+          next(error);
+        }),
+      ).catch(next);
+    });
+  };
+}
 
 export interface AppDependencies {
   config: Pick<Config, 'corsOrigins'> & Partial<Pick<Config, 'trustProxyHops'>>;
@@ -76,15 +96,6 @@ export function createApp(deps: AppDependencies): Express {
       maxAge: 600,
     }),
   );
-  // Meta's lead webhook (day 16): its signature is over the exact bytes, so that one path keeps the
-  // raw body (a Buffer); the JSON parser below then leaves it alone.
-  app.use(META_WEBHOOK_PATH, express.raw({ type: () => true, limit: META_WEBHOOK_BODY_LIMIT }));
-  // The same for our own deployments' signed calls (day 22), only with the forwarder on.
-  if (deps.accounts?.forwarder !== undefined) {
-    app.use(FORWARDER_PATH, express.raw({ type: () => true, limit: FORWARDER_BODY_LIMIT }));
-  }
-  app.use(express.json({ limit: JSON_BODY_LIMIT }));
-
   const v1 = express.Router();
   // API responses are per user and often private: never stored by browsers or shared caches.
   v1.use((_req, res, next) => {
@@ -93,19 +104,32 @@ export function createApp(deps: AppDependencies): Express {
   });
   // Health and readiness first: Render polls them, so they are not rate-limited.
   v1.use(healthRouter({ readiness: deps.readiness }));
-  if (deps.accounts !== undefined) {
-    const routeDeps: RouteDependencies = {
-      ...deps.accounts,
-      database: deps.database,
-      logger: deps.logger,
-      storage: deps.accounts.storage ?? createUnavailableStorage(),
-      now: deps.accounts.now ?? (() => new Date()),
-      generalRateLimits: deps.accounts.generalRateLimits ?? GENERAL_RATE_LIMITS,
-    };
-    // General limit by IP before anything else (CLAUDE.md rule 14); by user after sign-in (signedIn).
-    // The exemptions: calls with a valid signature, Meta's webhook (day 17) and the forwarder's (day 22).
+  const routeDeps: RouteDependencies | undefined =
+    deps.accounts === undefined
+      ? undefined
+      : {
+          ...deps.accounts,
+          database: deps.database,
+          logger: deps.logger,
+          storage: deps.accounts.storage ?? createUnavailableStorage(),
+          now: deps.accounts.now ?? (() => new Date()),
+          generalRateLimits: deps.accounts.generalRateLimits ?? GENERAL_RATE_LIMITS,
+        };
+  if (routeDeps !== undefined) {
+    // General limit by IP before anything else (CLAUDE.md rule 14); by user after sign-in (signedIn). It runs
+    // before a body is read, so a caller who sends broken or huge bodies is limited like any other.
     const ipLimit = ipRateLimit(routeDeps.rateLimits, routeDeps.generalRateLimits);
+    // The exemptions: calls with a valid signature, Meta's webhook (day 17) and the forwarder's (day 22). A
+    // signature is over the exact bytes, so these two paths keep the raw body (a Buffer) and are read first;
+    // the JSON parser below then leaves it alone.
+    v1.use(pathInV1(META_WEBHOOK_PATH), rawBody(META_WEBHOOK_BODY_LIMIT, ipLimit));
+    if (routeDeps.forwarder !== undefined) {
+      v1.use(pathInV1(FORWARDER_PATH), rawBody(FORWARDER_BODY_LIMIT, ipLimit));
+    }
     v1.use(webhookIpLimit(routeDeps.metaWebhook, forwarderIpLimit(routeDeps.forwarder, ipLimit)));
+  }
+  v1.use(express.json({ limit: JSON_BODY_LIMIT }));
+  if (routeDeps !== undefined) {
     if (deps.apiDocs === true) v1.use(docsRouter());
     v1.use('/me', meRouter(routeDeps));
     v1.use('/businesses', businessesRouter(routeDeps));
@@ -117,7 +141,7 @@ export function createApp(deps: AppDependencies): Express {
     // The forwarder of a shared Meta app (day 22): no sign-in, signed by our other deployment.
     v1.use('/forwarder', forwarderRouter(routeDeps));
   }
-  app.use('/api/v1', v1);
+  app.use(API_BASE, v1);
 
   app.use(notFoundHandler);
   app.use(createErrorHandler(deps.errorReporter));

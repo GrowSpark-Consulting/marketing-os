@@ -37,6 +37,7 @@ export const metricsNightlyJob = jobType({
   queue: 'default',
   actor: 'system',
   schema: jobPayloadBaseSchema,
+  restartAfterMs: 60 * 60 * 1000,
 });
 
 export interface MetricsRollups {

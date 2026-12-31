@@ -7,8 +7,8 @@
  *   syncs are limited too), by user after it. Abuse protection, not business plans. If the store
  *   cannot be reached they let the request through and log a warning (fail open): Redis being down
  *   must not take the whole API down; /ready already reports it.
- * - **Sensitive-route limits** (`rateLimit` with `RATE_LIMITS`): invitation create and accept. They
- *   fail closed (503) when the store is down.
+ * - **Sensitive-route limits** (`rateLimit` with `RATE_LIMITS`): what sends email, costs us money, calls Meta or
+ *   writes files. They fail closed (503) when the store is down.
  *
  * req.ip is the client address: behind Render's load balancer the API sets Express's 'trust proxy'
  * to TRUST_PROXY_HOPS (config), so X-Forwarded-For is read only as far as our own proxies go and a
@@ -37,8 +37,15 @@ export interface RateLimitRule {
   maxPerIp: number;
 }
 
-/** Limits for the day 3 routes (platform abuse protection, not business plans). */
+/** Limits of single routes (platform abuse protection, not business plans). */
 export const RATE_LIMITS = {
+  /** Creating a business (Week 10): each gets an AI allowance that we pay for. */
+  businessCreate: {
+    name: 'business-create',
+    windowMs: 60 * 60 * 1000,
+    maxPerUser: 20,
+    maxPerIp: 60,
+  },
   invitationCreate: {
     name: 'invitation-create',
     windowMs: 60 * 60 * 1000,
@@ -92,6 +99,13 @@ export const RATE_LIMITS = {
     windowMs: 60 * 1000,
     maxPerUser: 20,
     maxPerIp: 60,
+  },
+  /** Contact imports, exports and the files of one person (Week 10): each writes a file and is a job or a long read. */
+  contactFiles: {
+    name: 'contact-files',
+    windowMs: 60 * 60 * 1000,
+    maxPerUser: 60,
+    maxPerIp: 180,
   },
   /** Pause and pause all (day 20): generous, a pause stops spending. */
   campaignPause: {

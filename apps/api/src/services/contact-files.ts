@@ -2,7 +2,8 @@
  * The two files about one person (D37; contracts shared/contact-rights.ts): everything we hold about them ("export my
  * data"), and the proof of their consent. Everything is read in pages and nothing is left out silently.
  *
- * A new module that stores something about a contact adds its section to `contactDataFile`.
+ * A new module that stores something about a contact adds its section to `contactDataFile`, and names it in the table's
+ * line of `business-data` in the db package (`person`): the tests of both fail while one is missing.
  */
 import { currencyDigits } from '@marketing-os/ai';
 import { touchUtmSchema } from '@marketing-os/contracts';

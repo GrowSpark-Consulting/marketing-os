@@ -218,6 +218,31 @@ describe('POST …/approvals/{approvalId}/approve', () => {
     expect((still.body as Approval).status).toBe('pending');
   });
 
+  it('an Admin who became an Editor, or left, after the request can no longer approve it (Week 10)', async () => {
+    const demoted = h.user('ap-demoted');
+    const { id: memberId } = await h.addMember(businessId, owner, demoted, 'admin');
+    const approval = await requestBroadcast();
+    const member = `${base()}/members/${memberId}`;
+    const changed = await request(h.app)
+      .patch(member)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ role: 'editor' });
+    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+    expectError(
+      await post(demoted, `/approvals/${approval.id}/approve`, {}),
+      403,
+      'FORBIDDEN',
+      'role_not_allowed',
+    );
+    const removed = await request(h.app)
+      .delete(member)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(removed.status).toBeLessThan(300);
+    expectError(await post(demoted, `/approvals/${approval.id}/approve`, {}), 404, 'NOT_FOUND');
+    const still = (await get(owner, `/approvals/${approval.id}`)).body as Approval;
+    expect(still.status).toBe('pending');
+  });
+
   it('after expiry → 409 approval_expired', async () => {
     const approval = await requestBroadcast();
     const start = h.clock.now;

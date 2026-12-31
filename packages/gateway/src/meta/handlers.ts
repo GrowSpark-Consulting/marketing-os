@@ -4,7 +4,6 @@
  */
 import { getContext, recordActivity } from '@marketing-os/core';
 import { defineJob } from '@marketing-os/queue';
-import { notifyRoles } from '../notifications.js';
 import type { AdImages } from './ad-images.js';
 import type { AdVideos } from './ad-videos.js';
 import type { CampaignControl } from './campaign-control.js';
@@ -47,17 +46,6 @@ export function metaAssetsSyncHandler(connections: MetaConnections) {
   });
 }
 
-const ATTENTION = {
-  expiring: {
-    title: 'Facebook connection expires soon',
-    body: 'The Facebook connection stops working soon. The Owner can reconnect it in Connected Accounts.',
-  },
-  needs_reconnect: {
-    title: 'Facebook connection needs a reconnect',
-    body: 'Facebook no longer accepts the connection. The Owner can reconnect it in Connected Accounts.',
-  },
-} as const;
-
 /**
  * The daily check (day 13; day 15 adds the ad account re-check): the token first; it schedules the
  * next day's check while the connection exists (before anything else can fail, so a Meta outage
@@ -69,29 +57,9 @@ const ATTENTION = {
 export function metaTokenHealthHandler(connections: MetaConnections) {
   return defineJob(metaTokenHealthJob, async ({ payload }) => {
     const ctx = getContext();
-    const before = await ctx.db.connectedAccount.findFirst({
-      where: { id: payload.connectionId },
-      select: { status: true },
-    });
     const outcome = await connections.checkToken(payload.connectionId);
     if (outcome === 'skipped') return { outcome, assets: 'skipped' as const };
-    await ctx.db.$transaction(async (tx) => {
-      if ((outcome === 'expiring' || outcome === 'needs_reconnect') && before?.status !== outcome) {
-        // Owners: only they can reconnect (CLAUDE.md rule 12).
-        await notifyRoles(
-          ['owner'],
-          {
-            type: `meta.connection_${outcome}`,
-            ...ATTENTION[outcome],
-            path: '/settings/connections',
-            entity: { type: 'connected_account', id: payload.connectionId },
-            dedupeKey: `meta.connection_${outcome}:${payload.day}`,
-          },
-          tx,
-        );
-      }
-      await scheduleTokenHealth(tx, payload.connectionId, new Date());
-    });
+    await ctx.db.$transaction((tx) => scheduleTokenHealth(tx, payload.connectionId, new Date()));
     const assets =
       outcome === 'active' || outcome === 'expiring'
         ? await connections.syncAssetsNow(payload.connectionId, 'daily')

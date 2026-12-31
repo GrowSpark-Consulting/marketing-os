@@ -8,7 +8,7 @@
  *    error message and stack.
  * 2. `scrubSecretValues` (day 4, D13) replaces token-shaped text wherever it appears: Meta, OpenAI,
  *    Google, LinkedIn and Clerk tokens and keys, bearer tokens, token query parameters, vault
- *    master key entries. It also runs on the log message; apps/api applies it to request URLs and queries.
+ *    master key entries, and the rows and values a database error quotes. It also runs on the log message; apps/api applies it to request URLs and queries.
  * 3. pino `redact` paths censor the HTTP headers that pino-http adds through its req/res serializers,
  *    which run after layer 1.
  *
@@ -61,6 +61,15 @@ const SECRET_VALUE_PATTERNS: readonly [RegExp, string][] = [
   ],
   // Vault master key entries (VAULT_MASTER_KEYS format).
   [/\bv[1-9][0-9]{0,5}:[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=/g, REDACTED],
+  // Not secrets but customers (Week 10): Prisma prints the arguments of a wrong query (packages/db sets the short
+  // format, which still has them), and PostgreSQL quotes the row or the value it refuses.
+  [/(Invalid `[^`]{1,100}` invocation:?\s*)\{[\s\S]*\n\s*\}/g, `$1${REDACTED}`],
+  [/(Failing row contains )\([\s\S]*?(?=\n\s+at |$)/g, `$1${REDACTED}`],
+  [
+    /(Key \([^)]*\)=)\([\s\S]*?\)(?= (?:already exists|is not present|is still referenced|conflicts))/g,
+    `$1${REDACTED}`,
+  ],
+  [/(invalid input (?:syntax|value) for [^:"]{1,80}: )"[\s\S]*?"(?=$|\s|`)/g, `$1${REDACTED}`],
 ];
 
 /** Replaces token-shaped text with `[Redacted]`. Safe on any string. */
