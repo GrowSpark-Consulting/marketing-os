@@ -121,7 +121,6 @@ async function fullDraft(budgetMinor = 50_000): Promise<string> {
 /** Submits the draft as it is now, without the page. */
 async function submitNow(id: string) {
   const { version } = await api.getDraft(businessId, id);
-  if (typeof version !== 'number') throw new Error('The draft has no version');
   return api.submitDraft(businessId, id, { version }, crypto.randomUUID());
 }
 const open = (id: string) =>
