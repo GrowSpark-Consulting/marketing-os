@@ -26,7 +26,7 @@
  * Owner: Developer B.
  */
 import { z } from 'zod';
-import { WEBSITE_PLATFORM_OPTIONS } from '../../shared/brain.js';
+import type { WEBSITE_PLATFORM_OPTIONS } from '../../shared/brain.js';
 import { goLiveConfirmationFields } from '../../shared/website-actions.js';
 
 const isoDate = z.iso.datetime({ offset: false });

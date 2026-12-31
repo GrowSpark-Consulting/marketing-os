@@ -113,7 +113,9 @@ describe('links', () => {
     '/',
     '/services/root-canal',
     '/offers/diwali?utm_source=meta#form',
-  ])('allows %s', (href) => expect(isSafeHref(href)).toBe(true));
+  ])('allows %s', (href) => {
+    expect(isSafeHref(href)).toBe(true);
+  });
 
   it.each([
     'javascript:alert(1)',
@@ -128,7 +130,9 @@ describe('links', () => {
     'https://bank.example@evil.example/',
     'example.com',
     '',
-  ])('refuses %j', (href) => expect(isSafeHref(href)).toBe(false));
+  ])('refuses %j', (href) => {
+    expect(isSafeHref(href)).toBe(false);
+  });
 
   it('trims before checking', () => {
     expect(hrefSchema.parse('  https://example.com  ')).toBe('https://example.com');
@@ -178,12 +182,14 @@ describe('rich text', () => {
 });
 
 describe('page paths', () => {
-  it.each(['/', '/about', '/services/root-canal', '/a/b/c'])('takes %s', (path) =>
-    expect(pagePathSchema.safeParse(path).success).toBe(true),
-  );
+  it.each(['/', '/about', '/services/root-canal', '/a/b/c'])('takes %s', (path) => {
+    expect(pagePathSchema.safeParse(path).success).toBe(true);
+  });
   it.each(['about', '/About', '/about/', '/%62log', '/a/b/c/d', '/a.b', '//x', '/a--b'])(
     'refuses %s',
-    (path) => expect(pagePathSchema.safeParse(path).success).toBe(false),
+    (path) => {
+      expect(pagePathSchema.safeParse(path).success).toBe(false);
+    },
   );
 
   it('keeps reserved paths for the site itself and offers for landing pages', () => {
@@ -233,7 +239,9 @@ describe('domains', () => {
     ['ABC.com', 'abc.com'],
     ['www.abc.com.', 'www.abc.com'],
     ['bücher.example', 'xn--bcher-kva.example'],
-  ])('keeps %s as %s', (typed, stored) => expect(normaliseHostName(typed)).toBe(stored));
+  ])('keeps %s as %s', (typed, stored) => {
+    expect(normaliseHostName(typed)).toBe(stored);
+  });
 
   it.each([
     'https://abc.com',
@@ -247,7 +255,9 @@ describe('domains', () => {
     'db.internal',
     'abc',
     '',
-  ])('refuses %j', (typed) => expect(normaliseHostName(typed)).toBeNull());
+  ])('refuses %j', (typed) => {
+    expect(normaliseHostName(typed)).toBeNull();
+  });
 
   it('needs the origin for mode 2 only', () => {
     expect(addDomainRequestSchema.safeParse({ domain: 'abc.com', mode: 'full_site' }).success).toBe(true);
@@ -345,12 +355,17 @@ describe('the published snapshot', () => {
 
   it('holds resolved pictures and nothing else', () => {
     expect(siteSnapshotSchema.safeParse(snapshot).success).toBe(true);
-    const withDraftPicture = structuredClone(snapshot);
-    (withDraftPicture.pages[0]!.sections[0]!.content as Record<string, unknown>).image = { mediaId: uuid };
+    const hero = snapshot.pages[0]?.sections[0];
+    const withDraftPicture = {
+      ...snapshot,
+      pages: [{ ...snapshot.pages[0], sections: [{ ...hero, content: { ...hero?.content, image: { mediaId: uuid } } }] }],
+    };
     expect(siteSnapshotSchema.safeParse(withDraftPicture).success).toBe(false);
     expect(siteSnapshotSchema.safeParse({ ...snapshot, businessId: uuid }).success).toBe(false);
-    const withHidden = structuredClone(snapshot);
-    (withHidden.pages[0]!.sections[0] as Record<string, unknown>).hidden = true;
+    const withHidden = {
+      ...snapshot,
+      pages: [{ ...snapshot.pages[0], sections: [{ ...hero, hidden: true }] }],
+    };
     expect(siteSnapshotSchema.safeParse(withHidden).success).toBe(false);
   });
 });
