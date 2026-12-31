@@ -434,6 +434,22 @@ describe('tags', () => {
 describe('custom fields', () => {
   let choice: CustomField;
 
+  it('a create sent twice with the same Idempotency-Key makes one field (Week 10)', async () => {
+    const key = randomUUID();
+    const send = () =>
+      post(`${base()}/fields`, admin, { label: 'Sent twice', type: 'text' }).set(
+        'Idempotency-Key',
+        key,
+      );
+    const [first, second] = [await send(), await send()];
+    expect([first.status, second.status]).toEqual([201, 201]);
+    expect(second.headers['idempotent-replayed']).toBe('true');
+    expect((second.body as CustomField).id).toBe((first.body as CustomField).id);
+    expect(
+      (await del(`${base()}/fields/${(first.body as CustomField).id}`, admin)).status,
+    ).toBeLessThan(300);
+  });
+
   it('Owner and Admin create text, number, date and single choice fields (Editors may not)', async () => {
     expectError(
       await post(`${base()}/fields`, editor, { label: 'Size', type: 'text' }),

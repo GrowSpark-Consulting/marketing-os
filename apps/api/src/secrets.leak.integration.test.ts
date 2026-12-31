@@ -15,7 +15,7 @@ import {
   type VaultKeyring,
 } from '@marketing-os/core';
 import { createDatabase, type Database } from '@marketing-os/db';
-import { createVault, type Vault } from '@marketing-os/vault';
+import { createVault, type PutSecretInput, type Vault } from '@marketing-os/vault';
 import { createTransport } from '@sentry/node';
 import express, { type Express } from 'express';
 import request from 'supertest';
@@ -25,12 +25,29 @@ import { requestContext } from './middleware/context.js';
 import { createErrorHandler } from './middleware/errors.js';
 import { requestLogger } from './middleware/request-logger.js';
 
+type SecretKind = PutSecretInput['kind'];
+
 /** Real-looking, not real: same shape and length as production tokens. */
 const META_TOKEN =
   'EAAJZC8n2ZBkQ4BO0ZCpXyZA7LmZCq1ZBvTt9ZAGwZB3ZCkZBnRsZD6ZBhZCXyZBpQjZB5ZCmZAa2ZBcZB9ZCkZAlZAeZBuZD';
 const OPENAI_KEY = 'sk-proj-Qm3kZ8vT1xN4bR7yW2cF5hJ9pL0sD6gA_Xe-Uo8iVt2MnBq4CzY7RwKa1Ej3H';
 const GOOGLE_TOKEN = 'ya29.a0AfB_byC7xQ2mN9pL4kR8sT1vW6yZ3bD5fH0jK2gE7nM4qP9rS1uV3wX5zA8cE0gI';
-const SECRETS = [META_TOKEN, OPENAI_KEY, GOOGLE_TOKEN];
+const PAGE_TOKEN =
+  'EAAGm0PX4ZCpsBO3kZAw7ZBn2QeL5ZCyT8ZArV1ZBhM6ZCjK9ZDxS4ZAuP7ZBfW2ZCgN5ZDqR8ZAtY3ZBvC6ZCbJ1ZD';
+const LINKEDIN_TOKEN =
+  'AQXdSP_W41_UPs5ioT_t8HESyODB4FqbkJ8LrV_5mff4gPODzOYR3n2CkT7wQzE9xLb0aHvUjN6mKpRsGiYtDcFo1WqZ';
+const WHATSAPP_TOKEN =
+  'EAAWx7Kp2ZBtR9ZCsV4ZAnQ6ZDyL1ZBuM8ZCeH3ZAoJ5ZDwF0ZBiT7ZCrG2ZAkX9ZDaB4ZBlN6ZCzP1ZAqS8ZDvE3';
+/** One of every kind the vault stores (Week 10): a new kind does not compile without its token here. */
+const TOKEN_OF: Record<SecretKind, string> = {
+  meta: META_TOKEN,
+  meta_page: PAGE_TOKEN,
+  google: GOOGLE_TOKEN,
+  linkedin: LINKEDIN_TOKEN,
+  whatsapp: WHATSAPP_TOKEN,
+};
+const KINDS = Object.keys(TOKEN_OF) as SecretKind[];
+const SECRETS = [...Object.values(TOKEN_OF), OPENAI_KEY];
 
 function requireEnv(name: string): string {
   const value = process.env[name];
@@ -109,7 +126,7 @@ beforeAll(async () => {
 
   // Connect flow: store the token. Careless code logs it under several keys and in the message.
   app.post('/connect', async (req, res) => {
-    const body = req.body as { token: string; ref: string };
+    const body = req.body as { token: string; ref: string; kind?: SecretKind };
     req.log.info(
       { token: body.token, payload: { accessToken: body.token, note: body.token } },
       'connecting',
@@ -117,8 +134,8 @@ beforeAll(async () => {
     req.log.info(`connecting with ${body.token}`);
     req.log.info('connecting with %s', body.token);
     const info = await vault.put({
-      kind: 'meta',
-      provider: 'meta',
+      kind: body.kind ?? 'meta',
+      provider: body.kind ?? 'meta',
       externalRef: body.ref,
       value: body.token,
     });
@@ -193,6 +210,21 @@ describe('leak tests: no token in responses, logs or Sentry events', () => {
     expect(await runAsSystem(() => vault.get(secretId))).toBe(META_TOKEN);
   });
 
+  it.each(KINDS)('%s: stored, used, and a provider error that quotes it', async (kind) => {
+    const token = TOKEN_OF[kind];
+    const stored = await call(
+      request(app)
+        .post('/connect')
+        .send({ token, ref: `every-${kind}`, kind }),
+    );
+    expect(stored.status, stored.text).toBe(201);
+    const { id } = stored.body as { id: string };
+    expect(await runAsSystem(() => vault.get(id))).toBe(token);
+    expect((await call(request(app).get(`/use/${id}?access_token=${token}&fail=1`))).status).toBe(
+      500,
+    );
+  });
+
   it('a provider error quoting the token: 500 INTERNAL with no detail; logged and reported scrubbed', async () => {
     const response = await call(
       request(app).get(`/use/${secretId}?fail=1`).set('Authorization', `Bearer ${GOOGLE_TOKEN}`),
@@ -200,7 +232,8 @@ describe('leak tests: no token in responses, logs or Sentry events', () => {
     expect(response.status).toBe(500);
     expect((response.body as { error: { code: string } }).error.code).toBe('INTERNAL');
     await reporter.close(2000);
-    expect(sentryPayloads.length).toBeGreaterThan(0);
+    // This one, and one of every kind above.
+    expect(sentryPayloads.length).toBeGreaterThan(KINDS.length);
     expect(sentryPayloads.join('\n')).toContain('Meta API error 190');
   });
 

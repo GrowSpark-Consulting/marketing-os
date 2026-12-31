@@ -52,5 +52,11 @@ export function createPrismaClient(options: PrismaClientOptions): PrismaClient {
       onPoolError: () => undefined,
     },
   );
-  return new PrismaClient({ adapter, omit: SECRET_OMIT, transactionOptions: TRANSACTION_LIMITS });
+  return new PrismaClient({
+    adapter,
+    omit: SECRET_OMIT,
+    transactionOptions: TRANSACTION_LIMITS,
+    // Without the lines of code around the call. What is left of the arguments, packages/core takes out of logs.
+    errorFormat: 'minimal',
+  });
 }
