@@ -21,5 +21,7 @@ export const B_TABLES: readonly BusinessTable[] = [
   b('site_generations'),
   b('site_domains'),
   b('forms'),
-  b('form_submissions'),
+  b('form_submissions', {
+    person: { skip: 'the same answers are in the timeline and under Leads' },
+  }),
 ];

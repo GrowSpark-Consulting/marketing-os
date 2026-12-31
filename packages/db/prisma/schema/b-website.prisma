@@ -296,8 +296,8 @@ model Form {
   @@map("forms")
 }
 
-/// One submission of a form on a live site. Personal data: the contact's erase deletes these rows
-/// (contact_id has no foreign key: the contacts table is Developer A's and has no back-relation here), IP address and browser are cleared after 90 days (review F11).
+/// One submission of a form on a live site. Personal data: the contact's erase deletes these rows, and the IP address
+/// and browser are cleared after 90 days (review F11).
 model FormSubmission {
   businessId    String                @map("business_id") @db.Uuid
   id            String                @id @default(uuid(7)) @db.Uuid
@@ -322,6 +322,8 @@ model FormSubmission {
   business Business @relation(fields: [businessId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   form     Form     @relation(fields: [businessId, formId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
   site     Site     @relation(fields: [businessId, siteId], references: [businessId, id], onDelete: Restrict, onUpdate: Restrict)
+  // The contact's erase takes its submissions with it (review F11). Null: spam, or no phone or email.
+  contact  Contact? @relation(fields: [businessId, contactId], references: [businessId, id], onDelete: Cascade, onUpdate: Restrict)
 
   @@unique([businessId, id])
   @@unique([businessId, submissionId])

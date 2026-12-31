@@ -308,3 +308,6 @@ ALTER TABLE "form_submissions" ADD CONSTRAINT "form_submissions_business_id_form
 -- AddForeignKey
 ALTER TABLE "form_submissions" ADD CONSTRAINT "form_submissions_business_id_site_id_fkey" FOREIGN KEY ("business_id", "site_id") REFERENCES "sites"("business_id", "id") ON DELETE RESTRICT ON UPDATE RESTRICT;
 
+-- AddForeignKey
+ALTER TABLE "form_submissions" ADD CONSTRAINT "form_submissions_business_id_contact_id_fkey" FOREIGN KEY ("business_id", "contact_id") REFERENCES "contacts"("business_id", "id") ON DELETE CASCADE ON UPDATE RESTRICT;
+
