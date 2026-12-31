@@ -183,4 +183,21 @@ describe('website screens', () => {
     const saved = await api.getPage(dentalId(), site.id, home.id);
     expect(saved.sections[0]?.content).toMatchObject({ heading: 'Hello (warmer)' });
   });
+
+  it('publishes the site after the Owner sees what goes live', async () => {
+    const { site } = await siteWithHome();
+    const user = userEvent.setup();
+    renderInBusiness(
+      db,
+      'Sunrise Dental',
+      <ToastProvider>
+        <SitePages siteId={site.id} />
+      </ToastProvider>,
+    );
+    expect(await screen.findByText('Not published yet.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Publish' }));
+    expect(await screen.findByText('Put your website live?')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Go live' }));
+    expect(await screen.findByText('Version 1 is live.')).toBeTruthy();
+  });
 });

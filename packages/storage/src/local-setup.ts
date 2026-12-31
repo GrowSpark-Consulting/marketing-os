@@ -80,7 +80,10 @@ export async function ensureLocalBuckets(
   try {
     // Right after `docker compose up` MinIO may still be starting: retry the first call.
     const deadline = Date.now() + (options.waitSeconds ?? 0) * 1000;
-    for (const bucket of [config.privateBucket, config.publicBucket, config.tempBucket]) {
+    const buckets = [config.privateBucket, config.publicBucket, config.tempBucket];
+    // sites-published (day 24): private; the renderer reads it with a key of its own.
+    if (config.sitesBucket !== undefined) buckets.push(config.sitesBucket);
+    for (const bucket of buckets) {
       for (;;) {
         try {
           await client.send(new HeadBucketCommand({ Bucket: bucket }));

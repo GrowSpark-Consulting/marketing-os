@@ -172,4 +172,39 @@ describe('mock website API', () => {
     });
     expect((await api.getPage(dental, site.id, home.id)).sections[0]?.content).toMatchObject(HERO);
   });
+
+  it('publishes after the Owner confirms the summary, and rolls back as a new version', async () => {
+    const site = await api.createSite(dental, { name: 'Site' }, 'key-site-9');
+    const refused = await api
+      .publishSite(dental, site.id, { draftVersion: 1 }, 'key-pub-1')
+      .catch((e: unknown) => e);
+    const summary = (refused as { details: { summary: { version: string; pageCount: number } } })
+      .details.summary;
+    expect(summary.pageCount).toBe(1);
+    const first = await api.publishSite(
+      dental,
+      site.id,
+      { draftVersion: 1, confirm: true, summaryVersion: summary.version },
+      'key-pub-2',
+    );
+    expect(first).toMatchObject({ outcome: 'queued', selfApproved: true });
+    const [v1] = (await api.listVersions(dental, site.id)).data;
+    if (v1 === undefined) throw new Error('no version');
+    const again = await api
+      .rollbackSite(dental, site.id, v1.id, {}, 'key-rb-1')
+      .catch((e: unknown) => e);
+    const rollback = (again as { details: { summary: { version: string } } }).details.summary;
+    await api.rollbackSite(
+      dental,
+      site.id,
+      v1.id,
+      { confirm: true, summaryVersion: rollback.version },
+      'key-rb-2',
+    );
+    const versions = (await api.listVersions(dental, site.id)).data;
+    expect(versions.map((v) => [v.number, v.kind, v.live])).toEqual([
+      [2, 'rollback', true],
+      [1, 'publish', false],
+    ]);
+  });
 });

@@ -40,6 +40,13 @@ describe('storage configuration (D20 item 8)', () => {
     expect(() =>
       storageConfigFromEnv({ ...full, STORAGE_TEMP_BUCKET: full.STORAGE_PRIVATE_BUCKET }),
     ).toThrow(/must differ/);
+    // sites-published is optional for now, and distinct when set.
+    expect(
+      storageConfigFromEnv({ ...full, STORAGE_SITES_BUCKET: 'x-sites-published' })?.sitesBucket,
+    ).toBe('x-sites-published');
+    expect(() =>
+      storageConfigFromEnv({ ...full, STORAGE_SITES_BUCKET: full.STORAGE_TEMP_BUCKET }),
+    ).toThrow(/must differ/);
     try {
       storageConfigFromEnv({ ...full, STORAGE_PUBLIC_BASE_URL: 'nope' });
     } catch (error) {

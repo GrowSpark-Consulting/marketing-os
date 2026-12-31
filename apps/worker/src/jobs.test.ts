@@ -4,7 +4,12 @@ import type { BusinessErasureStore, MaintenanceStore } from '@marketing-os/db/ma
 import type { SafeFetcher } from '@marketing-os/core/fetch';
 import type { MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
 import type { MetaConnections, MetaLeads, PolicySource } from '@marketing-os/gateway';
-import type { BusinessFilesStorage, RangeStorage, Storage } from '@marketing-os/storage';
+import type {
+  BusinessFilesStorage,
+  RangeStorage,
+  SitesPublishedStorage,
+  Storage,
+} from '@marketing-os/storage';
 import type { Vault } from '@marketing-os/vault';
 import { createLogEmailSender, createLogger } from '@marketing-os/core';
 import { definitionsByName } from '@marketing-os/queue';
@@ -19,6 +24,7 @@ describe('worker job definitions', () => {
     brainMemory: {} as BrainMemoryStore,
     fetcher: {} as SafeFetcher,
     storage: {} as Storage & RangeStorage & BusinessFilesStorage,
+    sitesPublished: {} as SitesPublishedStorage,
     maintenance: {} as MaintenanceStore,
     businessErasure: {} as BusinessErasureStore,
     vault: {} as Vault,
@@ -53,6 +59,7 @@ describe('worker job definitions', () => {
       'media.cleanup',
       // Week 4 plan day 24: the website module's AI generation.
       'site.generate',
+      'site.publish',
       'contacts.erase',
       'contacts.import_preview',
       'contacts.import_run',

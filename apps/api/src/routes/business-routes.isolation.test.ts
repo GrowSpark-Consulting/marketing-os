@@ -179,6 +179,20 @@ beforeAll(async () => {
     });
   expect(templateB.status, JSON.stringify(templateB.body)).toBe(201);
   rowsOfB.templateId = (templateB.body as { id: string }).id;
+  // Week 4 day 24: a published version of B's site (the row only; the snapshot is the worker's).
+  const versionB = await h.database.forBusiness(businessB).siteVersion.create({
+    data: {
+      businessId: businessB,
+      siteId: siteOfB.id,
+      number: 1,
+      contentHash: '0'.repeat(64),
+      snapshotKey: `sites/${siteOfB.id}/versions/1.json`,
+      pageCount: 1,
+      publishedByKind: 'member',
+      jobId: `isolation-${siteOfB.id}`,
+    },
+  });
+  rowsOfB.versionId = versionB.id;
   // Day 11: two contacts with the same phone (a duplicate flag), a tag and a custom field in B.
   const contactB = async (name: string) => {
     const res = await request(h.app)
