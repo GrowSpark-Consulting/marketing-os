@@ -152,7 +152,11 @@ export function domainGoLiveHandler(deps: DomainJobDependencies) {
 // ---- domain.check ---------------------------------------------------------------------------------------------------
 
 /** Sets the running task back in line for `runAt` with a new job (rule 8). False when it no longer runs. */
-async function repeatTask(tx: TenantTransaction, taskId: string, runAt: Date): Promise<boolean> {
+export async function repeatTask(
+  tx: TenantTransaction,
+  taskId: string,
+  runAt: Date,
+): Promise<boolean> {
   const task = await tx.scheduledTask.findFirst({
     where: { id: taskId, status: 'running' },
     select: { id: true, kind: true, payload: true },

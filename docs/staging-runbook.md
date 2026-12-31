@@ -437,6 +437,30 @@ Put it into `docs/week-3-summary.md`, section 7, and the matching decision (D23,
 
 Locally: `META_PUBLISH_ENABLED=true` in `.env`, restart the worker, and `pnpm meta:publish --business <business ID> --on`.
 
+## 12. Customer websites (Week 4, Developer B)
+
+What the website module needs on each client instance. None of it is set up yet.
+
+| What                         | Where                                                                                                                                                          | Who does it                     |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `sites-published` bucket     | Cloudflare R2, next to the three buckets of section 10; `STORAGE_SITES_BUCKET` on the API and worker                                                           | Developer A                     |
+| The renderer's read-only key | An R2 token that can only read `sites-published`: `SITES_READ_ACCESS_KEY_ID`, `SITES_READ_SECRET_ACCESS_KEY` on the sites Vercel project only, never on Render | Developer A                     |
+| Sites Vercel project         | A second Vercel project, root directory `apps/sites`, with `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_SITES_BUCKET` and the read-only key                  | Developer A, Developer B checks |
+| Wildcard domain              | `*.{SITES_PLATFORM_DOMAIN}` on the sites project. Vercel needs its nameservers (or delegated verification) for the wildcard certificate                        | Developer A                     |
+| Asset address                | `SITES_ASSET_ORIGIN` at build time, for domains in folder mode                                                                                                 | Developer A                     |
+| Vercel API for domains       | `VERCEL_API_TOKEN`, `VERCEL_SITES_PROJECT_ID`, `VERCEL_TEAM_ID` on the API and worker                                                                          | Developer A                     |
+| Where forms post             | `SITES_API_ORIGIN` on the worker (written into published sites)                                                                                                | Developer A                     |
+| Form start tokens            | `FORMS_TOKEN_SECRET` on the API: 32 random characters or more, one per environment                                                                             | Developer A                     |
+
+Checks after setting it up:
+
+1. Publish a test site and open its free address: the page loads, and its HTML has a `nonce` on every `<script>`.
+2. Stop the API on staging and open the site again: it still loads (it reads only `sites-published`).
+3. Send the site's contact form: the contact appears with its consent and UTM tags. With the API stopped, the form says to
+   try again, and nothing is lost silently.
+4. Try the renderer's key against another bucket: it is refused.
+5. GrowSpark's real domain goes live only after Raja approves it in the Approvals inbox.
+
 ## Manual steps (for the client-instance script, Week 2)
 
 | #   | Step                                                                       | Automatable?                                   |
@@ -452,3 +476,6 @@ Locally: `META_PUBLISH_ENABLED=true` in `.env`, restart the worker, and `pnpm me
 | 9   | Final API address into Vercel, redeploy                                    | Yes                                            |
 | 10  | Smoke test: health, ready, `db:check-hosted`, seed (staging only), logs    | Yes (script)                                   |
 | 11  | Sentry project, DSN, alert rules                                           | Partly                                         |
+| 12  | `sites-published` bucket and the renderer's read-only R2 token (§12)       | Partly (Cloudflare API)                        |
+| 13  | Sites Vercel project, wildcard domain, `SITES_*` and `VERCEL_*` (§12)      | Partly (Vercel API / CLI)                      |
+| 14  | `FORMS_TOKEN_SECRET` on the API (§12)                                      | Yes (script prints once into the secret store) |

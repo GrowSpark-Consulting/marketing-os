@@ -34,7 +34,13 @@ import {
 } from '@marketing-os/core';
 import type { TenantDatabase } from '@marketing-os/core';
 import type { SiteHostStore } from '@marketing-os/db/site-hosts';
+import type { TenantTransaction } from '@marketing-os/db';
 import { asSystemIn, contacts, notifyRoles } from '@marketing-os/gateway';
+import {
+  FORM_SUBMISSION_PRIVACY_DAYS,
+  formPrivacyCleanupJob,
+  scheduleTask,
+} from '@marketing-os/queue';
 import { Router, type Request, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
 import type { RateLimitStore } from '../../auth/rate-limit.js';
@@ -251,6 +257,31 @@ export function pageOf(
   return { path: url.pathname.slice(0, 2000), utm };
 }
 
+/** The hidden task that clears IP addresses and browsers after 90 days (F11): one per business while any are kept. */
+async function ensurePrivacyCleanup(tx: TenantTransaction, from: Date): Promise<void> {
+  const waiting = await tx.scheduledTask.findFirst({
+    where: {
+      kind: formPrivacyCleanupJob.name,
+      hidden: true,
+      status: { in: ['scheduled', 'running'] },
+    },
+    select: { id: true },
+  });
+  if (waiting !== null) return;
+  const ctx = getContext();
+  await scheduleTask(
+    tx,
+    formPrivacyCleanupJob,
+    { businessId: ctx.requireBusinessId(), correlationId: ctx.correlationId },
+    {
+      runAt: new Date(from.getTime() + (FORM_SUBMISSION_PRIVACY_DAYS * 24 + 1) * 60 * 60 * 1000),
+      module: 'website',
+      title: 'Clear visitors’ IP addresses from website form submissions after 90 days',
+      hidden: true,
+    },
+  );
+}
+
 // ---- Routes ---------------------------------------------------------------------------------------------------------
 
 function allowOrigin(res: Response, origin: string): void {
@@ -258,7 +289,7 @@ function allowOrigin(res: Response, origin: string): void {
   res.set('Vary', 'Origin');
 }
 
-async function overLimit(
+export async function overLimit(
   store: RateLimitStore,
   req: Request,
   formId: string,
@@ -453,6 +484,7 @@ export function publicFormsRouter(deps: PublicFormDependencies): Router {
                 userAgent,
               },
             });
+            if (ip !== null || userAgent !== null) await ensurePrivacyCleanup(tx, now());
             if (result.contactId === null) return;
             await notifyRoles(
               ['owner', 'admin'],

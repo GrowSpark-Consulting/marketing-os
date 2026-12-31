@@ -1,7 +1,17 @@
 /** The public form endpoint's own rules, without a database: start tokens, origins, answers and the page address. */
 import type { PublishedForm } from '@marketing-os/contracts';
 import { describe, expect, it } from 'vitest';
-import { answerProblems, originHost, pageOf, startToken, tokenIssuedAt } from './public-forms.js';
+import type { Request } from 'express';
+import type { RateLimitStore } from '../../auth/rate-limit.js';
+import {
+  PUBLIC_FORM_LIMITS,
+  answerProblems,
+  originHost,
+  overLimit,
+  pageOf,
+  startToken,
+  tokenIssuedAt,
+} from './public-forms.js';
 
 const key = Buffer.alloc(32, 1);
 const business = '0193f5c8-0000-7000-8000-000000000001';
@@ -106,5 +116,46 @@ describe('the page address', () => {
     });
     expect(pageOf('javascript:alert(1)')).toBeNull();
     expect(pageOf('not a url')).toBeNull();
+  });
+});
+
+describe('limits under a burst', () => {
+  const memoryStore = (): RateLimitStore => {
+    const counts = new Map<string, number>();
+    return {
+      hit: (key) => {
+        const count = (counts.get(key) ?? 0) + 1;
+        counts.set(key, count);
+        return Promise.resolve({ count, resetMs: 30_000 });
+      },
+    };
+  };
+  const fromIp = (ip: string) => ({ ip, log: { warn: () => undefined } }) as unknown as Request;
+
+  it('lets 5 a minute through from one address, then refuses with the time to wait', async () => {
+    const store = memoryStore();
+    const results = [];
+    for (let i = 0; i < 8; i += 1) {
+      results.push(await overLimit(store, fromIp('203.0.113.1'), formId, PUBLIC_FORM_LIMITS));
+    }
+    expect(results).toEqual([null, null, null, null, null, 30_000, 30_000, 30_000]);
+    expect(await overLimit(store, fromIp('203.0.113.2'), formId, PUBLIC_FORM_LIMITS)).toBeNull();
+  });
+
+  it('refuses the 61st in a minute to one form, from any address', async () => {
+    const store = memoryStore();
+    const results = [];
+    for (let i = 0; i < 61; i += 1) {
+      results.push(
+        await overLimit(store, fromIp(`198.51.100.${String(i)}`), formId, PUBLIC_FORM_LIMITS),
+      );
+    }
+    expect(results.filter((r) => r !== null)).toHaveLength(1);
+    expect(results.at(-1)).toBe(30_000);
+  });
+
+  it('lets forms through when the limit store is down', async () => {
+    const down: RateLimitStore = { hit: () => Promise.reject(new Error('redis down')) };
+    expect(await overLimit(down, fromIp('203.0.113.1'), formId, PUBLIC_FORM_LIMITS)).toBeNull();
   });
 });

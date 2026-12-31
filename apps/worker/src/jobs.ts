@@ -94,6 +94,7 @@ import {
   siteOfflineHandler,
   websiteBusinessEraser,
 } from './jobs/website/domains.js';
+import { formPrivacyCleanupHandler } from './jobs/website/forms.js';
 import { sitePublishConfigFromEnv, sitePublishHandler } from './jobs/website/publish.js';
 import type { MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
 
@@ -222,6 +223,7 @@ export function jobDefinitions(deps: WorkerDependencies) {
     domainCheckHandler(websiteDomains),
     siteHostsHandler(websiteDomains),
     siteOfflineHandler(websiteDomains),
+    formPrivacyCleanupHandler(),
     contactEraseHandler({ maintenance: deps.maintenance }),
     contactImportPreviewHandler({ storage: deps.storage, ai: deps.ai }),
     contactImportRunHandler({ storage: deps.storage, ai: deps.ai }),

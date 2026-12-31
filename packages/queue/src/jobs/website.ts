@@ -32,6 +32,22 @@ export const domainCheckJob = jobType({
   restartAfterMs: 60 * 60 * 1000,
 });
 
+/**
+ * `form.privacy_cleanup` (day 28; review F11): one hidden task per business while it keeps a visitor's IP address or
+ * browser. Clears them 90 days after the submission, then sets its next run for the oldest one left; none left: it ends.
+ * The public form endpoint schedules it when it stores them.
+ */
+export const formPrivacyCleanupJob = jobType({
+  name: 'form.privacy_cleanup',
+  queue: 'default',
+  actor: 'system',
+  schema: jobPayloadBaseSchema,
+  restartAfterMs: 60 * 60 * 1000,
+});
+
+/** How long a form submission keeps the visitor's IP address and browser (review F11). */
+export const FORM_SUBMISSION_PRIVACY_DAYS = 90;
+
 /** `site.hosts` (day 26): writes the host map entries of a site's live version again (a domain removed, a lock lifted). */
 export const siteHostsJob = jobType({
   name: 'site.hosts',

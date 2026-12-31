@@ -64,6 +64,7 @@ describe('worker job definitions', () => {
       'domain.check',
       'site.hosts',
       'site.offline',
+      'form.privacy_cleanup',
       'contacts.erase',
       'contacts.import_preview',
       'contacts.import_run',
