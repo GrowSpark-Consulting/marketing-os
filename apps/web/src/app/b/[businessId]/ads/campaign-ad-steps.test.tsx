@@ -48,6 +48,10 @@ const server = setupServer(
   ...leadFormHandlers,
   ...mediaHandlers,
   ...campaignHandlers,
+  // Step 4 offers the website's landing pages (day 27); none unless a test gives some.
+  http.get('*/api/v1/businesses/:businessId/published-pages', () =>
+    HttpResponse.json({ data: [], nextCursor: null }),
+  ),
 );
 type Sent = { method: string; path: string; key: string | null; body: unknown };
 /** Every request that changes or asks for something, as sent. */
