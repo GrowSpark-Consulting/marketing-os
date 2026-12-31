@@ -52,6 +52,7 @@ import {
   startWorkers,
   type JobRuntime,
 } from '@marketing-os/queue';
+import { createBacklogWatch } from './backlog-watch.js';
 import { jobDefinitions } from './jobs.js';
 import { leadReplySenders } from './lead-reply-senders.js';
 import { createMaintenance } from './maintenance.js';
@@ -185,8 +186,9 @@ const definitions = jobDefinitions({
   metaPublishEnabled: config.metaPublishEnabled,
 });
 const workers = startWorkers({ redisUrl: config.redisUrl, definitions, runtime });
+const outboxStore = createOutboxRelayStore(database);
 const relay = createOutboxRelay({
-  store: createOutboxRelayStore(database),
+  store: outboxStore,
   enqueue: enqueueToQueues(queues),
   logger,
   errorReporter,
@@ -201,6 +203,9 @@ const maintenance = createMaintenance({
     resumeOverdueDeletions({ store: businessErasure, database, logger, now }),
 });
 maintenance.start();
+// Week 10: tells us when work does not get through (docs/ops/monitoring.md).
+const backlogWatch = createBacklogWatch({ outbox: outboxStore, queues, logger, errorReporter });
+backlogWatch.start();
 forwarderTimer?.start();
 logger.info(
   {
@@ -223,7 +228,7 @@ function shutdown(reason: string, exitCode: number): Promise<void> {
     force.unref();
     // Stop taking work first, let running jobs finish, then close the clients.
     await relay.stop();
-    await Promise.all([maintenance.stop(), forwarderTimer?.stop()]);
+    await Promise.all([maintenance.stop(), backlogWatch.stop(), forwarderTimer?.stop()]);
     await workers.close();
     const results = await Promise.allSettled([
       queues.close(),

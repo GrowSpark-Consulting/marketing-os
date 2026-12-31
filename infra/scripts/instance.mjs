@@ -283,7 +283,8 @@ export function newInstanceSteps({ instance, env, webDomain, apiDomain }) {
       title: 'Secret environment values (API and worker)',
       how: 'Render dashboard → each service → Environment (manual; sync: false values)',
       actions: [
-        'DATABASE_URL, DIRECT_URL: from step 1.',
+        'Every variable, and what happens without it: docs/ops/environment.md.',
+        'DATABASE_URL, DIRECT_URL: from step 1, on both services.',
         `CORS_ORIGINS and WEB_APP_URL: ${WEB}.`,
         `OPENAI_API_KEY: OpenAI → new project "${prefix}" → API key. In the project: Limits → Spend → hard limit (agreed with Raja), alerts at 50 % and 80 %.`,
         'META_APP_ID, META_APP_SECRET, META_LOGIN_CONFIG_ID: the shared Meta app; all three or none (none = Meta routes answer 503).',

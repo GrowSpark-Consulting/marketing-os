@@ -202,25 +202,32 @@ Before: a payment method on the Render account (paid API and worker plans), and 
 
 6.4 Render asks for every `sync: false` variable, **on both the API and the worker** (same values):
 
-| Variable            | Value (where it comes from)                                          | Empty allowed? |
-| ------------------- | -------------------------------------------------------------------- | -------------- |
-| `DATABASE_URL`      | Step 1.6, transaction pooler string                                  | no             |
-| `DIRECT_URL`        | Step 1.6, session pooler string (API only)                           | no             |
-| `VAULT_MASTER_KEYS` | Step 2                                                               | no             |
-| `CLERK_SECRET_KEY`  | Step 4.1                                                             | no             |
-| `CORS_ORIGINS`      | WEB URL from step 5.4: `https://marketing-os-staging-ten.vercel.app` | no             |
-| `WEB_APP_URL`       | the same WEB URL (links in invitation emails)                        | no             |
-| `RESEND_API_KEY`    | Step 3.1                                                             | no             |
-| `OPENAI_API_KEY`    | Our **staging** OpenAI project's key, when it exists                 | yes: fake AI   |
-| `SENTRY_DSN`        | Leave empty until the Sentry project exists (section 9)              | yes            |
+| Variable                                                                                            | Value (where it comes from)                                                                           | Empty allowed?                                              |
+| --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `DATABASE_URL`                                                                                      | Step 1.6, transaction pooler string                                                                   | no                                                          |
+| `DIRECT_URL`                                                                                        | Step 1.6, session pooler string: the API migrates with it, the worker only reads whether that is done | no                                                          |
+| `VAULT_MASTER_KEYS`                                                                                 | Step 2                                                                                                | no                                                          |
+| `CLERK_SECRET_KEY`                                                                                  | Step 4.1                                                                                              | no                                                          |
+| `CORS_ORIGINS`                                                                                      | WEB URL from step 5.4: `https://marketing-os-staging-ten.vercel.app`                                  | no                                                          |
+| `WEB_APP_URL`                                                                                       | the same WEB URL (links in invitation emails)                                                         | no                                                          |
+| `RESEND_API_KEY`                                                                                    | Step 3.1                                                                                              | no                                                          |
+| `OPENAI_API_KEY`                                                                                    | Our **staging** OpenAI project's key, when it exists                                                  | yes: fake AI                                                |
+| `SENTRY_DSN`                                                                                        | Leave empty until the Sentry project exists (section 9)                                               | yes                                                         |
+| `META_APP_ID`, `META_APP_SECRET`, `META_LOGIN_CONFIG_ID`                                            | The Meta app dashboard; all three or none                                                             | yes: Facebook routes answer 503                             |
+| `META_WEBHOOK_VERIFY_TOKEN`                                                                         | API only: a long random text, also typed into the Meta app                                            | yes: no webhooks                                            |
+| `STORAGE_ENDPOINT`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`, `STORAGE_PUBLIC_BASE_URL` | Section 10                                                                                            | yes, until the R2 account exists: leave out all `STORAGE_*` |
+
+`META_PUBLISH_ENABLED` (worker): leave it empty; section 11 says when to switch it on.
+Every variable, with what happens when it is missing: [ops/environment.md](ops/environment.md).
 
 Set by the file, nothing to enter: `APP_ENV=staging`, `NODE_ENV=production`, `LOG_LEVEL=info`,
 `TRUST_PROXY_HOPS=1`, `EMAIL_PROVIDER=resend`, `EMAIL_FROM`, `VAULT_ACTIVE_KEY_VERSION=v1`,
-`API_PORT=10000`, `REDIS_URL` (from Key Value).
+`API_PORT=10000`, `FORWARDER_MODE=off`, `REDIS_URL` (from Key Value).
 
 6.5 **Apply**. Render creates Key Value, then builds both services. In the API's **Events / Logs**:
-build → **pre-deploy** (`prisma migrate deploy`: "9 migrations found", "All migrations have been
-successfully applied") → start ("API listening") → health check passes → "Live". The worker logs
+build → **pre-deploy** (`prisma migrate deploy`: "51 migrations found" (31 Dec 2026), "All migrations have been
+successfully applied") → start ("API listening") → health check passes → "Live". The worker's pre-deploy step only
+waits until those migrations are done (10 minutes at most), so its new code never runs on the old tables. It logs
 "worker started" with `aiProvider: fake` (or `openai`).
 
 If a service fails at start with "Invalid environment configuration", its log lists the variable
@@ -256,7 +263,7 @@ npx --yes pnpm@11.10.0 db:check-hosted
 ```
 
 Expect "All checks passed": both connections use TLS, role `postgres` (bypassrls true, see D10),
-`vector` in `extensions` and the cast works, 9+ migrations applied and none failed, Data API roles
+`vector` in `extensions` and the cast works, all migrations applied and none failed, Data API roles
 with 0 table privileges.
 
 8.5 **Seed the test data** (same Shell; the emails from 4.4):
@@ -294,8 +301,8 @@ Staging starts without `SENTRY_DSN` (errors are only in Render's logs). **Create
 right after this smoke test passes and before Week 2's Meta work** (the Week 1 plan's Day 7 task
 asks for "Sentry events from both the API and the worker" on staging): one project `marketing-os-backend`
 (platform Node.js), environments come from `APP_ENV`. Put its DSN into `SENTRY_DSN` on the API and
-the worker (Environment tab), redeploy both, and add the alert rules from `docs/week-1-summary.md`
-(`alert=ai_account`, `ai_configuration`, `ai_usage_not_recorded`).
+the worker (Environment tab), redeploy both, and switch on the alerts of
+[ops/monitoring.md](ops/monitoring.md), section 1: one rule per line of that table.
 
 ## 10. Cloudflare R2 (object storage, pending: Cloudflare account)
 
