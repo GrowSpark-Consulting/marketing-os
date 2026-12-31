@@ -420,6 +420,12 @@ describe('business route registry', () => {
         'POST /api/v1/forwarder/pages/release',
         'POST /api/v1/forwarder/pages/sync',
         'POST /api/v1/forwarder/events',
+        // Forms on customers' websites (day 27): no sign-in, the business from the page's Origin; tested in
+        // modules/website/forms.integration.test.ts.
+        'OPTIONS /api/v1/public/forms/:formId/start',
+        'OPTIONS /api/v1/public/forms/:formId/submissions',
+        'POST /api/v1/public/forms/:formId/start',
+        'POST /api/v1/public/forms/:formId/submissions',
       ].sort(),
     );
   });
