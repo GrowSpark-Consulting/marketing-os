@@ -2,7 +2,7 @@ import { setupServer } from 'msw/node';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createWebsiteEndpoints } from '@/lib/api/endpoints-website';
 import { resetMockDb, type MockDb } from './db';
-import { resetMockWebsite, websiteHandlers } from './website';
+import { MOCK_GENERATION_TIMING, resetMockWebsite, websiteHandlers } from './website';
 
 const server = setupServer(...websiteHandlers);
 beforeAll(() => {
@@ -125,5 +125,51 @@ describe('mock website API', () => {
       ['/', null],
     ]);
     expect(home?.menuOrder).toBe(0);
+  });
+
+  it('asks to confirm AI generation, then writes the pages', async () => {
+    MOCK_GENERATION_TIMING.perPageMs = 0;
+    const site = await api.createSite(dental, { name: 'Site' }, 'key-site-7');
+    await expect(
+      api.generateSite(dental, site.id, { draftVersion: 1 }, 'key-g-1'),
+    ).rejects.toMatchObject({
+      status: 428,
+      code: 'AI_CONFIRM_REQUIRED',
+    });
+    const generation = await api.generateSite(
+      dental,
+      site.id,
+      { draftVersion: 1, confirmed: true },
+      'key-g-2',
+    );
+    expect(generation).toMatchObject({ state: 'done', pagesPlanned: 4, pagesWritten: 4 });
+    const pages = await api.listPages(dental, site.id);
+    expect(pages.data.map((p) => p.path)).toEqual(['/', '/about', '/services', '/contact']);
+    expect(pages.siteDraftVersion).toBe(2);
+    MOCK_GENERATION_TIMING.perPageMs = 800;
+  });
+
+  it('proposes new words for a section and saves nothing', async () => {
+    const site = await api.createSite(dental, { name: 'Site' }, 'key-site-8');
+    const home = (await api.listPages(dental, site.id)).data[0];
+    if (home === undefined) throw new Error('no home page');
+    const page = await api.addSection(
+      dental,
+      site.id,
+      home.id,
+      { draftVersion: 1, content: HERO },
+      'key-s-3',
+    );
+    const section = page.sections[0];
+    if (section === undefined) throw new Error('no section');
+    const proposal = await api.writeSectionWithAi(dental, site.id, home.id, section.id, {
+      draftVersion: page.siteDraftVersion,
+      instruction: 'shorter',
+    });
+    expect(proposal.content).toMatchObject({
+      type: 'hero',
+      heading: 'Smiles for everyone (shorter)',
+    });
+    expect((await api.getPage(dental, site.id, home.id)).sections[0]?.content).toMatchObject(HERO);
   });
 });

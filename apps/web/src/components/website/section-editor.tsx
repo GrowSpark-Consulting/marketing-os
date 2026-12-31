@@ -7,6 +7,7 @@
  */
 import {
   SECTION_TYPE_OPTIONS,
+  isAiWritableSection,
   sectionContentSchema,
   type Page,
   type Section,
@@ -35,6 +36,7 @@ type Props = {
     | 'reorderSections'
     | 'deleteSection'
     | 'createTemplate'
+    | 'writeSectionWithAi'
   >;
   templates: readonly SectionTemplate[];
   images: readonly MediaOption[];
@@ -125,6 +127,11 @@ export function SectionEditor({
   const [saving, setSaving] = useState<Section | null>(null);
   const [templateName, setTemplateName] = useState('');
   const [deleting, setDeleting] = useState<Section | null>(null);
+  const [rewriting, setRewriting] = useState<{
+    section: Section;
+    instruction: string;
+    proposal: SectionContent | null;
+  } | null>(null);
 
   const siteId = page.siteId;
   const version = page.siteDraftVersion;
@@ -241,6 +248,18 @@ export function SectionEditor({
                       >
                         Edit
                       </Button>
+                      {isAiWritableSection(section.content.type) ? (
+                        <Button
+                          size="sm"
+                          variant="subtle"
+                          disabled={busy}
+                          onClick={() => {
+                            setRewriting({ section, instruction: '', proposal: null });
+                          }}
+                        >
+                          Write with AI
+                        </Button>
+                      ) : null}
                       <Button
                         size="sm"
                         variant="subtle"
@@ -425,6 +444,112 @@ export function SectionEditor({
             content={editing.content}
             onChange={(content) => {
               setEditing({ ...editing, content });
+            }}
+            images={images}
+            forms={forms}
+          />
+        )}
+      </Modal>
+
+      <Modal
+        open={rewriting !== null}
+        onOpenChange={(open) => {
+          if (!open) setRewriting(null);
+        }}
+        title="Write with AI"
+        description="AI rewrites the words of this section from your Business Brain. Pictures and links stay. Nothing changes until you use it."
+        size="lg"
+        footer={
+          rewriting === null ? null : rewriting.proposal === null ? (
+            <>
+              <Button
+                onClick={() => {
+                  setRewriting(null);
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                disabled={busy || rewriting.instruction.trim() === ''}
+                onClick={() => {
+                  const current = rewriting;
+                  setBusy(true);
+                  void api
+                    .writeSectionWithAi(businessId, siteId, page.id, current.section.id, {
+                      draftVersion: version,
+                      instruction: current.instruction.trim(),
+                    })
+                    .then((answer) => {
+                      setRewriting({ ...current, proposal: answer.content });
+                    })
+                    .catch(async (error: unknown) => {
+                      if (isDraftChanged(error)) {
+                        setRewriting(null);
+                        await reload();
+                      }
+                      toast.show({
+                        title: 'AI did not write it',
+                        description: websiteErrorText(error),
+                        variant: 'danger',
+                      });
+                    })
+                    .finally(() => {
+                      setBusy(false);
+                    });
+                }}
+              >
+                Write it
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                onClick={() => {
+                  setRewriting({ ...rewriting, proposal: null });
+                }}
+              >
+                Try other words
+              </Button>
+              <Button
+                variant="primary"
+                disabled={busy}
+                onClick={() => {
+                  const { section, proposal } = rewriting;
+                  if (proposal === null) return;
+                  void run(
+                    () =>
+                      api.updateSection(businessId, siteId, page.id, section.id, {
+                        draftVersion: version,
+                        content: proposal,
+                      }),
+                    'Section saved',
+                  ).then((ok) => {
+                    if (ok) setRewriting(null);
+                  });
+                }}
+              >
+                Use it
+              </Button>
+            </>
+          )
+        }
+      >
+        {rewriting === null ? null : rewriting.proposal === null ? (
+          <TextField
+            label="What should change?"
+            value={rewriting.instruction}
+            maxLength={500}
+            hint="For example: make it shorter, or mention the free first visit."
+            onChange={(e) => {
+              setRewriting({ ...rewriting, instruction: e.target.value });
+            }}
+          />
+        ) : (
+          <SectionFields
+            content={rewriting.proposal}
+            onChange={(content) => {
+              setRewriting({ ...rewriting, proposal: content });
             }}
             images={images}
             forms={forms}

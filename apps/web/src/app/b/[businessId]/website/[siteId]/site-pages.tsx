@@ -31,6 +31,7 @@ import {
   useToast,
 } from '@/components/ui';
 import { slugForPath } from '@/components/website/page-path';
+import { SiteGenerationPanel } from '@/components/website/site-generation';
 import { isDraftChanged, websiteErrorText } from '@/components/website/website-errors';
 import { createWebsiteEndpoints } from '@/lib/api/endpoints-website';
 import { newIdempotencyKey } from '@/lib/api/hooks';
@@ -221,6 +222,18 @@ export function SitePages({ siteId }: { siteId: string }) {
           ) : undefined
         }
       />
+
+      <div className="mb-6 flex flex-wrap items-center gap-3">
+        <SiteGenerationPanel
+          businessId={business.id}
+          siteId={siteId}
+          draftVersion={draftVersion}
+          locale={business.locale}
+          canEdit={canEdit}
+          api={api}
+          onGenerated={() => load()}
+        />
+      </div>
 
       <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
         <section aria-labelledby="pages-heading" className="space-y-3">

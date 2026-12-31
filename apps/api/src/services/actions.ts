@@ -24,6 +24,7 @@ import {
 } from '@marketing-os/gateway';
 import type { PlatformStore } from '@marketing-os/db';
 import type { Queues } from '@marketing-os/queue';
+import { siteGenerateAction } from '../modules/website/generation.js';
 import { brainWriteFieldAction } from './brain-write.js';
 
 export function apiActionRegistry(deps: {
@@ -54,6 +55,7 @@ export function apiActionRegistry(deps: {
     scheduledTaskChangeAction(deps.now),
     ...campaignActions({ drafts: deps.campaignDrafts, now: deps.now }),
     ...websiteActions(deps.website),
+    siteGenerateAction(deps),
     ...moduleActions(deps.modules),
   ]);
 }

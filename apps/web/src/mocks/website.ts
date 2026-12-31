@@ -5,6 +5,14 @@
 import {
   SITE_LIMITS,
   addSectionRequestSchema,
+  fromAiSection,
+  generateSiteRequestSchema,
+  isAiWritableSection,
+  planGeneratedPages,
+  siteGenerationSchema,
+  toAiSectionText,
+  writeSectionWithAiRequestSchema,
+  writeSectionWithAiResponseSchema,
   createPageRequestSchema,
   createSectionTemplateRequestSchema,
   createSiteRequestSchema,
@@ -27,6 +35,7 @@ import {
   updateSiteRequestSchema,
   type Page,
   type PageSummary,
+  type SiteGeneration,
   type Section,
   type SectionTemplate,
   type Site,
@@ -34,6 +43,7 @@ import {
 import { delay, http } from 'msw';
 import { API_BASE_URL } from '@/lib/api/client';
 import { authenticate, idempotent, requireBusiness, requirePermission } from './accounts';
+import { estimateFor, getMockAi } from './ai';
 import { getMockDb, uuidv7 } from './db';
 import {
   MockApiError,
@@ -52,7 +62,20 @@ const PAGE = `${SITE}/pages/:pageId`;
 const PLATFORM_DOMAIN = 'sites.localhost';
 
 type StoredPage = Omit<Page, 'siteDraftVersion' | 'sectionCount'>;
-type State = { sites: Site[]; pages: StoredPage[]; templates: SectionTemplate[] };
+type MockGeneration = SiteGeneration & {
+  siteId: string;
+  replaceExisting: boolean;
+  applied: boolean;
+};
+type State = {
+  sites: Site[];
+  pages: StoredPage[];
+  templates: SectionTemplate[];
+  generations: MockGeneration[];
+};
+
+/** How long the mock AI takes per page, so the screen shows its progress. */
+export const MOCK_GENERATION_TIMING = { perPageMs: 800 };
 
 const states = new Map<string, State>();
 const now = () => new Date().toISOString();
@@ -104,7 +127,7 @@ const STARTERS: readonly SectionTemplate[] = [
 function stateOf(businessId: string): State {
   let state = states.get(businessId);
   if (state === undefined) {
-    state = { sites: [], pages: [], templates: [] };
+    state = { sites: [], pages: [], templates: [], generations: [] };
     states.set(businessId, state);
   }
   return state;
@@ -229,7 +252,55 @@ function open(
   const auth = authenticate(request, db);
   const { role, business } = requireBusiness(db, auth, businessId);
   if (permission !== undefined) requirePermission(role, permission);
-  return { db, auth, state: stateOf(business.id) };
+  return { db, auth, business, state: stateOf(business.id) };
+}
+
+/** The mock AI's progress: a page every `perPageMs`; when done, the pages are written into the draft once. */
+function settleGeneration(state: State, generation: MockGeneration): SiteGeneration {
+  const elapsed = Date.now() - Date.parse(generation.startedAt);
+  const written = Math.min(
+    generation.pagesPlanned,
+    Math.floor(elapsed / MOCK_GENERATION_TIMING.perPageMs),
+  );
+  if (written < generation.pagesPlanned) {
+    generation.state = written === 0 ? 'planning' : 'writing';
+    generation.pagesWritten = written;
+  } else if (!generation.applied) {
+    generation.applied = true;
+    const site = state.sites.find((s) => s.id === generation.siteId);
+    if (site !== undefined) {
+      for (const plan of planGeneratedPages([])) {
+        const sections: Section[] = [
+          {
+            id: uuidv7(),
+            hidden: false,
+            content: sectionContentSchema.parse({
+              type: 'hero',
+              version: 1,
+              heading: `${plan.title}: written by AI`,
+              primaryButton: { label: 'Contact us', href: '/contact' },
+            }),
+          },
+        ];
+        const page = state.pages.find((p) => p.siteId === site.id && p.path === plan.path);
+        if (page === undefined) {
+          state.pages.push({
+            ...newPage(site.id, plan.title, plan.path, 'page', nextMenuOrder(state, site.id)),
+            sections,
+          });
+        } else if (generation.replaceExisting || page.sections.length === 0) {
+          page.sections = sections;
+        }
+      }
+      site.draftVersion += 1;
+    }
+    generation.state = 'done';
+    generation.pagesWritten = generation.pagesPlanned;
+    generation.creditsUsed = 100 * generation.pagesPlanned;
+    generation.finishedAt = now();
+  }
+  const { siteId: _s, replaceExisting: _r, applied: _a, ...view } = generation;
+  return view;
 }
 
 type SiteParams = { businessId: string; siteId: string };
@@ -557,6 +628,139 @@ export const websiteHandlers = [
       page.sections = page.sections.filter((s) => s.id !== params.sectionId);
       page.updatedAt = now();
       return ok(pageSchema, fullPage(site, page));
+    }),
+  ),
+
+  // ---- AI generation and Write with AI (day 24) ------------------------------------------------
+  http.post<SiteParams>(`${SITE}/generate`, ({ request, params }) =>
+    handle(async () => {
+      await delay();
+      const { db, auth, business, state } = open(request, params.businessId, 'drafts.write');
+      const site = siteOf(state, params.siteId);
+      const input = parseInput(generateSiteRequestSchema, await readBody(request));
+      if (site.draftVersion !== input.draftVersion) {
+        throw new MockApiError(409, 'CONFLICT', 'Somebody else changed this site. Load it again.', {
+          reason: 'draft_changed',
+          draftVersion: site.draftVersion,
+        });
+      }
+      const latest = state.generations.findLast((g) => g.siteId === site.id);
+      if (latest !== undefined && settleGeneration(state, latest).state !== 'done') {
+        if (latest.state !== 'failed') {
+          throw conflict(
+            'generation_running',
+            'AI is already writing this website. Wait for it to finish.',
+          );
+        }
+      }
+      const filled = new Set(
+        state.pages.filter((p) => p.siteId === site.id && p.sections.length > 0).map((p) => p.path),
+      );
+      const pages = planGeneratedPages([]).filter(
+        (p) => input.replaceExisting || !filled.has(p.path),
+      ).length;
+      if (pages === 0) {
+        throw new MockApiError(400, 'VALIDATION_ERROR', 'The request is invalid.', {
+          issues: [
+            {
+              path: 'replaceExisting',
+              code: 'nothing_to_generate',
+              message:
+                'Every page already has sections. Choose to replace them to write them again.',
+            },
+          ],
+        });
+      }
+      const { estimate } = estimateFor(
+        getMockAi(db),
+        business,
+        auth.userId,
+        'content.website',
+        pages,
+      );
+      if (estimate.requiresConfirmation && input.confirmed !== true) {
+        throw new MockApiError(
+          428,
+          'AI_CONFIRM_REQUIRED',
+          'This AI task uses a large share of credits. Confirm to continue.',
+          {
+            reason: 'confirm_required',
+            estimate,
+          },
+        );
+      }
+      return idempotent(request, auth, db, () => {
+        const generation: MockGeneration = {
+          id: uuidv7(),
+          siteId: site.id,
+          replaceExisting: input.replaceExisting,
+          applied: false,
+          state: 'queued',
+          pagesPlanned: pages,
+          pagesWritten: 0,
+          sectionsLeftEmpty: 0,
+          failureReason: null,
+          creditsUsed: 0,
+          startedAt: now(),
+          finishedAt: null,
+        };
+        state.generations.push(generation);
+        return ok(siteGenerationSchema, settleGeneration(state, generation), 202);
+      });
+    }),
+  ),
+
+  http.get<SiteParams>(`${SITE}/generation`, ({ request, params }) =>
+    handle(async () => {
+      await delay();
+      const { state } = open(request, params.businessId);
+      const site = siteOf(state, params.siteId);
+      const latest = state.generations.findLast((g) => g.siteId === site.id);
+      if (latest === undefined) throw notFound();
+      return ok(siteGenerationSchema, settleGeneration(state, latest));
+    }),
+  ),
+
+  http.post<SectionParams>(`${PAGE}/sections/:sectionId/write-with-ai`, ({ request, params }) =>
+    handle(async () => {
+      await delay();
+      const { state } = open(request, params.businessId, 'drafts.write');
+      const site = siteOf(state, params.siteId);
+      const page = pageOf(state, site.id, params.pageId);
+      const section = page.sections.find((s) => s.id === params.sectionId);
+      if (section === undefined) throw notFound();
+      const input = parseInput(writeSectionWithAiRequestSchema, await readBody(request));
+      if (site.draftVersion !== input.draftVersion) {
+        throw new MockApiError(409, 'CONFLICT', 'Somebody else changed this site. Load it again.', {
+          reason: 'draft_changed',
+          draftVersion: site.draftVersion,
+        });
+      }
+      const type = section.content.type;
+      if (!isAiWritableSection(type)) {
+        throw new MockApiError(400, 'VALIDATION_ERROR', 'The request is invalid.', {
+          issues: [
+            {
+              path: 'sectionId',
+              code: 'section_not_ai_writable',
+              message:
+                'AI does not write customer quotes, prices, pictures or maps. Change this section yourself.',
+            },
+          ],
+        });
+      }
+      const words = toAiSectionText(section.content);
+      const content = fromAiSection(
+        type,
+        {
+          ...words,
+          heading: `${words.heading ?? 'Rewritten'} (${input.instruction})`.slice(0, 120),
+        },
+        section.content,
+      );
+      if (content === null)
+        throw conflict('ai_no_proposal', 'AI could not rewrite this section. Try other words.');
+      return ok(writeSectionWithAiResponseSchema, { content, creditsUsed: 10 });
     }),
   ),
 

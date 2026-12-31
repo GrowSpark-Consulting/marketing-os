@@ -84,6 +84,7 @@ import {
 } from './jobs/contacts/import.js';
 import { mediaCleanupHandler } from './jobs/media/cleanup.js';
 import { mediaProcessHandler } from './jobs/media/process.js';
+import { siteGenerateHandler } from './jobs/website/generate.js';
 import type { MetaCallbackStore } from '@marketing-os/db/meta-callbacks';
 
 export interface WorkerDependencies extends InvitationEmailDependencies {
@@ -189,6 +190,7 @@ export function jobDefinitions(deps: WorkerDependencies) {
     brainBrochureCleanupHandler({ storage: deps.storage }),
     mediaProcessHandler({ storage: deps.storage }),
     mediaCleanupHandler({ storage: deps.storage }),
+    siteGenerateHandler({ ai: deps.ai }),
     contactEraseHandler({ maintenance: deps.maintenance }),
     contactImportPreviewHandler({ storage: deps.storage, ai: deps.ai }),
     contactImportRunHandler({ storage: deps.storage, ai: deps.ai }),

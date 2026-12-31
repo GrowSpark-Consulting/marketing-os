@@ -51,6 +51,8 @@ describe('worker job definitions', () => {
       'brain.brochure_cleanup',
       'media.process',
       'media.cleanup',
+      // Week 4 plan day 24: the website module's AI generation.
+      'site.generate',
       'contacts.erase',
       'contacts.import_preview',
       'contacts.import_run',

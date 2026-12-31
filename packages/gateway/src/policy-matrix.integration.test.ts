@@ -85,6 +85,8 @@ const EXPECTED: Record<string, Row> = {
   'automation.run': ['rrrr', 'arr'],
   'lead.instant_reply': ['rrrr', 'arr'],
   'brain.write_field': ['rrrr', 'rrr'],
+  // Week 4 day 24 (Developer B): writes a website draft only; publishing is site.publish.
+  'site.generate': ['rrrr', 'rrr'],
   'drafts.save': ['rrrr', 'rrr'],
   'reports.show': ['rrrr', 'rrr'],
   // Owner only, after a recent sign-in.

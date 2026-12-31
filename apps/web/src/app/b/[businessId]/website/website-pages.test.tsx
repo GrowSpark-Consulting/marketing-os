@@ -4,9 +4,10 @@ import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '@/components/ui';
 import { createWebsiteEndpoints } from '@/lib/api/endpoints-website';
+import { aiHandlers } from '@/mocks/ai';
 import { mediaHandlers, resetMockMedia } from '@/mocks/media';
 import { resetMockDb, type MockDb } from '@/mocks/db';
-import { resetMockWebsite, websiteHandlers } from '@/mocks/website';
+import { MOCK_GENERATION_TIMING, resetMockWebsite, websiteHandlers } from '@/mocks/website';
 import { renderInBusiness, signInAs } from '@/test/mock-business';
 import { PageEditor } from './[siteId]/pages/[pageId]/page-editor';
 import { SitePages } from './[siteId]/site-pages';
@@ -21,7 +22,7 @@ vi.mock('@clerk/nextjs', () => ({
   useAuth: () => ({ getToken: mockGetToken, isSignedIn: true }),
 }));
 
-const server = setupServer(...websiteHandlers, ...mediaHandlers);
+const server = setupServer(...websiteHandlers, ...mediaHandlers, ...aiHandlers);
 beforeAll(() => {
   server.listen({ onUnhandledFrame: 'error' });
 });
@@ -137,5 +138,49 @@ describe('website screens', () => {
     );
     expect(await screen.findByText('Hello')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  });
+
+  it('writes the site with AI after the credit notice', async () => {
+    MOCK_GENERATION_TIMING.perPageMs = 0;
+    const { site } = await siteWithHome();
+    const user = userEvent.setup();
+    renderInBusiness(
+      db,
+      'Sunrise Dental',
+      <ToastProvider>
+        <SitePages siteId={site.id} />
+      </ToastProvider>,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Write with AI' }));
+    await user.click(screen.getByRole('button', { name: 'Write pages' }));
+    await user.click(await screen.findByRole('button', { name: 'Continue' }));
+    expect(await screen.findByRole('link', { name: 'About us' })).toBeTruthy();
+    MOCK_GENERATION_TIMING.perPageMs = 800;
+  });
+
+  it('rewrites a section with AI and saves it only on Use it', async () => {
+    const { site, home } = await siteWithHome();
+    await api.addSection(
+      dentalId(),
+      site.id,
+      home.id,
+      { draftVersion: 1, content: { type: 'hero', version: 1, heading: 'Hello' } },
+      crypto.randomUUID(),
+    );
+    const user = userEvent.setup();
+    renderInBusiness(
+      db,
+      'Sunrise Dental',
+      <ToastProvider>
+        <PageEditor siteId={site.id} pageId={home.id} />
+      </ToastProvider>,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Write with AI' }));
+    await user.type(screen.getByLabelText('What should change?'), 'warmer');
+    await user.click(screen.getByRole('button', { name: 'Write it' }));
+    await user.click(await screen.findByRole('button', { name: 'Use it' }));
+    expect(await screen.findByText('Hello (warmer)')).toBeTruthy();
+    const saved = await api.getPage(dentalId(), site.id, home.id);
+    expect(saved.sections[0]?.content).toMatchObject({ heading: 'Hello (warmer)' });
   });
 });

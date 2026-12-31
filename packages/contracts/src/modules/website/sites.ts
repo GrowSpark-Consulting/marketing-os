@@ -177,6 +177,10 @@ export const WEBSITE_EDIT_CONFLICT_REASONS = [
   'page_too_large',
   /** A published site is deleted only after it is taken offline (its domains released). */
   'site_is_live',
+  /** An AI generation of this site is still queued or running. */
+  'generation_running',
+  /** Write with AI gave no usable proposal twice: write it yourself or try other words. */
+  'ai_no_proposal',
 ] as const;
 export type WebsiteEditConflictReason = (typeof WEBSITE_EDIT_CONFLICT_REASONS)[number];
 
