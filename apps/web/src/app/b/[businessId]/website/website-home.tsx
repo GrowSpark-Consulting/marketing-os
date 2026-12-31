@@ -95,7 +95,14 @@ export function WebsiteHome() {
         title="Website"
         description="Your sites and landing pages. Changes stay in a draft until you publish."
         actions={
-          canEdit && state.status === 'ready' && sites.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              href={`/b/${business.id}/website/forms` as Route}
+              className="text-sm text-brand-fg underline"
+            >
+              Forms
+            </Link>
+            {canEdit && state.status === 'ready' && sites.length > 0 ? (
             <Button
               variant="primary"
               disabled={atLimit}
@@ -113,7 +120,8 @@ export function WebsiteHome() {
             >
               New site
             </Button>
-          ) : undefined
+          ) : null}
+          </div>
         }
       />
 

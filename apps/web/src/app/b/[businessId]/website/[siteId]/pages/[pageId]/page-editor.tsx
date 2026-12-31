@@ -17,9 +17,6 @@ import { createWebsiteEndpoints } from '@/lib/api/endpoints-website';
 type State =
   { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; page: Page };
 
-/** Website forms come on day 26; until then a contact form section has no form to pick. */
-const NO_FORMS: readonly FormOption[] = [];
-
 export function PageEditor({ siteId, pageId }: { siteId: string; pageId: string }) {
   const { getToken } = useAuth();
   const api = useMemo(() => createWebsiteEndpoints(() => getToken()), [getToken]);
@@ -31,6 +28,7 @@ export function PageEditor({ siteId, pageId }: { siteId: string; pageId: string 
   const [state, setState] = useState<State>({ status: 'loading' });
   const [templates, setTemplates] = useState<SectionTemplate[]>([]);
   const [images, setImages] = useState<MediaOption[]>([]);
+  const [forms, setForms] = useState<FormOption[]>([]);
   const [title, setTitle] = useState('');
   const [savingTitle, setSavingTitle] = useState(false);
 
@@ -73,6 +71,15 @@ export function PageEditor({ siteId, pageId }: { siteId: string; pageId: string 
       })
       .catch(() => {
         setImages([]);
+      });
+    // Day 27: the business's forms, for contact form sections.
+    api
+      .listForms(business.id, controller.signal)
+      .then((list) => {
+        setForms(list.data.map((form) => ({ id: form.id, label: form.name })));
+      })
+      .catch(() => {
+        setForms([]);
       });
     return () => {
       controller.abort();
@@ -160,7 +167,7 @@ export function PageEditor({ siteId, pageId }: { siteId: string; pageId: string 
         api={api}
         templates={templates}
         images={images}
-        forms={NO_FORMS}
+        forms={forms}
         canEdit={canEdit}
       />
     </div>

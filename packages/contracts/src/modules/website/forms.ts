@@ -145,6 +145,7 @@ export const formSchema = z.strictObject({
 export type Form = z.infer<typeof formSchema>;
 
 export const formListSchema = apiListSchema(formSchema);
+export type FormList = z.infer<typeof formListSchema>;
 
 const formBody = {
   name: lineText(100).pipe(z.string().min(1)),
@@ -218,6 +219,7 @@ export const formSubmissionSchema = z.strictObject({
 export type FormSubmission = z.infer<typeof formSubmissionSchema>;
 
 export const formSubmissionListSchema = apiListSchema(formSubmissionSchema);
+export type FormSubmissionList = z.infer<typeof formSubmissionListSchema>;
 
 // ---- Public endpoint -------------------------------------------------------------------------------------------------
 

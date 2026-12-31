@@ -1,4 +1,5 @@
 import {
+  FORM_CONFLICT_REASONS,
   WEBSITE_CONFLICT_REASONS,
   WEBSITE_EDIT_CONFLICT_REASONS,
   goLiveSummarySchema,
@@ -23,7 +24,8 @@ export function websiteErrorText(error: unknown): string {
     error instanceof ApiRequestError &&
     reason !== undefined &&
     ((WEBSITE_EDIT_CONFLICT_REASONS as readonly string[]).includes(reason) ||
-      (WEBSITE_CONFLICT_REASONS as readonly string[]).includes(reason))
+      (WEBSITE_CONFLICT_REASONS as readonly string[]).includes(reason) ||
+      (FORM_CONFLICT_REASONS as readonly string[]).includes(reason))
   ) {
     return error.message;
   }
