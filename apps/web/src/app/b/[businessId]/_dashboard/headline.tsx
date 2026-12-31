@@ -39,9 +39,7 @@ function StatTile({ tile, explain }: { tile: Tile; explain: ExplainNumber | null
       </p>
       <p className="text-caption text-fg-muted">
         <Change change={number.change} rise={rise} />
-        {number.previous === null
-          ? 'Not known before'
-          : `${valueText(number.previous, locale)} before`}
+        {number.previous === null ? 'Not known before' : `${valueText(number.previous, locale)} before`}
       </p>
       {explain !== null && !isEmpty(number) && <ExplainButton explain={explain} subject={tile} />}
     </div>

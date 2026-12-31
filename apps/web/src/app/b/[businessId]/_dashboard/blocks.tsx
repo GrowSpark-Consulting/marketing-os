@@ -1,6 +1,10 @@
 'use client';
 
-import type { DashboardMetaBlock, DashboardModuleBlock, Money } from '@marketing-os/contracts';
+import type {
+  DashboardMetaBlock,
+  DashboardModuleBlock,
+  Money,
+} from '@marketing-os/contracts';
 import type { Route } from 'next';
 import Link from 'next/link';
 import { useId, type ReactNode } from 'react';

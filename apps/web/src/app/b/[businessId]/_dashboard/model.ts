@@ -63,7 +63,9 @@ export function headlineGroups({
   const [first] = money;
   if (first !== undefined && money.length === 1) {
     const [spend, perLead, revenue, perCustomer] = of(first);
-    return [{ title: null, tiles: [spend, leadTile, perLead, customerTile, revenue, perCustomer] }];
+    return [
+      { title: null, tiles: [spend, leadTile, perLead, customerTile, revenue, perCustomer] },
+    ];
   }
   return [
     { title: 'Leads and customers', tiles: [leadTile, customerTile] },
@@ -78,10 +80,8 @@ export function valueText(value: Money | number | null, locale: string): string 
 const amount = (value: Money | number | null) =>
   value === null ? 0 : typeof value === 'number' ? value : value.amountMinor;
 /** Nothing now and nothing before: there is nothing to explain. */
-export const isEmpty = (number: {
-  value: Money | number | null;
-  previous: Money | number | null;
-}) => amount(number.value) === 0 && amount(number.previous) === 0;
+export const isEmpty = (number: { value: Money | number | null; previous: Money | number | null }) =>
+  amount(number.value) === 0 && amount(number.previous) === 0;
 
 const OPPOSITE: Readonly<Record<Meaning, Meaning>> = {
   better: 'worse',

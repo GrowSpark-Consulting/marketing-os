@@ -25,13 +25,7 @@ export function useFirstDashboard(businessId: string) {
 }
 
 /** Every number of the business for one period, compared with the one before. `actions`: beside the numbers. */
-export function MainDashboardView({
-  first,
-  actions,
-}: {
-  first: MainDashboard;
-  actions: ReactNode;
-}) {
+export function MainDashboardView({ first, actions }: { first: MainDashboard; actions: ReactNode }) {
   const { business } = useBusiness();
   const { id, name, locale, timezone } = business;
   const api = useEndpoints(createDashboardEndpoints);
