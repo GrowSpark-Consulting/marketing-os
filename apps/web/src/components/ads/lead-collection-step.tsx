@@ -1,6 +1,11 @@
 'use client';
 
-import { AD_STEP_LIMITS, LEAD_METHOD_OPTIONS } from '@marketing-os/contracts';
+import {
+  AD_STEP_LIMITS,
+  LEAD_METHOD_OPTIONS,
+  type PublishedPageLink,
+} from '@marketing-os/contracts';
+import { useEffect, useState } from 'react';
 import { useBusiness } from '@/components/business/business-context';
 import { usePendingAction } from '@/components/brain/use-pending-action';
 import { Button } from '@/components/ui/button';
@@ -9,6 +14,7 @@ import { RadioGroup } from '@/components/ui/choice';
 import { Select } from '@/components/ui/select';
 import { TextField } from '@/components/ui/text-field';
 import { createLeadFormsEndpoints } from '@/lib/api/endpoints-lead-forms';
+import { createWebsiteEndpoints } from '@/lib/api/endpoints-website';
 import { describeError } from '@/lib/api/errors';
 import { useEndpoints, usePagedList } from '@/lib/api/hooks';
 import { leadCollectionView } from './campaign-model';
@@ -164,8 +170,36 @@ function FormCard({
   );
 }
 
+/**
+ * Day 27: the landing and campaign pages of the business's live websites. Choosing one fills the address; our ads add their
+ * UTM tags when they launch, so leads from the page's forms are traced to the campaign.
+ */
+function usePublishedOffers(): PublishedPageLink[] {
+  const { business } = useBusiness();
+  const api = useEndpoints(createWebsiteEndpoints);
+  const [pages, setPages] = useState<PublishedPageLink[]>([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .listPublishedPages(business.id, 'offers', controller.signal)
+      .then((list) => {
+        setPages(list.data);
+      })
+      .catch(() => {
+        // Only a shortcut: the address can still be typed.
+        setPages([]);
+      });
+    return () => {
+      controller.abort();
+    };
+  }, [api, business.id]);
+  return pages;
+}
+
 function LandingPageCard({ draft, edits, onEdit, problems }: LeadCollectionStepProps) {
   const { landingPageUrl } = leadCollectionView(draft, edits);
+  const offers = usePublishedOffers();
+  const chosen = offers.find((page) => page.url === landingPageUrl);
   // The server opened the saved address; its answer is an item of the checklist.
   const check =
     Object.keys(edits).length === 0
@@ -173,6 +207,23 @@ function LandingPageCard({ draft, edits, onEdit, problems }: LeadCollectionStepP
       : undefined;
   return (
     <Card className="flex flex-col gap-3">
+      {offers.length > 0 && (
+        <Select
+          label="A landing page of your website"
+          hint="Or type the address of any page below."
+          value={chosen?.url ?? ''}
+          onChange={(event) => {
+            if (event.target.value !== '') onEdit({ landingPageUrl: event.target.value });
+          }}
+        >
+          <option value="">Choose a page</option>
+          {offers.map((page) => (
+            <option key={page.url} value={page.url}>
+              {`${page.title} (${page.siteName})`}
+            </option>
+          ))}
+        </Select>
+      )}
       <TextField
         label="Address of the page"
         required

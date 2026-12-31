@@ -16,6 +16,7 @@ import {
   domainGoLiveRequestSchema,
   siteDomainListSchema,
   createFormRequestSchema,
+  publishedPageLinkListSchema,
   formListSchema,
   formSchema,
   formStartResponseSchema,
@@ -1100,6 +1101,12 @@ const BUSINESS_DOCS: Record<BusinessOperation, OperationDoc> = {
   deleteSiteDomain: {
     summary: 'Remove the domain: off the website at once, the address given up (Owner, Admin)',
     status: 204,
+  },
+  listPublishedPages: {
+    summary:
+      'Pages visitors can open now (live versions), with their full address on the site’s main domain; ?kind=offers (default): landing and campaign pages, for the ad wizard',
+    status: 200,
+    response: publishedPageLinkListSchema,
   },
   listForms: {
     summary: 'The business’s forms, with the pages that show them',
